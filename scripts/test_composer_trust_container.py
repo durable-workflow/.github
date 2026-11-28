@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the Composer trust controls and produce coverage in pinned PHP."""
 
+import argparse
 import hashlib
 import os
 from pathlib import Path
@@ -92,6 +93,9 @@ def build_xdebug(scratch, tools):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('mode', choices=('test', 'coverage'), nargs='?', default='coverage')
+    with_coverage = parser.parse_args().mode == 'coverage'
     bundle = os.environ['COMPOSER_CAFILE']
     roots = os.environ['COMPOSER_CAPATH']
     if not os.environ.get('DW_CI_CA_SHA256'):
@@ -100,24 +104,30 @@ def main():
         scratch = Path(directory)
         tools, coverage = scratch / 'tools', scratch / 'coverage'
         tools.mkdir()
-        coverage.mkdir()
         fetch_tools(tools)
-        build_xdebug(scratch, tools)
+        coverage_options = ()
+        if with_coverage:
+            coverage.mkdir()
+            build_xdebug(scratch, tools)
+            coverage_options = (*mount(coverage, '/coverage', writable=True), '--env', 'XDEBUG_MODE=coverage')
         trust = [part for name in TRUST_VARIABLES for part in ('--env', name)]
-        container('coverage', '512m', ROOT, (
-            *mount(ROOT, ROOT), *mount(tools, '/tools'), *mount(coverage, '/coverage', writable=True),
+        container('test', '512m', ROOT, (
+            *mount(ROOT, ROOT), *mount(tools, '/tools'),
             *mount(bundle, bundle), *mount(roots, roots), *trust,
             '--env', 'COMPOSER_HOME=/tmp/composer', '--env', 'COMPOSER_BINARY=/tools/composer.phar',
-            '--env', 'XDEBUG_MODE=coverage',
+            *coverage_options,
         ), '''
             (cd /tools && sha256sum --check --strict files.sha256)
             php .github/actions/verify-composer-trust/verify.php "$COMPOSER_BINARY" .
-            exec php -d zend_extension=/tools/xdebug.so /tools/phpunit.phar \\
-              --configuration phpunit-composer-trust.xml --do-not-cache-result \\
-              --coverage-clover /coverage/composer-trust-coverage.xml
+            set -- /tools/phpunit.phar --configuration phpunit-composer-trust.xml --do-not-cache-result
+            if [ "${XDEBUG_MODE:-}" = coverage ]; then
+              exec php -d zend_extension=/tools/xdebug.so "$@" --coverage-clover /coverage/composer-trust-coverage.xml
+            fi
+            exec php "$@"
         ''')
-        (ROOT / 'build').mkdir(exist_ok=True)
-        shutil.copyfile(coverage / 'composer-trust-coverage.xml', ROOT / 'build/composer-trust-coverage.xml')
+        if with_coverage:
+            (ROOT / 'build').mkdir(exist_ok=True)
+            shutil.copyfile(coverage / 'composer-trust-coverage.xml', ROOT / 'build/composer-trust-coverage.xml')
 
 
 if __name__ == '__main__':
