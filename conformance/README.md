@@ -199,6 +199,18 @@ reject unhandled errors and horizontal overflow. Browser time is outside the
 original cleanup budget. The auth-disabled batch belongs to the historical
 PHP Server fixture.
 
+The same sample exercises direct `TRY_CANCEL` and `ABANDON` for all nine
+directions. With `TRY_CANCEL`, the original parent cancels while the child's
+cleanup timer is still open. The child finishes that same timer and cancels
+under the original request deadline. With `ABANDON`, the child stays at its
+original wait and completes independently after a signal. In another 36 cases,
+the parent completes normally while its child is waiting. Each direction
+checks that `abandon` leaves the original child running, `request_cancel`
+cancels it immediately, `request_cancellation` runs cooperative cleanup
+linked to the completed parent, and `terminate` ends the child. Every case
+checks the original relationship and the child's terminal history, and
+verifies that a late child outcome leaves the closed parent history unchanged.
+
 The current
 [saga scenario manifest](https://github.com/durable-workflow/server/blob/main/static/platform-conformance/saga-runtime-scenarios.json)
 and published-artifact runner exercise PHP and Python workflow/compensation
