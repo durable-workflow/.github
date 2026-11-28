@@ -174,13 +174,13 @@ each pair. After all three workers exit from SIGKILL, the command records the
 accepted completion signal for each child. Three replacement containers must
 resolve those exact signals against the original waits and complete the
 original parent and child runs once. SDK results must match the durable
-histories and original relationship identities. Five Rust-involving cancellation
-cases use cooperative child propagation and wait for child cleanup. Workers are killed during a
-recorded child cleanup timer. Replacement must retain the original delivery,
+histories and original relationship identities. All nine directions exercise
+cooperative child propagation and wait for child cleanup. Workers are killed
+during a recorded child cleanup timer. Replacement must retain the original delivery,
 timer, lineage and duplicate request identity, finish both runs as Cancelled
 within the original 30-second budget, and produce matching complete API/CLI
 cascade views. Record these scenarios with their exact tuple.
-The child command runs each of those five cancellation directions in the
+The child command runs all nine cancellation directions in the
 legacy-token and runtime-token modes using PHP, Python and Rust clients.
 Runtime operator requests retain their original actor when an administrator
 repeats the request.
@@ -190,8 +190,8 @@ Both modes preserve the original request identity, deadline and cleanup
 history through SIGKILL and cold replacement. They require both original runs
 to reach Cancelled within the initial shared 30-second budget. The same command
 checks CLI and selected-run API inspection, then opens the published Waterline
-image in Chromium after each cancellation batch converges. Its 30 connected
-views cover parent desktop/mobile and child desktop for all five directions
+image in Chromium after each cancellation batch converges. Its 54 connected
+views cover parent desktop/mobile and child desktop for all nine directions
 through legacy-token and runtime-token access. The actual HTTP
 responses and rendered request, requester, deadline, delivery, recovery and
 completed cleanup must match the original SDK/Server evidence. Browser checks
