@@ -106,7 +106,7 @@ each public experiment.
 | Single-region failover | `durable-workflow/server`: `scripts/conformance/single-region-failover-published-artifacts.sh` ([Docker host prerequisites and HTTP-driver scope](sdk-coverage.md#run-the-backend-failover-rehearsal)) |
 | Timers | `durable-workflow/server`: `scripts/conformance/timers-published-artifacts.sh` (embedded PHP); `durable-workflow/sample-app`: `scripts/sdk-timers.sh` (PHP/Python/Rust SDK workers) |
 | Worker versioning | `durable-workflow/server`: `scripts/conformance/worker-versioning-published-artifacts.sh` with `DW_RUST_SDK_VERSION` for the managed Rust shard, or [`worker-versioning-rust-host-published-artifacts.sh`](https://github.com/durable-workflow/server/blob/main/scripts/conformance/worker-versioning.md) for its focused isolated stack and four Rust/PHP and Rust/Python build-cohort directions |
-| Workflow lifecycle | `durable-workflow/server`: `scripts/conformance/workflow-lifecycle-host-published-artifacts.sh` (Docker host wrapper for the published-image result runner) |
+| Workflow lifecycle | `durable-workflow/server`: `scripts/conformance/workflow-lifecycle-host-published-artifacts.sh` (Docker host wrapper for the published-image result runner); `durable-workflow/sample-app`: [`scripts/polyglot.sh python-lifecycle`](https://github.com/durable-workflow/sample-app/blob/main/polyglot/README.md#python-workflow-lifecycle) (installed Python worker and cold replay) |
 | Workflow updates | `durable-workflow/server`: `scripts/conformance/workflow-updates-published-artifacts.sh`; `durable-workflow/sample-app`: [`scripts/sdk-updates.sh`](https://github.com/durable-workflow/sample-app/blob/main/polyglot/updates/README.md) (nine live SDK client/handler directions) |
 
 Review each runner's exact-version environment variables and result filename
@@ -134,13 +134,19 @@ bash scripts/conformance/workflow-lifecycle-host-published-artifacts.sh \
   --result-dir "$result_dir"
 ```
 
-The wrapper removes its containers and network on normal exit or a handled
-interrupt. Retain the result directory for the owning issue's evidence, then
-remove that directory after recording the sanitized outcome.
-Anonymous MySQL/Redis data volumes currently survive that container cleanup.
-The [cleanup implementation gap](https://github.com/durable-workflow/.github/issues/122#issuecomment-6361991895)
-remains open. Container and network removal alone does not establish complete
-fixture cleanup.
+The current wrapper removes its owned containers, anonymous volumes and
+network on normal exit or a handled interrupt. The cleanup preserves unrelated
+containers and shared named volumes. Retain the result directory until you
+record the sanitized outcome on the owning issue.
+[Lifecycle cleanup qualification](https://github.com/durable-workflow/server/pull/1318)
+
+The Sample App lifecycle case runs in the published service-mode example stack.
+From that checkout, run `scripts/polyglot.sh`, then
+`scripts/polyglot.sh python-lifecycle`. The command records three linked runs,
+two cold Python worker replacements, the original signals and decisions, and
+one downstream activity delivery and effect per generation. It also checks
+duplicate starts, cancellation, termination and a run deadline. Run
+`scripts/polyglot.sh down` when you finish with the sample stack.
 
 ## Operator experience
 
