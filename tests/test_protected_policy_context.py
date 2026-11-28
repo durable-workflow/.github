@@ -154,25 +154,27 @@ class ProtectedContextTest(unittest.TestCase):
         with self.assertRaises(InputRefused):
             context.validate_context({WORKFLOW:raw})
 
-    def test_updated_fixture_and_test_workflows_still_require_exact_reviewed_bytes(self):
-        for path in (context.CI_WORKFLOW, ".github/workflows/cancellation-competitors.yml"):
-            raw = (ROOT / path).read_bytes()
-            with self.subTest(path=path):
-                context.validate_context({path: raw})
-                changed = raw + b"\n# not part of the reviewed workflow\n"
-                with self.assertRaisesRegex(InputRefused, "closed literal"):
-                    context.validate_context({path: changed})
-
-    def test_live_sonar_uses_literal_commands_without_a_workflow_byte_exception(self):
-        path = context.SONAR_WORKFLOW
-        launcher = "scripts/test_composer_trust_container.py"
-        raw, helper = (ROOT / path).read_bytes(), (ROOT / launcher).read_bytes()
-        self.assertIn(f"run: python -I {launcher}".encode(), raw)
-        self.assertNotIn(b"shivammathur/setup-php@", raw)
-        context.validate_context({path: raw, launcher: helper}, reviewed={})
-        dynamic = raw.replace(f"run: python -I {launcher}".encode(), b"run: python $(cat script-path)")
+    def test_cancellation_workflow_still_requires_exact_reviewed_bytes(self):
+        path = ".github/workflows/cancellation-competitors.yml"
+        raw = (ROOT / path).read_bytes()
+        context.validate_context({path: raw})
+        changed = raw + b"\n# outside the reviewed workflow\n"
         with self.assertRaisesRegex(InputRefused, "closed literal"):
-            context.validate_context({path: dynamic, launcher: helper}, reviewed={})
+            context.validate_context({path: changed})
+
+    def test_live_php_checks_use_literal_commands_without_workflow_byte_exceptions(self):
+        launcher = "scripts/test_composer_trust_container.py"
+        helper = (ROOT / launcher).read_bytes()
+        for path, arguments in ((context.SONAR_WORKFLOW, ""), (context.CI_WORKFLOW, " test")):
+            raw = (ROOT / path).read_bytes()
+            command = f"run: python -I {launcher}{arguments}".encode()
+            with self.subTest(path=path):
+                self.assertIn(command, raw)
+                self.assertNotIn(b"shivammathur/setup-php@", raw)
+                context.validate_context({path: raw, launcher: helper}, reviewed={})
+                dynamic = raw.replace(command, b"run: python $(cat script-path)")
+                with self.assertRaisesRegex(InputRefused, "closed literal"):
+                    context.validate_context({path: dynamic, launcher: helper}, reviewed={})
 
     def test_private_pip_source_ci_successors_are_exact_inert_reviewed_workflows(self):
         for name in ("ci", "sonar"):

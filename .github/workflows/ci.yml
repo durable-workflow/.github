@@ -30,15 +30,6 @@ jobs:
         with:
           clients: pip,python,composer,curl,git,npm,cargo
 
-      - name: Disable APT download retries (CVE-2026-109518)
-        run: echo 'Acquire::Retries "0";' | sudo tee /etc/apt/apt.conf.d/99-no-retries >/dev/null
-
-      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
-        with:
-          php-version: '8.3'
-          tools: composer:2.10.3, phpunit:11.5.57
-          coverage: none
-
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24.22.1
@@ -47,8 +38,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@4d407b29186a635f0cc27475ef0bc0ae605a8866 # 1.86.0
         with:
           toolchain: 1.86.0
-
-      - uses: ./.github/actions/verify-composer-trust # local
 
       - name: Install Python test dependencies
         run: >-
@@ -89,13 +78,10 @@ jobs:
           tests.test_php_linux_configuration
 
       - name: Test actual Composer trust selection
-        run: COMPOSER_BINARY="$(command -v composer)" phpunit --configuration phpunit-composer-trust.xml --do-not-cache-result
-
-      - name: Install Node dependencies
-        run: npm ci --ignore-scripts
+        run: python -I scripts/test_composer_trust_container.py test
 
       - name: Test browser evidence boundary
-        run: npm run test:visual-capture
+        run: python -I scripts/test_visual_capture.py
 
   protected-parser-install:
     name: Protected parser installer controls
@@ -109,9 +95,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Create a disposable installer runtime
-        run: |
-          python -I -m venv "$RUNNER_TEMP/protected-parser-install"
-          printf '%s\n' "$RUNNER_TEMP/protected-parser-install/bin" >> "$GITHUB_PATH"
+        run: python -I scripts/test_parser_environment.py
       - uses: durable-workflow/.github/.github/actions/bootstrap-patched-pip@75587fc33ff40c34f32ef777293dad56bb6f48c7 # clean-trust
         with:
           clients: pip,python
