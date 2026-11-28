@@ -61,6 +61,30 @@
     }
   },
   "runtime_setups": {
+    "sdk-php-example-lock-audit": {
+      "target": "sdk-php",
+      "workflows": {
+        "ci.yml": [
+          "example-lock-audit"
+        ],
+        "example-lock-audit.yml": [
+          "audit"
+        ]
+      },
+      "commands": [
+        "bash scripts/ci/audit-example-lock.sh"
+      ],
+      "environment": [
+        "PHP_AUDIT_CONTAINER_PREFIX"
+      ],
+      "inline_verifier": true,
+      "files": {
+        "scripts/ci/audit-example-lock.sh": {
+          "mode": 420,
+          "sha256": "204cc823a79613592063f4dd58339255e16a0cd32d1f2b168ef4d31012fa5249"
+        }
+      }
+    },
     "cli-php-ci": {
       "target": "cli",
       "matrix": {

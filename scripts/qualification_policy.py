@@ -2658,11 +2658,11 @@ def _require_composer_runtime_sources(root: Path, recipe: dict[str, Any]) -> Non
         _require_composer_runtime_file(root, name, expected)
 
 
-def _reviewed_composer_runtime(step: dict[str, Any], root: Path, recipes: list[dict[str, Any]], job: dict[str, Any]) -> bool:
-    """Recognize setup only; the next request still requires its live verifier."""
+def _reviewed_composer_runtime(step: dict[str, Any], root: Path, recipes: list[dict[str, Any]],
+                               job: dict[str, Any]) -> dict[str, Any] | None:
     matching = [recipe for recipe in recipes if step.get("run", "").strip() in recipe["commands"]]
     if not matching:
-        return False
+        return None
     if len(matching) != 1:
         raise PolicyError("Composer runtime setup has ambiguous reviewed recipes")
     if (step.get("uses") or step.get("if") or step.get("env") or step.get("working-directory")
@@ -2671,22 +2671,40 @@ def _reviewed_composer_runtime(step: dict[str, Any], root: Path, recipes: list[d
         raise PolicyError("Composer runtime setup must run unconditionally without overrides")
     _require_composer_runtime_matrix(step, job, matching[0])
     _require_composer_runtime_sources(root, matching[0])
-    return True
+    return matching[0]
 
 
 def _composer_job_sinks(job: dict[str, Any], root: Path, approved: set[str], bound_setups: set[str], local: bool, label: str,
-                        runtime_setups: list[dict[str, Any]] | None = None) -> list[str]:
+                        runtime_setups: list[dict[str, Any]] | None = None, workflow_defaults: bool = False) -> list[str]:
     recipes = runtime_setups or []
     runtime_fields = {name for recipe in recipes for name in recipe["environment"]}
     if set(job.get("env") or {}) & (COMPOSER_TRUST_FIELDS | runtime_fields):
         raise PolicyError(f"{label} declares unverified job-level Composer trust overrides")
     evidence = []
     state = (False, False, False, False)
-    for index, step in enumerate(job.get("steps") or []):
+    steps = job.get("steps") or []
+    for index, step in enumerate(steps):
         step_label = f"{label}:step-{index + 1}"
-        if _reviewed_composer_runtime(step, root, recipes, job):
+        recipe = _reviewed_composer_runtime(step, root, recipes, job)
+        if recipe is not None:
             clean, _, _, python_clean = state
-            state = (clean, False, clean and python_clean, python_clean)
+            if recipe.get("inline_verifier") is True:
+                if (index != 2 or len(steps) != 3 or not clean or workflow_defaults
+                        or job.get("runs-on") != "ubuntu-24.04" or job.get("defaults")
+                        or job.get("container") or job.get("services")
+                        or str(job.get("continue-on-error", "false")) != "false"):
+                    raise PolicyError(f"{step_label} requires the reviewed standalone Composer audit job")
+                checkout, bootstrap, _ = steps
+                if (not checkout.get("uses", "").startswith("actions/checkout@")
+                        or checkout.get("with") != {"persist-credentials": "false"}
+                        or set(checkout) - {"name", "uses", "with"}
+                        or not _reviewed_composer_action(bootstrap.get("uses", ""), "bootstrap-patched-pip", approved, local)
+                        or set(bootstrap) - {"name", "uses", "with"}):
+                    raise PolicyError(f"{step_label} requires a read-only checkout followed by the clean bootstrap")
+                evidence.append(step_label)
+                state = (False, False, False, False)
+            else:
+                state = (clean, False, clean and python_clean, python_clean)
             continue
         expanded = _composer_step_source(step.get("run", ""), root)
         if _composer_network_commands(expanded):
@@ -2776,7 +2794,8 @@ def _composer_document_sinks(documents: dict[str, Any], root: Path, approved: se
             raise PolicyError(f"{filename} declares unverified workflow-level Composer trust overrides")
         for name, job in jobs.items():
             recipes = _composer_runtime_setups(catalog, target, filename, name)
-            requests = _composer_job_sinks(job, root, approved, bound_setups, local, f"{filename}:{name}", recipes)
+            requests = _composer_job_sinks(job, root, approved, bound_setups, local, f"{filename}:{name}", recipes,
+                                           workflow_defaults=bool(document.get("defaults")))
             if selected is not None and not requests:
                 raise PolicyError("A scoped Composer job has no enumerated dependency request")
             evidence.extend(requests)

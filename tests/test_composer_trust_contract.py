@@ -640,7 +640,8 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
             {"run": "composer install --prefer-dist"},
         ]
 
-    def check(self, steps=None, *, target="fixture", filename="ci.yml", job="test", env=None, job_env=None, matrix=None):
+    def check(self, steps=None, *, target="fixture", filename="ci.yml", job="test", env=None, job_env=None, matrix=None,
+              runs_on=None, defaults=None):
         document = {"jobs": {job: {"steps": self.steps if steps is None else steps}}}
         if env is not None:
             document["env"] = env
@@ -648,6 +649,10 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
             document["jobs"][job]["env"] = job_env
         if matrix is not None:
             document["jobs"][job]["strategy"] = {"matrix": matrix}
+        if runs_on is not None:
+            document["jobs"][job]["runs-on"] = runs_on
+        if defaults is not None:
+            document["defaults"] = defaults
         policy = deepcopy(self.policy)
         policy["targets"][target] = policy["targets"]["fixture"]
         return verify_composer_network_sinks(policy, target, {filename: yaml.safe_dump(document)}, self.root)
@@ -658,6 +663,33 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
             self.check([*self.steps[:2], self.steps[-1]])
         with self.assertRaises(PolicyError):
             self.check([*self.steps[:3], {"run": "pwd"}, self.steps[-1]])
+
+    def test_inline_verifier_admits_only_the_reviewed_standalone_request(self):
+        script = self.root / "scripts/launch.sh"
+        script.write_text("#!/bin/bash\nphp verify.php composer . && composer audit --locked\n")
+        self.recipe["files"]["scripts/launch.sh"]["sha256"] = hashlib.sha256(script.read_bytes()).hexdigest()
+        self.recipe["inline_verifier"] = True
+        checkout = {"uses": "actions/checkout@" + "a" * 40, "with": {"persist-credentials": False}}
+        bootstrap = self.steps[0]
+        audit = self.steps[1]
+        steps = [checkout, bootstrap, audit]
+        self.assertEqual(["ci.yml:test:step-3"], self.check(steps, runs_on="ubuntu-24.04"))
+
+        for altered in (
+            [checkout, {**bootstrap, "continue-on-error": True}, audit],
+            [{**checkout, "with": {"persist-credentials": True}}, bootstrap, audit],
+            [checkout, bootstrap, {"run": "true"}, audit],
+            [*steps, {"run": "composer update"}],
+        ):
+            with self.assertRaises(PolicyError):
+                self.check(altered, runs_on="ubuntu-24.04")
+        with self.assertRaises(PolicyError):
+            self.check(steps, runs_on="ubuntu-latest")
+        with self.assertRaises(PolicyError):
+            self.check(steps, runs_on="ubuntu-24.04", defaults={"run": {"shell": "true {0}"}})
+        script.write_text("#!/bin/bash\ncomposer audit --locked\n")
+        with self.assertRaises(PolicyError):
+            self.check(steps, runs_on="ubuntu-24.04")
 
     def test_setup_does_not_supply_bootstrap_or_request_authority(self):
         for removed in (0, 1, 2):
