@@ -333,8 +333,9 @@ A required entry refuses a missing workflow, missing job or missing reviewed
 setup. Ambiguous workflow identities, invalid scopes and a migrated job
 without an enumerated dependency request also refuse. A container setup can
 satisfy the scope through the exact command and source digests in the Composer
-runtime catalog. Every dependency request still needs its immediately preceding
-live Composer verifier. The remaining Laravel matrix requires its own profiles
+runtime catalog. Required scopes refuse the unbound hosted PHP installer
+even alongside a reviewed setup. Every dependency request still needs its
+immediately preceding live Composer verifier. The remaining Laravel matrix requires its own profiles
 and caller qualification.
 
 
