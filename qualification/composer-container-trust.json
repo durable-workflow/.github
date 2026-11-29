@@ -212,6 +212,30 @@
         }
       }
     },
+    "sdk-php-example-lock-audit": {
+      "target": "sdk-php",
+      "workflows": {
+        "ci.yml": [
+          "example-lock-audit"
+        ],
+        "example-lock-audit.yml": [
+          "audit"
+        ]
+      },
+      "commands": [
+        "bash \"$GITHUB_WORKSPACE/scripts/ci/audit-example-lock.sh\""
+      ],
+      "environment": [
+        "SDK_EXAMPLE_AUDIT_ROOT",
+        "SDK_EXAMPLE_AUDIT_STATE"
+      ],
+      "files": {
+        "scripts/ci/audit-example-lock.sh": {
+          "sha256": "97adff39a78864469106aefc596cf230449da86fd088bac013401cfc9db77eab",
+          "mode": 493
+        }
+      }
+    },
     "sdk-php-unit-ci": {
       "target": "sdk-php",
       "matrix": {
