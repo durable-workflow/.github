@@ -83,7 +83,7 @@ Their SDK installation lists do not widen that scope.
 | Frozen Server Nexus: `nexus-published-artifacts.sh` | Installed PHP/Python clients execute all four admission directions. Actual PHP/Python caller workflow workers execute all four caller/service directions in same and cross namespaces, with terminal results, handled and uncaught typed failures, direct target cancellation, waiting-caller cancellation propagation, caller SIGKILL/replacement and MySQL interruption. Uncaught cases require the original remote failure, one call failure and one failed caller workflow in eight distinct originals. The [focused workflow](#run-the-published-nexus-caller-cases) also checks oversized argument/result recovery and authored worker-role refusal before target dispatch. Original caller/call/target identities, deadlines and one terminal delivery remain required. | The complete scenario manifest retains its own coverage requirements. Its legacy invocable-carrier cells remain separate from workflow-run bindings and retain `not_covered` until their execution lane is qualified. Embedded applications use the separate [installed-package recipe](https://github.com/durable-workflow/workflow/blob/main/examples/embedded-http/qualification/nexus.md). Rust SDK and native Server qualification are separate. |
 | Rust-involving Nexus: Rust SDK `tests/nexus/run.sh` and `examples/nexus_cooperation.rs` | Five authored caller/target directions: Rust/PHP, PHP/Rust, Rust/Rust, Rust/Python and Python/Rust. The [SDK fixture](#run-and-interpret-rust-nexus-cases) defines cooperative cancellation and cold target replacement, typed outcomes, cross-namespace isolation, explicit admission/wait modes, lost command acknowledgements and separate catalog browser inspection. Its ordinary preparation builds the Rust checkout. The [installed-release receipt](https://github.com/durable-workflow/sdk-rust/issues/86#issuecomment-6303358379) separately records 72 selected HTTP originals from a normally downloaded crate: six cancellation/cold-target, forty typed cross-namespace outcomes, twenty lost acknowledgements and six selected admission cases. | That installed result belongs to its recorded published tuple and actor. It does not qualify every source admission cell, the current package tuple, native Server or catalog browser rendering. Do not combine it with the frozen Server's four directions to claim one nine-direction tuple. |
 | 1.x → 2.x migration: Server `migration-published-artifacts.sh` | Composes actual host evidence for supported 1.x PHP artifacts and durable state, target PHP/Python and operator surfaces. A supplied foundation plan can execute setup, migration and post-upgrade commands. | Artifact resolution or storage connectivity alone does not establish migration. Missing required cells remain uncovered. Rust has no 1.x source artifact to migrate; running it against the migrated target is a separate post-migration case. [Evidence requirements](#interpret-replay-skew-and-migration-evidence). |
-| Compatibility skew: Server `skew-published-artifacts.sh` | CLI, Python SDK, PHP SDK worker and Waterline protocol negotiation/refusal under one exact selected artifact tuple. The installed Rust SDK has a separate Native Server registration and execution check. | The shared runner requires negotiation metadata in `surface_stability_contract`. Native Server 3.31.3 omits that contract. Keep the separate Rust protocol check scoped to its selected package, image and operations. [Run the Rust check](#check-the-rust-worker-protocol-against-native-server). |
+| Compatibility skew: Server `skew-published-artifacts.sh` | CLI, Python SDK, PHP SDK worker and Waterline protocol negotiation and refusal on one exact published tuple. Native Server 3.32.0 advertises negotiation directly. [Run the Native matrix](#run-the-published-native-skew-matrix). | The installed Rust SDK has a separate Native registration and execution check. Treat results as evidence for their selected packages and operations. [Run the Rust check](#check-the-rust-worker-protocol-against-native-server). |
 | Principal attribution: Server `principal-attribution-published-artifacts.sh`; Sample App `scripts/sdk-namespaces.sh` and `scripts/sdk-children.sh` | Server covers named/anonymous/raw HTTP actors, PHP/Python clients, worker completion/failure, CLI and Waterline. Sample App separately executes real Rust starts, signals, remote activities and workflow completions with namespace-bound operator and worker credentials. A disposable gateway injects the published principal contract's forged body fields and headers into actual SDK requests. During worker absence, all four credentials are rotated through the Server API. Duplicate rotations preserve their timestamp, real Rust calls refuse the old credentials, and new credentials complete the original runs with the same authenticated subjects. Successful request receipts and original-run histories retain start/signal/completion actors through worker SIGKILL and cold replacement. Selected-run queries distinguish Server's authenticated response principal from a forged application-result principal and leave history unchanged. Additional Rust workflows fail with the worker actor or receive terminal cancellation with the operator actor after a declared wait, preserving their original runs and one terminal boundary. A credential-free Rust caller is refused by the token driver. The auth-disabled phase belongs to the historical PHP Server fixture. Published native CLI JSON and human tables inspect every original terminal run. Published Waterline uses its read-only remote backend to inspect the same selected runs, statuses, complete timelines and command actors. Both views must match preserved Server histories without mutating them. | The native Rust case covers namespace-bound actors, unauthenticated refusal, runtime credential rotation and start/signal/completion/query/failure/terminal-cancellation attribution, plus CLI and Waterline API visibility of actual Rust runs. Activity execution identities are checked separately, while internal events may have explicit null principals. The separate child runner checks legacy-token and runtime-token requesters through actual PHP/Python/Rust cancellation clients, Rust-involving cooperative propagation, duplicate identity and original actor preservation, committed delivery and cold cleanup recovery under forged metadata. It also requires actual worker-role 403 and unauthenticated 401 refusals. It checks 54 connected Waterline browser views across nine directions and two token modes, preserving the original requester and complete cascade after cold cleanup recovery. Credential administration uses the Server API. Transport injection does not add a custom-header SDK API, and the query observer does not add a Rust raw-response API. |
 | Cooperative cancellation and worker affinity: SDK integration suites, public qualification records and the timer command above | Source integration tests exist in every SDK. Published local-activity/session and mixed-cancellation qualifications are distinct release evidence. Python 2.5.0 and Rust 3.4.0 provide opt-in bounded sticky history with Server 2.5.10, covering paged warm reuse, entry/byte limits, expiry, build refusal and SIGKILL/replacement cold replay. Rust also checks cached canonical cancellation and cleanup on a cold successor. Exact installed-package and tuple evidence is recorded in [.github #124](https://github.com/durable-workflow/.github/issues/124). | Keep installed-package proof separate from source CI. Sticky history does not retain live workflow objects or session resources. Older affinity manifest expectations must not override the tested tuple's capabilities. |
 | Backend failover: Server `single-region-failover-published-artifacts.sh` | A Python HTTP driver registers, polls and completes workflow tasks across cross-node completion, API-node loss, database/Redis interruption, worker lease loss and scheduler restart. Separately, installed PHP, Python and Rust workers recovered original runs after Native API-node loss and a PostgreSQL interruption. | The HTTP driver’s `runtime: python` identifies its registration. The installed SDK cases cover a timer pending after a committed activity. Qualify other backends and interruption points explicitly. [Host prerequisites and results](#run-the-backend-failover-rehearsal). |
@@ -288,22 +288,64 @@ capabilities, artifact prerequisites, command outcomes and every required
 scenario. Missing migration cells remain uncovered; a storage connection or
 successful evidence-composer invocation cannot replace them.
 
+## Run the published Native skew matrix
+
+Use a Server checkout with the reviewed runner and a host with Linux Docker,
+Node.js, Python with `venv`, curl and OpenSSL. The Server and PHP recording proxy
+bind to loopback on the host. [Runner and verification](https://github.com/durable-workflow/server/pull/1414)
+
+```bash
+(
+  set -euo pipefail
+  result_dir=$(mktemp -d)
+  container="dw-skew-native-${result_dir##*.}"
+  export DW_AUTH_TOKEN
+  DW_AUTH_TOKEN=$(openssl rand -hex 24)
+  export DW_SKEW_AUTH_TOKEN="$DW_AUTH_TOKEN"
+
+  docker run --detach --rm --init --name "$container" --cpus 2 --memory 768m \
+    --pids-limit 128 -p 127.0.0.1::8080 \
+    --tmpfs /fixture:rw,size=100m,uid=1000,gid=1000,mode=0700 \
+    -e DW_AUTH_TOKEN -e DW_BIND_ADDRESS=0.0.0.0:8080 -e DB_CONNECTION=sqlite \
+    -e DB_DATABASE=/fixture/server.sqlite \
+    ghcr.io/durable-workflow/server@sha256:d7b6cebbbc037a04acc018b77d37b25318269f8b5ac283c0a702ff8cbc4122f5
+  trap 'docker stop "$container" >/dev/null' EXIT
+  endpoint="http://$(docker port "$container" 8080/tcp)"
+  curl --fail --silent --show-error --retry 20 --retry-all-errors \
+    --retry-delay 1 --max-time 2 "$endpoint/api/ready" >/dev/null
+
+  printf 'Results: %s\n' "$result_dir"
+  DW_SKEW_SERVER_URL="$endpoint" DW_SERVER_VERSION=3.32.0 \
+    DW_CLI_VERSION=2.13.0 DW_PYTHON_SDK_VERSION=2.24.0 DW_PHP_SDK_VERSION=3.34.0 \
+    DW_WORKFLOW_PHP_VERSION=2.45.0 DW_WATERLINE_VERSION=2.24.0 \
+    DW_SKEW_PHP_LOOPBACK_ONLY=1 bash scripts/conformance/skew-published-artifacts.sh \
+    --result-dir "$result_dir"
+)
+```
+
+The runner reads `worker_protocol.negotiation` from `GET /api/cluster/info`.
+Its installed Python fixture worker serves the compatible query and update
+requests. CLI discovery refusals require the structured versions from the
+artifact and the actual discovery response. Mutation-bearing refusals include
+before-and-after evidence. Check `skew-result.json` for the overall outcome,
+operation evidence and the exact artifact tuple. The subshell stops the
+disposable Native Server after the run.
+
 ## Check the Rust worker protocol against Native Server
 
 Use a disposable Native Server and the published Rust SDK. The verified tuple
-used [Native Server 3.31.3](https://github.com/durable-workflow/server/releases/tag/3.31.3)
-at `ghcr.io/durable-workflow/server@sha256:9937544ce5ea473688352e72b47793029a83e75db91cd90b208318b255418a73`
-and [Rust SDK 4.25.0](https://github.com/durable-workflow/sdk-rust/releases/tag/4.25.0).
-`GET /api/cluster/info` reports worker protocol `1.20` on that image. The shared
-skew runner stops before its first operation because the image omits the full
-negotiation contract it reads from `surface_stability_contract`.
+used [Native Server 3.32.0](https://github.com/durable-workflow/server/releases/tag/3.32.0)
+at `ghcr.io/durable-workflow/server@sha256:d7b6cebbbc037a04acc018b77d37b25318269f8b5ac283c0a702ff8cbc4122f5`
+and [Rust SDK 4.26.0](https://github.com/durable-workflow/sdk-rust/releases/tag/4.26.0).
+`GET /api/cluster/info` reports worker protocol `1.20` and advertises up to
+`1.21` for workflow task reports.
 
 1. Start the image with disposable SQLite state and publish port `8080` only on
    loopback. For token auth, set `DW_AUTH_DRIVER=token` and use a test-only value
    for `DW_AUTH_TOKEN`. Wait for `GET /api/ready` to return HTTP 200.
-2. In a scratch Cargo binary project, depend on `durable-workflow = "=4.25.0"`,
+2. In a scratch Cargo binary project, depend on `durable-workflow = "=4.26.0"`,
    `serde` with `derive`, and `tokio` with `macros` and `rt-multi-thread`.
-   Copy the [tagged hello-world example](https://github.com/durable-workflow/sdk-rust/blob/163c2f2cb59ebbdda28793f7cff2650dbc4bb238/examples/hello_world.rs)
+   Copy the [tagged hello-world example](https://github.com/durable-workflow/sdk-rust/blob/64b13ce940dca42cdc414e0e4ccf71262672c598/examples/hello_world.rs)
    to `src/main.rs`. Set `DURABLE_WORKFLOW_RUNTIME_URL` to the loopback URL and
    `DURABLE_WORKFLOW_TOKEN` to the test token. Run `cargo run` with the default
    protocol, then run it again with a fresh `TASK_QUEUE` and this builder option:
@@ -323,7 +365,7 @@ version only on SDK registration requests. `1.21` and `2.0` returned typed
 returned HTTP 404 before and after each request. This verifies the registration
 boundary. Native Server can negotiate `1.21` for specific workflow task reports.
 Keep historical and future SDK package compatibility as separate evidence.
-[November 28 qualification results](https://github.com/durable-workflow/.github/issues/122#issuecomment-7244271049)
+[Prior 3.31.3 and 4.25.0 results](https://github.com/durable-workflow/.github/issues/122#issuecomment-7244271049)
 
 ## Interpret saga runtime evidence
 
