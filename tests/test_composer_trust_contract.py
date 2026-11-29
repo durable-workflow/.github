@@ -420,6 +420,49 @@ class WaterlineBuildMandatoryTrustContractTest(unittest.TestCase):
             self.check(document)
 
 
+class LaravelAuditRuntimeTrustTest(unittest.TestCase):
+    def test_audit_step_requires_its_live_guard_and_reviewed_program(self):
+        repository = Path(__file__).resolve().parents[1]
+        catalog = json.loads((repository / "qualification/composer-container-trust.json").read_text())
+        policy = json.loads((repository / "qualification/policy.json").read_text())
+        scopes = policy["targets"]["workflow"]["composer_trust_scopes"]
+        policy["targets"]["workflow"]["composer_trust_scopes"] = [
+            scope for scope in scopes if scope["workflow"] == "dependency-security.yml"
+        ]
+        recipe = catalog["runtime_setups"]["workflow-laravel-dependency-audit"]
+        revision = "242c2a7fb23459db2e1ada5f84dbee6d61d9b1e5"
+        bootstrap = {"uses": PREFIX + "bootstrap-patched-pip@" + revision,
+                     "with": {"clients": "python,composer,curl,git"}}
+        setup = {"run": recipe["commands"][0]}
+        guard = {"uses": PREFIX + "verify-composer-trust@" + revision}
+        audit = {"run": recipe["request_commands"][0]}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name, expected in recipe["files"].items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("# reviewed runtime input\n")
+                path.chmod(expected["mode"])
+                expected["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+
+            def check(steps):
+                document = {"jobs": {"laravel-supported-majors": {"steps": steps}}}
+                with mock.patch("scripts.qualification_policy._composer_container_catalog", return_value=catalog):
+                    return verify_composer_network_sinks(
+                        policy, "workflow", {"dependency-security.yml": yaml.safe_dump(document)}, root,
+                    )
+
+            self.assertEqual(["dependency-security.yml:laravel-supported-majors:step-4"],
+                             check([bootstrap, setup, guard, audit]))
+            with self.assertRaisesRegex(PolicyError, "lack.*live verifier"):
+                check([bootstrap, setup, audit])
+            with self.assertRaisesRegex(PolicyError, "no enumerated dependency request"):
+                check([bootstrap, setup, guard, {"run": audit["run"] + " --policy-only"}])
+            (root / "scripts/ci/check-laravel-dependency-security.php").write_text("# changed input\n")
+            with self.assertRaisesRegex(PolicyError, "Reviewed Composer runtime source differs"):
+                check([bootstrap, setup, guard, audit])
+
+
 class RetiredWritableRuntimeContractTest(unittest.TestCase):
     def test_retired_callers_cannot_borrow_their_old_runtime_admission(self):
         repository = Path(__file__).resolve().parents[1]
