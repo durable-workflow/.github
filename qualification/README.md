@@ -330,10 +330,12 @@ main at `2de438d4dcff8f213253603e608324272eeac8e5` (PR1055). This is source
 presence/enumeration enforcement, not installed caller acceptance; selecting an
 actual caller still requires its separate qualification and terminal cleanup.
 A required entry refuses a missing workflow, missing job or missing reviewed
-setup. Ambiguous
-workflow identities, invalid scopes and a migrated job without an enumerated
-dependency request also refuse. The remaining Laravel matrix stays separately
-unqualified until its own applicable profiles and callers are delivered.
+setup. Ambiguous workflow identities, invalid scopes and a migrated job
+without an enumerated dependency request also refuse. A container setup can
+satisfy the scope through the exact command and source digests in the Composer
+runtime catalog. Every dependency request still needs its immediately preceding
+live Composer verifier. The remaining Laravel matrix requires its own profiles
+and caller qualification.
 
 
 ## Protected pilot source successor

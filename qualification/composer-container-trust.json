@@ -1238,6 +1238,34 @@
           "mode": 420
         }
       }
+    },
+    "workflow-published-package": {
+      "target": "workflow",
+      "workflows": {
+        "release-verification.yml": [
+          "published-package"
+        ]
+      },
+      "commands": [
+        "bash scripts/ci/release-php-container.sh setup"
+      ],
+      "environment": [
+        "WORKFLOW_RELEASE_PHP_STATE"
+      ],
+      "files": {
+        "scripts/ci/release-php-container.sh": {
+          "sha256": "76622f956d9fb4283b845ccb7339b50f5c93094981262b2c6b7a1659380068fa",
+          "mode": 493
+        },
+        "scripts/ci/release-php-container-common.sh": {
+          "sha256": "bc5ffbb798a9f3545914a33247aad442d1f9a3b40ce32038df45a26dac590d5d",
+          "mode": 420
+        },
+        "scripts/ci/release-php-container-identity.sh": {
+          "sha256": "1d2ad7b22443cfa9dad60e5df99bbc017b39239557575e4f1bf715b50042e111",
+          "mode": 420
+        }
+      }
     }
   }
 }

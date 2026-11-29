@@ -2734,7 +2734,8 @@ def _scoped_hosted_php_setup(previous: dict[str, Any], step: dict[str, Any], run
                         for item in (previous, step)))
 
 
-def _composer_scoped_jobs(scopes: list[dict[str, Any]], documents: dict[str, Any], bound_setups: set[str], local: bool) -> set[tuple[str, str]]:
+def _composer_scoped_jobs(scopes: list[dict[str, Any]], documents: dict[str, Any], bound_setups: set[str], local: bool,
+                          catalog: dict[str, Any], target: str, root: Path) -> set[tuple[str, str]]:
     selected = set()
     for scope in scopes:
         candidate = _composer_scope_candidate(scope, documents)
@@ -2746,7 +2747,8 @@ def _composer_scoped_jobs(scopes: list[dict[str, Any]], documents: dict[str, Any
                     for step in steps)
         hosted = any(_scoped_hosted_php_setup(previous, step, job.get("runs-on"))
                      for previous, step in zip(steps, steps[1:]))
-        if bound or hosted:
+        recipes = _composer_runtime_setups(catalog, target, filename, scope["job"])
+        if bound or hosted or any(_reviewed_composer_runtime(step, root, recipes, job) for step in steps):
             selected.add((filename, scope["job"]))
         elif scope["required"]:
             raise PolicyError("A required scoped Composer job lacks a reviewed PHP setup")
@@ -2798,9 +2800,10 @@ def verify_composer_network_sinks(policy: dict[str, Any], target: str, sources: 
     container_approved = {sha for sha, label in releases.items() if label == "composer-container-trust"}
     bound_setups = {sha for sha, label in releases.items() if label == "bound-linux-php"}
     documents = {filename: _parse_yaml(source, filename) for filename, source in sources.items()}
-    selected = _composer_scoped_jobs(scopes, documents, bound_setups, target == "github-control-plane")
-    full = whole or not scopes or _unscoped_composer_guard(documents, selected)
     catalog = _composer_container_catalog()
+    selected = _composer_scoped_jobs(scopes, documents, bound_setups, target == "github-control-plane",
+                                     catalog, target, root)
+    full = whole or not scopes or _unscoped_composer_guard(documents, selected)
     evidence = _composer_document_sinks(documents, root, approved, bound_setups, target == "github-control-plane",
                                         None if full else selected, catalog, target)
     evidence.extend(verify_composer_container_callers(target, sources, approved, catalog, root,
