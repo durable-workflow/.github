@@ -971,6 +971,34 @@ class ScopedComposerMigrationTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(PolicyError, "reviewed PHP setup"):
                 self.check(self.sources(change))
 
+    def test_required_scope_accepts_a_registered_runtime_and_keeps_the_live_guard(self):
+        self.scope["required"] = True
+        setup = "bash scripts/setup.sh"
+        path = self.root / "scripts/setup.sh"
+        path.parent.mkdir()
+        path.write_text("# Reviewed runtime setup.\n")
+        path.chmod(0o644)
+        recipe = {
+            "target": "fixture",
+            "workflows": {"release.yml": ["published"]},
+            "commands": [setup],
+            "environment": ["FIXTURE_RUNTIME_STATE"],
+            "files": {"scripts/setup.sh": {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "mode": 0o644}},
+        }
+        steps = [self.steps[0], {"run": setup}, *self.steps[2:]]
+        with mock.patch("scripts.qualification_policy._composer_container_catalog",
+                        return_value={"requests": {}, "runtime_setups": {"fixture-release": recipe}}):
+            self.assertEqual([".github/workflows/release.yml:published:step-4"], self.check(self.sources(steps)))
+            unguarded = [*steps[:2], steps[3]]
+            with self.assertRaisesRegex(PolicyError, "live verifier"):
+                self.check(self.sources(unguarded))
+            override = [*steps[:3], {**steps[3], "env": {"FIXTURE_RUNTIME_STATE": "/unexpected"}}]
+            with self.assertRaisesRegex(PolicyError, "overrides Composer trust"):
+                self.check(self.sources(override))
+            path.write_text("# A different runtime.\n")
+            with self.assertRaisesRegex(PolicyError, "runtime source differs"):
+                self.check(self.sources(steps))
+
     def test_duplicate_workflow_identities_cannot_select_a_different_source(self):
         sources = self.sources()
         sources["release.yml"] = sources[".github/workflows/release.yml"]
