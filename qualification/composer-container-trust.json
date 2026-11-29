@@ -146,6 +146,27 @@
         }
       }
     },
+    "sdk-rust-official-avro-php": {
+      "target": "sdk-rust",
+      "workflows": {
+        "ci.yml": [
+          "protocol"
+        ]
+      },
+      "commands": [
+        "scripts/ci/official-avro-php.sh setup"
+      ],
+      "environment": [
+        "OFFICIAL_AVRO_PHP_STATE",
+        "OFFICIAL_AVRO_CONTAINER_PREFIX"
+      ],
+      "files": {
+        "scripts/ci/official-avro-php.sh": {
+          "sha256": "329fbd669c9554e68b66858617b7b845e29de7439ee1cc6798c34850583767b3",
+          "mode": 493
+        }
+      }
+    },
     "waterline-php82-build": {
       "target": "waterline",
       "workflows": {
