@@ -1266,6 +1266,33 @@
           "mode": 420
         }
       }
+    },
+    "workflow-laravel-dependency-audit": {
+      "target": "workflow",
+      "workflows": {
+        "dependency-security.yml": [
+          "laravel-supported-majors"
+        ]
+      },
+      "commands": [
+        "bash scripts/ci/laravel-audit-php.sh setup"
+      ],
+      "request_commands": [
+        "php scripts/ci/check-laravel-dependency-security.php"
+      ],
+      "environment": [
+        "WORKFLOW_LARAVEL_AUDIT_STATE"
+      ],
+      "files": {
+        "scripts/ci/check-laravel-dependency-security.php": {
+          "sha256": "833863cd2667bcfa5b9cb3ed5b9383a1749ccdd5b8fc36df242dfa3f27d25799",
+          "mode": 420
+        },
+        "scripts/ci/laravel-audit-php.sh": {
+          "sha256": "84cd8ed15e89d18560d5c4d144e241e590e36ac67990a966297ed3d73e32e49f",
+          "mode": 493
+        }
+      }
     }
   }
 }

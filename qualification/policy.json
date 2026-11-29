@@ -359,6 +359,11 @@
           "job": "published-package",
           "required": true,
           "workflow": "release-verification.yml"
+        },
+        {
+          "job": "laravel-supported-majors",
+          "required": false,
+          "workflow": "dependency-security.yml"
         }
       ],
       "repository": "workflow",

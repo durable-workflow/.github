@@ -2688,8 +2688,12 @@ def _composer_job_sinks(job: dict[str, Any], root: Path, approved: set[str], bou
             clean, _, _, python_clean = state
             state = (clean, False, clean and python_clean, python_clean)
             continue
-        expanded = _composer_step_source(step.get("run", ""), root)
-        if _composer_network_commands(expanded):
+        command = step.get("run", "")
+        expanded = _composer_step_source(command, root)
+        # A registered runtime can bind a request implemented in a non-shell
+        # program, whose subprocess calls are outside shell token recognition.
+        registered_request = any(command.strip() in recipe.get("request_commands", ()) for recipe in recipes)
+        if registered_request or _composer_network_commands(expanded):
             _require_composer_request_trust(step, state, step_label, expanded, runtime_fields)
             evidence.append(step_label)
         if (set(step.get("env") or {}) & runtime_fields
