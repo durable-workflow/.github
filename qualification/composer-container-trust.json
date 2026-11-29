@@ -1335,6 +1335,26 @@
           "mode": 493
         }
       }
+    },
+    "sdk-php-published-laravel-bridges": {
+      "target": "sdk-php",
+      "workflows": {
+        "published-worker-metrics.yml": [
+          "installed-laravel-bridges"
+        ]
+      },
+      "commands": [
+        "scripts/ci/published-laravel-php.sh setup"
+      ],
+      "environment": [
+        "PUBLISHED_LARAVEL_CONTAINER_PREFIX"
+      ],
+      "files": {
+        "scripts/ci/published-laravel-php.sh": {
+          "sha256": "8251f14337ddab6bb5c7ed9c7d81e513f780216f249f7bcc00e0d00b7e3a6e8e",
+          "mode": 493
+        }
+      }
     }
   }
 }
