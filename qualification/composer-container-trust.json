@@ -146,6 +146,27 @@
         }
       }
     },
+    "sdk-php-published-command-keys": {
+      "target": "sdk-php",
+      "workflows": {
+        "published-command-keys.yml": [
+          "modern-command-keys"
+        ]
+      },
+      "commands": [
+        "scripts/ci/published-command-key-php.sh setup"
+      ],
+      "environment": [
+        "COMMAND_KEY_PHP_TOOLS",
+        "COMMAND_KEY_PHP_CONTAINER_PREFIX"
+      ],
+      "files": {
+        "scripts/ci/published-command-key-php.sh": {
+          "sha256": "750ee601a53337a449c8d2e910213cbc06e445f90990608749aaa5b6aaf2fe8d",
+          "mode": 493
+        }
+      }
+    },
     "sdk-rust-official-avro-php": {
       "target": "sdk-rust",
       "workflows": {
