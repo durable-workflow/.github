@@ -954,22 +954,15 @@ class ScopedComposerMigrationTest(unittest.TestCase):
         with self.assertRaises(PolicyError):
             self.check(sources)
 
-    def test_scope_accepts_hosted_php_only_with_its_fixed_apt_check(self):
+    def test_required_scope_refuses_the_hosted_installer_even_with_a_reviewed_setup(self):
         self.scope["required"] = True
-        steps = deepcopy(self.steps)
-        steps[1:2] = [
-            {"uses": PREFIX + "require-fixed-apt@18783be6bef737cc778e4c7282a8797e39daa61a"},
-            {"uses": "shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962",
-             "with": {"php-version": "8.3", "ini-file": "production", "coverage": "none",
-                      "tools": "composer:2.10.3,phpunit:11.5.57"}},
-        ]
-        self.assertEqual([".github/workflows/release.yml:published:step-5"], self.check(self.sources(steps)))
-        for change in (steps[:1] + steps[2:],
-                       steps[:1] + [{**steps[1], "if": "false"}] + steps[2:],
-                       steps[:2] + [{**steps[2], "env": {"update": "false"}}] + steps[3:],
-                       steps[:2] + [{**steps[2], "with": {**steps[2]["with"], "php-version": "8.4"}}] + steps[3:]):
-            with self.subTest(change=change), self.assertRaisesRegex(PolicyError, "reviewed PHP setup"):
-                self.check(self.sources(change))
+        fixed_apt = {"uses": PREFIX + "require-fixed-apt@18783be6bef737cc778e4c7282a8797e39daa61a"}
+        hosted = {"uses": "shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962",
+                  "with": {"php-version": "8.3", "ini-file": "production", "coverage": "none",
+                           "tools": "composer:2.10.3,phpunit:11.5.57"}}
+        for setup in ([fixed_apt, hosted], [self.steps[1], fixed_apt, hosted]):
+            with self.subTest(setup=setup), self.assertRaisesRegex(PolicyError, "unbound hosted PHP installer"):
+                self.check(self.sources([self.steps[0], *setup, *self.steps[2:]]))
 
     def test_required_scope_accepts_a_registered_runtime_and_keeps_the_live_guard(self):
         self.scope["required"] = True
