@@ -412,7 +412,7 @@
         },
         {
           "job": "feature-mysql",
-          "required": false,
+          "required": true,
           "workflow": "php.yml"
         }
       ],
