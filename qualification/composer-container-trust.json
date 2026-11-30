@@ -1356,41 +1356,6 @@
         }
       }
     },
-    "workflow-published-compensation": {
-      "target": "workflow",
-      "workflows": {
-        "release-verification.yml": [
-          "compensation-upgrade"
-        ]
-      },
-      "commands": [
-        "bash scripts/ci/published-compensation-php.sh setup \"${{ matrix.php }}\""
-      ],
-      "request_commands": [
-        "bash scripts/ci/published-compensation-php.sh journey"
-      ],
-      "environment": [
-        "WORKFLOW_COMPENSATION_PHP_STATE"
-      ],
-      "files": {
-        "scripts/ci/published-compensation-php.sh": {
-          "sha256": "2f00a065d32a22ed7880893de954fcb518d54c21060ce55c6ebcdfda29779756",
-          "mode": 493
-        },
-        "scripts/ci/release-php-container-common.sh": {
-          "sha256": "bc5ffbb798a9f3545914a33247aad442d1f9a3b40ce32038df45a26dac590d5d",
-          "mode": 420
-        },
-        "scripts/ci/compensation-scope-upgrade-smoke.sh": {
-          "sha256": "87fb4869b4d3bb20175d5103ba3c834cb719c1a300143b474ef86b02ae9ae0f6",
-          "mode": 493
-        },
-        "scripts/ci/upgrade-journey-lib.sh": {
-          "sha256": "cee4ff14356c8dc32594a0738ae53c90b3f7097a4a023a5c493b591acad53565",
-          "mode": 420
-        }
-      }
-    },
     "workflow-shared-runtime-laravel-upgrade": {
       "target": "workflow",
       "workflows": {
