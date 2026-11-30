@@ -2844,21 +2844,33 @@ def _require_bootstrap_binding(steps: list[dict[str, Any]], guard: dict[str, Any
     raise PolicyError(f"{request_id} must bind its CA file and digest to the same reviewed unconditional clean bootstrap")
 
 
-def _require_only_registered_build(steps: list[dict[str, Any]], selected: int, root: Path, request_id: str) -> None:
+def _require_only_registered_build(steps: list[dict[str, Any]], selected: int, root: Path, request_id: str,
+                                   job: dict[str, Any], isolated_setup: dict[str, Any] | None) -> None:
+    setup_seen = False
     for index, step in enumerate(steps):
+        if index == selected:
+            continue
+        if isolated_setup is not None and _reviewed_composer_runtime(step, root, [isolated_setup], job):
+            if setup_seen or index > selected:
+                raise PolicyError(f"{request_id} contains an additional unguarded Docker build")
+            setup_seen = True
+            continue
         source = _composer_step_source(step.get("run", ""), root)
         build_action = step.get("uses", "").startswith(("docker/build-push-action@", "docker/bake-action@"))
-        if index != selected and (_docker_build_command(source) or build_action):
+        if _docker_build_command(source) or build_action:
             raise PolicyError(f"{request_id} contains an additional unguarded Docker build")
 
 
-def _require_container_caller(steps: list[dict[str, Any]], request_id: str, request: dict[str, Any], approved: set[str], local: bool, root: Path, verifier_approved: set[str]) -> None:
+def _require_container_caller(job: dict[str, Any], request_id: str, request: dict[str, Any], approved: set[str],
+                             local: bool, root: Path, verifier_approved: set[str],
+                             isolated_setup: dict[str, Any] | None) -> None:
+    steps = job.get("steps", [])
     matches = [index for index, step in enumerate(steps) if step.get("run", "").strip() == request["command"]]
     if len(matches) != 1 or matches[0] == 0:
         raise PolicyError(f"{request_id} must retain its single registered Compose build command")
     build, guard = steps[matches[0]], steps[matches[0] - 1]
     _require_bootstrap_binding(steps[:matches[0] - 1], guard, approved, local, request_id)
-    _require_only_registered_build(steps, matches[0], root, request_id)
+    _require_only_registered_build(steps, matches[0], root, request_id, job, isolated_setup)
     if not _reviewed_composer_action(guard.get("uses", ""), "verify-composer-container-trust", verifier_approved, local):
         raise PolicyError(f"{request_id} lacks the immediately preceding reviewed container verifier")
     if any(step.get("if") or str(step.get("continue-on-error", "false")) != "false" for step in (guard, build)):
@@ -2891,8 +2903,14 @@ def verify_composer_container_callers(target: str, sources: dict[str, str], appr
         job = _parse_yaml(candidates[0], request["workflow"]).get("jobs", {}).get(request["job"])
         if not isinstance(job, dict):
             raise PolicyError(f"{request_id} is missing its registered build job")
-        _require_container_caller(job.get("steps", []), request_id, request, approved,
-                                  target == "github-control-plane", root, verifier_approved)
+        isolated_setup = None
+        if "isolated_runtime_setup" in request:
+            isolated_setup = catalog.get("runtime_setups", {}).get(request["isolated_runtime_setup"])
+            scoped = _composer_runtime_setups(catalog, target, request["workflow"], request["job"])
+            if isolated_setup is None or isolated_setup not in scoped:
+                raise PolicyError(f"{request_id} has an invalid isolated runtime setup binding")
+        _require_container_caller(job, request_id, request, approved, target == "github-control-plane",
+                                  root, verifier_approved, isolated_setup)
         evidence.append(f"{request['workflow']}:{request['job']}:container-{request_id}")
     return evidence
 

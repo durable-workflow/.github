@@ -162,6 +162,33 @@ class ComposerContainerCallerContractTest(unittest.TestCase):
         with self.assertRaises(PolicyError):
             self.check([self.guard, self.build, {"uses": "docker/build-push-action@" + REVISION}])
 
+    def test_only_one_bound_isolated_runtime_build_may_precede_the_compose_build(self):
+        source = self.root / "scripts/runtime.sh"
+        source.parent.mkdir()
+        source.write_text("docker build --network none - < Dockerfile.runtime\n")
+        source.chmod(0o644)
+        self.catalog["runtime_setups"] = {"isolated": {
+            "target": "fixture", "workflows": {"ci.yml": ["connected"]},
+            "commands": ["bash scripts/runtime.sh setup"], "files": {
+                "scripts/runtime.sh": {"sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "mode": 420},
+            },
+        }}
+        self.catalog["requests"]["fixture"]["isolated_runtime_setup"] = "isolated"
+        setup = {"run": "bash scripts/runtime.sh setup"}
+        self.assertEqual(["ci.yml:connected:container-fixture"], self.check([setup, self.guard, self.build]))
+        for steps in ([setup, setup, self.guard, self.build],
+                      [self.guard, self.build, setup],
+                      [{"run": "bash scripts/runtime.sh unreviewed"}, self.guard, self.build],
+                      [setup, self.guard, self.build, {"run": "docker compose build"}]):
+            with self.subTest(steps=steps), self.assertRaisesRegex(PolicyError, "additional unguarded"):
+                self.check(steps)
+        source.write_text("docker build - < Dockerfile.runtime\n")
+        with self.assertRaisesRegex(PolicyError, "runtime source differs"):
+            self.check([setup, self.guard, self.build])
+        self.catalog["runtime_setups"]["isolated"]["workflows"] = {"ci.yml": ["other-job"]}
+        with self.assertRaisesRegex(PolicyError, "invalid isolated runtime setup binding"):
+            self.check([setup, self.guard, self.build])
+
 
 class ComposerNetworkContractTest(unittest.TestCase):
     def setUp(self):
