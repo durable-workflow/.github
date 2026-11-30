@@ -2523,7 +2523,7 @@
           "mode": 420
         },
         "scripts/ci/prepare-php-release-source.sh": {
-          "sha256": "154a35bd33f8b8d1528cbb8e2eec656c9f7e6624820f77f4fe63f0dfc3435454",
+          "sha256": "da7fd1fb3d8e86439e0d6cf5b118f28538f3dca47201b8bc17d24005fb51f5cb",
           "mode": 493
         }
       }
