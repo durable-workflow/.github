@@ -1784,6 +1784,87 @@
           "mode": 493
         }
       }
+    },
+    "sdk-php-published-worker-metrics": {
+      "target": "sdk-php",
+      "workflows": {
+        "published-worker-metrics.yml": [
+          "installed-worker-metrics"
+        ]
+      },
+      "commands": [
+        "scripts/ci/published-service-smoke-php.sh setup-worker-metrics"
+      ],
+      "environment": [
+        "CONSUMER",
+        "SDK_PHP_SMOKE_CONTAINER_PREFIX",
+        "SDK_PHP_SMOKE_IMAGE",
+        "SDK_PHP_SMOKE_STATE"
+      ],
+      "files": {
+        "docker/php-ci/Dockerfile.published-service-smoke": {
+          "sha256": "8d4b0bf5a42dd35f71b72bc12a42b2d14d9ad81b50817e3ff3d54ea853a26db3",
+          "mode": 420
+        },
+        "scripts/ci/published-service-smoke-php.sh": {
+          "sha256": "b8c3f4b147f5b46c39e59e1231094335d2c5452701edeccd12e893350571b0a9",
+          "mode": 493
+        }
+      }
+    },
+    "sdk-php-history-limit-with-worker-metrics": {
+      "target": "sdk-php",
+      "workflows": {
+        "history-transaction-limit.yml": [
+          "installed-history-limit"
+        ]
+      },
+      "commands": [
+        "scripts/ci/published-service-smoke-php.sh setup-history-transaction-limit"
+      ],
+      "environment": [
+        "CONSUMER",
+        "SDK_PHP_SMOKE_CONTAINER_PREFIX",
+        "SDK_PHP_SMOKE_IMAGE",
+        "SDK_PHP_SMOKE_STATE"
+      ],
+      "files": {
+        "docker/php-ci/Dockerfile.published-service-smoke": {
+          "sha256": "8d4b0bf5a42dd35f71b72bc12a42b2d14d9ad81b50817e3ff3d54ea853a26db3",
+          "mode": 420
+        },
+        "scripts/ci/published-service-smoke-php.sh": {
+          "sha256": "b8c3f4b147f5b46c39e59e1231094335d2c5452701edeccd12e893350571b0a9",
+          "mode": 493
+        }
+      }
+    },
+    "sdk-php-published-service-with-worker-metrics": {
+      "target": "sdk-php",
+      "workflows": {
+        "service-mode-published-smoke.yml": [
+          "source-free-service-mode"
+        ]
+      },
+      "commands": [
+        "scripts/ci/published-service-smoke-php.sh setup-published-service"
+      ],
+      "environment": [
+        "SDK_PHP_SMOKE_STATE",
+        "SDK_PHP_SMOKE_CONSUMER",
+        "SDK_PHP_SMOKE_IMAGE",
+        "SDK_PHP_SMOKE_CONTAINER_PREFIX"
+      ],
+      "files": {
+        "docker/php-ci/Dockerfile.published-service-smoke": {
+          "sha256": "8d4b0bf5a42dd35f71b72bc12a42b2d14d9ad81b50817e3ff3d54ea853a26db3",
+          "mode": 420
+        },
+        "scripts/ci/published-service-smoke-php.sh": {
+          "sha256": "b8c3f4b147f5b46c39e59e1231094335d2c5452701edeccd12e893350571b0a9",
+          "mode": 493
+        }
+      }
     }
   }
 }
