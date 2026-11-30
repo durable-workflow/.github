@@ -3,8 +3,9 @@
 Use this inventory with the [conformance runbook](README.md). It maps existing
 public experiments to the language directions they actually execute and the
 portable behavior still requiring a runtime check. A row describes executable
-scope, not a passing result for an arbitrary release tuple. Results and remaining
-work belong to [the experiment audit](https://github.com/durable-workflow/.github/issues/122).
+scope. Record results and newly found gaps on the owning issue or release
+qualification. The [experiment audit](https://github.com/durable-workflow/.github/issues/122)
+links the evidence used to establish this inventory.
 
 For native Server, start with the
 [native qualification path](README.md#native-server-qualification). Server's

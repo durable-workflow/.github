@@ -74,8 +74,10 @@ does not establish acceptance of a newer published release tuple.
 
 ## Product experiment inventory
 
-Run every row against the same exact published Workflow, Waterline, Server,
-CLI, PHP SDK, Python SDK, and Rust SDK tuple.
+For each experiment, record the exact published versions and image digests
+its runner uses. Keep the tuple fixed across the directions you compare.
+Report results on different tuples separately, including the frozen Server
+reference and Native Server.
 
 Select the runner for the deployment mode being qualified. Server's PHP-hosted
 probes below retain their frozen-reference and embedded scope; use the native
@@ -89,7 +91,7 @@ each public experiment.
 | --- | --- |
 | Activities | `durable-workflow/server`: `scripts/conformance/activities-published-artifacts.sh`; `durable-workflow/sample-app`: [`scripts/sdk-activity-recovery.sh`](https://github.com/durable-workflow/sample-app/blob/main/polyglot/activities/README.md) (all nine PHP/Python/Rust SDK directions with retry, worker loss, total deadline expiry, retry exhaustion, application progress heartbeat expiry and stale claim refusal); its separate `--external-effects` mode checks idempotent downstream recovery after activity-worker SIGKILL in all nine directions |
 | Agent operability | `durable-workflow/server`: `scripts/conformance/agent-operability-published-artifacts.sh` ([recorded metadata or isolated MCP loop](sdk-coverage.md#run-the-mcp-operator-loop)) |
-| Child workflows | `durable-workflow/server`: image-bundled `scripts/conformance/child-workflows-published-artifacts.sh` ([execution context](#run-the-server-child-workflow-probe)); `durable-workflow/sample-app`: [`scripts/sdk-children.sh`](https://github.com/durable-workflow/sample-app/blob/main/polyglot/child-workflows/README.md) (nine SDK directions for completion, typed failure and cold recovery, plus five Rust-involving cancellation directions) |
+| Child workflows | `durable-workflow/server`: image-bundled `scripts/conformance/child-workflows-published-artifacts.sh` ([execution context](#run-the-server-child-workflow-probe)); `durable-workflow/sample-app`: [`scripts/sdk-children.sh`](#run-the-child-workflow-and-browser-cases) (all nine SDK directions for completion, typed failure, cold recovery, cooperative and direct cancellation, and all four normal parent-close policies) |
 | Cloud | Private `durable-workflow/cloud`: `scripts/conformance/run-managed-runtime.sh` using an isolated conformance namespace |
 | Heartbeats | `durable-workflow/server`: the PHP, Python, and Rust `heartbeats-*-published-artifacts.sh` runners |
 | Migration | `durable-workflow/server`: `scripts/conformance/migration-published-artifacts.sh` composes host-run evidence or executes a supplied foundation command plan; [interpret its required evidence](sdk-coverage.md#interpret-replay-skew-and-migration-evidence) |
@@ -500,8 +502,12 @@ Choose an unused project name and a disposable result directory. The command
 refuses a project with existing containers. It records the runner revision,
 published tuple, image identities, original histories, request receipts,
 worker-loss evidence and browser responses, screenshots and rendered text.
-Require 15 browser views per access mode. Report them separately from the nine
-parent/child directions for each of completion, typed failure, and cold recovery.
+Require nine parent/child directions for each of completion, typed failure and
+cold recovery. For each of the legacy-token and runtime-token cancellation
+batches, require nine original pairs and 27 browser views: parent desktop,
+parent mobile and child desktop for every pair. Require another 18 pairs for
+direct `TRY_CANCEL` and `ABANDON`, and 36 pairs for the four normal parent-close
+policies. Report browser views separately from workflow pairs.
 The exit trap removes the task stack, volumes, fixture images and temporary
 proof directory on success or failure. The selected result directory remains
 for review. Record sanitized findings in the owning issue, then remove those
@@ -509,9 +515,9 @@ results. Hosted runs retain them for 30 days. After an external interruption,
 follow the owning instructions to remove only the same project and its printed
 proof directory.
 
-These checks cover cooperative cancellation with wait-for-child cleanup.
-Process loss during an external side effect, direct child TRY_CANCEL/ABANDON
-requests and parent close after normal completion still need separate cases.
+Use the [activity external-effects case](https://github.com/durable-workflow/sample-app/blob/main/polyglot/activities/README.md)
+to test loss after a downstream effect commits. Child cancellation here covers
+durable cleanup and the original parent and child outcomes.
 
 ## Report a run
 
