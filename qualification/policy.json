@@ -369,6 +369,11 @@
           "job": "compensation-upgrade",
           "required": true,
           "workflow": "release-verification.yml"
+        },
+        {
+          "job": "laravel-upgrade",
+          "required": false,
+          "workflow": "release-verification.yml"
         }
       ],
       "repository": "workflow",
