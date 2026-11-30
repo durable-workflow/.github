@@ -968,6 +968,18 @@ class ScopedComposerMigrationTest(unittest.TestCase):
         with self.assertRaisesRegex(PolicyError, "legacy"):
             self.check()
 
+    def test_required_catalog_scope_checks_presence_and_keeps_whole_target_enforcement(self):
+        self.policy["targets"]["fixture"] = {"composer_trust_required": True}
+        self.scope["required"] = True
+        catalog = {"requests": {}, "required_runtime_scopes": {"fixture": [self.scope]}}
+        with mock.patch("scripts.qualification_policy._composer_container_catalog", return_value=catalog):
+            with self.assertRaisesRegex(PolicyError, "workflow/job is missing"):
+                self.check({})
+            with self.assertRaisesRegex(PolicyError, "legacy"):
+                self.check()
+            self.legacy = {"steps": []}
+            self.assertEqual([".github/workflows/release.yml:published:step-4"], self.check())
+
     def test_verifier_outside_the_selected_scope_preserves_whole_target_checks(self):
         self.legacy["steps"].insert(0, self.steps[2])
         with self.assertRaisesRegex(PolicyError, "legacy"):
