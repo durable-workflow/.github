@@ -1,5 +1,19 @@
 {
   "schema": "durable-workflow.composer-container-trust.v1",
+  "required_runtime_scopes": {
+    "sdk-php": [
+      {
+        "job": "installed-history-limit",
+        "required": true,
+        "workflow": "history-transaction-limit.yml"
+      },
+      {
+        "job": "source-free-service-mode",
+        "required": true,
+        "workflow": "service-mode-published-smoke.yml"
+      }
+    ]
+  },
   "requests": {
     "sdk-php-cooperative-server": {
       "repository": "durable-workflow/server",

@@ -812,6 +812,7 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
         # This fixture is the two actual proposed SDK runtime jobs. File identity
         # has separate controls; this regression exercises only job/command scope.
         catalog["requests"] = {}
+        catalog.pop("required_runtime_scopes", None)
         document = yaml.safe_load((repository / "tests/fixtures/sdk-php-unit-runtime.yml").read_text())
         policy = json.loads((repository / "qualification/policy.json").read_text())
 
@@ -852,6 +853,7 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
         repository = Path(__file__).resolve().parents[1]
         catalog = json.loads((repository / "qualification/composer-container-trust.json").read_text())
         catalog["requests"] = {}
+        catalog.pop("required_runtime_scopes", None)
         document = yaml.safe_load((repository / "tests/fixtures/sdk-php-framework-runtime.yml").read_text())
         policy = json.loads((repository / "qualification/policy.json").read_text())
 
@@ -881,6 +883,7 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
         repository = Path(__file__).resolve().parents[1]
         catalog = json.loads((repository / "qualification/composer-container-trust.json").read_text())
         catalog["requests"] = {}
+        catalog.pop("required_runtime_scopes", None)
         document = yaml.safe_load((repository / "tests/fixtures/sdk-php-transition-runtime.yml").read_text())
         policy = json.loads((repository / "qualification/policy.json").read_text())
         # Expand the actual driver path into its first request sink. The SDK's
@@ -964,6 +967,18 @@ class ScopedComposerMigrationTest(unittest.TestCase):
         self.scope["required"] = True
         with self.assertRaisesRegex(PolicyError, "legacy"):
             self.check()
+
+    def test_required_catalog_scope_checks_presence_and_keeps_whole_target_enforcement(self):
+        self.policy["targets"]["fixture"] = {"composer_trust_required": True}
+        self.scope["required"] = True
+        catalog = {"requests": {}, "required_runtime_scopes": {"fixture": [self.scope]}}
+        with mock.patch("scripts.qualification_policy._composer_container_catalog", return_value=catalog):
+            with self.assertRaisesRegex(PolicyError, "workflow/job is missing"):
+                self.check({})
+            with self.assertRaisesRegex(PolicyError, "legacy"):
+                self.check()
+            self.legacy = {"steps": []}
+            self.assertEqual([".github/workflows/release.yml:published:step-4"], self.check())
 
     def test_verifier_outside_the_selected_scope_preserves_whole_target_checks(self):
         self.legacy["steps"].insert(0, self.steps[2])
