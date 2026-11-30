@@ -654,6 +654,12 @@ class QualificationPolicyTest(unittest.TestCase):
         with self.assertRaisesRegex(PolicyError, "cannot be scoped down"):
             validate_policy(self.policy)
 
+    def test_required_composer_runtime_can_add_to_whole_target_enforcement(self) -> None:
+        target = self.policy["targets"]["sdk-php"]
+        target["composer_trust_scopes"] = [
+            {"workflow": "docs.yml", "job": "build", "required": True}]
+        validate_policy(self.policy)
+
     def test_composer_enforcement_flags_require_boolean_values(self) -> None:
         self.policy["targets"]["sdk-php"]["composer_trust_required"] = "false"
         with self.assertRaisesRegex(PolicyError, "invalid Composer enforcement"):

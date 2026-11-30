@@ -961,6 +961,7 @@ class ScopedComposerMigrationTest(unittest.TestCase):
 
     def test_scope_never_reduces_existing_whole_target_enforcement(self):
         self.policy["targets"]["fixture"]["composer_trust_required"] = True
+        self.scope["required"] = True
         with self.assertRaisesRegex(PolicyError, "legacy"):
             self.check()
 
