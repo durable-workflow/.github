@@ -1892,7 +1892,7 @@
           "mode": 420
         },
         "scripts/ci/published-cancellation-php.sh": {
-          "sha256": "c310a05103e6b005da031f7d3f78f2276eaf638557a4677d117cf84b5112a0b9",
+          "sha256": "c4e0d9515354b59e26bd140f742645d316b514fe1285c5e459d3a11bd2320e42",
           "mode": 493
         }
       }
