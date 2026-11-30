@@ -407,6 +407,11 @@
         },
         {
           "job": "coverage-unit",
+          "required": true,
+          "workflow": "php.yml"
+        },
+        {
+          "job": "feature-mysql",
           "required": false,
           "workflow": "php.yml"
         }

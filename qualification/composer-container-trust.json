@@ -1654,6 +1654,41 @@
           "mode": 420
         }
       }
+    },
+    "workflow-php-feature-mysql": {
+      "target": "workflow",
+      "workflows": {
+        "php.yml": [
+          "feature-mysql"
+        ]
+      },
+      "commands": [
+        "bash scripts/ci/prepare-mysql-coverage-php.sh"
+      ],
+      "request_commands": [
+        "bash scripts/ci/coverage-mysql-php.sh run"
+      ],
+      "environment": [
+        "WORKFLOW_COVERAGE_UNIT_PHP_STATE"
+      ],
+      "files": {
+        "scripts/ci/coverage-mysql-php.sh": {
+          "sha256": "71b81c949b22d8c5c9e087701853c130c33e96de491938fe93b176a57682523a",
+          "mode": 493
+        },
+        "scripts/ci/coverage-unit-php.sh": {
+          "sha256": "d56f4e170cde2d472c2682cf5b850b557b5e488bb89999fa26edf203cb7e414c",
+          "mode": 493
+        },
+        "scripts/ci/release-php-container-common.sh": {
+          "sha256": "bc5ffbb798a9f3545914a33247aad442d1f9a3b40ce32038df45a26dac590d5d",
+          "mode": 420
+        },
+        "scripts/ci/prepare-mysql-coverage-php.sh": {
+          "sha256": "eff503f30de7a03fa75a793fcf21f4d337017a34184330903057bd4d04a8962e",
+          "mode": 493
+        }
+      }
     }
   }
 }
