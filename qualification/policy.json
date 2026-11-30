@@ -399,6 +399,11 @@
           "job": "compensation-upgrade-source",
           "required": true,
           "workflow": "compensation-upgrade.yml"
+        },
+        {
+          "job": "tracing-http",
+          "required": false,
+          "workflow": "php.yml"
         }
       ],
       "repository": "workflow",
