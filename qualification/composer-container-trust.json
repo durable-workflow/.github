@@ -1646,7 +1646,7 @@
       ],
       "files": {
         "scripts/ci/coverage-unit-php.sh": {
-          "sha256": "323ba5a2741fd86b0c1589b4746c948465c26a8f8527b42f85316d84946ae7af",
+          "sha256": "d56f4e170cde2d472c2682cf5b850b557b5e488bb89999fa26edf203cb7e414c",
           "mode": 493
         },
         "scripts/ci/release-php-container-common.sh": {
