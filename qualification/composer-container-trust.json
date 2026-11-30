@@ -2130,6 +2130,403 @@
           "mode": 420
         }
       }
+    },
+    "cli-php-phar-smoke-prepare": {
+      "target": "cli",
+      "workflows": {
+        "build.yml": [
+          "build-phar"
+        ]
+      },
+      "commands": [
+        "bash \"$GITHUB_WORKSPACE/scripts/ci/setup-php-phar-container.sh\" prepare"
+      ],
+      "environment": [
+        "CLI_PHP_CI_IMAGE",
+        "CLI_PHP_CI_ROOT",
+        "CLI_PHP_CI_STATE",
+        "CLI_PHP_RELEASE_SOURCE",
+        "CLI_PHP_CI_CONTAINER_PREFIX"
+      ],
+      "absent_files": [
+        "docker/php-ci/Dockerfile.dockerignore",
+        "docker/php-ci/cli.Dockerfile.dockerignore"
+      ],
+      "files": {
+        ".dockerignore": {
+          "sha256": "19f259d2473129b500ed107780da5b5bc4a7dea47fde4500539bff4b919d4aee",
+          "mode": 420
+        },
+        "docker/php-ci/Dockerfile": {
+          "sha256": "81d23fbbee7e4ee97ca14df9d17982aa664335b94499c5019662259fe0387eaa",
+          "mode": 420
+        },
+        "docker/php-ci/cli.Dockerfile": {
+          "sha256": "c2b64bd82040083fbd812a470b266861f04303ea800ba58908f1e4601fe4179f",
+          "mode": 420
+        },
+        "docker/php-ci/verify-php-trust.php": {
+          "sha256": "529c282e7422202bf25565431a6391de388f86dfe5bfd6c75cf21daa56ffa75e",
+          "mode": 420
+        },
+        "docker/brotli/install-vendor.sh": {
+          "sha256": "d7eb8b2a3e0af1c3072a56bcb81632b22f061f211d8fe5e57ee901c8bf94c92f",
+          "mode": 420
+        },
+        "docker/brotli/verify-runtime.php": {
+          "sha256": "580cc465e349f3872eca592355294e7320fe7f1a4560ff5d4c83d5900921c00e",
+          "mode": 420
+        },
+        "docker/brotli/verify-system-brotli.c": {
+          "sha256": "3353927d206aaf5e63157e46be715c6cbee46bac777e29f8f9e25c4c1f656667",
+          "mode": 420
+        },
+        "docker/brotli/version": {
+          "sha256": "e064953e075ddb99fb7b48ad29e215f2dfa075812c127eb1d6ab680e9920fba2",
+          "mode": 420
+        },
+        "scripts/ci/php-container-images.json": {
+          "sha256": "f0f040c863c4ec8c200336c6f11988d06da24a09e5f7db08c85bde48a2e7a198",
+          "mode": 420
+        },
+        "scripts/ci/setup-php-container.sh": {
+          "sha256": "a7007c0fbef886b7e29b62d20b76404839746620361a9dd9e6024f1ff546d49b",
+          "mode": 493
+        },
+        "scripts/ci/run-php-container.sh": {
+          "sha256": "baef1e07ac53ce31fed01eac37ced2f98e363fa677e129952f6e15e47213db0e",
+          "mode": 493
+        },
+        "scripts/ci/probe-php-test-runtime.php": {
+          "sha256": "a0bbef217128b8ffe81de5c126dfafbfd93ebed28244c2a69204a8f4991be264",
+          "mode": 420
+        },
+        "scripts/ci/test-php-container-tls.py": {
+          "sha256": "da11950ff46810ba425fea6bb6a453869995204388570d1f764a160154f3e7b0",
+          "mode": 420
+        },
+        "scripts/ci/test-php-container-boundary.py": {
+          "sha256": "8d4db79b20598e5e9f1fc64f6a730b574d6f2161cc42a01442ac0095dc8684e9",
+          "mode": 420
+        },
+        "scripts/ci/ensure-box.sh": {
+          "sha256": "fd25fab5e1b1bd5d15ed37cd9585e901831fc7662a27e0f968340e06167da07e",
+          "mode": 493
+        },
+        "docker/php-ci/phar.ini": {
+          "sha256": "ec099701f20a226c574c65279f7fc98368c740f764db3a505c4efcd1ea21700b",
+          "mode": 420
+        },
+        "scripts/ci/exec-box.php": {
+          "sha256": "d3566ee7430eeba8843036d30415091619cc37e5d326fc8a31b2a97008e728c9",
+          "mode": 420
+        },
+        "scripts/ci/prepare-php-phar-container.sh": {
+          "sha256": "dd8833e2d3b9ef21fc14ccbe27a4491d91819b4ba3dc16ca3d23e2a6b5238027",
+          "mode": 493
+        },
+        "scripts/ci/probe-php-phar-runtime.php": {
+          "sha256": "2fe14289f6739d83b726f5e271fb3d554f90484fe8f3685d2a368693beaf91bb",
+          "mode": 420
+        },
+        "scripts/ci/run-php-phar-container.sh": {
+          "sha256": "c2c44d964c80c8a9cbafd85ce164f9a6d8e5d5aa505b5391aa3b12a005e1749d",
+          "mode": 493
+        },
+        "scripts/ci/setup-php-phar-container.sh": {
+          "sha256": "a4fa6228cba0aba7d7e4e0b07f01bfcf097b5834370a185b946df011be0f5a99",
+          "mode": 493
+        },
+        "scripts/ci/test_php_phar_container.py": {
+          "sha256": "9e8724bd09cc317c33f86a0bdf8d8088de35f07402a45d8f33fcba66817c6f90",
+          "mode": 420
+        },
+        "rust/parity/test_php_phar_container.py": {
+          "sha256": "2cc387159b9c239c8757871283e17cd673733f16d05a43ac42d187395beeec13",
+          "mode": 420
+        },
+        "tests/fixtures/php-phar-smoke-workflow.yml": {
+          "sha256": "4c23b6ea52e4b95ba5370e5b6a1774f87adc450e59f921f9bb6dad90145f911c",
+          "mode": 420
+        }
+      }
+    },
+    "cli-php-repro-prepare": {
+      "target": "cli",
+      "workflows": {
+        "build.yml": [
+          "reproducible-build"
+        ]
+      },
+      "commands": [
+        "bash \"$GITHUB_WORKSPACE/scripts/ci/setup-php-repro-container.sh\" prepare"
+      ],
+      "environment": [
+        "CLI_PHP_CI_IMAGE",
+        "CLI_PHP_CI_REPRO",
+        "CLI_PHP_CI_ROOT",
+        "CLI_PHP_CI_STATE",
+        "CLI_PHP_RELEASE_SOURCE",
+        "CLI_PHP_CI_CONTAINER_PREFIX"
+      ],
+      "absent_files": [
+        "docker/php-ci/Dockerfile.dockerignore",
+        "docker/php-ci/cli.Dockerfile.dockerignore"
+      ],
+      "files": {
+        ".dockerignore": {
+          "sha256": "19f259d2473129b500ed107780da5b5bc4a7dea47fde4500539bff4b919d4aee",
+          "mode": 420
+        },
+        "docker/php-ci/Dockerfile": {
+          "sha256": "81d23fbbee7e4ee97ca14df9d17982aa664335b94499c5019662259fe0387eaa",
+          "mode": 420
+        },
+        "docker/php-ci/cli.Dockerfile": {
+          "sha256": "c2b64bd82040083fbd812a470b266861f04303ea800ba58908f1e4601fe4179f",
+          "mode": 420
+        },
+        "docker/php-ci/verify-php-trust.php": {
+          "sha256": "529c282e7422202bf25565431a6391de388f86dfe5bfd6c75cf21daa56ffa75e",
+          "mode": 420
+        },
+        "docker/brotli/install-vendor.sh": {
+          "sha256": "d7eb8b2a3e0af1c3072a56bcb81632b22f061f211d8fe5e57ee901c8bf94c92f",
+          "mode": 420
+        },
+        "docker/brotli/verify-runtime.php": {
+          "sha256": "580cc465e349f3872eca592355294e7320fe7f1a4560ff5d4c83d5900921c00e",
+          "mode": 420
+        },
+        "docker/brotli/verify-system-brotli.c": {
+          "sha256": "3353927d206aaf5e63157e46be715c6cbee46bac777e29f8f9e25c4c1f656667",
+          "mode": 420
+        },
+        "docker/brotli/version": {
+          "sha256": "e064953e075ddb99fb7b48ad29e215f2dfa075812c127eb1d6ab680e9920fba2",
+          "mode": 420
+        },
+        "scripts/ci/php-container-images.json": {
+          "sha256": "f0f040c863c4ec8c200336c6f11988d06da24a09e5f7db08c85bde48a2e7a198",
+          "mode": 420
+        },
+        "scripts/ci/setup-php-container.sh": {
+          "sha256": "a7007c0fbef886b7e29b62d20b76404839746620361a9dd9e6024f1ff546d49b",
+          "mode": 493
+        },
+        "scripts/ci/run-php-container.sh": {
+          "sha256": "baef1e07ac53ce31fed01eac37ced2f98e363fa677e129952f6e15e47213db0e",
+          "mode": 493
+        },
+        "scripts/ci/probe-php-test-runtime.php": {
+          "sha256": "a0bbef217128b8ffe81de5c126dfafbfd93ebed28244c2a69204a8f4991be264",
+          "mode": 420
+        },
+        "scripts/ci/test-php-container-tls.py": {
+          "sha256": "da11950ff46810ba425fea6bb6a453869995204388570d1f764a160154f3e7b0",
+          "mode": 420
+        },
+        "scripts/ci/test-php-container-boundary.py": {
+          "sha256": "8d4db79b20598e5e9f1fc64f6a730b574d6f2161cc42a01442ac0095dc8684e9",
+          "mode": 420
+        },
+        "scripts/ci/ensure-box.sh": {
+          "sha256": "fd25fab5e1b1bd5d15ed37cd9585e901831fc7662a27e0f968340e06167da07e",
+          "mode": 493
+        },
+        "docker/php-ci/phar.ini": {
+          "sha256": "ec099701f20a226c574c65279f7fc98368c740f764db3a505c4efcd1ea21700b",
+          "mode": 420
+        },
+        "scripts/ci/exec-box.php": {
+          "sha256": "d3566ee7430eeba8843036d30415091619cc37e5d326fc8a31b2a97008e728c9",
+          "mode": 420
+        },
+        "scripts/ci/prepare-php-phar-container.sh": {
+          "sha256": "dd8833e2d3b9ef21fc14ccbe27a4491d91819b4ba3dc16ca3d23e2a6b5238027",
+          "mode": 493
+        },
+        "scripts/ci/probe-php-phar-runtime.php": {
+          "sha256": "2fe14289f6739d83b726f5e271fb3d554f90484fe8f3685d2a368693beaf91bb",
+          "mode": 420
+        },
+        "scripts/ci/run-php-phar-container.sh": {
+          "sha256": "c2c44d964c80c8a9cbafd85ce164f9a6d8e5d5aa505b5391aa3b12a005e1749d",
+          "mode": 493
+        },
+        "scripts/ci/setup-php-phar-container.sh": {
+          "sha256": "a4fa6228cba0aba7d7e4e0b07f01bfcf097b5834370a185b946df011be0f5a99",
+          "mode": 493
+        },
+        "scripts/ci/test_php_phar_container.py": {
+          "sha256": "9e8724bd09cc317c33f86a0bdf8d8088de35f07402a45d8f33fcba66817c6f90",
+          "mode": 420
+        },
+        "rust/parity/test_php_phar_container.py": {
+          "sha256": "2cc387159b9c239c8757871283e17cd673733f16d05a43ac42d187395beeec13",
+          "mode": 420
+        },
+        "tests/fixtures/php-phar-smoke-workflow.yml": {
+          "sha256": "4c23b6ea52e4b95ba5370e5b6a1774f87adc450e59f921f9bb6dad90145f911c",
+          "mode": 420
+        },
+        "scripts/ci/prepare-php-repro-container.sh": {
+          "sha256": "c1e7ca8a6087a5fa497c50e2801622239beae00dfafbd3d26a38825b218e4ac2",
+          "mode": 493
+        },
+        "scripts/ci/prepare-php-repro-tree.sh": {
+          "sha256": "2824797a6c829c41650ec2d17bf89667c9a37832ce29f4694da179292b0e5a30",
+          "mode": 493
+        },
+        "scripts/ci/run-php-repro-container.sh": {
+          "sha256": "fc30fa3b6ff16ae1f74a9d1f87d6cb46621557372d78fb0ae3e34cf2986dde0a",
+          "mode": 493
+        },
+        "scripts/ci/setup-php-repro-container.sh": {
+          "sha256": "430244c8d859f6a53eb70f086074accf718774131a405155e1da10f2b1ce6cf1",
+          "mode": 493
+        },
+        "scripts/ci/verify-php-reproducible-build.sh": {
+          "sha256": "60566677c47d148591d0cc3d8523e1fc677fc52e7f703f7cdb5211297f488e16",
+          "mode": 493
+        },
+        "scripts/ci/test_php_repro_container.py": {
+          "sha256": "9df98c19baf64b8bbc2b3adb6426586923deaf745946b7b7289efb99268171a1",
+          "mode": 420
+        },
+        "rust/parity/test_php_repro_container.py": {
+          "sha256": "38facd816e730fcdea9f4b2673697d39a86ecb89f7601ca3258b9cd57438ea78",
+          "mode": 420
+        },
+        "tests/fixtures/php-repro-workflow.yml": {
+          "sha256": "df4450eaab696be17b2daa18bc372e18fce89c8f79e5063231897e43c4b6d39b",
+          "mode": 420
+        }
+      }
+    },
+    "cli-php-phar-release": {
+      "target": "cli",
+      "workflows": {
+        "release.yml": [
+          "build-phar"
+        ]
+      },
+      "commands": [
+        "bash \"$GITHUB_WORKSPACE/scripts/ci/setup-php-phar-container.sh\" prepare"
+      ],
+      "environment": [
+        "CLI_PHP_CI_IMAGE",
+        "CLI_PHP_CI_ROOT",
+        "CLI_PHP_CI_STATE",
+        "CLI_PHP_RELEASE_SOURCE",
+        "CLI_PHP_CI_CONTAINER_PREFIX"
+      ],
+      "absent_files": [
+        "docker/php-ci/Dockerfile.dockerignore",
+        "docker/php-ci/cli.Dockerfile.dockerignore"
+      ],
+      "files": {
+        ".dockerignore": {
+          "sha256": "19f259d2473129b500ed107780da5b5bc4a7dea47fde4500539bff4b919d4aee",
+          "mode": 420
+        },
+        "docker/php-ci/Dockerfile": {
+          "sha256": "81d23fbbee7e4ee97ca14df9d17982aa664335b94499c5019662259fe0387eaa",
+          "mode": 420
+        },
+        "docker/php-ci/cli.Dockerfile": {
+          "sha256": "c2b64bd82040083fbd812a470b266861f04303ea800ba58908f1e4601fe4179f",
+          "mode": 420
+        },
+        "docker/php-ci/verify-php-trust.php": {
+          "sha256": "529c282e7422202bf25565431a6391de388f86dfe5bfd6c75cf21daa56ffa75e",
+          "mode": 420
+        },
+        "docker/brotli/install-vendor.sh": {
+          "sha256": "d7eb8b2a3e0af1c3072a56bcb81632b22f061f211d8fe5e57ee901c8bf94c92f",
+          "mode": 420
+        },
+        "docker/brotli/verify-runtime.php": {
+          "sha256": "580cc465e349f3872eca592355294e7320fe7f1a4560ff5d4c83d5900921c00e",
+          "mode": 420
+        },
+        "docker/brotli/verify-system-brotli.c": {
+          "sha256": "3353927d206aaf5e63157e46be715c6cbee46bac777e29f8f9e25c4c1f656667",
+          "mode": 420
+        },
+        "docker/brotli/version": {
+          "sha256": "e064953e075ddb99fb7b48ad29e215f2dfa075812c127eb1d6ab680e9920fba2",
+          "mode": 420
+        },
+        "scripts/ci/php-container-images.json": {
+          "sha256": "f0f040c863c4ec8c200336c6f11988d06da24a09e5f7db08c85bde48a2e7a198",
+          "mode": 420
+        },
+        "scripts/ci/setup-php-container.sh": {
+          "sha256": "a7007c0fbef886b7e29b62d20b76404839746620361a9dd9e6024f1ff546d49b",
+          "mode": 493
+        },
+        "scripts/ci/run-php-container.sh": {
+          "sha256": "baef1e07ac53ce31fed01eac37ced2f98e363fa677e129952f6e15e47213db0e",
+          "mode": 493
+        },
+        "scripts/ci/probe-php-test-runtime.php": {
+          "sha256": "a0bbef217128b8ffe81de5c126dfafbfd93ebed28244c2a69204a8f4991be264",
+          "mode": 420
+        },
+        "scripts/ci/test-php-container-tls.py": {
+          "sha256": "da11950ff46810ba425fea6bb6a453869995204388570d1f764a160154f3e7b0",
+          "mode": 420
+        },
+        "scripts/ci/test-php-container-boundary.py": {
+          "sha256": "8d4db79b20598e5e9f1fc64f6a730b574d6f2161cc42a01442ac0095dc8684e9",
+          "mode": 420
+        },
+        "scripts/ci/ensure-box.sh": {
+          "sha256": "fd25fab5e1b1bd5d15ed37cd9585e901831fc7662a27e0f968340e06167da07e",
+          "mode": 493
+        },
+        "docker/php-ci/phar.ini": {
+          "sha256": "ec099701f20a226c574c65279f7fc98368c740f764db3a505c4efcd1ea21700b",
+          "mode": 420
+        },
+        "scripts/ci/exec-box.php": {
+          "sha256": "d3566ee7430eeba8843036d30415091619cc37e5d326fc8a31b2a97008e728c9",
+          "mode": 420
+        },
+        "scripts/ci/prepare-php-phar-container.sh": {
+          "sha256": "dd8833e2d3b9ef21fc14ccbe27a4491d91819b4ba3dc16ca3d23e2a6b5238027",
+          "mode": 493
+        },
+        "scripts/ci/probe-php-phar-runtime.php": {
+          "sha256": "2fe14289f6739d83b726f5e271fb3d554f90484fe8f3685d2a368693beaf91bb",
+          "mode": 420
+        },
+        "scripts/ci/run-php-phar-container.sh": {
+          "sha256": "c2c44d964c80c8a9cbafd85ce164f9a6d8e5d5aa505b5391aa3b12a005e1749d",
+          "mode": 493
+        },
+        "scripts/ci/setup-php-phar-container.sh": {
+          "sha256": "a4fa6228cba0aba7d7e4e0b07f01bfcf097b5834370a185b946df011be0f5a99",
+          "mode": 493
+        },
+        "scripts/ci/test_php_phar_container.py": {
+          "sha256": "9e8724bd09cc317c33f86a0bdf8d8088de35f07402a45d8f33fcba66817c6f90",
+          "mode": 420
+        },
+        "rust/parity/test_php_phar_container.py": {
+          "sha256": "2cc387159b9c239c8757871283e17cd673733f16d05a43ac42d187395beeec13",
+          "mode": 420
+        },
+        "tests/fixtures/php-phar-smoke-workflow.yml": {
+          "sha256": "4c23b6ea52e4b95ba5370e5b6a1774f87adc450e59f921f9bb6dad90145f911c",
+          "mode": 420
+        },
+        "scripts/ci/prepare-php-release-source.sh": {
+          "sha256": "da7fd1fb3d8e86439e0d6cf5b118f28538f3dca47201b8bc17d24005fb51f5cb",
+          "mode": 493
+        }
+      }
     }
   }
 }
