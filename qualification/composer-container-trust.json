@@ -2365,6 +2365,39 @@
           "mode": 420
         }
       }
+    },
+    "ai-php-ci": {
+      "target": "ai",
+      "matrix": {
+        "php": [
+          "8.2",
+          "8.3",
+          "8.4"
+        ]
+      },
+      "workflows": {
+        "ci.yml": [
+          "test"
+        ]
+      },
+      "commands": [
+        "bash \"$GITHUB_WORKSPACE/scripts/ci/setup-php-container.sh\" \"${{ matrix.php }}\""
+      ],
+      "environment": [
+        "AI_PHP_CI_IMAGE",
+        "AI_PHP_CI_ROOT",
+        "AI_PHP_CI_STATE"
+      ],
+      "files": {
+        "scripts/ci/setup-php-container.sh": {
+          "sha256": "76a5c0491dccd864bfece8888a1f5c76e909a3862991a878099cb1c695b495f3",
+          "mode": 493
+        },
+        "scripts/ci/run-php-container.sh": {
+          "sha256": "9d9f6383a2c578c3592518027a0ec6eb00cca110a3e4fe82a1eba62cdd248045",
+          "mode": 493
+        }
+      }
     }
   }
 }
