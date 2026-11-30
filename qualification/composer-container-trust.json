@@ -2637,6 +2637,75 @@
           "mode": 493
         }
       }
+    },
+    "waterline-php-integration": {
+      "target": "waterline",
+      "workflows": {
+        "php.yml": [
+          "dialog-visual",
+          "run-detail-visual",
+          "workflow-current-retention",
+          "laravel-compatibility",
+          "qualification",
+          "cancellation-source"
+        ]
+      },
+      "commands": [
+        "bash \"$GITHUB_WORKSPACE/scripts/ci/setup-php-integration.sh\" \"${{ matrix.database == 'mssql' && 'sqlserver' || (matrix.database == 'sqlite' && 'integration' || 'database') }}\" \"8.2\"",
+        "bash \"$GITHUB_WORKSPACE/scripts/ci/setup-php-integration.sh\" database \"8.4\"",
+        "bash \"$GITHUB_WORKSPACE/scripts/ci/setup-php-integration.sh\" integration \"${{ matrix.php }}\"",
+        "bash \"$GITHUB_WORKSPACE/scripts/ci/setup-php-integration.sh\" integration \"8.4\"",
+        "bash \"$GITHUB_WORKSPACE/waterline/scripts/ci/setup-php-integration.sh\" visual \"8.4\""
+      ],
+      "environment": [
+        "WATERLINE_INTEGRATION_PHP_IMAGE",
+        "WATERLINE_INTEGRATION_PHP_ROOT",
+        "WATERLINE_INTEGRATION_PHP_STATE",
+        "WATERLINE_INTEGRATION_PHP_PROJECT",
+        "WATERLINE_INTEGRATION_PHP_PROFILE"
+      ],
+      "files": {
+        "docker/php-ci/Dockerfile": {
+          "sha256": "2172f996f80ea657c02693086f434a15f14f0769dba1738d1ed45537ed0e48f4",
+          "mode": 420
+        },
+        "docker/php-ci/Dockerfile.dockerignore": {
+          "sha256": "a26d7f1f5ae2cac900e5e32bfaa0f08bd7a8435847095990c9bfe09d0edbf264",
+          "mode": 420
+        },
+        "docker/php-ci/integration.Dockerfile": {
+          "sha256": "6917e2d76618172f6ef5ff6e7ada13ea76f9a7f0a7846889373c094fc98f9db1",
+          "mode": 420
+        },
+        "docker/php-ci/verify-php-trust.php": {
+          "sha256": "529c282e7422202bf25565431a6391de388f86dfe5bfd6c75cf21daa56ffa75e",
+          "mode": 420
+        },
+        "docker/brotli/install-vendor.sh": {
+          "sha256": "d7eb8b2a3e0af1c3072a56bcb81632b22f061f211d8fe5e57ee901c8bf94c92f",
+          "mode": 420
+        },
+        "docker/brotli/verify-runtime.php": {
+          "sha256": "580cc465e349f3872eca592355294e7320fe7f1a4560ff5d4c83d5900921c00e",
+          "mode": 420
+        },
+        "docker/brotli/verify-system-brotli.c": {
+          "sha256": "3353927d206aaf5e63157e46be715c6cbee46bac777e29f8f9e25c4c1f656667",
+          "mode": 420
+        },
+        "docker/brotli/version": {
+          "sha256": "e064953e075ddb99fb7b48ad29e215f2dfa075812c127eb1d6ab680e9920fba2",
+          "mode": 420
+        },
+        "scripts/ci/setup-php-integration.sh": {
+          "sha256": "faf61eb0ac060cecb93a0a934367682dcbca45118e9459b190e251a786a1f00b",
+          "mode": 493
+        },
+        "scripts/ci/run-php-integration.sh": {
+          "sha256": "89436d4b5d06ede38c6986b45760ed5b3d68431ce6d1f44264a8d3cd5782177b",
+          "mode": 493
+        }
+      }
     }
   }
 }
