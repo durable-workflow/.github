@@ -28,7 +28,7 @@ jobs:
           path: .central-apt-source
           persist-credentials: false
       - name: Build and prepare the pinned PHAR caller profile
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/setup-php-phar-container.sh" prepare
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/setup-php-phar-container.sh" prepare 8.4
       - run: php scripts/generate-build-info.php
       - name: Verify actual Composer dependency trust
         uses: durable-workflow/.github/.github/actions/verify-composer-trust@75587fc33ff40c34f32ef777293dad56bb6f48c7  # clean-trust
