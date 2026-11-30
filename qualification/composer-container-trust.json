@@ -2629,7 +2629,7 @@
           "mode": 420
         },
         ".github/ci/php/run.sh": {
-          "sha256": "780d59c89b272f48ce547e4646917ffb0d935ab6c20e9172a2cc93fdf319ff8f",
+          "sha256": "c47253d6b2d5704aac2fcecb5fbafe757e7e422454eae0095577220e22d6fd64",
           "mode": 493
         },
         ".github/ci/php/setup.sh": {
