@@ -292,18 +292,6 @@
     "sdk-php": {
       "branch": "main",
       "composer_trust_required": true,
-      "composer_trust_scopes": [
-        {
-          "job": "installed-history-limit",
-          "required": true,
-          "workflow": "history-transaction-limit.yml"
-        },
-        {
-          "job": "source-free-service-mode",
-          "required": true,
-          "workflow": "service-mode-published-smoke.yml"
-        }
-      ],
       "repository": "sdk-php",
       "workflows": [
         {
