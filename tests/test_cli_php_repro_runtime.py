@@ -21,6 +21,10 @@ class CliPhpReproRuntimeTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        # This fixture isolates one build job from the protected target.
+        scopes = self.catalog['required_runtime_scopes']['cli']
+        self.catalog['required_runtime_scopes']['cli'] = [
+            scope for scope in scopes if scope['workflow'] == 'build.yml' and scope['job'] == 'reproducible-build']
         self.recipe = self.catalog['runtime_setups']['cli-php-repro']
         # Inert bodies test the actual catalog selectors/refusals. Independent
         # source review binds the public consumer's real blobs and Git modes.
