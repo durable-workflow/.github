@@ -136,6 +136,13 @@
         "job": "conformance-contracts",
         "required": true
       }
+    ],
+    "ai": [
+      {
+        "workflow": "ci.yml",
+        "job": "test",
+        "required": true
+      }
     ]
   },
   "requests": {
