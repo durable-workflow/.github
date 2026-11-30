@@ -389,6 +389,16 @@
           "job": "state-machine-upgrade-pgsql",
           "required": true,
           "workflow": "state-machine-upgrade.yml"
+        },
+        {
+          "job": "laravel-embedded-upgrade-source",
+          "required": false,
+          "workflow": "php.yml"
+        },
+        {
+          "job": "compensation-upgrade-source",
+          "required": false,
+          "workflow": "compensation-upgrade.yml"
         }
       ],
       "repository": "workflow",
