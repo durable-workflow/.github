@@ -1708,11 +1708,11 @@
       ],
       "files": {
         "docker/php-ci/Dockerfile.published-service-smoke": {
-          "sha256": "125277789f2e8eae1fc1d914dba06b8661b711097eba84545199e72f6bf34c5d",
+          "sha256": "8d4b0bf5a42dd35f71b72bc12a42b2d14d9ad81b50817e3ff3d54ea853a26db3",
           "mode": 420
         },
         "scripts/ci/published-service-smoke-php.sh": {
-          "sha256": "c2504ad2603377b466c004a576c048795eea4e3e1de52845c79f3a4a2c67884f",
+          "sha256": "1410803ad95bd07fe84004f8d763e48d7549ab7b609d6b7439f2a1b71d215c42",
           "mode": 493
         }
       }
