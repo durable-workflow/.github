@@ -2625,7 +2625,7 @@
       ],
       "files": {
         ".github/ci/php/Dockerfile": {
-          "sha256": "5a64a92f935d4a5fbd9a72558fdbbdccf835992eeaa979584bb7069354a66b67",
+          "sha256": "60073e5d35820abc0fecbd8993b7924fa47450c55d3d339dd875070cef02745e",
           "mode": 420
         },
         ".github/ci/php/run.sh": {
@@ -2633,7 +2633,7 @@
           "mode": 493
         },
         ".github/ci/php/setup.sh": {
-          "sha256": "31808b3e8065de7e62ac20411b9a4ca6d89b65952eec41da8e1c8b6cc9d2618e",
+          "sha256": "77d43df7878d95293ac0345eb9dd9182a65f1f5afabc56d65d7ac6e0192ff44a",
           "mode": 493
         }
       }
