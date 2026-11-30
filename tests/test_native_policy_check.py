@@ -78,7 +78,14 @@ class NativePolicyCheckTest(TestCase):
         # This fixture belongs to the retired pilot and predates the installer migration.
         catalog = qualification_policy._composer_container_catalog()
         catalog["required_runtime_scopes"].pop("ai")
-        with patch.object(qualification_policy, "_composer_container_catalog", return_value=catalog):
+        policy = qualification_policy.load_policy(checker.ROOT / "qualification/policy.json")
+        policy["action_runtime"]["allowed_releases"]["shivammathur/setup-php"] = {
+            "f3e473d116dcccaddc5834248c87452386958240": "v2",
+        }
+        with (
+            patch.object(qualification_policy, "_composer_container_catalog", return_value=catalog),
+            patch.object(qualification_policy, "load_policy", return_value=policy),
+        ):
             return native.validate_native(self.fixture.read, event_name, self.event, self.environment)
 
     def test_ai_public_fork_uses_its_historical_workflows_and_target_policy(self):
@@ -104,10 +111,10 @@ class NativePolicyCheckTest(TestCase):
 
     def test_ai_historical_workflows_refuse_the_legacy_installer_under_current_policy(self):
         self.ai_subject()
-        with self.assertRaisesRegex(InputRefused, "unbound hosted PHP installer"):
+        with self.assertRaisesRegex(InputRefused, r"shivammathur/setup-php@.*is not centrally approved"):
             native.validate_native(self.fixture.read, "pull_request", self.event, self.environment)
         self.group("d" * 40, AI_TARGET.repository)
-        with self.assertRaisesRegex(InputRefused, "unbound hosted PHP installer"):
+        with self.assertRaisesRegex(InputRefused, r"shivammathur/setup-php@.*is not centrally approved"):
             native.validate_native(self.fixture.read, "merge_group", self.event, self.environment)
 
     def test_ai_identity_or_visibility_substitution_refuses_before_reads(self):
