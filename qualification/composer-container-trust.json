@@ -1919,7 +1919,7 @@
       ],
       "files": {
         "scripts/ci/php-docs-runtime.sh": {
-          "sha256": "49089f6d9e1b6c4b84c173fe961802a7ed42a44586c56a1efc55437c8853f833",
+          "sha256": "a6fc591130abcccd4cc08f3f7cb8697803b78d99af49404623e1a481af2f0963",
           "mode": 493
         },
         "scripts/prepare-docs-tooling.py": {
