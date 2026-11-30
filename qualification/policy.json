@@ -392,12 +392,12 @@
         },
         {
           "job": "laravel-embedded-upgrade-source",
-          "required": false,
+          "required": true,
           "workflow": "php.yml"
         },
         {
           "job": "compensation-upgrade-source",
-          "required": false,
+          "required": true,
           "workflow": "compensation-upgrade.yml"
         }
       ],
