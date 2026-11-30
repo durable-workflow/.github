@@ -1870,6 +1870,32 @@
           "mode": 493
         }
       }
+    },
+    "sdk-php-published-mixed-cancellation": {
+      "target": "sdk-php",
+      "workflows": {
+        "published-cancellation.yml": [
+          "mixed-cascade"
+        ]
+      },
+      "commands": [
+        "scripts/ci/published-cancellation-php.sh setup"
+      ],
+      "environment": [
+        "PUBLISHED_CANCELLATION_CONTAINER_PREFIX",
+        "PUBLISHED_CANCELLATION_PHP_IMAGE",
+        "PUBLISHED_CANCELLATION_STATE"
+      ],
+      "files": {
+        "docker/php-ci/Dockerfile.published-cancellation": {
+          "sha256": "7fb1dccf7722b37f84e28ca25f4d7148e5b4cf7242d765db4fe6d332257469b3",
+          "mode": 420
+        },
+        "scripts/ci/published-cancellation-php.sh": {
+          "sha256": "c310a05103e6b005da031f7d3f78f2276eaf638557a4677d117cf84b5112a0b9",
+          "mode": 493
+        }
+      }
     }
   }
 }
