@@ -367,7 +367,7 @@
         },
         {
           "job": "compensation-upgrade",
-          "required": false,
+          "required": true,
           "workflow": "release-verification.yml"
         }
       ],
