@@ -379,6 +379,16 @@
           "job": "state-machine-upgrade",
           "required": true,
           "workflow": "release-verification.yml"
+        },
+        {
+          "job": "state-machine-upgrade-mysql",
+          "required": false,
+          "workflow": "state-machine-upgrade.yml"
+        },
+        {
+          "job": "state-machine-upgrade-pgsql",
+          "required": false,
+          "workflow": "state-machine-upgrade.yml"
         }
       ],
       "repository": "workflow",
