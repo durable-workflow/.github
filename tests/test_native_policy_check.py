@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from scripts import native_policy_check as native
 from scripts import protected_policy_check as checker
+from scripts import qualification_policy
 from scripts.protected_policy_inputs import AI_TARGET, InputRefused
 from tests import test_protected_policy_inputs as inputs
 from tests.test_protected_policy_check import SAFE_WORKFLOW
@@ -73,9 +74,16 @@ class NativePolicyCheckTest(TestCase):
         self.fixture.requests.clear()
         return pull
 
-    def test_ai_public_fork_uses_its_actual_workflows_and_target_policy(self):
+    def validate_historical_ai_fixture(self, event_name):
+        # This fixture belongs to the retired pilot and predates the installer migration.
+        catalog = qualification_policy._composer_container_catalog()
+        catalog["required_runtime_scopes"].pop("ai")
+        with patch.object(qualification_policy, "_composer_container_catalog", return_value=catalog):
+            return native.validate_native(self.fixture.read, event_name, self.event, self.environment)
+
+    def test_ai_public_fork_uses_its_historical_workflows_and_target_policy(self):
         self.ai_subject()
-        report = native.validate_native(self.fixture.read, "pull_request", self.event, self.environment)
+        report = self.validate_historical_ai_fixture("pull_request")
         self.assertEqual(AI_TARGET.repository, report["repository"])
         self.assertEqual(AI_TARGET.repository_id, report["repository_id"])
         self.assertEqual(inputs.FORK, report["head_repository"])
@@ -88,11 +96,19 @@ class NativePolicyCheckTest(TestCase):
         self.ai_subject()
         combined = "d" * 40
         self.group(combined, AI_TARGET.repository)
-        report = native.validate_native(self.fixture.read, "merge_group", self.event, self.environment)
+        report = self.validate_historical_ai_fixture("merge_group")
         self.assertEqual(AI_TARGET.repository, report["repository"])
         self.assertEqual(combined, report["head_sha"])
         self.assertEqual(2, report["input_count"])
         self.assertFalse(any("/pulls/" in path for path in self.fixture.requests))
+
+    def test_ai_historical_workflows_refuse_the_legacy_installer_under_current_policy(self):
+        self.ai_subject()
+        with self.assertRaisesRegex(InputRefused, "unbound hosted PHP installer"):
+            native.validate_native(self.fixture.read, "pull_request", self.event, self.environment)
+        self.group("d" * 40, AI_TARGET.repository)
+        with self.assertRaisesRegex(InputRefused, "unbound hosted PHP installer"):
+            native.validate_native(self.fixture.read, "merge_group", self.event, self.environment)
 
     def test_ai_identity_or_visibility_substitution_refuses_before_reads(self):
         self.ai_subject()
