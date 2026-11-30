@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // Replay the shared replay-clock vectors through the installed PHP service SDK.
-// Reads vectors-v1.json from argv[1]; prints one JSON object mapping each case
+// Reads the vectors JSON from argv[1]; prints one JSON object mapping each case
 // id to its observations. Times are UTC RFC 3339 with six fractional digits
 // and Z; an unavailable read is null.
 
@@ -18,7 +18,10 @@ use DurableWorkflow\Testing\WorkerTestHarness;
 use DurableWorkflow\Worker;
 use DurableWorkflow\Worker\WorkflowContext;
 
+const GROUPED_CHILD_SCHEMA = 'durable-workflow.replay-clock-grouped-child-conformance/v1';
+
 $vectors = json_decode((string) file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
+$schema = $vectors['schema'];
 $spec = $vectors['workflow'];
 
 $read = static function (WorkflowContext $context): ?string {
@@ -31,9 +34,33 @@ $read = static function (WorkflowContext $context): ?string {
 
 $client = new Client('http://durable-workflow.test', transport: new InMemoryTransport());
 $worker = (new Worker($client, 'conformance', workerId: 'conformance'))
-    ->registerWorkflow($spec['type'], static function (WorkflowContext $context) use ($read, $spec): array {
+    ->registerWorkflow($spec['type'], static function (WorkflowContext $context) use ($read, $schema, $spec): array {
         $entry = $read($context);
         $repeated = $read($context) === $entry;
+        if ($schema === GROUPED_CHILD_SCHEMA) {
+            $childType = $spec['child_workflow_type'];
+            $context->all([
+                $context->deferChildWorkflow($childType, [0]),
+                $context->deferChildWorkflow($childType, [1]),
+            ]);
+            $afterDistinct = $read($context);
+            $repeatedDistinct = $read($context) === $afterDistinct;
+            $context->all([
+                $context->deferChildWorkflow($childType, [2]),
+                $context->deferChildWorkflow($childType, [3]),
+            ]);
+            $afterTie = $read($context);
+            $repeatedTie = $read($context) === $afterTie;
+
+            return [
+                'entry' => $entry,
+                'repeated_reads_equal' => $repeated,
+                'after_distinct_group' => $afterDistinct,
+                'repeated_after_distinct_equal' => $repeatedDistinct,
+                'after_tie_group' => $afterTie,
+                'repeated_after_tie_equal' => $repeatedTie,
+            ];
+        }
         $context->activity($spec['activity_type'], []);
         $afterActivity = $read($context);
         $context->sleep($spec['timer_seconds']);
@@ -70,8 +97,11 @@ foreach ($vectors['cases'] as $case) {
         exit(1);
     }
     $observed = $codec->decodeEnvelope($last['result']);
-    $start = $micros($observed['after_activity']);
-    $end = $micros($observed['after_timer']);
+    [$startKey, $endKey] = $schema === GROUPED_CHILD_SCHEMA
+        ? ['after_distinct_group', 'after_tie_group']
+        : ['after_activity', 'after_timer'];
+    $start = $micros($observed[$startKey]);
+    $end = $micros($observed[$endKey]);
     $observed['elapsed_microseconds'] = $start === null || $end === null ? null : $end - $start;
     $observations[$case['id']] = $observed;
 }
