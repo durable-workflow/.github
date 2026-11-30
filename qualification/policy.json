@@ -404,6 +404,11 @@
           "job": "tracing-http",
           "required": true,
           "workflow": "php.yml"
+        },
+        {
+          "job": "coverage-unit",
+          "required": false,
+          "workflow": "php.yml"
         }
       ],
       "repository": "workflow",
