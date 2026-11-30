@@ -2698,11 +2698,11 @@
           "mode": 420
         },
         "scripts/ci/setup-php-integration.sh": {
-          "sha256": "faf61eb0ac060cecb93a0a934367682dcbca45118e9459b190e251a786a1f00b",
+          "sha256": "2c850719f1eb2d251489cac26f16e236076197e2195b0723a2c572c4e53dd963",
           "mode": 493
         },
         "scripts/ci/run-php-integration.sh": {
-          "sha256": "89436d4b5d06ede38c6986b45760ed5b3d68431ce6d1f44264a8d3cd5782177b",
+          "sha256": "ffb88fbea411255421bbb5d5fb92b6ad05a6fbd64a0326201798c5090c39e5ff",
           "mode": 493
         }
       }
