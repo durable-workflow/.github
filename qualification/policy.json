@@ -382,12 +382,12 @@
         },
         {
           "job": "state-machine-upgrade-mysql",
-          "required": false,
+          "required": true,
           "workflow": "state-machine-upgrade.yml"
         },
         {
           "job": "state-machine-upgrade-pgsql",
-          "required": false,
+          "required": true,
           "workflow": "state-machine-upgrade.yml"
         }
       ],
