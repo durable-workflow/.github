@@ -17,7 +17,13 @@ must give the same replay-safe clock values in every binding:
 - the cases;
 - the expected observations.
 
-Each runner reads the clock at entry (twice), after the activity and after the timer. Times are UTC RFC 3339 with six fractional digits and `Z`, and an unavailable read is `null`. The orchestrator computes the elapsed time between the two durable steps from the observed values.
+[`vectors-grouped-child-v1.json`](vectors-grouped-child-v1.json) (`--case grouped-child`) holds:
+- one shared grouped-child completion history with two ordinary parallel child groups (`parallel-children:1:2` and `parallel-children:3:2`):
+  - the first group completes with distinct millisecond timestamps in reversed physical order (`2026-11-01T00:00:04.250000Z` and `2026-11-01T00:00:02.100000Z`), expecting the latest member (`2026-11-01T00:00:04.250000Z`);
+  - the second group completes in reversed physical order with a canonical-millisecond tie (`2026-11-01T00:00:06.123400Z` for member 1, `2026-11-01T00:00:06.123100Z` for member 0), expecting the first authored member with its full recorded precision (`2026-11-01T00:00:06.123100Z`) and `1873100` elapsed microseconds between groups;
+- `carrier` and `no-carrier` cases.
+
+Each runner reads the clock at entry (twice) and after each durable step (twice after each child group in `grouped-child`). Times are UTC RFC 3339 with six fractional digits and `Z`, and an unavailable read is `null`. The orchestrator computes the elapsed time between the two durable steps from the observed values.
 
 ## What the cases pin
 
@@ -43,6 +49,7 @@ python3 conformance/replay-clock/run.py --result-dir "$(mktemp -d)"
 
 What the runner does:
 - It installs each release in a throwaway `--rm` container (`python:3.12-slim`, `rust:1.86.0`, `composer:2.10.3` and `php:8.4-cli`), runs the binding's runner and compares every observation with the vectors.
+- `--case` selects the conformance vector suite (`scalar` default, or `grouped-child`).
 - `--only` selects bindings.
 - Each container runs as the invoking user with a private `--tmpfs /scratch` (mode 0700) holding the venv, source copy, `HOME`, `CARGO_HOME` and `COMPOSER_HOME`.
 - A binding whose container fails or prints no observations is recorded as `"status": "error"` and the other bindings still run.

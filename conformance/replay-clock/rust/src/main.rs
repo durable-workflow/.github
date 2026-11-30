@@ -1,14 +1,18 @@
 //! Replay the shared replay-clock vectors through the installed Rust SDK.
 //!
-//! Reads vectors-v1.json from the path in argv[1] and prints one JSON object
+//! Reads the vectors JSON from the path in argv[1] and prints one JSON object
 //! mapping each case id to its observations. Times are UTC RFC 3339 with six
 //! fractional digits and Z; an unavailable read is null.
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use durable_workflow::testing::{WorkflowEnvironment, WorkflowHistory};
-use durable_workflow::{Client, Error, Worker, WorkflowContext};
+use durable_workflow::{
+    ChildWorkflowOptions, Client, Error, ParallelOperation, Worker, WorkflowContext,
+};
 use serde_json::{json, Map, Value};
+
+const GROUPED_CHILD_SCHEMA: &str = "durable-workflow.replay-clock-grouped-child-conformance/v1";
 
 /// Carriers the offline history builder refuses up front: another run's
 /// carrier and a low-precision `started_at`. Every other carrier is accepted
@@ -33,27 +37,63 @@ fn micros(text: &Value) -> Option<i64> {
 fn main() {
     let path = std::env::args().nth(1).expect("vectors path");
     let vectors: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("vectors")).expect("json");
+    let schema = vectors["schema"].as_str().unwrap_or_default().to_owned();
     let spec = vectors["workflow"].clone();
     let seen: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
 
     let mut worker = Worker::new(Client::new("http://127.0.0.1:9").expect("client"), "conformance");
-    let (activity, seconds) = (spec["activity_type"].as_str().unwrap().to_owned(), spec["timer_seconds"].as_u64().unwrap());
     let sink = seen.clone();
-    worker.register_workflow(spec["type"].as_str().unwrap(), move |ctx: WorkflowContext, _args: Value| {
-        let (activity, sink) = (activity.clone(), sink.clone());
-        async move {
-            let entry = read(&ctx)?;
-            let repeated = read(&ctx)? == entry;
-            ctx.activity(activity, json!([])).await?;
-            let after_activity = read(&ctx)?;
-            ctx.sleep(Duration::from_secs(seconds)).await?;
-            let after_timer = read(&ctx)?;
-            let observed = json!({"entry":entry,"repeated_reads_equal":repeated,
-                "after_activity":after_activity,"after_timer":after_timer});
-            *sink.lock().unwrap() = Some(observed.clone());
-            Ok(observed)
-        }
-    });
+    if schema == GROUPED_CHILD_SCHEMA {
+        let child_type = spec["child_workflow_type"].as_str().unwrap().to_owned();
+        worker.register_workflow(spec["type"].as_str().unwrap(), move |ctx: WorkflowContext, _args: Value| {
+            let (child_type, sink) = (child_type.clone(), sink.clone());
+            async move {
+                let entry = read(&ctx)?;
+                let repeated = read(&ctx)? == entry;
+                ctx.parallel(vec![
+                    ParallelOperation::child_workflow(child_type.clone(), ChildWorkflowOptions::new("conformance"), json!([0])),
+                    ParallelOperation::child_workflow(child_type.clone(), ChildWorkflowOptions::new("conformance"), json!([1])),
+                ])
+                .await?;
+                let after_distinct = read(&ctx)?;
+                let repeated_distinct = read(&ctx)? == after_distinct;
+                ctx.parallel(vec![
+                    ParallelOperation::child_workflow(child_type.clone(), ChildWorkflowOptions::new("conformance"), json!([2])),
+                    ParallelOperation::child_workflow(child_type, ChildWorkflowOptions::new("conformance"), json!([3])),
+                ])
+                .await?;
+                let after_tie = read(&ctx)?;
+                let repeated_tie = read(&ctx)? == after_tie;
+                let observed = json!({
+                    "entry": entry,
+                    "repeated_reads_equal": repeated,
+                    "after_distinct_group": after_distinct,
+                    "repeated_after_distinct_equal": repeated_distinct,
+                    "after_tie_group": after_tie,
+                    "repeated_after_tie_equal": repeated_tie,
+                });
+                *sink.lock().unwrap() = Some(observed.clone());
+                Ok(observed)
+            }
+        });
+    } else {
+        let (activity, seconds) = (spec["activity_type"].as_str().unwrap().to_owned(), spec["timer_seconds"].as_u64().unwrap());
+        worker.register_workflow(spec["type"].as_str().unwrap(), move |ctx: WorkflowContext, _args: Value| {
+            let (activity, sink) = (activity.clone(), sink.clone());
+            async move {
+                let entry = read(&ctx)?;
+                let repeated = read(&ctx)? == entry;
+                ctx.activity(activity, json!([])).await?;
+                let after_activity = read(&ctx)?;
+                ctx.sleep(Duration::from_secs(seconds)).await?;
+                let after_timer = read(&ctx)?;
+                let observed = json!({"entry":entry,"repeated_reads_equal":repeated,
+                    "after_activity":after_activity,"after_timer":after_timer});
+                *sink.lock().unwrap() = Some(observed.clone());
+                Ok(observed)
+            }
+        });
+    }
     let environment = WorkflowEnvironment::from_worker(worker);
 
     let mut observations = Map::new();
@@ -82,7 +122,12 @@ fn main() {
         let report = environment.replay(&history).unwrap_or_else(|error| panic!("{id}: {error}"));
         assert!(report.completed, "{id}: replay did not complete");
         let mut observed = seen.lock().unwrap().take().unwrap_or_else(|| panic!("{id}: no observation"));
-        let elapsed = match (micros(&observed["after_activity"]), micros(&observed["after_timer"])) {
+        let (start_key, end_key) = if schema == GROUPED_CHILD_SCHEMA {
+            ("after_distinct_group", "after_tie_group")
+        } else {
+            ("after_activity", "after_timer")
+        };
+        let elapsed = match (micros(&observed[start_key]), micros(&observed[end_key])) {
             (Some(start), Some(end)) => json!(end - start),
             _ => Value::Null,
         };

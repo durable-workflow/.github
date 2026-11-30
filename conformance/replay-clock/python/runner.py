@@ -1,9 +1,9 @@
 """Replay the shared replay-clock vectors through the installed Python SDK.
 
-Reads the case's vectors-v1.json (argv[1] may name it; it must resolve to
-that file beside this runner's directory) and prints one JSON object mapping
-each case id to its observations. Times are UTC RFC 3339 with six fractional
-digits and Z; an unavailable read is null.
+Reads one of the case's allowlisted vectors files (argv[1] may name it; it must
+resolve to a vectors file beside this runner's directory) and prints one JSON
+object mapping each case id to its observations. Times are UTC RFC 3339 with six
+fractional digits and Z; an unavailable read is null.
 """
 
 from __future__ import annotations
@@ -18,19 +18,25 @@ from typing import Any
 from durable_workflow import ReplayClockUnavailable, workflow
 from durable_workflow.testing import replay_history
 
-CASE_VECTORS = Path(__file__).resolve().parent.parent / "vectors-v1.json"
+CASE_DIR = Path(__file__).resolve().parent.parent
+ALLOWED_VECTORS = {
+    CASE_DIR / "vectors-v1.json",
+    CASE_DIR / "vectors-grouped-child-v1.json",
+}
 
 
 def _vectors_path(argv: list[str]) -> Path:
-    """Only the case's own vectors file is read; any other path is refused."""
-    if len(argv) > 1 and Path(argv[1]).resolve() != CASE_VECTORS:
-        raise SystemExit(f"vectors must be {CASE_VECTORS}, got {argv[1]!r}")
-    if not CASE_VECTORS.is_file():
-        raise SystemExit(f"{CASE_VECTORS} is not a regular file")
-    return CASE_VECTORS
+    """Only the case's own vectors files are read; any other path is refused."""
+    candidate = Path(argv[1]).resolve() if len(argv) > 1 else CASE_DIR / "vectors-v1.json"
+    if candidate not in ALLOWED_VECTORS:
+        raise SystemExit(f"vectors must be one of {sorted(str(p) for p in ALLOWED_VECTORS)}, got {argv[1]!r}")
+    if not candidate.is_file():
+        raise SystemExit(f"{candidate} is not a regular file")
+    return candidate
 
 
 VECTORS = json.loads(_vectors_path(sys.argv).read_text(encoding="utf-8"))
+SCHEMA = VECTORS["schema"]
 SPEC = VECTORS["workflow"]
 
 
@@ -47,6 +53,22 @@ class ReplayClockConformance:
     def run(self, ctx: Any):  # type: ignore[no-untyped-def]
         entry = _read(ctx)
         repeated = _read(ctx) == entry
+        if SCHEMA == "durable-workflow.replay-clock-grouped-child-conformance/v1":
+            child_type = SPEC["child_workflow_type"]
+            yield [ctx.start_child_workflow(child_type, [0]), ctx.start_child_workflow(child_type, [1])]
+            after_distinct = _read(ctx)
+            repeated_distinct = _read(ctx) == after_distinct
+            yield [ctx.start_child_workflow(child_type, [2]), ctx.start_child_workflow(child_type, [3])]
+            after_tie = _read(ctx)
+            repeated_tie = _read(ctx) == after_tie
+            return {
+                "entry": entry,
+                "repeated_reads_equal": repeated,
+                "after_distinct_group": after_distinct,
+                "repeated_after_distinct_equal": repeated_distinct,
+                "after_tie_group": after_tie,
+                "repeated_after_tie_equal": repeated_tie,
+            }
         yield ctx.schedule_activity(SPEC["activity_type"], [])
         after_activity = _read(ctx)
         yield ctx.start_timer(SPEC["timer_seconds"])
@@ -76,7 +98,10 @@ for case in VECTORS["cases"]:
         result = dict(commands[0].result)
     finally:
         outcome.close()
-    result["elapsed_microseconds"] = _elapsed(result["after_activity"], result["after_timer"])
+    if SCHEMA == "durable-workflow.replay-clock-grouped-child-conformance/v1":
+        result["elapsed_microseconds"] = _elapsed(result["after_distinct_group"], result["after_tie_group"])
+    else:
+        result["elapsed_microseconds"] = _elapsed(result["after_activity"], result["after_timer"])
     observations[case["id"]] = result
 
 print(json.dumps({"binding": "python", "sdk_version": metadata.version("durable-workflow"),

@@ -13,11 +13,17 @@ use Composer\InstalledVersions;
 use Workflow\V2\Support\WorkflowFiberRunner;
 use Workflow\V2\Workflow;
 
+const GROUPED_CHILD_SCHEMA = 'durable-workflow.replay-clock-grouped-child-conformance/v1';
+
 final class ReplayClockConformanceWorkflow extends Workflow
 {
+    public static string $schema = '';
+
     public static string $activity = '';
 
     public static int $seconds = 0;
+
+    public static string $childType = '';
 
     /** @return array<string, mixed> */
     public function handle(): array
@@ -25,6 +31,30 @@ final class ReplayClockConformanceWorkflow extends Workflow
         $read = static fn (): string => Workflow::now()->utc()->format('Y-m-d\TH:i:s.u\Z');
         $entry = $read();
         $repeated = $read() === $entry;
+        if (self::$schema === GROUPED_CHILD_SCHEMA) {
+            $childType = self::$childType;
+            Workflow::all([
+                static fn () => Workflow::child($childType, 0),
+                static fn () => Workflow::child($childType, 1),
+            ]);
+            $afterDistinct = $read();
+            $repeatedDistinct = $read() === $afterDistinct;
+            Workflow::all([
+                static fn () => Workflow::child($childType, 2),
+                static fn () => Workflow::child($childType, 3),
+            ]);
+            $afterTie = $read();
+            $repeatedTie = $read() === $afterTie;
+
+            return [
+                'entry' => $entry,
+                'repeated_reads_equal' => $repeated,
+                'after_distinct_group' => $afterDistinct,
+                'repeated_after_distinct_equal' => $repeatedDistinct,
+                'after_tie_group' => $afterTie,
+                'repeated_after_tie_equal' => $repeatedTie,
+            ];
+        }
         Workflow::activity(self::$activity);
         $afterActivity = $read();
         Workflow::timer(self::$seconds);
@@ -39,9 +69,12 @@ final class ReplayClockConformanceWorkflow extends Workflow
 }
 
 $vectors = json_decode((string) file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
+$schema = $vectors['schema'];
 $spec = $vectors['workflow'];
-ReplayClockConformanceWorkflow::$activity = $spec['activity_type'];
-ReplayClockConformanceWorkflow::$seconds = $spec['timer_seconds'];
+ReplayClockConformanceWorkflow::$schema = $schema;
+ReplayClockConformanceWorkflow::$activity = $spec['activity_type'] ?? '';
+ReplayClockConformanceWorkflow::$seconds = (int) ($spec['timer_seconds'] ?? 0);
+ReplayClockConformanceWorkflow::$childType = $spec['child_workflow_type'] ?? '';
 
 $micros = static function (?string $text): ?int {
     if ($text === null) {
@@ -68,8 +101,11 @@ foreach ($vectors['cases'] as $case) {
         exit(1);
     }
     $observed = $step->result;
-    $start = $micros($observed['after_activity']);
-    $end = $micros($observed['after_timer']);
+    [$startKey, $endKey] = $schema === GROUPED_CHILD_SCHEMA
+        ? ['after_distinct_group', 'after_tie_group']
+        : ['after_activity', 'after_timer'];
+    $start = $micros($observed[$startKey]);
+    $end = $micros($observed[$endKey]);
     $observed['elapsed_microseconds'] = $start === null || $end === null ? null : $end - $start;
     $observations[$case['id']] = $observed;
 }

@@ -23,6 +23,14 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 VECTORS = HERE / "vectors-v1.json"
+CASES = {
+    "scalar": HERE / "vectors-v1.json",
+    "grouped-child": HERE / "vectors-grouped-child-v1.json",
+}
+SCHEMAS = {
+    "durable-workflow.replay-clock-conformance/v1",
+    "durable-workflow.replay-clock-grouped-child-conformance/v1",
+}
 BINDINGS = ("python", "rust", "php", "embedded-worker-protocol")
 VERSION_ENV = {
     "python": "DW_PYTHON_SDK_VERSION",
@@ -38,7 +46,7 @@ _PIP = ("pip @ https://files.pythonhosted.org/packages/3f/06/3e4420302363fbb71be
 
 def load_vectors(path: Path = VECTORS) -> dict[str, Any]:
     vectors = json.loads(path.read_text(encoding="utf-8"))
-    if vectors.get("schema") != "durable-workflow.replay-clock-conformance/v1":
+    if vectors.get("schema") not in SCHEMAS:
         raise SystemExit(f"{path}: unexpected schema {vectors.get('schema')!r}")
     return vectors
 
@@ -105,7 +113,7 @@ def _docker(name: str, image: str, mounts: list[tuple[Path, str, str]], script: 
     return lines[-1] if lines else ""
 
 
-def _run_python(name: str, version: str | None, source: Path | None) -> str:
+def _run_python(name: str, version: str | None, source: Path | None, vectors_file: str = "vectors-v1.json") -> str:
     case = (HERE, "/case", "ro")
     install = f"{SCRATCH}/sdk" if source else f"durable-workflow=={version}"
     mounts = [case] + ([(source, "/sdk", "ro")] if source else [])
@@ -115,11 +123,12 @@ def _run_python(name: str, version: str | None, source: Path | None) -> str:
     venv = f"{SCRATCH}/venv"
     script = (f"{copy}python -m venv {venv} && {venv}/bin/pip -q install --disable-pip-version-check "
               f"--no-deps --upgrade '{_PIP}' && {venv}/bin/pip -q install --no-cache-dir '{install}' && "
-              f"{venv}/bin/python -I /case/python/runner.py {CASE_VECTORS}")
+              f"{venv}/bin/python -I /case/python/runner.py /case/{vectors_file}")
     return _docker(name, "python:3.12-slim", mounts, script, {})
 
 
-def _run_rust(name: str, version: str | None, source: Path | None, work: Path) -> str:
+def _run_rust(name: str, version: str | None, source: Path | None, work: Path,
+              vectors_file: str = "vectors-v1.json") -> str:
     project = work / "rust"
     shutil.copytree(HERE / "rust", project)
     dependency = '{ path = "/sdk" }' if source else f'"={version}"'
@@ -127,12 +136,13 @@ def _run_rust(name: str, version: str | None, source: Path | None, work: Path) -
         (project / "Cargo.toml.in").read_text(encoding="utf-8").replace("@DURABLE_WORKFLOW@", dependency),
         encoding="utf-8")
     mounts = [(HERE, "/case", "ro"), (project, PROJECT, "rw")] + ([(source, "/sdk", "ro")] if source else [])
-    script = f"cd {PROJECT} && cargo run -q --release -- {CASE_VECTORS}"
+    script = f"cd {PROJECT} && cargo run -q --release -- /case/{vectors_file}"
     return _docker(name, "rust:1.86.0", mounts, script,
                    {"CARGO_HOME": f"{SCRATCH}/cargo", "DW_RUST_SDK_VERSION": version or "source"})
 
 
-def _run_php(name: str, binding: str, version: str | None, source: Path | None, work: Path) -> str:
+def _run_php(name: str, binding: str, version: str | None, source: Path | None, work: Path,
+             vectors_file: str = "vectors-v1.json") -> str:
     package = "durable-workflow/sdk" if binding == "php" else "durable-workflow/workflow"
     project = work / binding
     shutil.copytree(HERE / "php", project)
@@ -147,18 +157,18 @@ def _run_php(name: str, binding: str, version: str | None, source: Path | None, 
             {"COMPOSER_HOME": f"{SCRATCH}/composer"})
     runner = "sdk-runner.php" if binding == "php" else "embedded-runner.php"
     return _docker(name, "php:8.4-cli", [(HERE, "/case", "ro"), (project, PROJECT, "ro")],
-                   f"cd {PROJECT} && php {runner} {CASE_VECTORS}", {})
+                   f"cd {PROJECT} && php {runner} /case/{vectors_file}", {})
 
 
 def _run_binding(binding: str, version: str | None, source: Path | None, work: Path,
-                 prefix: str = "dw-replay-clock") -> dict[str, Any]:
+                 prefix: str = "dw-replay-clock", vectors_file: str = "vectors-v1.json") -> dict[str, Any]:
     name = f"{prefix}-{binding}-{os.getpid()}"
     if binding == "python":
-        output = _run_python(name, version, source)
+        output = _run_python(name, version, source, vectors_file)
     elif binding == "rust":
-        output = _run_rust(name, version, source, work)
+        output = _run_rust(name, version, source, work, vectors_file)
     else:
-        output = _run_php(name, binding, version, source, work)
+        output = _run_php(name, binding, version, source, work, vectors_file)
     report = json.loads(output)
     if not isinstance(report, dict) or not isinstance(report.get("observations"), dict):
         raise ValueError(f"{binding}: runner printed no observations")
@@ -166,14 +176,14 @@ def _run_binding(binding: str, version: str | None, source: Path | None, work: P
 
 
 def evaluate(vectors: dict[str, Any], binding: str, version: str | None, source: Path | None, work: Path,
-             prefix: str = "dw-replay-clock") -> dict[str, Any]:
+             prefix: str = "dw-replay-clock", vectors_file: str = "vectors-v1.json") -> dict[str, Any]:
     """Run one binding and record its outcome; a crashed binding is an error, not an abort."""
     label = "source" if source else version
     if source is None and not released(vectors, binding, version or ""):
         return {"status": "not_yet_released", "version": version,
                 "requires_newer_than": vectors["requires_newer_than"][binding]}
     try:
-        report = _run_binding(binding, version, source, work, prefix)
+        report = _run_binding(binding, version, source, work, prefix, vectors_file)
     except (OSError, RuntimeError, ValueError) as error:
         return {"status": "error", "version": label, "error": str(error)}
     mismatches = compare(vectors, binding, report["observations"])
@@ -202,17 +212,20 @@ def _selected(only: str, sources: dict[str, str]) -> list[tuple[str, str | None,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--case", choices=tuple(CASES), default="scalar", help="conformance case to run")
     parser.add_argument("--only", default=",".join(BINDINGS), help="comma-separated bindings to run")
     parser.add_argument("--source", action="append", default=[], metavar="BINDING=PATH",
                         help="development only: replay an unreleased checkout instead of a release")
     parser.add_argument("--result-dir", type=Path, help="write result.json here")
     parser.add_argument("--container-prefix", default="dw-replay-clock", help="name prefix for the containers")
     args = parser.parse_args(argv)
-    vectors = load_vectors()
+    vectors_path = CASES[args.case]
+    vectors = load_vectors(vectors_path)
     sources = {binding: path for binding, path in (item.split("=", 1) for item in args.source)}
     selected = _selected(args.only, sources)
     with tempfile.TemporaryDirectory(prefix="dw-replay-clock-") as temporary:
-        results = {binding: evaluate(vectors, binding, version, source, Path(temporary), args.container_prefix)
+        results = {binding: evaluate(vectors, binding, version, source, Path(temporary), args.container_prefix,
+                                     vectors_path.name)
                    for binding, version, source in selected}
     document = json.dumps({"schema": vectors["schema"], "bindings": results}, indent=2, sort_keys=True)
     if args.result_dir:

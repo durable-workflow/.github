@@ -92,9 +92,39 @@ class ReplayClockConformanceTest(unittest.TestCase):
                 run.version_tuple(invalid)
 
     def test_vectors_file_is_canonical_json(self) -> None:
+        for name in ("vectors-v1.json", "vectors-grouped-child-v1.json"):
+            text = (CASE / name).read_text(encoding="utf-8")
+            self.assertEqual(json.dumps(json.loads(text), indent=2) + "\n", text)
         text = (CASE / "vectors-v1.json").read_text(encoding="utf-8")
-        self.assertEqual(json.dumps(json.loads(text), indent=2) + "\n", text)
         self.assertEqual(copy.deepcopy(self.vectors), json.loads(text))
+
+    def test_grouped_child_vectors_are_internally_consistent(self) -> None:
+        grouped = run.load_vectors(run.CASES["grouped-child"])
+        self.assertEqual("durable-workflow.replay-clock-grouped-child-conformance/v1", grouped["schema"])
+        self.assertEqual(set(run.BINDINGS), set(grouped["requires_newer_than"]))
+        self.assertFalse(run.released(grouped, "python", "2.28.0"))
+        self.assertTrue(run.released(grouped, "python", "2.29.0"))
+        ids = [case["id"] for case in grouped["cases"]]
+        self.assertEqual(["carrier", "no-carrier"], ids)
+        run_id = grouped["workflow"]["run_id"]
+        for case in grouped["cases"]:
+            expected = case["expected"]
+            self.assertTrue(expected["repeated_reads_equal"])
+            self.assertTrue(expected["repeated_after_distinct_equal"])
+            self.assertTrue(expected["repeated_after_tie_equal"])
+            self.assertEqual(
+                _micros(expected["after_tie_group"]) - _micros(expected["after_distinct_group"]),
+                expected["elapsed_microseconds"],
+            )
+            carrier = case.get("replay_clock")
+            if case["id"] == "carrier":
+                self.assertEqual(_worker_replay_clock(carrier, case["id"])["workflow_run_id"], run_id)
+                self.assertEqual(carrier["started_at"], expected["entry"])
+            else:
+                self.assertIsNone(expected["entry"])
+        for binding in ("python", "rust", "php"):
+            observed = {case["id"]: run.expected_for(grouped, binding, case["id"]) for case in grouped["cases"]}
+            self.assertEqual([], run.compare(grouped, binding, observed))
 
 
 class ReplayClockRunnerTest(unittest.TestCase):
