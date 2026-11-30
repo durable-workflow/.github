@@ -21,6 +21,11 @@
         "job": "mixed-cascade",
         "required": true,
         "workflow": "published-cancellation.yml"
+      },
+      {
+        "workflow": "docs.yml",
+        "job": "build",
+        "required": true
       }
     ]
   },
