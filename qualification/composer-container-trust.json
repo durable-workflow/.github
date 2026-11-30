@@ -1689,6 +1689,33 @@
           "mode": 493
         }
       }
+    },
+    "sdk-php-published-service-smoke": {
+      "target": "sdk-php",
+      "workflows": {
+        "service-mode-published-smoke.yml": [
+          "source-free-service-mode"
+        ]
+      },
+      "commands": [
+        "scripts/ci/published-service-smoke-php.sh setup"
+      ],
+      "environment": [
+        "SDK_PHP_SMOKE_STATE",
+        "SDK_PHP_SMOKE_CONSUMER",
+        "SDK_PHP_SMOKE_IMAGE",
+        "SDK_PHP_SMOKE_CONTAINER_PREFIX"
+      ],
+      "files": {
+        "docker/php-ci/Dockerfile.published-service-smoke": {
+          "sha256": "125277789f2e8eae1fc1d914dba06b8661b711097eba84545199e72f6bf34c5d",
+          "mode": 420
+        },
+        "scripts/ci/published-service-smoke-php.sh": {
+          "sha256": "c2504ad2603377b466c004a576c048795eea4e3e1de52845c79f3a4a2c67884f",
+          "mode": 493
+        }
+      }
     }
   }
 }
