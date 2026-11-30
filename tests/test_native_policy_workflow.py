@@ -24,7 +24,7 @@ class NativePolicyWorkflowTest(unittest.TestCase):
         self.assertEqual(1, len(checkouts))
         settings = checkouts[0]["with"]
         self.assertEqual("durable-workflow/.github", settings["repository"])
-        self.assertEqual("89589bfd3e32d976ae30d7bd00025fc1678d9e07", settings["ref"])
+        self.assertEqual("c0c846c8ee4d50486008c8c4bbe6e4d1c6865407", settings["ref"])
         self.assertIs(False, settings["persist-credentials"])
         self.assertEqual(".native-policy-control", settings["path"])
 
