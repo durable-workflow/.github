@@ -1901,6 +1901,32 @@
           "mode": 493
         }
       }
+    },
+    "sdk-php-developer-portal": {
+      "target": "sdk-php",
+      "workflows": {
+        "docs.yml": [
+          "build"
+        ]
+      },
+      "commands": [
+        "\"$DOCS_TOOLING_DIRECTORY/scripts/ci/php-docs-runtime.sh\" setup"
+      ],
+      "environment": [
+        "DOCS_PHP_IMAGE",
+        "DOCS_PHP_LAUNCHER",
+        "DOCS_PHP_CONTAINER_PREFIX"
+      ],
+      "files": {
+        "scripts/ci/php-docs-runtime.sh": {
+          "sha256": "a6fc591130abcccd4cc08f3f7cb8697803b78d99af49404623e1a481af2f0963",
+          "mode": 493
+        },
+        "scripts/prepare-docs-tooling.py": {
+          "sha256": "578fcbcf2b37d1c3b1b4dcf5f65149ccb2aca052d14e7a5440a103468b213a3a",
+          "mode": 420
+        }
+      }
     }
   }
 }
