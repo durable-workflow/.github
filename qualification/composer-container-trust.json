@@ -26,6 +26,11 @@
         "workflow": "docs.yml",
         "job": "build",
         "required": true
+      },
+      {
+        "workflow": "ci.yml",
+        "job": "docs",
+        "required": true
       }
     ]
   },
