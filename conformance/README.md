@@ -109,7 +109,7 @@ each public experiment.
 | Timers | `durable-workflow/server`: `scripts/conformance/timers-published-artifacts.sh` (embedded PHP); `durable-workflow/sample-app`: `scripts/sdk-timers.sh` (PHP/Python/Rust SDK workers) |
 | Worker versioning | `durable-workflow/server`: `scripts/conformance/worker-versioning-published-artifacts.sh` with `DW_RUST_SDK_VERSION` for the managed Rust shard, or [`worker-versioning-rust-host-published-artifacts.sh`](https://github.com/durable-workflow/server/blob/main/scripts/conformance/worker-versioning.md) for its focused isolated stack and four Rust/PHP and Rust/Python build-cohort directions |
 | Workflow lifecycle | `durable-workflow/server`: `scripts/conformance/workflow-lifecycle-host-published-artifacts.sh` (Docker host wrapper for the published-image result runner); `durable-workflow/sample-app`: [`scripts/polyglot.sh python-lifecycle`](https://github.com/durable-workflow/sample-app/blob/main/polyglot/README.md#python-workflow-lifecycle) (installed Python worker and cold replay) |
-| Workflow updates | `durable-workflow/server`: `scripts/conformance/workflow-updates-published-artifacts.sh`; `durable-workflow/sample-app`: [`scripts/sdk-updates.sh`](https://github.com/durable-workflow/sample-app/blob/main/polyglot/updates/README.md) (nine live SDK client/handler directions) |
+| Workflow updates | `durable-workflow/server`: `scripts/conformance/workflow-updates-published-artifacts.sh`; `durable-workflow/sample-app`: [`scripts/sdk-updates.sh --validators`](https://github.com/durable-workflow/sample-app/blob/main/polyglot/updates/README.md) (nine SDK client/handler directions with ordinary updates, authored validator approval and typed pre-acceptance rejection) |
 
 Review each runner's exact-version environment variables and result filename
 in `--help`, together with its execution context below or in the owning
@@ -419,6 +419,21 @@ handlers reconstruct prior applied updates and apply the current request before
 Server commits its completion. Python uses bound instance methods. Report the
 actual outcomes with the frozen published tuple. Handler external effects and
 additional update ordering races require their own scenarios.
+
+From the prepared Sample App checkout, run the same published validator
+matrix as CI:
+
+```sh
+scripts/sdk-updates.sh --validators
+```
+
+The runner resolves the published tuple and prints the SDK versions and Server
+digest. Require nine approved requests with their original durable completions
+and nine typed rejections against the original runs. Each rejected request
+records one `UpdateRejected` audit event and reaches no handler. The run also
+exercises ordinary admission while workers are offline and recovery after they
+restart. Its exit trap removes the disposable stack.
+[Runner and prerequisites](https://github.com/durable-workflow/sample-app/blob/main/polyglot/updates/README.md)
 
 The focused Server worker-versioning Action runs seven Rust routing/recovery cases
 and all four mixed Rust/PHP and Rust/Python build-cohort directions. For the
