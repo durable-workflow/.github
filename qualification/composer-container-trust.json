@@ -11,6 +11,11 @@
         "job": "source-free-service-mode",
         "required": true,
         "workflow": "service-mode-published-smoke.yml"
+      },
+      {
+        "job": "installed-worker-metrics",
+        "required": true,
+        "workflow": "published-worker-metrics.yml"
       }
     ]
   },
