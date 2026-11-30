@@ -1600,6 +1600,33 @@
           "mode": 420
         }
       }
+    },
+    "workflow-php-tracing-http": {
+      "target": "workflow",
+      "workflows": {
+        "php.yml": [
+          "tracing-http"
+        ]
+      },
+      "commands": [
+        "bash scripts/ci/tracing-http-php.sh prepare"
+      ],
+      "request_commands": [
+        "bash scripts/ci/tracing-http-php.sh qualify"
+      ],
+      "environment": [
+        "WORKFLOW_TRACING_HTTP_STATE"
+      ],
+      "files": {
+        "scripts/ci/tracing-http-php.sh": {
+          "sha256": "75351c1f4efb4235a2978304d3d78e457a32ebaf00fa0ae55bafdd234dff8c60",
+          "mode": 493
+        },
+        "scripts/ci/release-php-container-common.sh": {
+          "sha256": "bc5ffbb798a9f3545914a33247aad442d1f9a3b40ce32038df45a26dac590d5d",
+          "mode": 420
+        }
+      }
     }
   }
 }
