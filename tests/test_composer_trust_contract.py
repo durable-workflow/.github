@@ -812,9 +812,9 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
         # This fixture is the two actual proposed SDK runtime jobs. File identity
         # has separate controls; this regression exercises only job/command scope.
         catalog["requests"] = {}
+        catalog.pop("required_runtime_scopes", None)
         document = yaml.safe_load((repository / "tests/fixtures/sdk-php-unit-runtime.yml").read_text())
         policy = json.loads((repository / "qualification/policy.json").read_text())
-        policy["targets"]["sdk-php"].pop("composer_trust_scopes", None)
 
         def validate(candidate, recipes):
             with (mock.patch("scripts.qualification_policy._composer_container_catalog", return_value=recipes),
@@ -853,9 +853,9 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
         repository = Path(__file__).resolve().parents[1]
         catalog = json.loads((repository / "qualification/composer-container-trust.json").read_text())
         catalog["requests"] = {}
+        catalog.pop("required_runtime_scopes", None)
         document = yaml.safe_load((repository / "tests/fixtures/sdk-php-framework-runtime.yml").read_text())
         policy = json.loads((repository / "qualification/policy.json").read_text())
-        policy["targets"]["sdk-php"].pop("composer_trust_scopes", None)
 
         def validate(candidate):
             with (mock.patch("scripts.qualification_policy._composer_container_catalog", return_value=catalog),
@@ -883,9 +883,9 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
         repository = Path(__file__).resolve().parents[1]
         catalog = json.loads((repository / "qualification/composer-container-trust.json").read_text())
         catalog["requests"] = {}
+        catalog.pop("required_runtime_scopes", None)
         document = yaml.safe_load((repository / "tests/fixtures/sdk-php-transition-runtime.yml").read_text())
         policy = json.loads((repository / "qualification/policy.json").read_text())
-        policy["targets"]["sdk-php"].pop("composer_trust_scopes", None)
         # Expand the actual driver path into its first request sink. The SDK's
         # full transition qualification owns execution of the complete script.
         driver = self.root / "scripts/ci/laravel-service-transition-smoke.sh"

@@ -2783,8 +2783,14 @@ def _composer_container_catalog() -> dict[str, Any]:
 
 def verify_composer_network_sinks(policy: dict[str, Any], target: str, sources: dict[str, str], root: Path) -> list[str]:
     configuration = policy["targets"][target]
-    scopes = configuration.get("composer_trust_scopes", [])
     whole = configuration.get("composer_trust_required", False)
+    catalog = _composer_container_catalog()
+    required_by_target = catalog.get("required_runtime_scopes", {})
+    if not isinstance(required_by_target, dict):
+        raise PolicyError("The Composer runtime catalog requires a target-to-scope mapping")
+    required = required_by_target.get(target, [])
+    _validate_composer_scopes(target, {"composer_trust_required": True, "composer_trust_scopes": required})
+    scopes = [*configuration.get("composer_trust_scopes", []), *required]
     if not scopes and not whole and not any(_has_composer_guard(source) for source in sources.values()):
         return []
     releases = policy["action_runtime"]["allowed_releases"][CENTRAL_ACTION_REPOSITORY]
@@ -2792,7 +2798,6 @@ def verify_composer_network_sinks(policy: dict[str, Any], target: str, sources: 
     container_approved = {sha for sha, label in releases.items() if label == "composer-container-trust"}
     bound_setups = {sha for sha, label in releases.items() if label == "bound-linux-php"}
     documents = {filename: _parse_yaml(source, filename) for filename, source in sources.items()}
-    catalog = _composer_container_catalog()
     selected = _composer_scoped_jobs(scopes, documents, bound_setups, target == "github-control-plane",
                                      catalog, target, root)
     full = whole or not scopes or _unscoped_composer_guard(documents, selected)
