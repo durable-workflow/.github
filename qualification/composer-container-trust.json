@@ -2629,11 +2629,11 @@
           "mode": 420
         },
         "docker/php-ci/run.sh": {
-          "sha256": "e1147d4fc4529d34c996a25051eeecf06587cd7d2de5bc37bd736d4310da894a",
+          "sha256": "e8b8181007daf382d82604a2a66f9f60d0cfc376f7868dea707c0553419986d2",
           "mode": 493
         },
         "docker/php-ci/setup.sh": {
-          "sha256": "5f00766992766eb74dac89f25702adb6c71eca84d01768386db576dd6dc86171",
+          "sha256": "05f59b2bedb37aef2944bfe960624a4e4de3a18982bc05a9137fce00df5c2509",
           "mode": 493
         }
       }
