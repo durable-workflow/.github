@@ -374,6 +374,11 @@
           "job": "laravel-upgrade",
           "required": true,
           "workflow": "release-verification.yml"
+        },
+        {
+          "job": "state-machine-upgrade",
+          "required": false,
+          "workflow": "release-verification.yml"
         }
       ],
       "repository": "workflow",
