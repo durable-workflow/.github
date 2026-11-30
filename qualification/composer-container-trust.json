@@ -16,6 +16,11 @@
         "job": "installed-worker-metrics",
         "required": true,
         "workflow": "published-worker-metrics.yml"
+      },
+      {
+        "job": "mixed-cascade",
+        "required": true,
+        "workflow": "published-cancellation.yml"
       }
     ]
   },
