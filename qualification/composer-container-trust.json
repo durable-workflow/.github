@@ -2299,7 +2299,7 @@
       ],
       "files": {
         "docker/php-ci/Dockerfile": {
-          "sha256": "81d23fbbee7e4ee97ca14df9d17982aa664335b94499c5019662259fe0387eaa",
+          "sha256": "2172f996f80ea657c02693086f434a15f14f0769dba1738d1ed45537ed0e48f4",
           "mode": 420
         },
         "docker/php-ci/Dockerfile.dockerignore": {
@@ -2366,7 +2366,7 @@
       ],
       "files": {
         "docker/php-ci/Dockerfile": {
-          "sha256": "81d23fbbee7e4ee97ca14df9d17982aa664335b94499c5019662259fe0387eaa",
+          "sha256": "2172f996f80ea657c02693086f434a15f14f0769dba1738d1ed45537ed0e48f4",
           "mode": 420
         },
         "docker/php-ci/Dockerfile.dockerignore": {
