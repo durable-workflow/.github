@@ -402,6 +402,11 @@ class WaterlineBuildMandatoryTrustContractTest(unittest.TestCase):
         self.policy = json.loads((repository / "qualification/policy.json").read_text())
         self.document = yaml.safe_load((repository / "tests/fixtures/waterline-php82-build.yml").read_text())
         self.catalog = json.loads((repository / "qualification/composer-container-trust.json").read_text())
+        # The synthetic fixture exercises the build profile in isolation.
+        waterline_scopes = self.catalog["required_runtime_scopes"]["waterline"]
+        self.catalog["required_runtime_scopes"]["waterline"] = [
+            scope for scope in waterline_scopes if scope["job"] == "build"
+        ]
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
