@@ -151,7 +151,8 @@
           "composer_image": "composer:2.10.3@sha256:da624c2c705d54e2f5a9bb77a5dc6c7d091711433ebefd7035672e84c2010fee",
           "composer_stage": "composer"
         }
-      ]
+      ],
+      "isolated_runtime_setup": "sdk-php-connected-cancellation"
     }
   },
   "runtime_setups": {
@@ -2087,6 +2088,40 @@
         },
         "tests/ci/test_php_container_isolation.py": {
           "sha256": "209b1382e473f674dad3f6a1fbc447557dba647df2d23b70c8af1db2dab97697",
+          "mode": 420
+        }
+      }
+    },
+    "sdk-php-connected-cancellation": {
+      "target": "sdk-php",
+      "workflows": {
+        "ci.yml": [
+          "cooperative-integration"
+        ]
+      },
+      "commands": [
+        "sdk-php/scripts/ci/connected-php-runtime.sh setup"
+      ],
+      "environment": [
+        "CONNECTED_PHP_STATE",
+        "CONNECTED_PHP_IMAGE",
+        "CONNECTED_PHP_CONTAINER_PREFIX"
+      ],
+      "files": {
+        "scripts/ci/connected-php-runtime.sh": {
+          "sha256": "665f19d3f73ca9e1be40cfa283f017744293558c372cd9c9e6930c028d53fe56",
+          "mode": 493
+        },
+        "scripts/ci/published-cancellation-php.sh": {
+          "sha256": "c4e0d9515354b59e26bd140f742645d316b514fe1285c5e459d3a11bd2320e42",
+          "mode": 493
+        },
+        "docker/php-ci/Dockerfile.published-cancellation": {
+          "sha256": "7fb1dccf7722b37f84e28ca25f4d7148e5b4cf7242d765db4fe6d332257469b3",
+          "mode": 420
+        },
+        "scripts/ci/connected-native-scope.py": {
+          "sha256": "d6a6711fb914816770a6f09611854f5aaa113af2d569b15451ec020db180731a",
           "mode": 420
         }
       }
