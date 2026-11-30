@@ -1627,6 +1627,33 @@
           "mode": 420
         }
       }
+    },
+    "workflow-php-coverage-unit": {
+      "target": "workflow",
+      "workflows": {
+        "php.yml": [
+          "coverage-unit"
+        ]
+      },
+      "commands": [
+        "bash scripts/ci/coverage-unit-php.sh prepare"
+      ],
+      "request_commands": [
+        "bash scripts/ci/coverage-unit-php.sh run"
+      ],
+      "environment": [
+        "WORKFLOW_COVERAGE_UNIT_PHP_STATE"
+      ],
+      "files": {
+        "scripts/ci/coverage-unit-php.sh": {
+          "sha256": "323ba5a2741fd86b0c1589b4746c948465c26a8f8527b42f85316d84946ae7af",
+          "mode": 493
+        },
+        "scripts/ci/release-php-container-common.sh": {
+          "sha256": "bc5ffbb798a9f3545914a33247aad442d1f9a3b40ce32038df45a26dac590d5d",
+          "mode": 420
+        }
+      }
     }
   }
 }
