@@ -415,8 +415,6 @@ def _validate_composer_scopes(name: str, target: dict[str, Any]) -> None:
     scopes = target.get("composer_trust_scopes", [])
     if not isinstance(whole, bool) or not isinstance(scopes, list):
         raise PolicyError(f"{name} has invalid Composer enforcement settings")
-    if whole and scopes:
-        raise PolicyError(f"{name} whole-target Composer enforcement cannot be scoped down")
     seen = set()
     for scope in scopes:
         if not isinstance(scope, dict) or set(scope) != {"workflow", "job", "required"}:
@@ -427,6 +425,8 @@ def _validate_composer_scopes(name: str, target: dict[str, Any]) -> None:
                 or not JOB_STEP_ID_PATTERN.fullmatch(scope["job"])
                 or not isinstance(scope["required"], bool)):
             raise PolicyError(f"{name} has an invalid Composer workflow/job scope")
+        if whole and not scope["required"]:
+            raise PolicyError(f"{name} whole-target Composer enforcement cannot be scoped down")
         identity = scope["workflow"], scope["job"]
         if identity in seen:
             raise PolicyError(f"{name} has duplicate Composer workflow/job scopes")
