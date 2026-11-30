@@ -145,6 +145,16 @@
         "workflow": "service-capacity-tuple.yml",
         "job": "live-tuple",
         "required": true
+      },
+      {
+        "workflow": "request-budget-qualification.yml",
+        "job": "service-request-budget",
+        "required": true
+      },
+      {
+        "workflow": "published-image-qualification.yml",
+        "job": "embedded",
+        "required": true
       }
     ],
     "ai": [
