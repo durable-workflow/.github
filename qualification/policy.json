@@ -364,6 +364,11 @@
           "job": "laravel-supported-majors",
           "required": false,
           "workflow": "dependency-security.yml"
+        },
+        {
+          "job": "compensation-upgrade",
+          "required": false,
+          "workflow": "release-verification.yml"
         }
       ],
       "repository": "workflow",
