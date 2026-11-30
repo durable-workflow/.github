@@ -91,6 +91,11 @@
         "workflow": "ci.yml",
         "job": "package-smoke",
         "required": true
+      },
+      {
+        "workflow": "ci.yml",
+        "job": "cooperative-integration",
+        "required": true
       }
     ]
   },
