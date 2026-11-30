@@ -135,6 +135,16 @@
         "workflow": "php.yml",
         "job": "conformance-contracts",
         "required": true
+      },
+      {
+        "workflow": "php.yml",
+        "job": "laravel-matrix",
+        "required": true
+      },
+      {
+        "workflow": "service-capacity-tuple.yml",
+        "job": "live-tuple",
+        "required": true
       }
     ],
     "ai": [
