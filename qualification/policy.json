@@ -402,7 +402,7 @@
         },
         {
           "job": "tracing-http",
-          "required": false,
+          "required": true,
           "workflow": "php.yml"
         }
       ],
