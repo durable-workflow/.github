@@ -2602,6 +2602,41 @@
           "mode": 493
         }
       }
+    },
+    "cloud-php84-ci": {
+      "target": "cloud",
+      "workflows": {
+        "ci.yml": [
+          "managed-waterline-csp",
+          "observe-provisioning",
+          "early-access-mysql",
+          "ha-image-lifecycle",
+          "route-drift-guard"
+        ]
+      },
+      "commands": [
+        "bash \"$GITHUB_WORKSPACE/.github/ci/php/setup.sh\""
+      ],
+      "environment": [
+        "CLOUD_PHP_CI_IMAGE",
+        "CLOUD_PHP_CI_ROOT",
+        "CLOUD_PHP_CI_STATE",
+        "CLOUD_PHP_CI_OUTPUT"
+      ],
+      "files": {
+        ".github/ci/php/Dockerfile": {
+          "sha256": "5a64a92f935d4a5fbd9a72558fdbbdccf835992eeaa979584bb7069354a66b67",
+          "mode": 420
+        },
+        ".github/ci/php/run.sh": {
+          "sha256": "c47253d6b2d5704aac2fcecb5fbafe757e7e422454eae0095577220e22d6fd64",
+          "mode": 493
+        },
+        ".github/ci/php/setup.sh": {
+          "sha256": "31808b3e8065de7e62ac20411b9a4ca6d89b65952eec41da8e1c8b6cc9d2618e",
+          "mode": 493
+        }
+      }
     }
   }
 }
