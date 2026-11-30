@@ -2390,7 +2390,7 @@
       ],
       "files": {
         "scripts/ci/setup-php-container.sh": {
-          "sha256": "76a5c0491dccd864bfece8888a1f5c76e909a3862991a878099cb1c695b495f3",
+          "sha256": "eaf91d4147e92fca213727ccdfce6b5ca68a3b46bce7669d5f2d84b95e0c3dcd",
           "mode": 493
         },
         "scripts/ci/run-php-container.sh": {
