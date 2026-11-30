@@ -28,7 +28,7 @@ jobs:
           path: .central-apt-source
           persist-credentials: false
       - name: Build and prepare the pinned PHP reproducibility profile
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/setup-php-repro-container.sh"
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/setup-php-repro-container.sh" prepare
       - name: Verify actual Composer dependency trust
         uses: durable-workflow/.github/.github/actions/verify-composer-trust@75587fc33ff40c34f32ef777293dad56bb6f48c7  # clean-trust
       - name: Verify dw.phar reproduces bit-for-bit

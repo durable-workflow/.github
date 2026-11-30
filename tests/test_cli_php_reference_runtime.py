@@ -21,6 +21,8 @@ class CliPhpReferenceRuntimeTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        # This fixture exercises the reference job outside the required release scopes.
+        self.catalog['required_runtime_scopes'].pop('cli')
         self.recipe = self.catalog['runtime_setups']['cli-php-reference']
         # Inert bodies test the actual catalog selectors/refusals. Independent
         # source review binds the public consumer's real blobs and Git modes.
