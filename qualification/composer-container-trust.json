@@ -1807,7 +1807,7 @@
           "mode": 420
         },
         "scripts/ci/published-service-smoke-php.sh": {
-          "sha256": "b8c3f4b147f5b46c39e59e1231094335d2c5452701edeccd12e893350571b0a9",
+          "sha256": "ca183bf849d5fd04c010594d8c1000763745ba147931b32e95bfae63ec66529d",
           "mode": 493
         }
       }
@@ -1834,7 +1834,7 @@
           "mode": 420
         },
         "scripts/ci/published-service-smoke-php.sh": {
-          "sha256": "b8c3f4b147f5b46c39e59e1231094335d2c5452701edeccd12e893350571b0a9",
+          "sha256": "ca183bf849d5fd04c010594d8c1000763745ba147931b32e95bfae63ec66529d",
           "mode": 493
         }
       }
@@ -1861,7 +1861,7 @@
           "mode": 420
         },
         "scripts/ci/published-service-smoke-php.sh": {
-          "sha256": "b8c3f4b147f5b46c39e59e1231094335d2c5452701edeccd12e893350571b0a9",
+          "sha256": "ca183bf849d5fd04c010594d8c1000763745ba147931b32e95bfae63ec66529d",
           "mode": 493
         }
       }
