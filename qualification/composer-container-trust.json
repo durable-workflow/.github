@@ -2615,7 +2615,7 @@
         ]
       },
       "commands": [
-        "bash \"$GITHUB_WORKSPACE/docker/php-ci/setup.sh\""
+        "bash \"$GITHUB_WORKSPACE/.github/ci/php/setup.sh\""
       ],
       "environment": [
         "CLOUD_PHP_CI_IMAGE",
@@ -2624,16 +2624,16 @@
         "CLOUD_PHP_CI_OUTPUT"
       ],
       "files": {
-        "docker/php-ci/Dockerfile": {
+        ".github/ci/php/Dockerfile": {
           "sha256": "5a64a92f935d4a5fbd9a72558fdbbdccf835992eeaa979584bb7069354a66b67",
           "mode": 420
         },
-        "docker/php-ci/run.sh": {
+        ".github/ci/php/run.sh": {
           "sha256": "e8b8181007daf382d82604a2a66f9f60d0cfc376f7868dea707c0553419986d2",
           "mode": 493
         },
-        "docker/php-ci/setup.sh": {
-          "sha256": "05f59b2bedb37aef2944bfe960624a4e4de3a18982bc05a9137fce00df5c2509",
+        ".github/ci/php/setup.sh": {
+          "sha256": "31808b3e8065de7e62ac20411b9a4ca6d89b65952eec41da8e1c8b6cc9d2618e",
           "mode": 493
         }
       }
