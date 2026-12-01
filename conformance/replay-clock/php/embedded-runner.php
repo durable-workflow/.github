@@ -10,6 +10,7 @@ declare(strict_types=1);
 require_once __DIR__.'/vendor/autoload.php';
 
 use Composer\InstalledVersions;
+use Workflow\V2\Support\WorkflowFiberContext;
 use Workflow\V2\Support\WorkflowFiberRunner;
 use Workflow\V2\Workflow;
 
@@ -32,19 +33,23 @@ final class ReplayClockConformanceWorkflow extends Workflow
         $entry = $read();
         $repeated = $read() === $entry;
         if (self::$schema === GROUPED_CHILD_SCHEMA) {
+            $readGroupClock = static fn (): ?string => method_exists(WorkflowFiberContext::class, 'replayClockV1')
+                ? WorkflowFiberContext::replayClockV1()?->utc()->format('Y-m-d\TH:i:s.u\Z')
+                : null;
             $childType = self::$childType;
             Workflow::all([
                 static fn () => Workflow::child($childType, 0),
                 static fn () => Workflow::child($childType, 1),
             ]);
-            $afterDistinct = $read();
-            $repeatedDistinct = $read() === $afterDistinct;
+            $afterDistinct = $readGroupClock();
+            $repeatedDistinct = $readGroupClock() === $afterDistinct;
+            $legacyAfterDistinct = $read();
             Workflow::all([
                 static fn () => Workflow::child($childType, 2),
                 static fn () => Workflow::child($childType, 3),
             ]);
-            $afterTie = $read();
-            $repeatedTie = $read() === $afterTie;
+            $afterTie = $readGroupClock();
+            $repeatedTie = $readGroupClock() === $afterTie;
 
             return [
                 'entry' => $entry,
@@ -53,6 +58,8 @@ final class ReplayClockConformanceWorkflow extends Workflow
                 'repeated_after_distinct_equal' => $repeatedDistinct,
                 'after_tie_group' => $afterTie,
                 'repeated_after_tie_equal' => $repeatedTie,
+                'legacy_after_distinct_group' => $legacyAfterDistinct,
+                'legacy_after_tie_group' => $read(),
             ];
         }
         Workflow::activity(self::$activity);

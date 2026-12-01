@@ -126,6 +126,19 @@ class ReplayClockConformanceTest(unittest.TestCase):
             observed = {case["id"]: run.expected_for(grouped, binding, case["id"]) for case in grouped["cases"]}
             self.assertEqual([], run.compare(grouped, binding, observed))
 
+    def test_embedded_grouped_clock_requires_canonical_time_and_preserves_legacy_time(self) -> None:
+        grouped = run.load_vectors(run.CASES["grouped-child"])
+        binding = "embedded-worker-protocol"
+        observed = {case["id"]: run.expected_for(grouped, binding, case["id"]) for case in grouped["cases"]}
+        self.assertEqual([], run.compare(grouped, binding, observed))
+
+        observed["carrier"]["after_tie_group"] = observed["carrier"]["legacy_after_tie_group"]
+        del observed["no-carrier"]["legacy_after_tie_group"]
+        mismatches = run.compare(grouped, binding, observed)
+        self.assertEqual(2, len(mismatches))
+        self.assertIn("embedded-worker-protocol/carrier/after_tie_group", mismatches[0])
+        self.assertIn("embedded-worker-protocol/no-carrier/legacy_after_tie_group", mismatches[1])
+
 
 class ReplayClockRunnerTest(unittest.TestCase):
     def setUp(self) -> None:

@@ -385,9 +385,15 @@
   ],
   "binding_overrides": {
     "embedded-worker-protocol": {
-      "_note": "WorkflowFiberRunner keeps the WorkflowStarted time when no proved carrier is passed, so runs in flight replay unchanged.",
+      "_note": "WorkflowFiberRunner keeps the WorkflowStarted time when no proved carrier is passed. Workflow::now() still selects the raw latest recorded time for the tied group.",
+      "carrier": {
+        "legacy_after_distinct_group": "2026-11-01T00:00:04.250000Z",
+        "legacy_after_tie_group": "2026-11-01T00:00:06.123400Z"
+      },
       "no-carrier": {
-        "entry": "2026-11-01T00:00:00.123456Z"
+        "entry": "2026-11-01T00:00:00.123456Z",
+        "legacy_after_distinct_group": "2026-11-01T00:00:04.250000Z",
+        "legacy_after_tie_group": "2026-11-01T00:00:06.123400Z"
       }
     }
   }
