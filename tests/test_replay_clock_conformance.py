@@ -218,6 +218,25 @@ class ReplayClockConformanceTest(unittest.TestCase):
         legacy = run.expected_for(vectors, "embedded-worker-protocol", case)["legacy"]
         self.assertEqual(rows["condition-1-satisfied"]["recorded_at"], legacy[1])
 
+    def test_satisfied_signal_waits_keep_the_prior_value(self) -> None:
+        vectors = run.load_vectors(run.CASES["signal"])
+        case = "satisfied-signal-keeps-prior"
+        self.assertEqual("durable-workflow.replay-clock-signal-conformance/v1", vectors["schema"])
+        self.assertEqual(["rust", "embedded-worker-protocol"], vectors["bindings"])
+        rows = {event["id"]: event for event in vectors["history"]}
+        decision = rows["selection-decision"]["recorded_at"]
+        expected = run.expected_for(vectors, "rust", case)
+        self.assertEqual([decision] * 3, [expected["after_selection"], expected["after_first_signal"],
+                                          expected["after_second_signal"]])
+        self.assertEqual([], run.compare(vectors, "rust", {case: expected}))
+        self.assertTrue(run.compare(vectors, "rust", {
+            case: dict(expected, after_first_signal=rows["signal-1-applied"]["recorded_at"])}))
+        embedded = run.expected_for(vectors, "embedded-worker-protocol", case)
+        self.assertIsNone(embedded["after_first_signal"])
+        self.assertEqual(rows["signal-2-applied"]["recorded_at"], embedded["legacy"][2])
+        result = run.evaluate(vectors, "python", "2.31.0", None, Path("."))
+        self.assertEqual("not_applicable", result["status"])
+
 
 class ReplayClockRunnerTest(unittest.TestCase):
     def setUp(self) -> None:

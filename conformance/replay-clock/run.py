@@ -29,6 +29,7 @@ CASES = {
     "mixed-group": HERE / "vectors-mixed-group-v1.json",
     "selection": HERE / "vectors-selection-v1.json",
     "condition": HERE / "vectors-condition-v1.json",
+    "signal": HERE / "vectors-signal-v1.json",
 }
 SCHEMAS = {
     "durable-workflow.replay-clock-conformance/v1",
@@ -36,6 +37,7 @@ SCHEMAS = {
     "durable-workflow.replay-clock-mixed-group-conformance/v1",
     "durable-workflow.replay-clock-selection-conformance/v1",
     "durable-workflow.replay-clock-condition-conformance/v1",
+    "durable-workflow.replay-clock-signal-conformance/v1",
 }
 BINDINGS = ("python", "rust", "php", "embedded-worker-protocol")
 VERSION_ENV = {
@@ -186,6 +188,10 @@ def evaluate(vectors: dict[str, Any], binding: str, version: str | None, source:
              prefix: str = "dw-replay-clock", vectors_file: str = "vectors-v1.json") -> dict[str, Any]:
     """Run one binding and record its outcome; a crashed binding is an error, not an abort."""
     label = "source" if source else version
+    if binding not in vectors.get("bindings", BINDINGS):
+        # The authoring surface has no such primitive (for example a durable
+        # signal wait in the Python and PHP SDKs); nothing is replayed.
+        return {"status": "not_applicable", "version": label}
     if source is None and not released(vectors, binding, version or ""):
         return {"status": "not_yet_released", "version": version,
                 "requires_newer_than": vectors["requires_newer_than"][binding]}
