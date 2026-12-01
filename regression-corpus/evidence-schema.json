@@ -189,6 +189,9 @@
         },
         "supersedes": {
           "$ref": "#/$defs/supersedes"
+        },
+        "fixture_revision": {
+          "$ref": "#/$defs/fixture_revision"
         }
       }
     },
@@ -301,6 +304,9 @@
         },
         "supersedes": {
           "$ref": "#/$defs/supersedes"
+        },
+        "fixture_revision": {
+          "$ref": "#/$defs/fixture_revision"
         }
       },
       "oneOf": [
@@ -389,6 +395,11 @@
           ]
         }
       ]
+    },
+    "fixture_revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Revision of this fixture's evidence at its protocol_version (default 1). A fixture that supersedes another at the same protocol_version declares a higher revision. It is not a protocol version and does not enter the semantic digest."
     }
   }
 }

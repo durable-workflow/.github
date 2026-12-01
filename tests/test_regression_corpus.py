@@ -753,6 +753,53 @@ class RegressionCorpusTest(unittest.TestCase):
         self.assertEqual(2, result["counts"]["codec"]["current"])
         self.assertTrue((self.root / "tests/fixtures/codec/long-zero.json").exists())
 
+    def _same_protocol_replacement(self, revision: object | None) -> None:
+        replacement = replay_fixture("worker-v1-activity-completion-revised")
+        replacement["history"] = [{"event_type": "ActivityCompleted", "payload": {"sequence": 2}}]
+        replacement["supersedes"] = ["worker-v1-activity-completion"]
+        if revision is not None:
+            replacement["fixture_revision"] = revision
+        write_json(self.root, "tests/fixtures/replay/activity-revised.json", replacement)
+
+    def test_same_protocol_supersession_requires_a_higher_fixture_revision(self) -> None:
+        self._same_protocol_replacement(None)
+        with self.assertRaisesRegex(CorpusError, "at a lower fixture_revision of the same protocol version"):
+            validate(self.root, Path("regression-corpus-policy.json"), self.base)
+        for invalid in (0, True, "2"):
+            self._same_protocol_replacement(invalid)
+            with self.assertRaisesRegex(CorpusError, "fixture_revision must be a positive integer"):
+                validate(self.root, Path("regression-corpus-policy.json"), self.base)
+
+        self._same_protocol_replacement(2)
+        result = validate(self.root, Path("regression-corpus-policy.json"), self.base)
+
+        self.assertEqual(2, result["counts"]["replay"]["current"])
+        self.assertTrue((self.root / "tests/fixtures/replay/activity.json").exists())
+
+    def test_a_mislabelled_protocol_version_is_corrected_with_a_revision_bump(self) -> None:
+        mislabelled = replay_fixture("worker-v1-activity-completion-revised")
+        mislabelled["protocol_version"] = "1.14"
+        mislabelled["history"] = [{"event_type": "ActivityCompleted", "payload": {"sequence": 2}}]
+        mislabelled["supersedes"] = ["worker-v1-activity-completion"]
+        write_json(self.root, "tests/fixtures/replay/activity-revised.json", mislabelled)
+        run(self.root, "git", "add", ".")
+        run(self.root, "git", "commit", "-qm", "superseded with a raised protocol label")
+        labelled = run(self.root, "git", "rev-parse", "HEAD")
+
+        corrected = dict(mislabelled, protocol_version="1.13", fixture_revision=2)
+        write_json(self.root, "tests/fixtures/replay/activity-revised.json", corrected)
+        result = validate(self.root, Path("regression-corpus-policy.json"), labelled)
+        self.assertEqual(2, result["counts"]["replay"]["current"])
+
+        for invalid in (
+            dict(corrected, history=[{"event_type": "ActivityCompleted", "payload": {"sequence": 3}}]),
+            dict(mislabelled, protocol_version="1.13"),
+            dict(mislabelled, fixture_revision=2),
+        ):
+            write_json(self.root, "tests/fixtures/replay/activity-revised.json", invalid)
+            with self.assertRaises(CorpusError):
+                validate(self.root, Path("regression-corpus-policy.json"), labelled)
+
     def test_content_guard_ignores_unrelated_lines_in_a_shared_source_file(self) -> None:
         (self.root / "src/runtime.py").write_text(
             "def replay(history):\n    return history\n\nVERSION = '1.0'\n",

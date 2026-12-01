@@ -65,6 +65,7 @@ class Evidence:
     semantic_digest: str
     duplicate_digests: tuple[str, ...]
     supersedes: tuple[str, ...] = ()
+    fixture_revision: int = 1
 
 
 def _canonical_digest(value: Any) -> str:
@@ -140,6 +141,39 @@ def _canonical_wire_replacement(value: str) -> str | None:
 
     canonical = base64.b64encode(decoded).decode("ascii")
     return canonical if canonical != value else None
+
+
+def _protocol_label_correction(base_content: bytes, current_content: bytes) -> bool:
+    """Allow a fixture's protocol label to be corrected with a revision bump.
+
+    Only ``protocol_version`` and ``fixture_revision`` may differ, the label
+    must actually change, and the revision must rise. Every other byte of
+    evidence meaning, including history, expectations and supersessions,
+    stays as it was.
+    """
+
+    try:
+        base_document = json.loads(base_content)
+        current_document = json.loads(current_content)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(base_document, dict) or not isinstance(current_document, dict):
+        return False
+    labels = ("protocol_version", "fixture_revision")
+    if {key: value for key, value in base_document.items() if key not in labels} != {
+        key: value for key, value in current_document.items() if key not in labels
+    }:
+        return False
+    base_revision = base_document.get("fixture_revision", 1)
+    current_revision = current_document.get("fixture_revision", 1)
+    return (
+        isinstance(base_document.get("protocol_version"), str)
+        and isinstance(current_document.get("protocol_version"), str)
+        and base_document["protocol_version"] != current_document["protocol_version"]
+        and type(base_revision) is int
+        and type(current_revision) is int
+        and current_revision > base_revision
+    )
 
 
 def _canonical_wire_migration(base_content: bytes, current_content: bytes) -> bool:
@@ -341,6 +375,7 @@ def _fixture_evidence(
     semantic_value: Any,
     duplicate_values: Sequence[Any] | None = None,
     supersedes: tuple[str, ...] = (),
+    fixture_revision: int = 1,
 ) -> Evidence:
     duplicate_values = [semantic_value] if duplicate_values is None else duplicate_values
     return Evidence(
@@ -351,7 +386,16 @@ def _fixture_evidence(
         semantic_digest=_canonical_digest(semantic_value),
         duplicate_digests=tuple(_canonical_digest(value) for value in duplicate_values),
         supersedes=supersedes,
+        fixture_revision=fixture_revision,
     )
+
+
+def _fixture_revision(document: Mapping[str, Any], path: str) -> int:
+    """A fixture's own revision; it is not a protocol version and not semantic."""
+    value = document.get("fixture_revision", 1)
+    if type(value) is not int or value < 1:
+        raise CorpusError(f"{path}.fixture_revision must be a positive integer")
+    return value
 
 
 def _normalized_codec_version(codec: str, version: str) -> str:
@@ -444,6 +488,7 @@ def _codec_fixture(document: Mapping[str, Any], path: str, binding: str | None) 
             protocol_version=_normalized_codec_version(codec, version),
             semantic_value=semantic,
             supersedes=supersedes,
+            fixture_revision=_fixture_revision(document, path),
         )
     ]
 
@@ -621,6 +666,7 @@ def _replay_fixture(document: Mapping[str, Any], path: str, binding: str | None)
             protocol_version=protocol_version,
             semantic_value=semantic,
             supersedes=supersedes,
+            fixture_revision=_fixture_revision(document, path),
         )
     ]
 
@@ -1021,7 +1067,10 @@ def validate(root: Path, policy_path: Path, base_ref: str | None) -> dict[str, A
             if (
                 current_content != base_files[path]
                 and current_content is not None
-                and _canonical_wire_migration(base_files[path], current_content)
+                and (
+                    _canonical_wire_migration(base_files[path], current_content)
+                    or _protocol_label_correction(base_files[path], current_content)
+                )
             ):
                 base_files[path] = current_content
                 continue
@@ -1043,9 +1092,15 @@ def validate(root: Path, policy_path: Path, base_ref: str | None) -> dict[str, A
             previous = current_by_id.get(superseded)
             if previous is None:
                 raise CorpusError(f"{item.identity} supersedes unknown fixture {superseded}")
-            if previous.category != item.category or previous.protocol_version == item.protocol_version:
+            # protocol_version names the protocol the evidence was recorded
+            # under. A replacement at the same protocol raises fixture_revision.
+            if previous.category != item.category or (
+                previous.protocol_version == item.protocol_version
+                and item.fixture_revision <= previous.fixture_revision
+            ):
                 raise CorpusError(
-                    f"{item.identity} must supersede evidence in the same category at an older protocol version"
+                    f"{item.identity} must supersede evidence in the same category at another protocol "
+                    "version or at a lower fixture_revision of the same protocol version"
                 )
 
     counts: dict[str, dict[str, int | bool]] = {}
