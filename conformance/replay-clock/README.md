@@ -10,7 +10,7 @@ must give the same replay-safe clock values in every binding:
 | `python` | `ctx.replay_now()` | `durable_workflow.testing.replay_history(..., replay_clock_entry=...)` |
 | `rust` | `WorkflowContext::replay_now()` | `WorkflowHistory::replay_clock(...)` and `WorkflowEnvironment::replay` |
 | `php` | `WorkflowContext::replayNow()` | `WorkerTestHarness::runWorkflow(..., task: ['replay_clock' => ...])` |
-| `embedded-worker-protocol` | `Workflow::now()` | `WorkflowFiberRunner::forClass(..., replayClock: ...)` |
+| `embedded-worker-protocol` | `Workflow::now()` for entry and scalar reads, `WorkflowFiberContext::replayClockV1()` for grouped child reads | `WorkflowFiberRunner::forClass(..., replayClock: ...)` |
 
 [`vectors-v1.json`](vectors-v1.json) holds:
 - one history: a start, an activity and a two-second timer. Its `WorkflowStarted` insertion time is deliberately not the run's start;
@@ -34,6 +34,8 @@ Each runner reads the clock at entry (twice) and after each durable step (twice 
 The embedded engine itself reads the run row's `started_at`, the column the carrier is built from, so its entry already equals the carrier.
 
 `embedded-worker-protocol` covers `WorkflowFiberRunner`, the runner used by external PHP workers. It keeps the `WorkflowStarted` time when it gets no proved carrier, so runs already in flight replay unchanged. `binding_overrides` records that difference.
+
+For `grouped-child`, the same runner checks the versioned group context and records the legacy `Workflow::now()` instant separately. The versioned context returns the first authored member on the canonical millisecond tie. The legacy clock continues to return the raw latest timestamp. Releases without the group context report `null` for the grouped reads and fail the case.
 
 Applications should still order emitted events by stream offset, outbox sequence or a workflow-local counter rather than by timestamp.
 
