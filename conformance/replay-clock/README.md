@@ -66,6 +66,18 @@ Rust runner adds its own occurrence IDs and predicate identity to the wait rows
 (`binding_identity`), because Rust validates both exactly. Times and order stay
 shared.
 
+[`vectors-signal-v1.json`](vectors-signal-v1.json) (`--case signal`) follows
+the same selection prefix with two durable signal waits. The Server writes each
+`SignalApplied` (`…06.654321Z`, `…07.250000Z`) when the resuming workflow task
+completes, after the code that follows the wait has run. Rust therefore keeps
+the previous value (`…04.123456Z`) after each satisfied signal wait, on the first
+execution and on replay. The case lists its `bindings`: the Python and PHP SDKs
+have no durable signal-wait primitive (their signals feed condition waits, which
+`--case condition` covers) and are reported as `not_applicable`. The embedded
+worker-protocol runner's versioned clock reports a signal wait as unavailable
+on both paths, and its legacy `Workflow::now()` moves to the `SignalApplied`
+time; `binding_overrides` pins both.
+
 The scalar and grouped-child cases read the clock at entry (twice) and after each durable step (twice after each child group in `grouped-child`). Times are UTC RFC 3339 with six fractional digits and `Z`, and an unavailable read is `null`. The orchestrator computes the elapsed time between the two durable steps from the observed values.
 
 ## What the cases pin
@@ -94,7 +106,7 @@ python3 conformance/replay-clock/run.py --result-dir "$(mktemp -d)"
 
 What the runner does:
 - It installs each release in a throwaway `--rm` container (`python:3.12-slim`, `rust:1.86.0`, `composer:2.10.3` and `php:8.4-cli`), runs the binding's runner and compares every observation with the vectors.
-- `--case` selects the conformance vector suite (`scalar` default, `grouped-child`, `mixed-group`, `selection`, or `condition`).
+- `--case` selects the conformance vector suite (`scalar` default, `grouped-child`, `mixed-group`, `selection`, `condition`, or `signal`).
 - `--only` selects bindings.
 - Each container runs as the invoking user with a private `--tmpfs /scratch` (mode 0700) holding the venv, source copy, `HOME`, `CARGO_HOME` and `COMPOSER_HOME`.
 - A binding whose container fails or prints no observations is recorded as `"status": "error"` and the other bindings still run.

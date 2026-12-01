@@ -1,0 +1,329 @@
+{
+  "schema": "durable-workflow.replay-clock-signal-conformance/v1",
+  "workflow": {
+    "type": "corpus.business-replay-clock-signal",
+    "input": [],
+    "payload_codec": "avro",
+    "workflow_id": "signal-clock-workflow",
+    "run_id": "signal-clock-run",
+    "members": [
+      {
+        "key": "first",
+        "activity_type": "golden.activity-one"
+      },
+      {
+        "key": "second",
+        "activity_type": "golden.activity-two"
+      }
+    ],
+    "signal_name": "approve",
+    "waits": 2
+  },
+  "bindings": [
+    "rust",
+    "embedded-worker-protocol"
+  ],
+  "requires_newer_than": {
+    "python": "2.31.0",
+    "rust": "4.31.0",
+    "php": "3.37.0",
+    "embedded-worker-protocol": "2.46.5"
+  },
+  "cases": [
+    {
+      "id": "satisfied-signal-keeps-prior",
+      "expected": {
+        "winner": "first",
+        "signals": [
+          [
+            "go"
+          ],
+          [
+            "go"
+          ]
+        ],
+        "after_selection": "2026-11-01T00:00:04.123456Z",
+        "after_first_signal": "2026-11-01T00:00:04.123456Z",
+        "after_second_signal": "2026-11-01T00:00:04.123456Z",
+        "repeated_reads_equal": true
+      }
+    }
+  ],
+  "binding_overrides": {
+    "embedded-worker-protocol": {
+      "satisfied-signal-keeps-prior": {
+        "after_first_signal": null,
+        "after_second_signal": null,
+        "legacy": [
+          "2026-11-01T00:00:04.123456Z",
+          "2026-11-01T00:00:06.654321Z",
+          "2026-11-01T00:00:07.250000Z"
+        ]
+      }
+    }
+  },
+  "history": [
+    {
+      "id": "selection-activity-one-scheduled",
+      "event_type": "ActivityScheduled",
+      "payload": {
+        "sequence": 1,
+        "activity_type": "golden.activity-one",
+        "activity_execution_id": "activity-1",
+        "parallel_group_id": "select-calls:1:2",
+        "parallel_group_kind": "activity",
+        "parallel_group_mode": "select",
+        "parallel_group_base_sequence": 1,
+        "parallel_group_size": 2,
+        "parallel_group_index": 0,
+        "selection_member_key": "first",
+        "selection_member_index": 0,
+        "selection_member_base_sequence": 1,
+        "selection_member_size": 1,
+        "selection_member_kind": "activity",
+        "parallel_group_path": [
+          {
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "first",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity"
+          }
+        ]
+      },
+      "recorded_at": "2026-11-01T00:00:00.000000Z",
+      "sequence": 1
+    },
+    {
+      "id": "selection-activity-two-scheduled",
+      "event_type": "ActivityScheduled",
+      "payload": {
+        "sequence": 2,
+        "activity_type": "golden.activity-two",
+        "activity_execution_id": "activity-2",
+        "parallel_group_id": "select-calls:1:2",
+        "parallel_group_kind": "activity",
+        "parallel_group_mode": "select",
+        "parallel_group_base_sequence": 1,
+        "parallel_group_size": 2,
+        "parallel_group_index": 1,
+        "selection_member_key": "second",
+        "selection_member_index": 1,
+        "selection_member_base_sequence": 2,
+        "selection_member_size": 1,
+        "selection_member_kind": "activity",
+        "parallel_group_path": [
+          {
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "second",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity"
+          }
+        ]
+      },
+      "recorded_at": "2026-11-01T00:00:00.100000Z",
+      "sequence": 2
+    },
+    {
+      "id": "selection-activity-one-completed",
+      "event_type": "ActivityCompleted",
+      "payload": {
+        "sequence": 1,
+        "activity_type": "golden.activity-one",
+        "activity_execution_id": "activity-1",
+        "parallel_group_id": "select-calls:1:2",
+        "parallel_group_kind": "activity",
+        "parallel_group_mode": "select",
+        "parallel_group_base_sequence": 1,
+        "parallel_group_size": 2,
+        "parallel_group_index": 0,
+        "selection_member_key": "first",
+        "selection_member_index": 0,
+        "selection_member_base_sequence": 1,
+        "selection_member_size": 1,
+        "selection_member_kind": "activity",
+        "parallel_group_path": [
+          {
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "first",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity"
+          }
+        ],
+        "result": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwoGb25l"
+        }
+      },
+      "recorded_at": "2026-11-01T00:00:04.100000Z",
+      "sequence": 3
+    },
+    {
+      "id": "selection-decision",
+      "event_type": "SelectionResolved",
+      "payload": {
+        "selection_group_id": "select-calls:1:2",
+        "selection_group_base_sequence": 1,
+        "selection_group_size": 2,
+        "member_key": "first",
+        "member_index": 0,
+        "member_base_sequence": 1,
+        "member_size": 1,
+        "operation_kind": "activity",
+        "operation_identity": "activity-1",
+        "outcome": "completed",
+        "resolution_event_id": "selection-activity-one-completed",
+        "resolution_event_type": "ActivityCompleted"
+      },
+      "recorded_at": "2026-11-01T00:00:04.123456Z",
+      "sequence": 4
+    },
+    {
+      "id": "selection-activity-two-completed",
+      "event_type": "ActivityCompleted",
+      "payload": {
+        "sequence": 2,
+        "activity_type": "golden.activity-two",
+        "activity_execution_id": "activity-2",
+        "parallel_group_id": "select-calls:1:2",
+        "parallel_group_kind": "activity",
+        "parallel_group_mode": "select",
+        "parallel_group_base_sequence": 1,
+        "parallel_group_size": 2,
+        "parallel_group_index": 1,
+        "selection_member_key": "second",
+        "selection_member_index": 1,
+        "selection_member_base_sequence": 2,
+        "selection_member_size": 1,
+        "selection_member_kind": "activity",
+        "parallel_group_path": [
+          {
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "second",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity"
+          }
+        ],
+        "result": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwoGb25l"
+        }
+      },
+      "recorded_at": "2026-11-01T00:00:05.000000Z",
+      "sequence": 5
+    },
+    {
+      "id": "signal-1-wait-opened",
+      "event_type": "SignalWaitOpened",
+      "payload": {
+        "sequence": 3,
+        "signal_name": "approve",
+        "signal_wait_id": "signal-wait-1"
+      },
+      "recorded_at": "2026-11-01T00:00:05.100000Z",
+      "sequence": 6
+    },
+    {
+      "id": "signal-1-received",
+      "event_type": "SignalReceived",
+      "payload": {
+        "workflow_sequence": 3,
+        "signal_name": "approve",
+        "signal_wait_id": "signal-wait-1",
+        "workflow_command_id": "signal-command-1",
+        "value": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwwCCgRnbwA="
+        }
+      },
+      "recorded_at": "2026-11-01T00:00:06.000000Z",
+      "sequence": 7
+    },
+    {
+      "id": "signal-1-applied",
+      "event_type": "SignalApplied",
+      "payload": {
+        "sequence": 3,
+        "signal_name": "approve",
+        "signal_wait_id": "signal-wait-1",
+        "workflow_command_id": "signal-command-1",
+        "value": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwwCCgRnbwA="
+        }
+      },
+      "recorded_at": "2026-11-01T00:00:06.654321Z",
+      "sequence": 8
+    },
+    {
+      "id": "signal-2-wait-opened",
+      "event_type": "SignalWaitOpened",
+      "payload": {
+        "sequence": 4,
+        "signal_name": "approve",
+        "signal_wait_id": "signal-wait-2"
+      },
+      "recorded_at": "2026-11-01T00:00:06.700000Z",
+      "sequence": 9
+    },
+    {
+      "id": "signal-2-received",
+      "event_type": "SignalReceived",
+      "payload": {
+        "workflow_sequence": 4,
+        "signal_name": "approve",
+        "signal_wait_id": "signal-wait-2",
+        "workflow_command_id": "signal-command-2",
+        "value": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwwCCgRnbwA="
+        }
+      },
+      "recorded_at": "2026-11-01T00:00:07.000000Z",
+      "sequence": 10
+    },
+    {
+      "id": "signal-2-applied",
+      "event_type": "SignalApplied",
+      "payload": {
+        "sequence": 4,
+        "signal_name": "approve",
+        "signal_wait_id": "signal-wait-2",
+        "workflow_command_id": "signal-command-2",
+        "value": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwwCCgRnbwA="
+        }
+      },
+      "recorded_at": "2026-11-01T00:00:07.250000Z",
+      "sequence": 11
+    }
+  ]
+}

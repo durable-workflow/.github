@@ -17,6 +17,7 @@ const GROUPED_CHILD_SCHEMA: &str = "durable-workflow.replay-clock-grouped-child-
 const MIXED_GROUP_SCHEMA: &str = "durable-workflow.replay-clock-mixed-group-conformance/v1";
 const SELECTION_SCHEMA: &str = "durable-workflow.replay-clock-selection-conformance/v1";
 const CONDITION_SCHEMA: &str = "durable-workflow.replay-clock-condition-conformance/v1";
+const SIGNAL_SCHEMA: &str = "durable-workflow.replay-clock-signal-conformance/v1";
 const CONDITION_READS: [&str; 6] = ["after_selection", "after_satisfied", "after_native_timeout",
     "after_core_timeout", "after_late_timeout", "after_second_satisfied"];
 
@@ -97,6 +98,36 @@ fn main() {
                     "repeated_after_distinct_equal": repeated_distinct,
                     "after_tie_group": after_tie,
                     "repeated_after_tie_equal": repeated_tie,
+                });
+                *sink.lock().unwrap() = Some(observed.clone());
+                Ok(observed)
+            }
+        });
+    } else if schema == SIGNAL_SCHEMA {
+        let members: Vec<(String, String)> = spec["members"].as_array().unwrap().iter()
+            .map(|member| (member["key"].as_str().unwrap().to_owned(), member["activity_type"].as_str().unwrap().to_owned()))
+            .collect();
+        let signal_name = spec["signal_name"].as_str().unwrap().to_owned();
+        let waits = spec["waits"].as_u64().unwrap();
+        worker.register_workflow(spec["type"].as_str().unwrap(), move |ctx: WorkflowContext, _args: Value| {
+            let (members, signal_name, sink) = (members.clone(), signal_name.clone(), sink.clone());
+            async move {
+                let selection = ctx.select_keyed(members.into_iter()
+                    .map(|(key, activity)| (key, ParallelOperation::activity(activity, json!([]))))
+                    .collect()).await?;
+                let mut reads = vec![read(&ctx)?];
+                let mut signals = Vec::new();
+                for _ in 0..waits {
+                    signals.push(json!(ctx.wait_signal(signal_name.clone()).await?));
+                    reads.push(read(&ctx)?);
+                }
+                let observed = json!({
+                    "winner": selection.key,
+                    "signals": signals,
+                    "after_selection": reads[0],
+                    "after_first_signal": reads[1],
+                    "after_second_signal": reads[2],
+                    "repeated_reads_equal": read(&ctx)? == reads[2],
                 });
                 *sink.lock().unwrap() = Some(observed.clone());
                 Ok(observed)
@@ -238,7 +269,9 @@ fn main() {
         let report = environment.replay(&history).unwrap_or_else(|error| panic!("{id}: {error}"));
         assert!(report.completed, "{id}: replay did not complete");
         let mut observed = seen.lock().unwrap().take().unwrap_or_else(|| panic!("{id}: no observation"));
-        if schema != MIXED_GROUP_SCHEMA && schema != SELECTION_SCHEMA && schema != CONDITION_SCHEMA {
+        if schema != MIXED_GROUP_SCHEMA && schema != SELECTION_SCHEMA && schema != CONDITION_SCHEMA
+            && schema != SIGNAL_SCHEMA
+        {
             let (start_key, end_key) = if schema == GROUPED_CHILD_SCHEMA {
                 ("after_distinct_group", "after_tie_group")
             } else {
