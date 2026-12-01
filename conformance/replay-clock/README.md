@@ -13,7 +13,7 @@ must give the same replay-safe clock values in every binding:
 | `embedded-worker-protocol` | `Workflow::now()` for entry and scalar reads, `WorkflowFiberContext::replayClockV1()` for grouped reads | `WorkflowFiberRunner::forClass(..., replayClock: ...)` |
 
 [`vectors-v1.json`](vectors-v1.json) holds:
-- one history: a start, an activity and a two-second timer. Its `WorkflowStarted` insertion time is deliberately not the run's start;
+- one history containing a start, an activity and two durable timers. Its `WorkflowStarted` insertion time differs from the run's start;
 - the cases;
 - the expected observations.
 
@@ -34,7 +34,7 @@ The scalar and grouped-child cases read the clock at entry (twice) and after eac
 
 ## What the cases pin
 
-- `carrier`: entry is the carrier's `started_at`, the run's canonical start. It is not the history insertion time. Repeated reads before a durable step return the same value. The activity and timer reads are their recorded times, so the elapsed time between the two steps is measurable.
+- `carrier` initializes the clock from the run's canonical `started_at`. After the activity, the workflow repeats a two-second durable timer until its replay clock reaches the deadline. The first timer fires before the deadline and the second crosses it. The workflow reports both recorded instants, the elapsed time from the activity, and whether repeated reads stayed equal at each step.
 - `no-carrier`: without a carrier the service SDKs report entry as unavailable, and later reads are unchanged.
 - `carrier-for-another-run`, `carrier-low-precision` and `redrive-source-on-ordinary-history`: an unproved carrier is absent. No other time is substituted. The Rust offline history builder refuses the other-run and low-precision carriers up front, and the runner replays those cases without a carrier. It accepts the redrive-source carrier, and replay then leaves entry unavailable because the history is ordinary.
 

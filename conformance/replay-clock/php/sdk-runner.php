@@ -73,13 +73,29 @@ $worker = (new Worker($client, 'conformance', workerId: 'conformance'))
         }
         $context->activity($spec['activity_type'], []);
         $afterActivity = $read($context);
-        $context->sleep($spec['timer_seconds']);
+        if ($afterActivity === null) {
+            throw new RuntimeException('The activity did not advance the replay clock');
+        }
+        $current = $afterActivity;
+        $repeated = $repeated && $read($context) === $current;
+        $timerReads = [];
+        while ($current < $spec['deadline_at']) {
+            $context->sleep($spec['timer_seconds']);
+            $afterTimer = $read($context);
+            if ($afterTimer === null || $afterTimer <= $current) {
+                throw new RuntimeException('The timer did not advance the replay clock');
+            }
+            $current = $afterTimer;
+            $repeated = $repeated && $read($context) === $current;
+            $timerReads[] = $current;
+        }
 
         return [
             'entry' => $entry,
             'repeated_reads_equal' => $repeated,
             'after_activity' => $afterActivity,
-            'after_timer' => $read($context),
+            'after_timer' => $current,
+            'timer_reads' => $timerReads,
         ];
     });
 $harness = new WorkerTestHarness($worker);

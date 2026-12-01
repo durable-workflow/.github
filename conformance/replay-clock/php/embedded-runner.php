@@ -25,6 +25,8 @@ final class ReplayClockConformanceWorkflow extends Workflow
 
     public static int $seconds = 0;
 
+    public static string $deadline = '';
+
     public static string $childType = '';
 
     /** @return array<string, mixed> */
@@ -79,13 +81,26 @@ final class ReplayClockConformanceWorkflow extends Workflow
         }
         Workflow::activity(self::$activity);
         $afterActivity = $read();
-        Workflow::timer(self::$seconds);
+        $current = $afterActivity;
+        $repeated = $repeated && $read() === $current;
+        $timerReads = [];
+        while ($current < self::$deadline) {
+            Workflow::timer(self::$seconds);
+            $afterTimer = $read();
+            if ($afterTimer <= $current) {
+                throw new RuntimeException('The timer did not advance the replay clock');
+            }
+            $current = $afterTimer;
+            $repeated = $repeated && $read() === $current;
+            $timerReads[] = $current;
+        }
 
         return [
             'entry' => $entry,
             'repeated_reads_equal' => $repeated,
             'after_activity' => $afterActivity,
-            'after_timer' => $read(),
+            'after_timer' => $current,
+            'timer_reads' => $timerReads,
         ];
     }
 }
@@ -96,6 +111,7 @@ $spec = $vectors['workflow'];
 ReplayClockConformanceWorkflow::$schema = $schema;
 ReplayClockConformanceWorkflow::$activity = $spec['activity_type'] ?? '';
 ReplayClockConformanceWorkflow::$seconds = (int) ($spec['timer_seconds'] ?? 0);
+ReplayClockConformanceWorkflow::$deadline = $spec['deadline_at'] ?? '';
 ReplayClockConformanceWorkflow::$childType = $spec['child_workflow_type'] ?? '';
 
 $micros = static function (?string $text): ?int {

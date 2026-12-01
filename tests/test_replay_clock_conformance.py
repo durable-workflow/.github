@@ -38,9 +38,16 @@ class ReplayClockConformanceTest(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(run.BINDINGS), set(self.vectors["requires_newer_than"]))
         run_id = self.vectors["workflow"]["run_id"]
+        deadline = _micros(self.vectors["workflow"]["deadline_at"])
+        fired = [event["recorded_at"] for event in self.vectors["history"] if event["event_type"] == "TimerFired"]
+        self.assertEqual(2, len(fired))
+        self.assertLess(_micros(fired[0]), deadline)
+        self.assertGreaterEqual(_micros(fired[1]), deadline)
         for case in self.vectors["cases"]:
             expected = case["expected"]
             self.assertTrue(expected["repeated_reads_equal"])
+            self.assertEqual(fired, expected["timer_reads"])
+            self.assertEqual(fired[-1], expected["after_timer"])
             self.assertEqual(
                 _micros(expected["after_timer"]) - _micros(expected["after_activity"]),
                 expected["elapsed_microseconds"],
@@ -75,6 +82,9 @@ class ReplayClockConformanceTest(unittest.TestCase):
         missing = self.observations("rust")
         del missing["no-carrier"]
         self.assertTrue(run.compare(self.vectors, "rust", missing))
+        early = self.observations("php")
+        early["carrier"]["timer_reads"] = early["carrier"]["timer_reads"][:1]
+        self.assertIn("php/carrier/timer_reads", run.compare(self.vectors, "php", early)[0])
 
     def test_embedded_keeps_the_started_event_time_only_where_documented(self) -> None:
         embedded = self.observations("embedded-worker-protocol")
