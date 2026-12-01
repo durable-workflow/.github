@@ -8,13 +8,36 @@ use std::time::Duration;
 
 use durable_workflow::testing::{WorkflowEnvironment, WorkflowHistory};
 use durable_workflow::{
-    ChildWorkflowOptions, Client, Error, ParallelOperation, Worker, WorkflowContext,
+    ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelOperation, Worker,
+    WorkflowContext,
 };
 use serde_json::{json, Map, Value};
 
 const GROUPED_CHILD_SCHEMA: &str = "durable-workflow.replay-clock-grouped-child-conformance/v1";
 const MIXED_GROUP_SCHEMA: &str = "durable-workflow.replay-clock-mixed-group-conformance/v1";
 const SELECTION_SCHEMA: &str = "durable-workflow.replay-clock-selection-conformance/v1";
+const CONDITION_SCHEMA: &str = "durable-workflow.replay-clock-condition-conformance/v1";
+const CONDITION_READS: [&str; 6] = ["after_selection", "after_satisfied", "after_native_timeout",
+    "after_core_timeout", "after_late_timeout", "after_second_satisfied"];
+
+/// Rust validates each authored wait's occurrence and predicate identity
+/// exactly. The shared history carries neither, so this binding adds its own
+/// authoring identity to every row of wait `condition-N` (call ordinal N-1).
+fn with_condition_identity(vectors: &mut Value) {
+    let identity = vectors["binding_identity"]["rust"].clone();
+    let (Some(prefix), Some(fingerprint)) = (identity["occurrence_prefix"].as_str(), identity["condition_definition_fingerprint"].as_str()) else {
+        return;
+    };
+    for event in vectors["history"].as_array_mut().unwrap() {
+        let Some(wait) = event["payload"]["condition_wait_id"].as_str().map(str::to_owned) else { continue };
+        let ordinal: u64 = wait.trim_start_matches("condition-").parse::<u64>().expect("condition ordinal") - 1;
+        let payload = event["payload"].as_object_mut().unwrap();
+        payload.insert("condition_wait_occurrence_id".into(), json!(format!("{prefix}{ordinal}")));
+        if !event["event_type"].as_str().unwrap_or_default().starts_with("Timer") {
+            event["payload"]["condition_definition_fingerprint"] = json!(fingerprint);
+        }
+    }
+}
 
 /// Carriers the offline history builder refuses up front: another run's
 /// carrier and a low-precision `started_at`. Every other carrier is accepted
@@ -38,7 +61,8 @@ fn micros(text: &Value) -> Option<i64> {
 
 fn main() {
     let path = std::env::args().nth(1).expect("vectors path");
-    let vectors: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("vectors")).expect("json");
+    let mut vectors: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("vectors")).expect("json");
+    with_condition_identity(&mut vectors);
     let schema = vectors["schema"].as_str().unwrap_or_default().to_owned();
     let spec = vectors["workflow"].clone();
     let seen: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
@@ -74,6 +98,43 @@ fn main() {
                     "after_tie_group": after_tie,
                     "repeated_after_tie_equal": repeated_tie,
                 });
+                *sink.lock().unwrap() = Some(observed.clone());
+                Ok(observed)
+            }
+        });
+    } else if schema == CONDITION_SCHEMA {
+        let members: Vec<(String, String)> = spec["members"].as_array().unwrap().iter()
+            .map(|member| (member["key"].as_str().unwrap().to_owned(), member["activity_type"].as_str().unwrap().to_owned()))
+            .collect();
+        let fingerprint = vectors["binding_identity"]["rust"]["condition_definition_fingerprint"].as_str().unwrap().to_owned();
+        let waits: Vec<(String, Option<u64>)> = spec["waits"].as_array().unwrap().iter()
+            .map(|wait| (wait["key"].as_str().unwrap().to_owned(), wait["timeout_seconds"].as_u64()))
+            .collect();
+        worker.register_workflow(spec["type"].as_str().unwrap(), move |ctx: WorkflowContext, _args: Value| {
+            let (members, waits, fingerprint, sink) = (members.clone(), waits.clone(), fingerprint.clone(), sink.clone());
+            async move {
+                let selection = ctx.select_keyed(members.into_iter()
+                    .map(|(key, activity)| (key, ParallelOperation::activity(activity, json!([]))))
+                    .collect()).await?;
+                let mut reads = vec![read(&ctx)?];
+                let mut results = Vec::new();
+                for (key, timeout) in waits {
+                    let mut options = ConditionWaitOptions::new(key, fingerprint.clone());
+                    if let Some(seconds) = timeout {
+                        options = options.timeout(Duration::from_secs(seconds));
+                    }
+                    let result = ctx.wait_condition(options, || Ok(false)).await?;
+                    results.push(result == ConditionWaitResult::Satisfied);
+                    reads.push(read(&ctx)?);
+                }
+                let mut observed = json!({
+                    "winner": selection.key,
+                    "results": results,
+                    "repeated_reads_equal": read(&ctx)? == *reads.last().unwrap(),
+                });
+                for (name, value) in CONDITION_READS.iter().zip(reads) {
+                    observed[*name] = value;
+                }
                 *sink.lock().unwrap() = Some(observed.clone());
                 Ok(observed)
             }
@@ -177,7 +238,7 @@ fn main() {
         let report = environment.replay(&history).unwrap_or_else(|error| panic!("{id}: {error}"));
         assert!(report.completed, "{id}: replay did not complete");
         let mut observed = seen.lock().unwrap().take().unwrap_or_else(|| panic!("{id}: no observation"));
-        if schema != MIXED_GROUP_SCHEMA && schema != SELECTION_SCHEMA {
+        if schema != MIXED_GROUP_SCHEMA && schema != SELECTION_SCHEMA && schema != CONDITION_SCHEMA {
             let (start_key, end_key) = if schema == GROUPED_CHILD_SCHEMA {
                 ("after_distinct_group", "after_tie_group")
             } else {

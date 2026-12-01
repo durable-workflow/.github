@@ -17,6 +17,9 @@ use Workflow\V2\Workflow;
 const GROUPED_CHILD_SCHEMA = 'durable-workflow.replay-clock-grouped-child-conformance/v1';
 const MIXED_GROUP_SCHEMA = 'durable-workflow.replay-clock-mixed-group-conformance/v1';
 const SELECTION_SCHEMA = 'durable-workflow.replay-clock-selection-conformance/v1';
+const CONDITION_SCHEMA = 'durable-workflow.replay-clock-condition-conformance/v1';
+const CONDITION_READS = ['after_selection', 'after_satisfied', 'after_native_timeout', 'after_core_timeout',
+    'after_late_timeout', 'after_second_satisfied'];
 
 final class ReplayClockConformanceWorkflow extends Workflow
 {
@@ -33,6 +36,9 @@ final class ReplayClockConformanceWorkflow extends Workflow
     /** @var list<array{key: string, activity_type: string}> */
     public static array $members = [];
 
+    /** @var list<array{key: string, timeout_seconds: int|null}> */
+    public static array $waits = [];
+
     /** @return array<string, mixed> */
     public function handle(): array
     {
@@ -40,6 +46,32 @@ final class ReplayClockConformanceWorkflow extends Workflow
         $readGroupClock = static fn (): ?string => method_exists(WorkflowFiberContext::class, 'replayClockV1')
             ? WorkflowFiberContext::replayClockV1()?->utc()->format('Y-m-d\TH:i:s.u\Z')
             : null;
+        if (self::$schema === CONDITION_SCHEMA) {
+            // Portable reads use the versioned clock; the legacy Workflow::now()
+            // values are reported separately and stay unchanged.
+            $members = [];
+            foreach (self::$members as $member) {
+                $activity = $member['activity_type'];
+                $members[$member['key']] = static fn () => Workflow::activity($activity);
+            }
+            $selection = Workflow::select($members);
+            $reads = [$readGroupClock()];
+            $legacy = [$read()];
+            $results = [];
+            foreach (self::$waits as $wait) {
+                $results[] = (bool) Workflow::await(static fn (): bool => false, $wait['timeout_seconds'], $wait['key']);
+                $reads[] = $readGroupClock();
+                $legacy[] = $read();
+            }
+
+            return [
+                'winner' => $selection->key,
+                'results' => $results,
+                ...array_combine(CONDITION_READS, $reads),
+                'repeated_reads_equal' => $readGroupClock() === $reads[array_key_last($reads)],
+                'legacy' => $legacy,
+            ];
+        }
         if (self::$schema === SELECTION_SCHEMA) {
             $members = [];
             foreach (self::$members as $member) {
@@ -134,6 +166,7 @@ ReplayClockConformanceWorkflow::$seconds = (int) ($spec['timer_seconds'] ?? 0);
 ReplayClockConformanceWorkflow::$deadline = $spec['deadline_at'] ?? '';
 ReplayClockConformanceWorkflow::$childType = $spec['child_workflow_type'] ?? '';
 ReplayClockConformanceWorkflow::$members = $spec['members'] ?? [];
+ReplayClockConformanceWorkflow::$waits = $spec['waits'] ?? [];
 
 $micros = static function (?string $text): ?int {
     if ($text === null) {
@@ -160,7 +193,7 @@ foreach ($vectors['cases'] as $case) {
         exit(1);
     }
     $observed = $step->result;
-    if ($schema !== MIXED_GROUP_SCHEMA && $schema !== SELECTION_SCHEMA) {
+    if ($schema !== MIXED_GROUP_SCHEMA && $schema !== SELECTION_SCHEMA && $schema !== CONDITION_SCHEMA) {
         [$startKey, $endKey] = $schema === GROUPED_CHILD_SCHEMA
             ? ['after_distinct_group', 'after_tie_group']
             : ['after_activity', 'after_timer'];

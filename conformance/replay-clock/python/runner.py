@@ -24,6 +24,7 @@ ALLOWED_VECTORS = {
     CASE_DIR / "vectors-grouped-child-v1.json",
     CASE_DIR / "vectors-mixed-group-v1.json",
     CASE_DIR / "vectors-selection-v1.json",
+    CASE_DIR / "vectors-condition-v1.json",
 }
 
 
@@ -41,6 +42,7 @@ VECTORS = json.loads(_vectors_path(sys.argv).read_text(encoding="utf-8"))
 SCHEMA = VECTORS["schema"]
 MIXED_GROUP_SCHEMA = "durable-workflow.replay-clock-mixed-group-conformance/v1"
 SELECTION_SCHEMA = "durable-workflow.replay-clock-selection-conformance/v1"
+CONDITION_SCHEMA = "durable-workflow.replay-clock-condition-conformance/v1"
 SPEC = VECTORS["workflow"]
 
 
@@ -55,6 +57,20 @@ def _read(ctx: Any) -> str | None:
 @workflow.defn(name=SPEC["type"])
 class ReplayClockConformance:
     def run(self, ctx: Any):  # type: ignore[no-untyped-def]
+        if SCHEMA == CONDITION_SCHEMA:
+            selected = yield ctx.select({
+                member["key"]: ctx.schedule_activity(member["activity_type"], []) for member in SPEC["members"]
+            })
+            reads = [_read(ctx)]
+            results = []
+            for wait in SPEC["waits"]:
+                results.append(bool((yield ctx.wait_condition(lambda: False, key=wait["key"],
+                                                              timeout=wait["timeout_seconds"]))))
+                reads.append(_read(ctx))
+            names = ("after_selection", "after_satisfied", "after_native_timeout", "after_core_timeout",
+                     "after_late_timeout", "after_second_satisfied")
+            return {"winner": selected.key, "results": results, **dict(zip(names, reads, strict=True)),
+                    "repeated_reads_equal": _read(ctx) == reads[-1]}
         if SCHEMA == SELECTION_SCHEMA:
             selected = yield ctx.select({
                 member["key"]: ctx.schedule_activity(member["activity_type"], []) for member in SPEC["members"]
@@ -125,7 +141,7 @@ for case in VECTORS["cases"]:
         outcome.close()
     if SCHEMA == "durable-workflow.replay-clock-grouped-child-conformance/v1":
         result["elapsed_microseconds"] = _elapsed(result["after_distinct_group"], result["after_tie_group"])
-    elif SCHEMA not in (MIXED_GROUP_SCHEMA, SELECTION_SCHEMA):
+    elif SCHEMA not in (MIXED_GROUP_SCHEMA, SELECTION_SCHEMA, CONDITION_SCHEMA):
         result["elapsed_microseconds"] = _elapsed(result["after_activity"], result["after_timer"])
     observations[case["id"]] = result
 

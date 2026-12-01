@@ -42,6 +42,30 @@ for its legacy `Workflow::now()`. The vector adds a recorded result to both
 `ActivityCompleted` events, because the Rust offline history builder refuses a
 missing result.
 
+[`vectors-condition-v1.json`](vectors-condition-v1.json) (`--case condition`)
+follows the same selection prefix with five scalar condition waits. It pins the
+[decision on issue 215](https://github.com/durable-workflow/.github/issues/215).
+An external worker's Server records `ConditionWaitSatisfied` only when the
+resuming workflow task completes, after the code that follows the wait has run,
+so no binding can read that time on the first execution:
+
+- a satisfied wait keeps the previous value (`2026-11-01T00:00:04.123456Z`),
+  although its resolution is recorded at `…06.654321Z`;
+- a Native timeout recorded only as a condition-timeout `TimerFired` reads that
+  fire (`…11.812345Z`);
+- a Core timeout whose `ConditionWaitTimedOut` carries the fire's instant reads
+  it (`…16.250000Z`);
+- a timeout whose `ConditionWaitTimedOut` was recorded at another instant
+  (`…21.475000Z`, fire `…21.400000Z`) keeps the previous value (`…16.250000Z`);
+- a second satisfied wait keeps that value.
+
+The embedded worker-protocol runner reports its versioned clock for these
+reads. Its legacy `Workflow::now()` values stay as before and are pinned in
+`binding_overrides`; that clock moves to each resolution's recorded time. The
+Rust runner adds its own occurrence IDs and predicate identity to the wait rows
+(`binding_identity`), because Rust validates both exactly. Times and order stay
+shared.
+
 The scalar and grouped-child cases read the clock at entry (twice) and after each durable step (twice after each child group in `grouped-child`). Times are UTC RFC 3339 with six fractional digits and `Z`, and an unavailable read is `null`. The orchestrator computes the elapsed time between the two durable steps from the observed values.
 
 ## What the cases pin
@@ -70,7 +94,7 @@ python3 conformance/replay-clock/run.py --result-dir "$(mktemp -d)"
 
 What the runner does:
 - It installs each release in a throwaway `--rm` container (`python:3.12-slim`, `rust:1.86.0`, `composer:2.10.3` and `php:8.4-cli`), runs the binding's runner and compares every observation with the vectors.
-- `--case` selects the conformance vector suite (`scalar` default, `grouped-child`, `mixed-group`, or `selection`).
+- `--case` selects the conformance vector suite (`scalar` default, `grouped-child`, `mixed-group`, `selection`, or `condition`).
 - `--only` selects bindings.
 - Each container runs as the invoking user with a private `--tmpfs /scratch` (mode 0700) holding the venv, source copy, `HOME`, `CARGO_HOME` and `COMPOSER_HOME`.
 - A binding whose container fails or prints no observations is recorded as `"status": "error"` and the other bindings still run.
