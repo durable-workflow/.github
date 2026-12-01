@@ -15,6 +15,7 @@ use Workflow\V2\Support\WorkflowFiberRunner;
 use Workflow\V2\Workflow;
 
 const GROUPED_CHILD_SCHEMA = 'durable-workflow.replay-clock-grouped-child-conformance/v1';
+const MIXED_GROUP_SCHEMA = 'durable-workflow.replay-clock-mixed-group-conformance/v1';
 
 final class ReplayClockConformanceWorkflow extends Workflow
 {
@@ -30,12 +31,26 @@ final class ReplayClockConformanceWorkflow extends Workflow
     public function handle(): array
     {
         $read = static fn (): string => Workflow::now()->utc()->format('Y-m-d\TH:i:s.u\Z');
+        $readGroupClock = static fn (): ?string => method_exists(WorkflowFiberContext::class, 'replayClockV1')
+            ? WorkflowFiberContext::replayClockV1()?->utc()->format('Y-m-d\TH:i:s.u\Z')
+            : null;
+        if (self::$schema === MIXED_GROUP_SCHEMA) {
+            $results = Workflow::all([
+                static fn () => Workflow::activity(self::$activity),
+                static fn () => Workflow::timer(self::$seconds),
+            ]);
+            $after = $readGroupClock();
+
+            return [
+                'members' => count($results),
+                'time' => $after,
+                'unchanged_prefix' => $readGroupClock() === $after,
+                'legacy_time' => $read(),
+            ];
+        }
         $entry = $read();
         $repeated = $read() === $entry;
         if (self::$schema === GROUPED_CHILD_SCHEMA) {
-            $readGroupClock = static fn (): ?string => method_exists(WorkflowFiberContext::class, 'replayClockV1')
-                ? WorkflowFiberContext::replayClockV1()?->utc()->format('Y-m-d\TH:i:s.u\Z')
-                : null;
             $childType = self::$childType;
             Workflow::all([
                 static fn () => Workflow::child($childType, 0),
@@ -108,12 +123,14 @@ foreach ($vectors['cases'] as $case) {
         exit(1);
     }
     $observed = $step->result;
-    [$startKey, $endKey] = $schema === GROUPED_CHILD_SCHEMA
-        ? ['after_distinct_group', 'after_tie_group']
-        : ['after_activity', 'after_timer'];
-    $start = $micros($observed[$startKey]);
-    $end = $micros($observed[$endKey]);
-    $observed['elapsed_microseconds'] = $start === null || $end === null ? null : $end - $start;
+    if ($schema !== MIXED_GROUP_SCHEMA) {
+        [$startKey, $endKey] = $schema === GROUPED_CHILD_SCHEMA
+            ? ['after_distinct_group', 'after_tie_group']
+            : ['after_activity', 'after_timer'];
+        $start = $micros($observed[$startKey]);
+        $end = $micros($observed[$endKey]);
+        $observed['elapsed_microseconds'] = $start === null || $end === null ? null : $end - $start;
+    }
     $observations[$case['id']] = $observed;
 }
 

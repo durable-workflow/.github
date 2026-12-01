@@ -13,6 +13,7 @@ use durable_workflow::{
 use serde_json::{json, Map, Value};
 
 const GROUPED_CHILD_SCHEMA: &str = "durable-workflow.replay-clock-grouped-child-conformance/v1";
+const MIXED_GROUP_SCHEMA: &str = "durable-workflow.replay-clock-mixed-group-conformance/v1";
 
 /// Carriers the offline history builder refuses up front: another run's
 /// carrier and a low-precision `started_at`. Every other carrier is accepted
@@ -76,6 +77,26 @@ fn main() {
                 Ok(observed)
             }
         });
+    } else if schema == MIXED_GROUP_SCHEMA {
+        let activity = spec["activity_type"].as_str().unwrap().to_owned();
+        let seconds = spec["timer_seconds"].as_u64().unwrap();
+        worker.register_workflow(spec["type"].as_str().unwrap(), move |ctx: WorkflowContext, _args: Value| {
+            let (activity, sink) = (activity.clone(), sink.clone());
+            async move {
+                let results = ctx.parallel(vec![
+                    ParallelOperation::activity(activity, json!([])),
+                    ParallelOperation::timer(Duration::from_secs(seconds)),
+                ]).await?;
+                let after = read(&ctx)?;
+                let observed = json!({
+                    "members": results.len(),
+                    "time": after,
+                    "unchanged_prefix": read(&ctx)? == after,
+                });
+                *sink.lock().unwrap() = Some(observed.clone());
+                Ok(observed)
+            }
+        });
     } else {
         let (activity, seconds) = (spec["activity_type"].as_str().unwrap().to_owned(), spec["timer_seconds"].as_u64().unwrap());
         worker.register_workflow(spec["type"].as_str().unwrap(), move |ctx: WorkflowContext, _args: Value| {
@@ -122,16 +143,18 @@ fn main() {
         let report = environment.replay(&history).unwrap_or_else(|error| panic!("{id}: {error}"));
         assert!(report.completed, "{id}: replay did not complete");
         let mut observed = seen.lock().unwrap().take().unwrap_or_else(|| panic!("{id}: no observation"));
-        let (start_key, end_key) = if schema == GROUPED_CHILD_SCHEMA {
-            ("after_distinct_group", "after_tie_group")
-        } else {
-            ("after_activity", "after_timer")
-        };
-        let elapsed = match (micros(&observed[start_key]), micros(&observed[end_key])) {
-            (Some(start), Some(end)) => json!(end - start),
-            _ => Value::Null,
-        };
-        observed["elapsed_microseconds"] = elapsed;
+        if schema != MIXED_GROUP_SCHEMA {
+            let (start_key, end_key) = if schema == GROUPED_CHILD_SCHEMA {
+                ("after_distinct_group", "after_tie_group")
+            } else {
+                ("after_activity", "after_timer")
+            };
+            let elapsed = match (micros(&observed[start_key]), micros(&observed[end_key])) {
+                (Some(start), Some(end)) => json!(end - start),
+                _ => Value::Null,
+            };
+            observed["elapsed_microseconds"] = elapsed;
+        }
         observations.insert(id.to_owned(), observed);
     }
     println!("{}", json!({"binding":"rust","sdk_version":std::env::var("DW_RUST_SDK_VERSION").unwrap_or_default(),

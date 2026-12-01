@@ -92,8 +92,8 @@ class ReplayClockConformanceTest(unittest.TestCase):
                 run.version_tuple(invalid)
 
     def test_vectors_file_is_canonical_json(self) -> None:
-        for name in ("vectors-v1.json", "vectors-grouped-child-v1.json"):
-            text = (CASE / name).read_text(encoding="utf-8")
+        for path in run.CASES.values():
+            text = path.read_text(encoding="utf-8")
             self.assertEqual(json.dumps(json.loads(text), indent=2) + "\n", text)
         text = (CASE / "vectors-v1.json").read_text(encoding="utf-8")
         self.assertEqual(copy.deepcopy(self.vectors), json.loads(text))
@@ -138,6 +138,25 @@ class ReplayClockConformanceTest(unittest.TestCase):
         self.assertEqual(2, len(mismatches))
         self.assertIn("embedded-worker-protocol/carrier/after_tie_group", mismatches[0])
         self.assertIn("embedded-worker-protocol/no-carrier/legacy_after_tie_group", mismatches[1])
+
+
+    def test_mixed_group_requires_the_first_authored_time_on_a_canonical_tie(self) -> None:
+        vectors = run.load_vectors(run.CASES["mixed-group"])
+        case = "authored-order-tie"
+        self.assertEqual("durable-workflow.replay-clock-mixed-group-conformance/v1", vectors["schema"])
+        self.assertEqual(set(run.BINDINGS), set(vectors["requires_newer_than"]))
+        self.assertEqual(
+            ["ActivityScheduled", "TimerScheduled", "ActivityCompleted", "TimerFired"],
+            [event["event_type"] for event in vectors["history"]],
+        )
+        for binding in run.BINDINGS:
+            expected = run.expected_for(vectors, binding, case)
+            self.assertEqual("2026-01-01T00:00:05.123100Z", expected["time"])
+            self.assertEqual([], run.compare(vectors, binding, {case: expected}))
+            self.assertTrue(run.compare(vectors, binding, {case: None}))
+            self.assertTrue(run.compare(vectors, binding, {case: dict(expected, time=None)}))
+        embedded = run.expected_for(vectors, "embedded-worker-protocol", case)
+        self.assertEqual("2026-01-01T00:00:05.123400Z", embedded["legacy_time"])
 
 
 class ReplayClockRunnerTest(unittest.TestCase):
