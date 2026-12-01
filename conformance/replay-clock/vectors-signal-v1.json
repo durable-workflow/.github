@@ -27,7 +27,7 @@
     "python": "2.31.0",
     "rust": "4.31.0",
     "php": "3.37.0",
-    "embedded-worker-protocol": "2.46.5"
+    "embedded-worker-protocol": "2.47.0"
   },
   "cases": [
     {
@@ -52,8 +52,6 @@
   "binding_overrides": {
     "embedded-worker-protocol": {
       "satisfied-signal-keeps-prior": {
-        "after_first_signal": null,
-        "after_second_signal": null,
         "legacy": [
           "2026-11-01T00:00:04.123456Z",
           "2026-11-01T00:00:06.654321Z",

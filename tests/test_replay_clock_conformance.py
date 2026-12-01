@@ -232,7 +232,8 @@ class ReplayClockConformanceTest(unittest.TestCase):
         self.assertTrue(run.compare(vectors, "rust", {
             case: dict(expected, after_first_signal=rows["signal-1-applied"]["recorded_at"])}))
         embedded = run.expected_for(vectors, "embedded-worker-protocol", case)
-        self.assertIsNone(embedded["after_first_signal"])
+        self.assertEqual(decision, embedded["after_first_signal"])
+        self.assertEqual(decision, embedded["after_second_signal"])
         self.assertEqual(rows["signal-2-applied"]["recorded_at"], embedded["legacy"][2])
         result = run.evaluate(vectors, "python", "2.31.0", None, Path("."))
         self.assertEqual("not_applicable", result["status"])

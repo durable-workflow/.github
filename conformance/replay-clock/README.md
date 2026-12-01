@@ -74,9 +74,9 @@ the previous value (`…04.123456Z`) after each satisfied signal wait, on the fi
 execution and on replay. The case lists its `bindings`: the Python and PHP SDKs
 have no durable signal-wait primitive (their signals feed condition waits, which
 `--case condition` covers) and are reported as `not_applicable`. The embedded
-worker-protocol runner's versioned clock reports a signal wait as unavailable
-on both paths, and its legacy `Workflow::now()` moves to the `SignalApplied`
-time; `binding_overrides` pins both.
+worker-protocol runner's versioned clock also keeps the previous value; its
+legacy `Workflow::now()` moves to the `SignalApplied` time, which
+`binding_overrides` pins.
 
 The scalar and grouped-child cases read the clock at entry (twice) and after each durable step (twice after each child group in `grouped-child`). Times are UTC RFC 3339 with six fractional digits and `Z`, and an unavailable read is `null`. The orchestrator computes the elapsed time between the two durable steps from the observed values.
 
