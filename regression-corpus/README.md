@@ -16,8 +16,14 @@ checked-in fixture locations in `regression-corpus-policy.json`. The validator:
 - permits an equal count only when the change is unrelated to that category.
 
 Protocol evolution is append-only. A new fixture may name an older fixture in
-`supersedes`, but the old fixture remains available and the new fixture must
-declare a different protocol version.
+`supersedes`, but the old fixture remains available. `protocol_version` always
+names the worker protocol (or codec version) the evidence was recorded under;
+never raise it to label a fixture. A superseding fixture either declares a
+different protocol version or keeps the same one and declares a higher
+`fixture_revision` (an integer, 1 when absent). The one permitted edit of an
+existing fixture file corrects a mislabelled `protocol_version` together with a
+higher `fixture_revision`; every other field must stay byte-for-byte equal in
+meaning.
 
 ## Fixture choice
 
