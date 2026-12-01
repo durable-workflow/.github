@@ -30,6 +30,18 @@ portable clock returns the first authored member's full instant
 (`2026-01-01T00:00:05.123100Z`) on both reads. The embedded worker-protocol runner
 also reports the legacy `Workflow::now()` value (`2026-01-01T00:00:05.123400Z`).
 
+[`vectors-selection-v1.json`](vectors-selection-v1.json) (`--case selection`)
+uses the selection history shared by the Python, Rust, PHP SDK and Workflow
+replay corpora. Two activities race in a durable selection. The first one
+completes, its `SelectionResolved` decision is recorded at
+`2026-11-01T00:00:04.123456Z`, and the losing activity completes later at
+`2026-11-01T00:00:05.000000Z`. Every binding must return winner `first` and the
+decision's full-precision time on both reads after `select()`, not the losing
+member's later time. The embedded worker-protocol runner reports the same value
+for its legacy `Workflow::now()`. The vector adds a recorded result to both
+`ActivityCompleted` events, because the Rust offline history builder refuses a
+missing result.
+
 The scalar and grouped-child cases read the clock at entry (twice) and after each durable step (twice after each child group in `grouped-child`). Times are UTC RFC 3339 with six fractional digits and `Z`, and an unavailable read is `null`. The orchestrator computes the elapsed time between the two durable steps from the observed values.
 
 ## What the cases pin
@@ -58,7 +70,7 @@ python3 conformance/replay-clock/run.py --result-dir "$(mktemp -d)"
 
 What the runner does:
 - It installs each release in a throwaway `--rm` container (`python:3.12-slim`, `rust:1.86.0`, `composer:2.10.3` and `php:8.4-cli`), runs the binding's runner and compares every observation with the vectors.
-- `--case` selects the conformance vector suite (`scalar` default, `grouped-child`, or `mixed-group`).
+- `--case` selects the conformance vector suite (`scalar` default, `grouped-child`, `mixed-group`, or `selection`).
 - `--only` selects bindings.
 - Each container runs as the invoking user with a private `--tmpfs /scratch` (mode 0700) holding the venv, source copy, `HOME`, `CARGO_HOME` and `COMPOSER_HOME`.
 - A binding whose container fails or prints no observations is recorded as `"status": "error"` and the other bindings still run.

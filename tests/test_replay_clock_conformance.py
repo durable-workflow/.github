@@ -168,6 +168,29 @@ class ReplayClockConformanceTest(unittest.TestCase):
         embedded = run.expected_for(vectors, "embedded-worker-protocol", case)
         self.assertEqual("2026-01-01T00:00:05.123400Z", embedded["legacy_time"])
 
+    def test_selection_reads_the_recorded_decision_not_a_later_loser(self) -> None:
+        vectors = run.load_vectors(run.CASES["selection"])
+        case = "loser-completes-later"
+        self.assertEqual("durable-workflow.replay-clock-selection-conformance/v1", vectors["schema"])
+        self.assertEqual(set(run.BINDINGS), set(vectors["requires_newer_than"]))
+        history = vectors["history"]
+        self.assertEqual(
+            ["ActivityScheduled", "ActivityScheduled", "ActivityCompleted", "SelectionResolved", "ActivityCompleted"],
+            [event["event_type"] for event in history],
+        )
+        decision = history[3]
+        self.assertEqual(history[2]["id"], decision["payload"]["resolution_event_id"])
+        self.assertLess(_micros(decision["recorded_at"]), _micros(history[4]["recorded_at"]))
+        for binding in run.BINDINGS:
+            expected = run.expected_for(vectors, binding, case)
+            self.assertEqual("first", expected["winner"])
+            self.assertEqual(decision["recorded_at"], expected["time"])
+            self.assertEqual([], run.compare(vectors, binding, {case: expected}))
+            self.assertTrue(run.compare(vectors, binding, {case: dict(expected, time=history[4]["recorded_at"])}))
+            self.assertTrue(run.compare(vectors, binding, {case: dict(expected, time=None)}))
+        embedded = run.expected_for(vectors, "embedded-worker-protocol", case)
+        self.assertEqual(decision["recorded_at"], embedded["legacy_time"])
+
 
 class ReplayClockRunnerTest(unittest.TestCase):
     def setUp(self) -> None:

@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 
 const GROUPED_CHILD_SCHEMA: &str = "durable-workflow.replay-clock-grouped-child-conformance/v1";
 const MIXED_GROUP_SCHEMA: &str = "durable-workflow.replay-clock-mixed-group-conformance/v1";
+const SELECTION_SCHEMA: &str = "durable-workflow.replay-clock-selection-conformance/v1";
 
 /// Carriers the offline history builder refuses up front: another run's
 /// carrier and a low-precision `started_at`. Every other carrier is accepted
@@ -72,6 +73,26 @@ fn main() {
                     "repeated_after_distinct_equal": repeated_distinct,
                     "after_tie_group": after_tie,
                     "repeated_after_tie_equal": repeated_tie,
+                });
+                *sink.lock().unwrap() = Some(observed.clone());
+                Ok(observed)
+            }
+        });
+    } else if schema == SELECTION_SCHEMA {
+        let members: Vec<(String, String)> = spec["members"].as_array().unwrap().iter()
+            .map(|member| (member["key"].as_str().unwrap().to_owned(), member["activity_type"].as_str().unwrap().to_owned()))
+            .collect();
+        worker.register_workflow(spec["type"].as_str().unwrap(), move |ctx: WorkflowContext, _args: Value| {
+            let (members, sink) = (members.clone(), sink.clone());
+            async move {
+                let selection = ctx.select_keyed(members.into_iter()
+                    .map(|(key, activity)| (key, ParallelOperation::activity(activity, json!([]))))
+                    .collect()).await?;
+                let after = read(&ctx)?;
+                let observed = json!({
+                    "winner": selection.key,
+                    "time": after,
+                    "unchanged_prefix": read(&ctx)? == after,
                 });
                 *sink.lock().unwrap() = Some(observed.clone());
                 Ok(observed)
@@ -156,7 +177,7 @@ fn main() {
         let report = environment.replay(&history).unwrap_or_else(|error| panic!("{id}: {error}"));
         assert!(report.completed, "{id}: replay did not complete");
         let mut observed = seen.lock().unwrap().take().unwrap_or_else(|| panic!("{id}: no observation"));
-        if schema != MIXED_GROUP_SCHEMA {
+        if schema != MIXED_GROUP_SCHEMA && schema != SELECTION_SCHEMA {
             let (start_key, end_key) = if schema == GROUPED_CHILD_SCHEMA {
                 ("after_distinct_group", "after_tie_group")
             } else {
