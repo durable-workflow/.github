@@ -20,6 +20,7 @@ use DurableWorkflow\Worker\WorkflowContext;
 
 const GROUPED_CHILD_SCHEMA = 'durable-workflow.replay-clock-grouped-child-conformance/v1';
 const MIXED_GROUP_SCHEMA = 'durable-workflow.replay-clock-mixed-group-conformance/v1';
+const SELECTION_SCHEMA = 'durable-workflow.replay-clock-selection-conformance/v1';
 
 $vectors = json_decode((string) file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
 $schema = $vectors['schema'];
@@ -36,6 +37,16 @@ $read = static function (WorkflowContext $context): ?string {
 $client = new Client('http://durable-workflow.test', transport: new InMemoryTransport());
 $worker = (new Worker($client, 'conformance', workerId: 'conformance'))
     ->registerWorkflow($spec['type'], static function (WorkflowContext $context) use ($read, $schema, $spec): array {
+        if ($schema === SELECTION_SCHEMA) {
+            $members = [];
+            foreach ($spec['members'] as $member) {
+                $members[$member['key']] = $context->deferActivity($member['activity_type']);
+            }
+            $selection = $context->select($members);
+            $after = $read($context);
+
+            return ['winner' => $selection->key, 'time' => $after, 'unchanged_prefix' => $read($context) === $after];
+        }
         if ($schema === MIXED_GROUP_SCHEMA) {
             $results = $context->all([
                 $context->deferActivity($spec['activity_type']),
@@ -123,7 +134,7 @@ foreach ($vectors['cases'] as $case) {
         exit(1);
     }
     $observed = $codec->decodeEnvelope($last['result']);
-    if ($schema !== MIXED_GROUP_SCHEMA) {
+    if ($schema !== MIXED_GROUP_SCHEMA && $schema !== SELECTION_SCHEMA) {
         [$startKey, $endKey] = $schema === GROUPED_CHILD_SCHEMA
             ? ['after_distinct_group', 'after_tie_group']
             : ['after_activity', 'after_timer'];

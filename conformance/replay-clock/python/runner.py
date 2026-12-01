@@ -23,6 +23,7 @@ ALLOWED_VECTORS = {
     CASE_DIR / "vectors-v1.json",
     CASE_DIR / "vectors-grouped-child-v1.json",
     CASE_DIR / "vectors-mixed-group-v1.json",
+    CASE_DIR / "vectors-selection-v1.json",
 }
 
 
@@ -39,6 +40,7 @@ def _vectors_path(argv: list[str]) -> Path:
 VECTORS = json.loads(_vectors_path(sys.argv).read_text(encoding="utf-8"))
 SCHEMA = VECTORS["schema"]
 MIXED_GROUP_SCHEMA = "durable-workflow.replay-clock-mixed-group-conformance/v1"
+SELECTION_SCHEMA = "durable-workflow.replay-clock-selection-conformance/v1"
 SPEC = VECTORS["workflow"]
 
 
@@ -53,6 +55,12 @@ def _read(ctx: Any) -> str | None:
 @workflow.defn(name=SPEC["type"])
 class ReplayClockConformance:
     def run(self, ctx: Any):  # type: ignore[no-untyped-def]
+        if SCHEMA == SELECTION_SCHEMA:
+            selected = yield ctx.select({
+                member["key"]: ctx.schedule_activity(member["activity_type"], []) for member in SPEC["members"]
+            })
+            after = _read(ctx)
+            return {"winner": selected.key, "time": after, "unchanged_prefix": _read(ctx) == after}
         if SCHEMA == MIXED_GROUP_SCHEMA:
             results = yield [ctx.schedule_activity(SPEC["activity_type"], []), ctx.start_timer(SPEC["timer_seconds"])]
             after = _read(ctx)
@@ -117,7 +125,7 @@ for case in VECTORS["cases"]:
         outcome.close()
     if SCHEMA == "durable-workflow.replay-clock-grouped-child-conformance/v1":
         result["elapsed_microseconds"] = _elapsed(result["after_distinct_group"], result["after_tie_group"])
-    elif SCHEMA != MIXED_GROUP_SCHEMA:
+    elif SCHEMA not in (MIXED_GROUP_SCHEMA, SELECTION_SCHEMA):
         result["elapsed_microseconds"] = _elapsed(result["after_activity"], result["after_timer"])
     observations[case["id"]] = result
 

@@ -16,6 +16,7 @@ use Workflow\V2\Workflow;
 
 const GROUPED_CHILD_SCHEMA = 'durable-workflow.replay-clock-grouped-child-conformance/v1';
 const MIXED_GROUP_SCHEMA = 'durable-workflow.replay-clock-mixed-group-conformance/v1';
+const SELECTION_SCHEMA = 'durable-workflow.replay-clock-selection-conformance/v1';
 
 final class ReplayClockConformanceWorkflow extends Workflow
 {
@@ -29,6 +30,9 @@ final class ReplayClockConformanceWorkflow extends Workflow
 
     public static string $childType = '';
 
+    /** @var list<array{key: string, activity_type: string}> */
+    public static array $members = [];
+
     /** @return array<string, mixed> */
     public function handle(): array
     {
@@ -36,6 +40,22 @@ final class ReplayClockConformanceWorkflow extends Workflow
         $readGroupClock = static fn (): ?string => method_exists(WorkflowFiberContext::class, 'replayClockV1')
             ? WorkflowFiberContext::replayClockV1()?->utc()->format('Y-m-d\TH:i:s.u\Z')
             : null;
+        if (self::$schema === SELECTION_SCHEMA) {
+            $members = [];
+            foreach (self::$members as $member) {
+                $activity = $member['activity_type'];
+                $members[$member['key']] = static fn () => Workflow::activity($activity);
+            }
+            $selection = Workflow::select($members);
+            $after = $readGroupClock();
+
+            return [
+                'winner' => $selection->key,
+                'time' => $after,
+                'unchanged_prefix' => $readGroupClock() === $after,
+                'legacy_time' => $read(),
+            ];
+        }
         if (self::$schema === MIXED_GROUP_SCHEMA) {
             $results = Workflow::all([
                 static fn () => Workflow::activity(self::$activity),
@@ -113,6 +133,7 @@ ReplayClockConformanceWorkflow::$activity = $spec['activity_type'] ?? '';
 ReplayClockConformanceWorkflow::$seconds = (int) ($spec['timer_seconds'] ?? 0);
 ReplayClockConformanceWorkflow::$deadline = $spec['deadline_at'] ?? '';
 ReplayClockConformanceWorkflow::$childType = $spec['child_workflow_type'] ?? '';
+ReplayClockConformanceWorkflow::$members = $spec['members'] ?? [];
 
 $micros = static function (?string $text): ?int {
     if ($text === null) {
@@ -139,7 +160,7 @@ foreach ($vectors['cases'] as $case) {
         exit(1);
     }
     $observed = $step->result;
-    if ($schema !== MIXED_GROUP_SCHEMA) {
+    if ($schema !== MIXED_GROUP_SCHEMA && $schema !== SELECTION_SCHEMA) {
         [$startKey, $endKey] = $schema === GROUPED_CHILD_SCHEMA
             ? ['after_distinct_group', 'after_tie_group']
             : ['after_activity', 'after_timer'];
