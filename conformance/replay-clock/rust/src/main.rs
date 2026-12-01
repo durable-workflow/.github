@@ -99,17 +99,30 @@ fn main() {
         });
     } else {
         let (activity, seconds) = (spec["activity_type"].as_str().unwrap().to_owned(), spec["timer_seconds"].as_u64().unwrap());
+        let deadline = chrono::DateTime::parse_from_rfc3339(spec["deadline_at"].as_str().expect("deadline"))
+            .expect("deadline timestamp").with_timezone(&chrono::Utc);
         worker.register_workflow(spec["type"].as_str().unwrap(), move |ctx: WorkflowContext, _args: Value| {
             let (activity, sink) = (activity.clone(), sink.clone());
             async move {
                 let entry = read(&ctx)?;
-                let repeated = read(&ctx)? == entry;
+                let mut repeated = read(&ctx)? == entry;
                 ctx.activity(activity, json!([])).await?;
-                let after_activity = read(&ctx)?;
-                ctx.sleep(Duration::from_secs(seconds)).await?;
-                let after_timer = read(&ctx)?;
+                let after_activity = ctx.replay_now()?;
+                let mut current = after_activity;
+                repeated &= ctx.replay_now()? == current;
+                let mut timer_reads = Vec::new();
+                while current < deadline {
+                    ctx.sleep(Duration::from_secs(seconds)).await?;
+                    let after_timer = ctx.replay_now()?;
+                    assert!(after_timer > current, "the timer did not advance the replay clock");
+                    current = after_timer;
+                    repeated &= ctx.replay_now()? == current;
+                    timer_reads.push(current.to_rfc3339_opts(chrono::SecondsFormat::Micros, true));
+                }
                 let observed = json!({"entry":entry,"repeated_reads_equal":repeated,
-                    "after_activity":after_activity,"after_timer":after_timer});
+                    "after_activity":after_activity.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+                    "after_timer":current.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+                    "timer_reads":timer_reads});
                 *sink.lock().unwrap() = Some(observed.clone());
                 Ok(observed)
             }

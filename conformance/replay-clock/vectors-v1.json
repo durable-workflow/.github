@@ -13,7 +13,8 @@
     "input": [],
     "payload_codec": "avro",
     "activity_type": "conformance.step",
-    "timer_seconds": 2
+    "timer_seconds": 2,
+    "deadline_at": "2026-11-01T00:00:07.123456Z"
   },
   "history": [
     {
@@ -70,6 +71,28 @@
         "timer_kind": "durable_timer",
         "delay_seconds": 2
       }
+    },
+    {
+      "sequence": 6,
+      "event_type": "TimerScheduled",
+      "recorded_at": "2026-11-01T00:00:05.700000Z",
+      "payload": {
+        "sequence": 3,
+        "timer_id": "conformance-timer-3",
+        "timer_kind": "durable_timer",
+        "delay_seconds": 2
+      }
+    },
+    {
+      "sequence": 7,
+      "event_type": "TimerFired",
+      "recorded_at": "2026-11-01T00:00:07.812345Z",
+      "payload": {
+        "sequence": 3,
+        "timer_id": "conformance-timer-3",
+        "timer_kind": "durable_timer",
+        "delay_seconds": 2
+      }
     }
   ],
   "cases": [
@@ -85,8 +108,12 @@
         "entry": "2026-11-01T00:00:00.000000Z",
         "repeated_reads_equal": true,
         "after_activity": "2026-11-01T00:00:03.123456Z",
-        "after_timer": "2026-11-01T00:00:05.654321Z",
-        "elapsed_microseconds": 2530865
+        "after_timer": "2026-11-01T00:00:07.812345Z",
+        "elapsed_microseconds": 4688889,
+        "timer_reads": [
+          "2026-11-01T00:00:05.654321Z",
+          "2026-11-01T00:00:07.812345Z"
+        ]
       }
     },
     {
@@ -95,8 +122,12 @@
         "entry": null,
         "repeated_reads_equal": true,
         "after_activity": "2026-11-01T00:00:03.123456Z",
-        "after_timer": "2026-11-01T00:00:05.654321Z",
-        "elapsed_microseconds": 2530865
+        "after_timer": "2026-11-01T00:00:07.812345Z",
+        "elapsed_microseconds": 4688889,
+        "timer_reads": [
+          "2026-11-01T00:00:05.654321Z",
+          "2026-11-01T00:00:07.812345Z"
+        ]
       }
     },
     {
@@ -111,8 +142,12 @@
         "entry": null,
         "repeated_reads_equal": true,
         "after_activity": "2026-11-01T00:00:03.123456Z",
-        "after_timer": "2026-11-01T00:00:05.654321Z",
-        "elapsed_microseconds": 2530865
+        "after_timer": "2026-11-01T00:00:07.812345Z",
+        "elapsed_microseconds": 4688889,
+        "timer_reads": [
+          "2026-11-01T00:00:05.654321Z",
+          "2026-11-01T00:00:07.812345Z"
+        ]
       }
     },
     {
@@ -127,8 +162,12 @@
         "entry": null,
         "repeated_reads_equal": true,
         "after_activity": "2026-11-01T00:00:03.123456Z",
-        "after_timer": "2026-11-01T00:00:05.654321Z",
-        "elapsed_microseconds": 2530865
+        "after_timer": "2026-11-01T00:00:07.812345Z",
+        "elapsed_microseconds": 4688889,
+        "timer_reads": [
+          "2026-11-01T00:00:05.654321Z",
+          "2026-11-01T00:00:07.812345Z"
+        ]
       }
     },
     {
@@ -143,8 +182,12 @@
         "entry": null,
         "repeated_reads_equal": true,
         "after_activity": "2026-11-01T00:00:03.123456Z",
-        "after_timer": "2026-11-01T00:00:05.654321Z",
-        "elapsed_microseconds": 2530865
+        "after_timer": "2026-11-01T00:00:07.812345Z",
+        "elapsed_microseconds": 4688889,
+        "timer_reads": [
+          "2026-11-01T00:00:05.654321Z",
+          "2026-11-01T00:00:07.812345Z"
+        ]
       }
     }
   ],

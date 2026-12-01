@@ -77,10 +77,21 @@ class ReplayClockConformance:
             }
         yield ctx.schedule_activity(SPEC["activity_type"], [])
         after_activity = _read(ctx)
-        yield ctx.start_timer(SPEC["timer_seconds"])
-        after_timer = _read(ctx)
+        if after_activity is None:
+            raise RuntimeError("The activity did not advance the replay clock")
+        current = after_activity
+        repeated = repeated and _read(ctx) == current
+        timer_reads = []
+        while current < SPEC["deadline_at"]:
+            yield ctx.start_timer(SPEC["timer_seconds"])
+            after_timer = _read(ctx)
+            if after_timer is None or after_timer <= current:
+                raise RuntimeError("The timer did not advance the replay clock")
+            current = after_timer
+            repeated = repeated and _read(ctx) == current
+            timer_reads.append(current)
         return {"entry": entry, "repeated_reads_equal": repeated,
-                "after_activity": after_activity, "after_timer": after_timer}
+                "after_activity": after_activity, "after_timer": current, "timer_reads": timer_reads}
 
 
 def _elapsed(start: str | None, end: str | None) -> int | None:

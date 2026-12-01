@@ -2,7 +2,7 @@
 
 Each binding replays the shared vectors-v1.json history with each case's
 WorkerReplayClock v1 carrier and reports replay_now() at entry, after an
-activity and after a timer. This script installs the selected releases in
+activity and after each timer in a deadline loop. This script installs the selected releases in
 throwaway containers, runs the thin per-binding runners and compares every
 observation with the vectors. A release that predates the entry carrier is
 reported as not yet released rather than failed.
