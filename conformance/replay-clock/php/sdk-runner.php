@@ -19,6 +19,7 @@ use DurableWorkflow\Worker;
 use DurableWorkflow\Worker\WorkflowContext;
 
 const GROUPED_CHILD_SCHEMA = 'durable-workflow.replay-clock-grouped-child-conformance/v1';
+const MIXED_GROUP_SCHEMA = 'durable-workflow.replay-clock-mixed-group-conformance/v1';
 
 $vectors = json_decode((string) file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
 $schema = $vectors['schema'];
@@ -35,6 +36,15 @@ $read = static function (WorkflowContext $context): ?string {
 $client = new Client('http://durable-workflow.test', transport: new InMemoryTransport());
 $worker = (new Worker($client, 'conformance', workerId: 'conformance'))
     ->registerWorkflow($spec['type'], static function (WorkflowContext $context) use ($read, $schema, $spec): array {
+        if ($schema === MIXED_GROUP_SCHEMA) {
+            $results = $context->all([
+                $context->deferActivity($spec['activity_type']),
+                $context->deferTimer($spec['timer_seconds']),
+            ]);
+            $after = $read($context);
+
+            return ['members' => count($results), 'time' => $after, 'unchanged_prefix' => $read($context) === $after];
+        }
         $entry = $read($context);
         $repeated = $read($context) === $entry;
         if ($schema === GROUPED_CHILD_SCHEMA) {
@@ -97,12 +107,14 @@ foreach ($vectors['cases'] as $case) {
         exit(1);
     }
     $observed = $codec->decodeEnvelope($last['result']);
-    [$startKey, $endKey] = $schema === GROUPED_CHILD_SCHEMA
-        ? ['after_distinct_group', 'after_tie_group']
-        : ['after_activity', 'after_timer'];
-    $start = $micros($observed[$startKey]);
-    $end = $micros($observed[$endKey]);
-    $observed['elapsed_microseconds'] = $start === null || $end === null ? null : $end - $start;
+    if ($schema !== MIXED_GROUP_SCHEMA) {
+        [$startKey, $endKey] = $schema === GROUPED_CHILD_SCHEMA
+            ? ['after_distinct_group', 'after_tie_group']
+            : ['after_activity', 'after_timer'];
+        $start = $micros($observed[$startKey]);
+        $end = $micros($observed[$endKey]);
+        $observed['elapsed_microseconds'] = $start === null || $end === null ? null : $end - $start;
+    }
     $observations[$case['id']] = $observed;
 }
 

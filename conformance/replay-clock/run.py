@@ -26,10 +26,12 @@ VECTORS = HERE / "vectors-v1.json"
 CASES = {
     "scalar": HERE / "vectors-v1.json",
     "grouped-child": HERE / "vectors-grouped-child-v1.json",
+    "mixed-group": HERE / "vectors-mixed-group-v1.json",
 }
 SCHEMAS = {
     "durable-workflow.replay-clock-conformance/v1",
     "durable-workflow.replay-clock-grouped-child-conformance/v1",
+    "durable-workflow.replay-clock-mixed-group-conformance/v1",
 }
 BINDINGS = ("python", "rust", "php", "embedded-worker-protocol")
 VERSION_ENV = {
@@ -78,6 +80,7 @@ def compare(vectors: dict[str, Any], binding: str, observations: dict[str, Any])
     for case_id in case_ids:
         observed = observations.get(case_id)
         if not isinstance(observed, dict):
+            mismatches.append(f"{binding}/{case_id}: expected an observation object")
             continue
         for key, value in expected_for(vectors, binding, case_id).items():
             if observed.get(key, "<missing>") != value:
