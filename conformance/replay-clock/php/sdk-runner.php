@@ -21,6 +21,9 @@ use DurableWorkflow\Worker\WorkflowContext;
 const GROUPED_CHILD_SCHEMA = 'durable-workflow.replay-clock-grouped-child-conformance/v1';
 const MIXED_GROUP_SCHEMA = 'durable-workflow.replay-clock-mixed-group-conformance/v1';
 const SELECTION_SCHEMA = 'durable-workflow.replay-clock-selection-conformance/v1';
+const CONDITION_SCHEMA = 'durable-workflow.replay-clock-condition-conformance/v1';
+const CONDITION_READS = ['after_selection', 'after_satisfied', 'after_native_timeout', 'after_core_timeout',
+    'after_late_timeout', 'after_second_satisfied'];
 
 $vectors = json_decode((string) file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
 $schema = $vectors['schema'];
@@ -37,6 +40,23 @@ $read = static function (WorkflowContext $context): ?string {
 $client = new Client('http://durable-workflow.test', transport: new InMemoryTransport());
 $worker = (new Worker($client, 'conformance', workerId: 'conformance'))
     ->registerWorkflow($spec['type'], static function (WorkflowContext $context) use ($read, $schema, $spec): array {
+        if ($schema === CONDITION_SCHEMA) {
+            $members = [];
+            foreach ($spec['members'] as $member) {
+                $members[$member['key']] = $context->deferActivity($member['activity_type']);
+            }
+            $selection = $context->select($members);
+            $reads = [$read($context)];
+            $results = [];
+            foreach ($spec['waits'] as $wait) {
+                $results[] = $context->waitCondition(static fn (): bool => false, key: $wait['key'],
+                    timeout: $wait['timeout_seconds']);
+                $reads[] = $read($context);
+            }
+
+            return ['winner' => $selection->key, 'results' => $results, ...array_combine(CONDITION_READS, $reads),
+                'repeated_reads_equal' => $read($context) === $reads[array_key_last($reads)]];
+        }
         if ($schema === SELECTION_SCHEMA) {
             $members = [];
             foreach ($spec['members'] as $member) {
@@ -134,7 +154,7 @@ foreach ($vectors['cases'] as $case) {
         exit(1);
     }
     $observed = $codec->decodeEnvelope($last['result']);
-    if ($schema !== MIXED_GROUP_SCHEMA && $schema !== SELECTION_SCHEMA) {
+    if ($schema !== MIXED_GROUP_SCHEMA && $schema !== SELECTION_SCHEMA && $schema !== CONDITION_SCHEMA) {
         [$startKey, $endKey] = $schema === GROUPED_CHILD_SCHEMA
             ? ['after_distinct_group', 'after_tie_group']
             : ['after_activity', 'after_timer'];

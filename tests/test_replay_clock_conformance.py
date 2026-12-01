@@ -191,6 +191,33 @@ class ReplayClockConformanceTest(unittest.TestCase):
         embedded = run.expected_for(vectors, "embedded-worker-protocol", case)
         self.assertEqual(decision["recorded_at"], embedded["legacy_time"])
 
+    def test_condition_waits_keep_the_prior_value_and_timeouts_read_the_fire(self) -> None:
+        vectors = run.load_vectors(run.CASES["condition"])
+        case = "satisfied-keeps-prior-timeout-reads-fire"
+        self.assertEqual("durable-workflow.replay-clock-condition-conformance/v1", vectors["schema"])
+        self.assertEqual(set(run.BINDINGS), set(vectors["requires_newer_than"]))
+        rows = {event["id"]: event for event in vectors["history"]}
+        decision = rows["selection-decision"]["recorded_at"]
+        native_fire = rows["condition-2-timer-fired"]["recorded_at"]
+        core_fire = rows["condition-3-timer-fired"]["recorded_at"]
+        self.assertEqual(core_fire, rows["condition-3-timed-out"]["recorded_at"])
+        self.assertNotEqual(rows["condition-4-timer-fired"]["recorded_at"], rows["condition-4-timed-out"]["recorded_at"])
+        self.assertNotIn("condition-2-timed-out", rows)
+        for binding in run.BINDINGS:
+            expected = run.expected_for(vectors, binding, case)
+            self.assertEqual([True, False, False, False, True], expected["results"])
+            self.assertEqual(decision, expected["after_satisfied"])
+            self.assertEqual(native_fire, expected["after_native_timeout"])
+            self.assertEqual(core_fire, expected["after_late_timeout"])
+            self.assertEqual(core_fire, expected["after_second_satisfied"])
+            self.assertEqual([], run.compare(vectors, binding, {case: expected}))
+            for wrong in (rows["condition-1-satisfied"]["recorded_at"], None):
+                self.assertTrue(run.compare(vectors, binding, {case: dict(expected, after_satisfied=wrong)}))
+            self.assertTrue(run.compare(vectors, binding, {
+                case: dict(expected, after_late_timeout=rows["condition-4-timed-out"]["recorded_at"])}))
+        legacy = run.expected_for(vectors, "embedded-worker-protocol", case)["legacy"]
+        self.assertEqual(rows["condition-1-satisfied"]["recorded_at"], legacy[1])
+
 
 class ReplayClockRunnerTest(unittest.TestCase):
     def setUp(self) -> None:

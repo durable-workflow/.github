@@ -28,12 +28,14 @@ CASES = {
     "grouped-child": HERE / "vectors-grouped-child-v1.json",
     "mixed-group": HERE / "vectors-mixed-group-v1.json",
     "selection": HERE / "vectors-selection-v1.json",
+    "condition": HERE / "vectors-condition-v1.json",
 }
 SCHEMAS = {
     "durable-workflow.replay-clock-conformance/v1",
     "durable-workflow.replay-clock-grouped-child-conformance/v1",
     "durable-workflow.replay-clock-mixed-group-conformance/v1",
     "durable-workflow.replay-clock-selection-conformance/v1",
+    "durable-workflow.replay-clock-condition-conformance/v1",
 }
 BINDINGS = ("python", "rust", "php", "embedded-worker-protocol")
 VERSION_ENV = {

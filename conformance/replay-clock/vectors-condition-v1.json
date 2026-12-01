@@ -1,0 +1,452 @@
+{
+  "schema": "durable-workflow.replay-clock-condition-conformance/v1",
+  "workflow": {
+    "type": "corpus.business-replay-clock-condition",
+    "input": [],
+    "payload_codec": "avro",
+    "workflow_id": "condition-clock-workflow",
+    "run_id": "condition-clock-run",
+    "members": [
+      {
+        "key": "first",
+        "activity_type": "golden.activity-one"
+      },
+      {
+        "key": "second",
+        "activity_type": "golden.activity-two"
+      }
+    ],
+    "waits": [
+      {
+        "key": "approval",
+        "timeout_seconds": null
+      },
+      {
+        "key": "native-timeout",
+        "timeout_seconds": 5
+      },
+      {
+        "key": "core-timeout",
+        "timeout_seconds": 5
+      },
+      {
+        "key": "late-timeout",
+        "timeout_seconds": 5
+      },
+      {
+        "key": "approval-again",
+        "timeout_seconds": null
+      }
+    ]
+  },
+  "binding_identity": {
+    "rust": {
+      "occurrence_prefix": "rust:condition-wait:",
+      "condition_definition_fingerprint": "conformance:condition-clock-v1"
+    }
+  },
+  "requires_newer_than": {
+    "python": "2.30.0",
+    "rust": "4.29.0",
+    "php": "3.36.0",
+    "embedded-worker-protocol": "2.46.5"
+  },
+  "cases": [
+    {
+      "id": "satisfied-keeps-prior-timeout-reads-fire",
+      "expected": {
+        "winner": "first",
+        "results": [
+          true,
+          false,
+          false,
+          false,
+          true
+        ],
+        "after_selection": "2026-11-01T00:00:04.123456Z",
+        "after_satisfied": "2026-11-01T00:00:04.123456Z",
+        "after_native_timeout": "2026-11-01T00:00:11.812345Z",
+        "after_core_timeout": "2026-11-01T00:00:16.250000Z",
+        "after_late_timeout": "2026-11-01T00:00:16.250000Z",
+        "after_second_satisfied": "2026-11-01T00:00:16.250000Z",
+        "repeated_reads_equal": true
+      }
+    }
+  ],
+  "binding_overrides": {
+    "embedded-worker-protocol": {
+      "satisfied-keeps-prior-timeout-reads-fire": {
+        "legacy": [
+          "2026-11-01T00:00:04.123456Z",
+          "2026-11-01T00:00:06.654321Z",
+          "2026-11-01T00:00:11.812345Z",
+          "2026-11-01T00:00:16.250000Z",
+          "2026-11-01T00:00:21.400000Z",
+          "2026-11-01T00:00:22.000000Z"
+        ]
+      }
+    }
+  },
+  "history": [
+    {
+      "id": "selection-activity-one-scheduled",
+      "event_type": "ActivityScheduled",
+      "payload": {
+        "sequence": 1,
+        "activity_type": "golden.activity-one",
+        "activity_execution_id": "activity-1",
+        "parallel_group_id": "select-calls:1:2",
+        "parallel_group_kind": "activity",
+        "parallel_group_mode": "select",
+        "parallel_group_base_sequence": 1,
+        "parallel_group_size": 2,
+        "parallel_group_index": 0,
+        "selection_member_key": "first",
+        "selection_member_index": 0,
+        "selection_member_base_sequence": 1,
+        "selection_member_size": 1,
+        "selection_member_kind": "activity",
+        "parallel_group_path": [
+          {
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "first",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity"
+          }
+        ]
+      },
+      "recorded_at": "2026-11-01T00:00:00.000000Z",
+      "sequence": 1
+    },
+    {
+      "id": "selection-activity-two-scheduled",
+      "event_type": "ActivityScheduled",
+      "payload": {
+        "sequence": 2,
+        "activity_type": "golden.activity-two",
+        "activity_execution_id": "activity-2",
+        "parallel_group_id": "select-calls:1:2",
+        "parallel_group_kind": "activity",
+        "parallel_group_mode": "select",
+        "parallel_group_base_sequence": 1,
+        "parallel_group_size": 2,
+        "parallel_group_index": 1,
+        "selection_member_key": "second",
+        "selection_member_index": 1,
+        "selection_member_base_sequence": 2,
+        "selection_member_size": 1,
+        "selection_member_kind": "activity",
+        "parallel_group_path": [
+          {
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "second",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity"
+          }
+        ]
+      },
+      "recorded_at": "2026-11-01T00:00:00.100000Z",
+      "sequence": 2
+    },
+    {
+      "id": "selection-activity-one-completed",
+      "event_type": "ActivityCompleted",
+      "payload": {
+        "sequence": 1,
+        "activity_type": "golden.activity-one",
+        "activity_execution_id": "activity-1",
+        "parallel_group_id": "select-calls:1:2",
+        "parallel_group_kind": "activity",
+        "parallel_group_mode": "select",
+        "parallel_group_base_sequence": 1,
+        "parallel_group_size": 2,
+        "parallel_group_index": 0,
+        "selection_member_key": "first",
+        "selection_member_index": 0,
+        "selection_member_base_sequence": 1,
+        "selection_member_size": 1,
+        "selection_member_kind": "activity",
+        "parallel_group_path": [
+          {
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "first",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity"
+          }
+        ],
+        "result": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwoGb25l"
+        }
+      },
+      "recorded_at": "2026-11-01T00:00:04.100000Z",
+      "sequence": 3
+    },
+    {
+      "id": "selection-decision",
+      "event_type": "SelectionResolved",
+      "payload": {
+        "selection_group_id": "select-calls:1:2",
+        "selection_group_base_sequence": 1,
+        "selection_group_size": 2,
+        "member_key": "first",
+        "member_index": 0,
+        "member_base_sequence": 1,
+        "member_size": 1,
+        "operation_kind": "activity",
+        "operation_identity": "activity-1",
+        "outcome": "completed",
+        "resolution_event_id": "selection-activity-one-completed",
+        "resolution_event_type": "ActivityCompleted"
+      },
+      "recorded_at": "2026-11-01T00:00:04.123456Z",
+      "sequence": 4
+    },
+    {
+      "id": "selection-activity-two-completed",
+      "event_type": "ActivityCompleted",
+      "payload": {
+        "sequence": 2,
+        "activity_type": "golden.activity-two",
+        "activity_execution_id": "activity-2",
+        "parallel_group_id": "select-calls:1:2",
+        "parallel_group_kind": "activity",
+        "parallel_group_mode": "select",
+        "parallel_group_base_sequence": 1,
+        "parallel_group_size": 2,
+        "parallel_group_index": 1,
+        "selection_member_key": "second",
+        "selection_member_index": 1,
+        "selection_member_base_sequence": 2,
+        "selection_member_size": 1,
+        "selection_member_kind": "activity",
+        "parallel_group_path": [
+          {
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "second",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity"
+          }
+        ],
+        "result": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwoGb25l"
+        }
+      },
+      "recorded_at": "2026-11-01T00:00:05.000000Z",
+      "sequence": 5
+    },
+    {
+      "id": "condition-1-opened",
+      "event_type": "ConditionWaitOpened",
+      "payload": {
+        "sequence": 3,
+        "condition_wait_id": "condition-1",
+        "condition_key": "approval"
+      },
+      "recorded_at": "2026-11-01T00:00:05.100000Z",
+      "sequence": 6
+    },
+    {
+      "id": "condition-1-satisfied",
+      "event_type": "ConditionWaitSatisfied",
+      "payload": {
+        "sequence": 3,
+        "condition_wait_id": "condition-1",
+        "condition_key": "approval"
+      },
+      "recorded_at": "2026-11-01T00:00:06.654321Z",
+      "sequence": 7
+    },
+    {
+      "id": "condition-2-opened",
+      "event_type": "ConditionWaitOpened",
+      "payload": {
+        "sequence": 4,
+        "condition_wait_id": "condition-2",
+        "condition_key": "native-timeout",
+        "timeout_seconds": 5
+      },
+      "recorded_at": "2026-11-01T00:00:06.660000Z",
+      "sequence": 8
+    },
+    {
+      "id": "condition-2-timer-scheduled",
+      "event_type": "TimerScheduled",
+      "payload": {
+        "sequence": 4,
+        "condition_wait_id": "condition-2",
+        "timer_id": "condition-timeout-2",
+        "timer_kind": "condition_timeout",
+        "delay_seconds": 5
+      },
+      "recorded_at": "2026-11-01T00:00:06.660000Z",
+      "sequence": 9
+    },
+    {
+      "id": "condition-2-timer-fired",
+      "event_type": "TimerFired",
+      "payload": {
+        "sequence": 4,
+        "condition_wait_id": "condition-2",
+        "timer_id": "condition-timeout-2",
+        "timer_kind": "condition_timeout",
+        "delay_seconds": 5
+      },
+      "recorded_at": "2026-11-01T00:00:11.812345Z",
+      "sequence": 10
+    },
+    {
+      "id": "condition-3-opened",
+      "event_type": "ConditionWaitOpened",
+      "payload": {
+        "sequence": 5,
+        "condition_wait_id": "condition-3",
+        "condition_key": "core-timeout",
+        "timeout_seconds": 5
+      },
+      "recorded_at": "2026-11-01T00:00:11.900000Z",
+      "sequence": 11
+    },
+    {
+      "id": "condition-3-timer-scheduled",
+      "event_type": "TimerScheduled",
+      "payload": {
+        "sequence": 5,
+        "condition_wait_id": "condition-3",
+        "timer_id": "condition-timeout-3",
+        "timer_kind": "condition_timeout",
+        "delay_seconds": 5
+      },
+      "recorded_at": "2026-11-01T00:00:11.900000Z",
+      "sequence": 12
+    },
+    {
+      "id": "condition-3-timer-fired",
+      "event_type": "TimerFired",
+      "payload": {
+        "sequence": 5,
+        "condition_wait_id": "condition-3",
+        "timer_id": "condition-timeout-3",
+        "timer_kind": "condition_timeout",
+        "delay_seconds": 5
+      },
+      "recorded_at": "2026-11-01T00:00:16.250000Z",
+      "sequence": 13
+    },
+    {
+      "id": "condition-3-timed-out",
+      "event_type": "ConditionWaitTimedOut",
+      "payload": {
+        "sequence": 5,
+        "condition_wait_id": "condition-3",
+        "condition_key": "core-timeout",
+        "timeout_seconds": 5,
+        "timer_id": "condition-timeout-3"
+      },
+      "recorded_at": "2026-11-01T00:00:16.250000Z",
+      "sequence": 14
+    },
+    {
+      "id": "condition-4-opened",
+      "event_type": "ConditionWaitOpened",
+      "payload": {
+        "sequence": 6,
+        "condition_wait_id": "condition-4",
+        "condition_key": "late-timeout",
+        "timeout_seconds": 5
+      },
+      "recorded_at": "2026-11-01T00:00:16.300000Z",
+      "sequence": 15
+    },
+    {
+      "id": "condition-4-timer-scheduled",
+      "event_type": "TimerScheduled",
+      "payload": {
+        "sequence": 6,
+        "condition_wait_id": "condition-4",
+        "timer_id": "condition-timeout-4",
+        "timer_kind": "condition_timeout",
+        "delay_seconds": 5
+      },
+      "recorded_at": "2026-11-01T00:00:16.300000Z",
+      "sequence": 16
+    },
+    {
+      "id": "condition-4-timer-fired",
+      "event_type": "TimerFired",
+      "payload": {
+        "sequence": 6,
+        "condition_wait_id": "condition-4",
+        "timer_id": "condition-timeout-4",
+        "timer_kind": "condition_timeout",
+        "delay_seconds": 5
+      },
+      "recorded_at": "2026-11-01T00:00:21.400000Z",
+      "sequence": 17
+    },
+    {
+      "id": "condition-4-timed-out",
+      "event_type": "ConditionWaitTimedOut",
+      "payload": {
+        "sequence": 6,
+        "condition_wait_id": "condition-4",
+        "condition_key": "late-timeout",
+        "timeout_seconds": 5,
+        "timer_id": "condition-timeout-4"
+      },
+      "recorded_at": "2026-11-01T00:00:21.475000Z",
+      "sequence": 18
+    },
+    {
+      "id": "condition-5-opened",
+      "event_type": "ConditionWaitOpened",
+      "payload": {
+        "sequence": 7,
+        "condition_wait_id": "condition-5",
+        "condition_key": "approval-again"
+      },
+      "recorded_at": "2026-11-01T00:00:21.500000Z",
+      "sequence": 19
+    },
+    {
+      "id": "condition-5-satisfied",
+      "event_type": "ConditionWaitSatisfied",
+      "payload": {
+        "sequence": 7,
+        "condition_wait_id": "condition-5",
+        "condition_key": "approval-again"
+      },
+      "recorded_at": "2026-11-01T00:00:22.000000Z",
+      "sequence": 20
+    }
+  ]
+}
