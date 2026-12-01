@@ -1,0 +1,36 @@
+name: Public performance issue
+description: Report a measurable performance regression or propose a specific performance improvement.
+title: "[performance] <short description>"
+labels:
+  - "authority:github"
+  - "priority:untriaged"
+  - "status:triage"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A local reproduction is enough to report a problem. Use public-safe data and redact credentials and customer information.
+
+  - type: textarea
+    id: workload
+    attributes:
+      label: Workload and reproduction
+      description: Include the component and version, workload or command, backend, and hardware.
+    validations:
+      required: true
+
+  - type: textarea
+    id: measurements
+    attributes:
+      label: Observed result and target
+      description: Include the metric, sample size, baseline or previous version, and the expected improvement or recovery.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Maintainer acceptance criteria
+      description: Maintainers attach the benchmark evidence for Server and service SDK performance claims.
+      value: |
+        - [ ] An on-demand race on `vhp-2c-4gb-amd` (link attached) shows the claimed gain, or the issue records that it does not.
