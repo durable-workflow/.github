@@ -47,7 +47,7 @@
   },
   "requires_newer_than": {
     "python": "2.30.0",
-    "rust": "4.29.0",
+    "rust": "4.30.0",
     "php": "3.36.0",
     "embedded-worker-protocol": "2.46.5"
   },
