@@ -43,23 +43,13 @@ jobs:
       - name: Test the replay-clock vectors and runner
         run: python -m unittest tests.test_replay_clock_conformance
 
-  conformance:
-    name: ${{ matrix.mode }} condition resolution
+  # Recorded histories through Python, Rust, PHP and the embedded
+  # worker-protocol runner.
+  offline:
+    name: offline condition resolution
     needs: [vectors]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Recorded histories through Python, Rust, PHP and the embedded
-          # worker-protocol runner.
-          - mode: offline
-            flags: ""
-          # Native: live first execution, cold worker replacement and offline
-          # replay of each run's export through Python, Rust and PHP.
-          - mode: live
-            flags: --live --only python,rust,php
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -67,39 +57,42 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
-      - name: Run the condition-resolution case
-        env:
-          FLAGS: ${{ matrix.flags }}
-          RESULT_DIR: evidence/${{ matrix.mode }}
-        run: |
-          # FLAGS is a fixed matrix value with no user input.
-          # shellcheck disable=SC2086
-          python -I conformance/replay-clock/run.py --case condition-resolution \
-            --artifacts conformance/replay-clock/condition-resolution-artifacts.json \
-            --container-prefix "dw-condition-resolution-${GITHUB_RUN_ID}" \
-            --result-dir "$RESULT_DIR" $FLAGS > /dev/null
-      - name: Summarize
-        if: always()
-        env:
-          RESULT: evidence/${{ matrix.mode }}/result.json
-        run: |
-          python -I - "$RESULT" >> "$GITHUB_STEP_SUMMARY" <<'PY'
-          import json, sys
-          from pathlib import Path
-          path = Path(sys.argv[1])
-          if not path.is_file():
-              print("No result.json was written.")
-              raise SystemExit(0)
-          document = json.loads(path.read_text())
-          print(f"### {document['mode']} condition resolution\n")
-          print("| Binding | Status | Version | Mismatches |\n| --- | --- | --- | --- |")
-          for binding, result in sorted(document["bindings"].items()):
-              print(f"| {binding} | {result['status']} | {result.get('version')} | {len(result.get('mismatches', []))} |")
-          PY
+      - name: Run the recorded cases
+        run: >-
+          python -I conformance/replay-clock/run.py --case condition-resolution
+          --artifacts conformance/replay-clock/condition-resolution-artifacts.json
+          --container-prefix dw-condition-resolution --result-dir evidence/offline
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
-          name: condition-resolution-${{ matrix.mode }}-${{ github.sha }}
-          path: evidence/${{ matrix.mode }}
+          name: condition-resolution-offline-${{ github.sha }}
+          path: evidence/offline
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Native: live first execution, cold worker replacement and offline replay of
+  # each run's export through Python, Rust and PHP.
+  live:
+    name: live condition resolution
+    needs: [vectors]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: Run the live scenarios on Native
+        run: >-
+          python -I conformance/replay-clock/run.py --case condition-resolution --live --only python,rust,php
+          --artifacts conformance/replay-clock/condition-resolution-artifacts.json
+          --container-prefix dw-condition-resolution --result-dir evidence/live
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: condition-resolution-live-${{ github.sha }}
+          path: evidence/live
           if-no-files-found: warn
           retention-days: 30

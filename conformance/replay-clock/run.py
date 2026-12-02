@@ -616,7 +616,25 @@ def main(argv: list[str] | None = None) -> int:
         args.result_dir.mkdir(parents=True, exist_ok=True)
         (args.result_dir / "result.json").write_text(document + "\n", encoding="utf-8")
     print(document)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as handle:
+            handle.write(step_summary(header, results))
     return 1 if any(result["status"] in {"fail", "error"} for result in results.values()) else 0
+
+
+def step_summary(header: dict[str, Any], results: dict[str, dict[str, Any]]) -> str:
+    """A Markdown table of the binding outcomes for an Actions job summary."""
+    lines = [f"### {header['schema']} ({header['mode']})", "", "| Binding | Status | Version | Mismatches |",
+             "| --- | --- | --- | --- |"]
+    for binding, result in sorted(results.items()):
+        lines.append(f"| {binding} | {result['status']} | {result.get('version')} | "
+                     f"{len(result.get('mismatches', []))} |")
+    problems = [item for result in results.values() for item in result.get("mismatches", [])]
+    problems += [f"{binding}: {result['error'][:500]}" for binding, result in sorted(results.items()) if "error" in result]
+    if problems:
+        lines += ["", *(f"- `{problem}`" for problem in problems[:50])]
+    return "\n".join(lines) + "\n\n"
 
 
 if __name__ == "__main__":
