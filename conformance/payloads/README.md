@@ -21,3 +21,8 @@ map as one item in that array.
 The data fixture can be checked at the codec boundary. The live activity
 round trip using installed SDKs and a published Server is tracked in
 [Workflow #1380](https://github.com/durable-workflow/workflow/issues/1380).
+
+Shared contract CI uses the Apache Avro writer to check the fixture's
+entries against the pinned frame. The workflow schema and vectors are
+copied byte for byte into the test fixtures from the linked Workflow
+commit so the check can run without fetching test data.

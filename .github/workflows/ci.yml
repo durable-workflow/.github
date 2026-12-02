@@ -41,7 +41,7 @@ jobs:
 
       - name: Install Python test dependencies
         run: >-
-          python -m pip install --only-binary :all: jsonschema==4.23.0 PyYAML==6.0.2
+          python -m pip install --only-binary :all: jsonschema==4.23.0 PyYAML==6.0.2 avro==1.12.1
 
       - name: Test retained shared contracts
         run: >-
@@ -57,6 +57,7 @@ jobs:
           tests.test_regression_evidence_schema
           tests.test_server_codec_counterfactual_schema
           tests.test_failure_envelope_fixtures
+          tests.test_go_php_map_echo_fixture
           tests.test_visual_evidence
           tests.test_temporal_runtime
           tests.test_cancellation_workflow_policy
