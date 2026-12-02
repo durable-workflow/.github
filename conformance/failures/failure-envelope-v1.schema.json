@@ -26,6 +26,7 @@
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$"},
     "classification": {
       "type": "object",
+      "type": "object",
       "required": ["exception_type", "message", "non_retryable"],
       "properties": {
         "exception_type": {"type": "string", "minLength": 1},

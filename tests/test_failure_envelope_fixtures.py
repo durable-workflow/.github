@@ -122,6 +122,13 @@ class FailureEnvelopeFixtureTest(unittest.TestCase):
             with self.subTest(case=case), self.assertRaises(ValidationError):
                 self.validator.validate(fixture)
 
+    def test_nested_wrapper_must_be_a_classified_object(self):
+        fixture = load_fixture()
+        case = next(case for case in fixture["application_cases"] if case["id"] == "outer_classification_stops_retry")
+        case["input"]["classified_wrappers"] = ["unclassified wrapper text"]
+        with self.assertRaises(ValidationError):
+            self.validator.validate(fixture)
+
     def test_nested_failure_expectations_are_checked(self):
         controls = (
             ("outer_classification_stops_retry", {"non_retryable": False}, "classification differs"),
