@@ -58,6 +58,7 @@ jobs:
           tests.test_server_codec_counterfactual_schema
           tests.test_failure_envelope_fixtures
           tests.test_go_php_map_echo_fixture
+          tests.test_worker_lifecycle_fixtures
           tests.test_visual_evidence
           tests.test_temporal_runtime
           tests.test_cancellation_workflow_policy
