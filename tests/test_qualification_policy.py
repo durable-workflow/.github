@@ -935,6 +935,20 @@ class QualificationPolicyTest(unittest.TestCase):
         evidence = self.scan(self.coverage_sonar_workflow())
         self.assertEqual(["test"], evidence[".github/workflows/test.yml"]["privileged_jobs"])
 
+    def test_go_sonar_import_accepts_only_the_go_report(self) -> None:
+        source = self.coverage_sonar_workflow().replace(
+            "path: |\n            coverage.xml\n            build/feature-coverage/mysql-shard-0-coverage.xml",
+            "path: coverage.out",
+        )
+        path = ".github/workflows/sonar.yml"
+        scan_workflow_sources(self.policy, "sdk-go", {path: source})
+        with self.assertRaises(PolicyError):
+            scan_workflow_sources(self.policy, "sdk-php", {path: source})
+        with self.assertRaises(PolicyError):
+            scan_workflow_sources(
+                self.policy, "sdk-go", {path: source.replace("path: coverage.out", "path: build/coverage.out")},
+            )
+
     def test_standalone_scan_can_leave_missing_coverage_unmeasured(self) -> None:
         source = self.sonar_workflow().replace(
             "-Dsonar.qualitygate.timeout=300",

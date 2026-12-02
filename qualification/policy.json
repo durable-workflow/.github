@@ -285,6 +285,18 @@
         }
       ]
     },
+    "sdk-go": {
+      "branch": "main",
+      "repository": "sdk-go",
+      "workflows": [
+        {
+          "action_policy_preflight": true,
+          "matrix_independent": true,
+          "path": "ci.yml",
+          "required_check": "Target branch qualification"
+        }
+      ]
+    },
     "sdk-php": {
       "branch": "main",
       "composer_trust_required": true,

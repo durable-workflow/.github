@@ -43,6 +43,7 @@ EXPECTED_TARGETS = {
     "documentation": ("durable-workflow.github.io", "main"),
     "github-control-plane": (".github", "main"),
     "sample-app": ("sample-app", "main"),
+    "sdk-go": ("sdk-go", "main"),
     "sdk-php": ("sdk-php", "main"),
     "sdk-python": ("sdk-python", "main"),
     "sdk-rust": ("sdk-rust", "main"),
@@ -1305,8 +1306,10 @@ def _merge_queue_sonar_workflow(document: dict[str, Any], target: str, path: str
     ]
 
 
-def _sonar_coverage_handoff(jobs: dict[str, Any], job: dict[str, Any], download_index: int) -> bool:
-    """Accept only Clover data from the same build's named coverage producer."""
+def _sonar_coverage_handoff(
+    jobs: dict[str, Any], job: dict[str, Any], download_index: int, target: str,
+) -> bool:
+    """Accept only approved coverage data from the same build's named producer."""
     if download_index != 1 or not _main_sonar_coverage_condition(job) or not _isolated_sonar_job(job):
         return False
     producer = jobs.get("coverage")
@@ -1322,10 +1325,10 @@ def _sonar_coverage_handoff(jobs: dict[str, Any], job: dict[str, Any], download_
                and step.get("id") == "sonar_coverage"]
     if len(uploads) != 1:
         return False
-    return _sonar_report_upload(uploads[0])
+    return _sonar_report_upload(uploads[0], target)
 
 
-def _sonar_report_upload(upload: dict[str, Any]) -> bool:
+def _sonar_report_upload(upload: dict[str, Any], target: str) -> bool:
     if set(upload) - {"id", "name", "uses", "with"} or not _is_action_step(upload, "actions/upload-artifact"):
         return False
     settings = upload.get("with")
@@ -1337,6 +1340,8 @@ def _sonar_report_upload(upload: dict[str, Any]) -> bool:
     paths = settings.get("path")
     if not isinstance(paths, str) or not paths.strip():
         return False
+    if target == "sdk-go":
+        return paths.strip() == "coverage.out"
     return all(
         path == "coverage.xml" or re.fullmatch(r"build/[a-zA-Z0-9_/-]+-coverage\.xml", path) is not None
         for path in (line.strip() for line in paths.splitlines())
@@ -2222,7 +2227,7 @@ def _scan_workflow_trust(
                         f"{label} privileged artifact consumer {job_name!r} has no exact artifact selector"
                     )
                 if not reviewed_workflow_run and not _sonar_coverage_handoff(
-                    jobs, job, action_steps_by_identity[id(step)]
+                    jobs, job, action_steps_by_identity[id(step)], target_name
                 ) and not _direct_artifact_handoff(
                     document,
                     jobs,
