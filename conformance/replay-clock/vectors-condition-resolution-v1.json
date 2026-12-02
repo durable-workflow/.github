@@ -1,0 +1,2516 @@
+{
+  "schema": "durable-workflow.replay-clock-condition-resolution-conformance/v1",
+  "workflow": {
+    "payload_codec": "avro",
+    "workflow_id": "condition-resolution-workflow",
+    "run_id": "condition-resolution-run",
+    "input": [
+      "condition-resolution-activities"
+    ],
+    "activity_type": "conformance.condition-resolution.echo",
+    "condition_key": "approval",
+    "approve_signal": "approve",
+    "noise_signal": "noise",
+    "update_name": "approve",
+    "loser_timer_seconds": 6,
+    "pass_timer_seconds": 4,
+    "ordered_timeout_seconds": 600,
+    "second_condition_key": "second-approval",
+    "second_approve_signal": "approve-second",
+    "types": {
+      "signal": "conformance.condition-resolution.signal",
+      "bare": "conformance.condition-resolution.bare",
+      "timer-pass": "conformance.condition-resolution.timer-pass",
+      "two-waits": "conformance.condition-resolution.two-waits",
+      "ordered-update": "conformance.condition-resolution.ordered-update",
+      "timed-signal": "conformance.condition-resolution.timed-signal",
+      "fired-then-live": "conformance.condition-resolution.fired-then-live"
+    },
+    "timed_wait_timeout_seconds": 600,
+    "fired_wait_timeout_seconds": 3,
+    "fired_condition_key": "expires"
+  },
+  "binding_identity": {
+    "python": {
+      "occurrence_prefix": "python:condition-wait:"
+    },
+    "php": {
+      "occurrence_prefix": "php:condition-wait:"
+    },
+    "rust": {
+      "occurrence_prefix": "rust:condition-wait:",
+      "condition_definition_fingerprint": "conformance:condition-resolution-v1"
+    },
+    "embedded-worker-protocol": {
+      "occurrence_prefix": "workflow:condition-wait:"
+    }
+  },
+  "requires_newer_than": {
+    "python": "2.31.0",
+    "rust": "5.0.0",
+    "php": "3.38.0",
+    "embedded-worker-protocol": "2.47.2"
+  },
+  "live": {
+    "scenarios": [
+      {
+        "id": "marked-signal",
+        "workflow": "signal",
+        "bindings": [
+          "python",
+          "rust",
+          "php"
+        ],
+        "opened_waits": 1,
+        "steps": [
+          {
+            "kind": "signal",
+            "name": "approve"
+          }
+        ],
+        "scheduled_activities": 2,
+        "native_profile": "default"
+      },
+      {
+        "id": "false-wake",
+        "workflow": "signal",
+        "bindings": [
+          "python",
+          "rust",
+          "php"
+        ],
+        "opened_waits": 1,
+        "steps": [
+          {
+            "kind": "signal",
+            "name": "noise"
+          },
+          {
+            "kind": "await_event",
+            "event_type": "MessageCursorAdvanced",
+            "count": 1
+          },
+          {
+            "kind": "signal",
+            "name": "approve"
+          }
+        ],
+        "scheduled_activities": 2,
+        "native_profile": "default"
+      },
+      {
+        "id": "bare-confirmation",
+        "workflow": "bare",
+        "bindings": [
+          "python",
+          "rust",
+          "php"
+        ],
+        "opened_waits": 1,
+        "steps": [
+          {
+            "kind": "signal",
+            "name": "approve"
+          }
+        ],
+        "scheduled_activities": 2,
+        "native_profile": "default"
+      },
+      {
+        "id": "timed-false-wake",
+        "workflow": "timed-signal",
+        "bindings": [
+          "python",
+          "rust",
+          "php"
+        ],
+        "opened_waits": 1,
+        "steps": [
+          {
+            "kind": "signal",
+            "name": "noise"
+          },
+          {
+            "kind": "await_event",
+            "event_type": "MessageCursorAdvanced",
+            "count": 1
+          },
+          {
+            "kind": "signal",
+            "name": "approve"
+          }
+        ],
+        "scheduled_activities": 2,
+        "native_profile": "default"
+      },
+      {
+        "id": "fired-then-live",
+        "workflow": "fired-then-live",
+        "bindings": [
+          "python",
+          "rust",
+          "php"
+        ],
+        "opened_waits": 1,
+        "steps": [
+          {
+            "kind": "await_event",
+            "event_type": "ConditionWaitOpened",
+            "count": 2
+          },
+          {
+            "kind": "signal",
+            "name": "approve"
+          }
+        ],
+        "scheduled_activities": 2,
+        "native_profile": "default"
+      },
+      {
+        "id": "timer-pass",
+        "workflow": "timer-pass",
+        "bindings": [
+          "rust"
+        ],
+        "opened_waits": 1,
+        "steps": [
+          {
+            "kind": "await_event",
+            "event_type": "ConditionWaitSatisfied",
+            "count": 1
+          },
+          {
+            "kind": "signal",
+            "name": "approve"
+          }
+        ],
+        "scheduled_activities": 2,
+        "native_profile": "default"
+      },
+      {
+        "id": "two-waits",
+        "workflow": "two-waits",
+        "bindings": [
+          "rust"
+        ],
+        "opened_waits": 2,
+        "steps": [
+          {
+            "kind": "signal",
+            "name": "approve"
+          },
+          {
+            "kind": "await_event",
+            "event_type": "ConditionWaitSatisfied",
+            "count": 1
+          },
+          {
+            "kind": "signal",
+            "name": "approve-second"
+          }
+        ],
+        "scheduled_activities": 2,
+        "native_profile": "default"
+      },
+      {
+        "id": "ordered-update",
+        "workflow": "ordered-update",
+        "bindings": [
+          "python",
+          "rust",
+          "php"
+        ],
+        "opened_waits": 1,
+        "steps": [
+          {
+            "kind": "update",
+            "name": "approve",
+            "arguments": [
+              true
+            ]
+          }
+        ],
+        "scheduled_activities": 2,
+        "native_profile": "ordered"
+      }
+    ],
+    "native_profiles": {
+      "default": {},
+      "ordered": {
+        "DW_ORDERED_CONDITION_WAIT_AUTHORING": "1"
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "marked-signal",
+      "workflow": "signal",
+      "bindings": [
+        "python",
+        "rust",
+        "php",
+        "embedded-worker-protocol"
+      ],
+      "description": "Native export of the live marked-signal scenario.",
+      "workflow_id": "cr-python-marked-signal-61a95ceb-run",
+      "run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW",
+      "input": [
+        "cr-python-marked-signal-61a95ceb-activities"
+      ],
+      "history": [
+        {
+          "id": "01M8VDG6ZQDWQZGQJEJ2QYHQ35",
+          "event_type": "WorkflowStarted",
+          "payload": {
+            "execution_deadline_at": "2026-12-02T14:01:02.325Z",
+            "execution_timeout_seconds": 3600,
+            "run_deadline_at": "2026-12-02T13:11:02.325Z",
+            "run_timeout_seconds": 600,
+            "workflow_class": "conformance.condition-resolution.signal",
+            "workflow_command_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCX",
+            "workflow_instance_id": "cr-python-marked-signal-61a95ceb-run",
+            "workflow_run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW",
+            "workflow_type": "conformance.condition-resolution.signal"
+          },
+          "recorded_at": "2026-12-02T13:01:02.327000Z",
+          "sequence": 2
+        },
+        {
+          "id": "01M8VDG71ATVD04TV08DMMNBJ2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG71ATVD04TV08DMMNBJ1",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:02.378000Z",
+          "sequence": 3
+        },
+        {
+          "id": "01M8VDG71S1NBQ93Q741YXVFN3",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG71EY4FTE9X5MXYQ090C",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG71ATVD04TV08DMMNBJ1",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwoMYW5jaG9y",
+              "codec": "avro"
+            },
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:02.393000Z",
+          "sequence": 5
+        },
+        {
+          "id": "01M8VDG72ACNDNSAHZ5KGMEEJ7",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG72ACNDNSAHZ5KGMEEJ6",
+            "condition_wait_resolution_clock_policy": "task_start_v1",
+            "sequence": 2,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:02.410000Z",
+          "sequence": 6
+        },
+        {
+          "id": "01M8VDG73Z65Q8M4SYNSY6Q523",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDG73Z65Q8M4SYNSY6Q522",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_command_id": "01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_instance_id": "cr-python-marked-signal-61a95ceb-run",
+            "workflow_run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW"
+          },
+          "recorded_at": "2026-12-02T13:01:02.463000Z",
+          "sequence": 7
+        },
+        {
+          "id": "01M8VDG74KN2K72YR15KT6NCHE",
+          "event_type": "ConditionWaitSatisfied",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG72ACNDNSAHZ5KGMEEJ6",
+            "condition_wait_resolution_clock": {
+              "resolved_at": "2026-12-02T13:01:02.463000Z",
+              "schema": "durable-workflow.condition-wait-resolution-clock/v1"
+            },
+            "sequence": 2,
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_signal_id": "01M8VDG73Z65Q8M4SYNSY6Q522",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:02.483000Z",
+          "sequence": 9
+        },
+        {
+          "id": "01M8VDG74KN2K72YR15KT6NCHG",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG74KN2K72YR15KT6NCHF",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:02.483000Z",
+          "sequence": 10
+        },
+        {
+          "id": "01M8VDG78JHMEAH1M29FVR0QMH",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG787GAAFEHKB2K894NEQ",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG74KN2K72YR15KT6NCHF",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwo2MjAyNi0xMi0wMlQxMzowMTowMi40NjMwMDBa",
+              "codec": "avro"
+            },
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:02.610000Z",
+          "sequence": 12
+        }
+      ],
+      "expected": {
+        "after": "2026-12-02T13:01:02.463000Z",
+        "before": "2026-12-02T13:01:02.393000Z",
+        "echoed": "2026-12-02T13:01:02.463000Z",
+        "repeated_reads_equal": true,
+        "satisfied": true
+      }
+    },
+    {
+      "id": "false-wake",
+      "workflow": "signal",
+      "bindings": [
+        "python",
+        "rust",
+        "php",
+        "embedded-worker-protocol"
+      ],
+      "description": "Native export of the live false-wake scenario.",
+      "workflow_id": "cr-python-false-wake-8eaf7af2-run",
+      "run_id": "01M8VDG7F5A3DW4YN6BEM51XK8",
+      "input": [
+        "cr-python-false-wake-8eaf7af2-activities"
+      ],
+      "history": [
+        {
+          "id": "01M8VDG7F69JYSGMTB896WMQTN",
+          "event_type": "WorkflowStarted",
+          "payload": {
+            "execution_deadline_at": "2026-12-02T14:01:02.821Z",
+            "execution_timeout_seconds": 3600,
+            "run_deadline_at": "2026-12-02T13:11:02.821Z",
+            "run_timeout_seconds": 600,
+            "workflow_class": "conformance.condition-resolution.signal",
+            "workflow_command_id": "01M8VDG7F5A3DW4YN6BEM51XK9",
+            "workflow_instance_id": "cr-python-false-wake-8eaf7af2-run",
+            "workflow_run_id": "01M8VDG7F5A3DW4YN6BEM51XK8",
+            "workflow_type": "conformance.condition-resolution.signal"
+          },
+          "recorded_at": "2026-12-02T13:01:02.822000Z",
+          "sequence": 2
+        },
+        {
+          "id": "01M8VDG7G6J25506V2ZSFMPPVT",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG7G6J25506V2ZSFMPPVS",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:02.854000Z",
+          "sequence": 3
+        },
+        {
+          "id": "01M8VDG7GGNXQY7R688J11ZK6P",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG7G8G05EXB475SFM6CJC",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG7G6J25506V2ZSFMPPVS",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwoMYW5jaG9y",
+              "codec": "avro"
+            },
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:02.864000Z",
+          "sequence": 5
+        },
+        {
+          "id": "01M8VDG7GSVJS04PWH1N02A02S",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG7GR6FEPFRPREHPZ12CQ",
+            "condition_wait_resolution_clock_policy": "task_start_v1",
+            "sequence": 2,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:02.873000Z",
+          "sequence": 6
+        },
+        {
+          "id": "01M8VDG7K9C2P6Z0J9NYH0RTJ7",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDG7K8NHRNEAJNQS0YPJ55",
+            "signal_name": "noise",
+            "signal_wait_id": "signal-command:01M8VDG7K8NHRNEAJNQS0YPJ54",
+            "workflow_command_id": "01M8VDG7K8NHRNEAJNQS0YPJ54",
+            "workflow_instance_id": "cr-python-false-wake-8eaf7af2-run",
+            "workflow_run_id": "01M8VDG7F5A3DW4YN6BEM51XK8"
+          },
+          "recorded_at": "2026-12-02T13:01:02.953000Z",
+          "sequence": 7
+        },
+        {
+          "id": "01M8VDG7PXH6JS8KTJ4C4NWQYS",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDG7PWRRN7XNT1Y1317ZVA",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG7PWRRN7XNT1Y1317ZV9",
+            "workflow_command_id": "01M8VDG7PWRRN7XNT1Y1317ZV9",
+            "workflow_instance_id": "cr-python-false-wake-8eaf7af2-run",
+            "workflow_run_id": "01M8VDG7F5A3DW4YN6BEM51XK8"
+          },
+          "recorded_at": "2026-12-02T13:01:03.068000Z",
+          "sequence": 9
+        },
+        {
+          "id": "01M8VDG7QB02TPNBJ5RNXK5YY3",
+          "event_type": "ConditionWaitSatisfied",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG7GR6FEPFRPREHPZ12CQ",
+            "condition_wait_resolution_clock": {
+              "resolved_at": "2026-12-02T13:01:03.069000Z",
+              "schema": "durable-workflow.condition-wait-resolution-clock/v1"
+            },
+            "sequence": 2,
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG7PWRRN7XNT1Y1317ZV9",
+            "workflow_signal_id": "01M8VDG7PWRRN7XNT1Y1317ZVA",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:03.083000Z",
+          "sequence": 11
+        },
+        {
+          "id": "01M8VDG7QCS7WP3B08TXCN458W",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG7QB02TPNBJ5RNXK5YY4",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:03.083000Z",
+          "sequence": 12
+        },
+        {
+          "id": "01M8VDG7VES7N1Y6XMP8FS3JWY",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG7V4EE9MC4ZR96TZNMFZ",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG7QB02TPNBJ5RNXK5YY4",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwo2MjAyNi0xMi0wMlQxMzowMTowMy4wNjkwMDBa",
+              "codec": "avro"
+            },
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:03.214000Z",
+          "sequence": 14
+        }
+      ],
+      "expected": {
+        "after": "2026-12-02T13:01:03.069000Z",
+        "before": "2026-12-02T13:01:02.864000Z",
+        "echoed": "2026-12-02T13:01:03.069000Z",
+        "repeated_reads_equal": true,
+        "satisfied": true
+      }
+    },
+    {
+      "id": "timed-false-wake",
+      "workflow": "timed-signal",
+      "bindings": [
+        "python",
+        "rust",
+        "php",
+        "embedded-worker-protocol"
+      ],
+      "description": "Native export of the live timed-false-wake scenario.",
+      "workflow_id": "cr-python-timed-false-wake-53eb87fc-run",
+      "run_id": "01M8VDGEA76PB00T1G0T5GV186",
+      "input": [
+        "cr-python-timed-false-wake-53eb87fc-activities"
+      ],
+      "history": [
+        {
+          "id": "01M8VDGJBN4YNSAZDTRK1FC65H",
+          "event_type": "WorkflowStarted",
+          "payload": {
+            "execution_deadline_at": "2026-12-02T14:01:09.831Z",
+            "execution_timeout_seconds": 3600,
+            "run_deadline_at": "2026-12-02T13:11:09.831Z",
+            "run_timeout_seconds": 600,
+            "workflow_class": "conformance.condition-resolution.timed-signal",
+            "workflow_command_id": "01M8VDGEA76PB00T1G0T5GV187",
+            "workflow_instance_id": "cr-python-timed-false-wake-53eb87fc-run",
+            "workflow_run_id": "01M8VDGEA76PB00T1G0T5GV186",
+            "workflow_type": "conformance.condition-resolution.timed-signal"
+          },
+          "recorded_at": "2026-12-02T13:01:13.973000Z",
+          "sequence": 2
+        },
+        {
+          "id": "01M8VDGJDZHBVXVFDNAN1F4CNM",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGJDZHBVXVFDNAN1F4CNK",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:14.047000Z",
+          "sequence": 3
+        },
+        {
+          "id": "01M8VDGJEG3KSC96G3JGB7DHAA",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDGJE4AEPSB32TZQH3PYCK",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGJDZHBVXVFDNAN1F4CNK",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwoMYW5jaG9y",
+              "codec": "avro"
+            },
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:14.064000Z",
+          "sequence": 5
+        },
+        {
+          "id": "01M8VDGJF129C90XHAAV7KN5Z4",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDGJF129C90XHAAV7KN5Z3",
+            "condition_wait_resolution_clock_policy": "task_start_v1",
+            "sequence": 2,
+            "timeout_seconds": 600,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:14.081000Z",
+          "sequence": 6
+        },
+        {
+          "id": "01M8VDGJF2AS0PSWVPDKECM5TH",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDGJF129C90XHAAV7KN5Z3",
+            "delay_seconds": 600,
+            "fire_at": "2026-12-02T13:11:14.081000Z",
+            "sequence": 2,
+            "timer_id": "01M8VDGJF129C90XHAAV7KN5Z5",
+            "timer_kind": "condition_timeout",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:14.081000Z",
+          "sequence": 7
+        },
+        {
+          "id": "01M8VDGJGGT3YBNM9EC6T05EKS",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDGJGFHVZ8SRK4JBNSDE1V",
+            "signal_name": "noise",
+            "signal_wait_id": "signal-command:01M8VDGJGFHVZ8SRK4JBNSDE1T",
+            "workflow_command_id": "01M8VDGJGFHVZ8SRK4JBNSDE1T",
+            "workflow_instance_id": "cr-python-timed-false-wake-53eb87fc-run",
+            "workflow_run_id": "01M8VDGEA76PB00T1G0T5GV186"
+          },
+          "recorded_at": "2026-12-02T13:01:14.127000Z",
+          "sequence": 8
+        },
+        {
+          "id": "01M8VDGJM24FYXJVCPKXVB331W",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDGJM16WF7R7HNR7ZTARJ8",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDGJM16WF7R7HNR7ZTARJ7",
+            "workflow_command_id": "01M8VDGJM16WF7R7HNR7ZTARJ7",
+            "workflow_instance_id": "cr-python-timed-false-wake-53eb87fc-run",
+            "workflow_run_id": "01M8VDGEA76PB00T1G0T5GV186"
+          },
+          "recorded_at": "2026-12-02T13:01:14.242000Z",
+          "sequence": 10
+        },
+        {
+          "id": "01M8VDGJMJ8C2VJ8AGF6G9HAJA",
+          "event_type": "ConditionWaitSatisfied",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDGJF129C90XHAAV7KN5Z3",
+            "condition_wait_resolution_clock": {
+              "resolved_at": "2026-12-02T13:01:14.242000Z",
+              "schema": "durable-workflow.condition-wait-resolution-clock/v1"
+            },
+            "sequence": 2,
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDGJM16WF7R7HNR7ZTARJ7",
+            "timeout_seconds": 600,
+            "timer_id": "01M8VDGJF129C90XHAAV7KN5Z5",
+            "workflow_signal_id": "01M8VDGJM16WF7R7HNR7ZTARJ8",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:14.258000Z",
+          "sequence": 12
+        },
+        {
+          "id": "01M8VDGJMK1XHGXWAQ2WW0MJJ8",
+          "event_type": "TimerCancelled",
+          "payload": {
+            "cancelled_at": "2026-12-02T13:01:14.259Z",
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDGJF129C90XHAAV7KN5Z3",
+            "delay_seconds": 600,
+            "fire_at": "2026-12-02T13:11:14.081000Z",
+            "sequence": 2,
+            "timer_id": "01M8VDGJF129C90XHAAV7KN5Z5",
+            "timer_kind": "condition_timeout",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:14.259000Z",
+          "sequence": 13
+        },
+        {
+          "id": "01M8VDGJMK1XHGXWAQ2WW0MJJA",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGJMK1XHGXWAQ2WW0MJJ9",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:14.259000Z",
+          "sequence": 14
+        },
+        {
+          "id": "01M8VDGJRV2D4HB30C59689YJ8",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDGJREMBJD6HRS6YK4495D",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGJMK1XHGXWAQ2WW0MJJ9",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwo2MjAyNi0xMi0wMlQxMzowMToxNC4yNDIwMDBa",
+              "codec": "avro"
+            },
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:14.395000Z",
+          "sequence": 16
+        }
+      ],
+      "expected": {
+        "after": "2026-12-02T13:01:14.242000Z",
+        "before": "2026-12-02T13:01:14.064000Z",
+        "echoed": "2026-12-02T13:01:14.242000Z",
+        "repeated_reads_equal": true,
+        "satisfied": true
+      }
+    },
+    {
+      "id": "fired-then-live",
+      "workflow": "fired-then-live",
+      "bindings": [
+        "python",
+        "rust",
+        "php",
+        "embedded-worker-protocol"
+      ],
+      "description": "Native export of the live fired-then-live scenario.",
+      "workflow_id": "cr-python-fired-then-live-eb6010ef-run",
+      "run_id": "01M8VDGK0NJFGG8084T1AJSH21",
+      "input": [
+        "cr-python-fired-then-live-eb6010ef-activities"
+      ],
+      "history": [
+        {
+          "id": "01M8VDGK0P1JZMBDTXRDZT8MXE",
+          "event_type": "WorkflowStarted",
+          "payload": {
+            "execution_deadline_at": "2026-12-02T14:01:14.645Z",
+            "execution_timeout_seconds": 3600,
+            "run_deadline_at": "2026-12-02T13:11:14.645Z",
+            "run_timeout_seconds": 600,
+            "workflow_class": "conformance.condition-resolution.fired-then-live",
+            "workflow_command_id": "01M8VDGK0NJFGG8084T1AJSH22",
+            "workflow_instance_id": "cr-python-fired-then-live-eb6010ef-run",
+            "workflow_run_id": "01M8VDGK0NJFGG8084T1AJSH21",
+            "workflow_type": "conformance.condition-resolution.fired-then-live"
+          },
+          "recorded_at": "2026-12-02T13:01:14.646000Z",
+          "sequence": 2
+        },
+        {
+          "id": "01M8VDGK1SZ5K5F5AQD5D6QJ7F",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGK1RPS13Q3ZXWNYJ4N6N",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:14.680000Z",
+          "sequence": 3
+        },
+        {
+          "id": "01M8VDGK295GK55WJP3X9F5NKJ",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDGK1W0X73PG4XM9K96D41",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGK1RPS13Q3ZXWNYJ4N6N",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwoMYW5jaG9y",
+              "codec": "avro"
+            },
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:14.697000Z",
+          "sequence": 5
+        },
+        {
+          "id": "01M8VDGK2WDPFT2BQSWGBAEM48",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "expires",
+            "condition_wait_id": "01M8VDGK2WDPFT2BQSWGBAEM47",
+            "condition_wait_resolution_clock_policy": "task_start_v1",
+            "sequence": 2,
+            "timeout_seconds": 3,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:14.716000Z",
+          "sequence": 6
+        },
+        {
+          "id": "01M8VDGK2WDPFT2BQSWGBAEM4A",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "condition_key": "expires",
+            "condition_wait_id": "01M8VDGK2WDPFT2BQSWGBAEM47",
+            "delay_seconds": 3,
+            "fire_at": "2026-12-02T13:01:17.716000Z",
+            "sequence": 2,
+            "timer_id": "01M8VDGK2WDPFT2BQSWGBAEM49",
+            "timer_kind": "condition_timeout",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:14.716000Z",
+          "sequence": 7
+        },
+        {
+          "id": "01M8VDGP2ZCGYE8224KHW6ZTCK",
+          "event_type": "TimerFired",
+          "payload": {
+            "condition_key": "expires",
+            "condition_wait_id": "01M8VDGK2WDPFT2BQSWGBAEM47",
+            "delay_seconds": 3,
+            "fire_at": "2026-12-02T13:01:17.716000Z",
+            "fired_at": "2026-12-02T13:01:17.791Z",
+            "sequence": 2,
+            "timer_id": "01M8VDGK2WDPFT2BQSWGBAEM49",
+            "timer_kind": "condition_timeout",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:17.791000Z",
+          "sequence": 8
+        },
+        {
+          "id": "01M8VDGP3W84J4VHAJG37DEK89",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDGP3W84J4VHAJG37DEK88",
+            "condition_wait_resolution_clock_policy": "task_start_v1",
+            "sequence": 3,
+            "condition_wait_occurrence_ordinal": 1
+          },
+          "recorded_at": "2026-12-02T13:01:17.820000Z",
+          "sequence": 9
+        },
+        {
+          "id": "01M8VDGP6CZM6AP052433PTJ2X",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDGP6CZM6AP052433PTJ2W",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDGP6CZM6AP052433PTJ2V",
+            "workflow_command_id": "01M8VDGP6CZM6AP052433PTJ2V",
+            "workflow_instance_id": "cr-python-fired-then-live-eb6010ef-run",
+            "workflow_run_id": "01M8VDGK0NJFGG8084T1AJSH21"
+          },
+          "recorded_at": "2026-12-02T13:01:17.900000Z",
+          "sequence": 10
+        },
+        {
+          "id": "01M8VDGP6RQVRD63MKGCFG1BXC",
+          "event_type": "ConditionWaitSatisfied",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDGP3W84J4VHAJG37DEK88",
+            "condition_wait_resolution_clock": {
+              "resolved_at": "2026-12-02T13:01:17.901000Z",
+              "schema": "durable-workflow.condition-wait-resolution-clock/v1"
+            },
+            "sequence": 3,
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDGP6CZM6AP052433PTJ2V",
+            "workflow_signal_id": "01M8VDGP6CZM6AP052433PTJ2W",
+            "condition_wait_occurrence_ordinal": 1
+          },
+          "recorded_at": "2026-12-02T13:01:17.912000Z",
+          "sequence": 12
+        },
+        {
+          "id": "01M8VDGP6RQVRD63MKGCFG1BXE",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGP6RQVRD63MKGCFG1BXD",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 4
+          },
+          "recorded_at": "2026-12-02T13:01:17.912000Z",
+          "sequence": 13
+        },
+        {
+          "id": "01M8VDGPAQGE9D7Z5FM0FP0A6K",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDGPAF2VX7GG5Q4PRGM5MQ",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGP6RQVRD63MKGCFG1BXD",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwo2MjAyNi0xMi0wMlQxMzowMToxNy45MDEwMDBa",
+              "codec": "avro"
+            },
+            "sequence": 4
+          },
+          "recorded_at": "2026-12-02T13:01:18.039000Z",
+          "sequence": 15
+        }
+      ],
+      "expected": {
+        "after": "2026-12-02T13:01:17.901000Z",
+        "after_fired": "2026-12-02T13:01:17.791000Z",
+        "before": "2026-12-02T13:01:14.697000Z",
+        "echoed": "2026-12-02T13:01:17.901000Z",
+        "fired_satisfied": false,
+        "repeated_reads_equal": true,
+        "satisfied": true
+      }
+    },
+    {
+      "id": "bare-confirmation",
+      "workflow": "bare",
+      "bindings": [
+        "python",
+        "rust",
+        "php",
+        "embedded-worker-protocol"
+      ],
+      "description": "Native export of the live bare-confirmation scenario.",
+      "workflow_id": "cr-python-bare-confirmation-a66d1a70-run",
+      "run_id": "01M8VDG822FEY298YV8FN43AJT",
+      "input": [
+        "cr-python-bare-confirmation-a66d1a70-activities"
+      ],
+      "history": [
+        {
+          "id": "01M8VDG823CM4349GDTMK18XJM",
+          "event_type": "WorkflowStarted",
+          "payload": {
+            "execution_deadline_at": "2026-12-02T14:01:03.426Z",
+            "execution_timeout_seconds": 3600,
+            "run_deadline_at": "2026-12-02T13:11:03.426Z",
+            "run_timeout_seconds": 600,
+            "workflow_class": "conformance.condition-resolution.bare",
+            "workflow_command_id": "01M8VDG822FEY298YV8FN43AJV",
+            "workflow_instance_id": "cr-python-bare-confirmation-a66d1a70-run",
+            "workflow_run_id": "01M8VDG822FEY298YV8FN43AJT",
+            "workflow_type": "conformance.condition-resolution.bare"
+          },
+          "recorded_at": "2026-12-02T13:01:03.426000Z",
+          "sequence": 2
+        },
+        {
+          "id": "01M8VDG8329ME22MEEG01SRS3H",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG8329ME22MEEG01SRS3G",
+            "activity_type": "conformance.condition-resolution.echo",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_index": 0,
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_path": [
+              {
+                "parallel_group_base_sequence": 1,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_index": 0,
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_size": 2,
+                "selection_member_base_sequence": 1,
+                "selection_member_index": 0,
+                "selection_member_key": "anchor",
+                "selection_member_kind": "activity",
+                "selection_member_size": 1
+              }
+            ],
+            "parallel_group_size": 2,
+            "selection_member_base_sequence": 1,
+            "selection_member_index": 0,
+            "selection_member_key": "anchor",
+            "selection_member_kind": "activity",
+            "selection_member_size": 1,
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:03.458000Z",
+          "sequence": 3
+        },
+        {
+          "id": "01M8VDG8329ME22MEEG01SRS3M",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "delay_seconds": 6,
+            "fire_at": "2026-12-02T13:01:09.458000Z",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_index": 1,
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_path": [
+              {
+                "parallel_group_base_sequence": 1,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_index": 1,
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_size": 2,
+                "selection_member_base_sequence": 2,
+                "selection_member_index": 1,
+                "selection_member_key": "loser",
+                "selection_member_kind": "timer",
+                "selection_member_size": 1
+              }
+            ],
+            "parallel_group_size": 2,
+            "selection_member_base_sequence": 2,
+            "selection_member_index": 1,
+            "selection_member_key": "loser",
+            "selection_member_kind": "timer",
+            "selection_member_size": 1,
+            "sequence": 2,
+            "timer_id": "01M8VDG8329ME22MEEG01SRS3K"
+          },
+          "recorded_at": "2026-12-02T13:01:03.458000Z",
+          "sequence": 4
+        },
+        {
+          "id": "01M8VDG83EM8476BYK137MFEF0",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG834MG1V8GDG8PK86AP7",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG8329ME22MEEG01SRS3G",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "parallel_group_base_sequence": 1,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_index": 0,
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_path": [
+              {
+                "parallel_group_base_sequence": 1,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_index": 0,
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_size": 2,
+                "selection_member_base_sequence": 1,
+                "selection_member_index": 0,
+                "selection_member_key": "anchor",
+                "selection_member_kind": "activity",
+                "selection_member_size": 1
+              }
+            ],
+            "parallel_group_size": 2,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwoMYW5jaG9y",
+              "codec": "avro"
+            },
+            "selection_member_base_sequence": 1,
+            "selection_member_index": 0,
+            "selection_member_key": "anchor",
+            "selection_member_kind": "activity",
+            "selection_member_size": 1,
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:03.470000Z",
+          "sequence": 6
+        },
+        {
+          "id": "01M8VDG83EM8476BYK137MFEF1",
+          "event_type": "SelectionResolved",
+          "payload": {
+            "member_base_sequence": 1,
+            "member_index": 0,
+            "member_key": "anchor",
+            "member_size": 1,
+            "operation_identity": "01M8VDG8329ME22MEEG01SRS3G",
+            "operation_kind": "activity",
+            "outcome": "completed",
+            "resolution_event_id": "01M8VDG83EM8476BYK137MFEF0",
+            "resolution_event_type": "ActivityCompleted",
+            "selection_group_base_sequence": 1,
+            "selection_group_id": "select-calls:1:2",
+            "selection_group_size": 2
+          },
+          "recorded_at": "2026-12-02T13:01:03.470000Z",
+          "sequence": 7
+        },
+        {
+          "id": "01M8VDG83SY35AGDKD7KAFYV8X",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG83RMMJBWQY82TGYREEZ",
+            "condition_wait_resolution_clock_policy": "task_start_v1",
+            "sequence": 3,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:03.481000Z",
+          "sequence": 8
+        },
+        {
+          "id": "01M8VDG869NHJTEG0WW4HDBBDQ",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDG868BN5E9JK7S5Q0XANR",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG868BN5E9JK7S5Q0XANQ",
+            "workflow_command_id": "01M8VDG868BN5E9JK7S5Q0XANQ",
+            "workflow_instance_id": "cr-python-bare-confirmation-a66d1a70-run",
+            "workflow_run_id": "01M8VDG822FEY298YV8FN43AJT"
+          },
+          "recorded_at": "2026-12-02T13:01:03.561000Z",
+          "sequence": 9
+        },
+        {
+          "id": "01M8VDG870ZNATN49SVZNY77AZ",
+          "event_type": "ConditionWaitSatisfied",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG83RMMJBWQY82TGYREEZ",
+            "condition_wait_resolution_clock": {
+              "resolved_at": "2026-12-02T13:01:03.562000Z",
+              "schema": "durable-workflow.condition-wait-resolution-clock/v1"
+            },
+            "sequence": 3,
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG868BN5E9JK7S5Q0XANQ",
+            "workflow_signal_id": "01M8VDG868BN5E9JK7S5Q0XANR",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:03.584000Z",
+          "sequence": 11
+        },
+        {
+          "id": "01M8VDGDZ26ZGQE18DJW2V4XPG",
+          "event_type": "TimerFired",
+          "payload": {
+            "delay_seconds": 6,
+            "fire_at": "2026-12-02T13:01:09.458000Z",
+            "fired_at": "2026-12-02T13:01:09.474Z",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_index": 1,
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_path": [
+              {
+                "parallel_group_base_sequence": 1,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_index": 1,
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_size": 2,
+                "selection_member_base_sequence": 2,
+                "selection_member_index": 1,
+                "selection_member_key": "loser",
+                "selection_member_kind": "timer",
+                "selection_member_size": 1
+              }
+            ],
+            "parallel_group_size": 2,
+            "selection_member_base_sequence": 2,
+            "selection_member_index": 1,
+            "selection_member_key": "loser",
+            "selection_member_kind": "timer",
+            "selection_member_size": 1,
+            "sequence": 2,
+            "timer_id": "01M8VDG8329ME22MEEG01SRS3K"
+          },
+          "recorded_at": "2026-12-02T13:01:09.474000Z",
+          "sequence": 12
+        },
+        {
+          "id": "01M8VDGDZFBZPYPGY8AN6W0S18",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGDZFBZPYPGY8AN6W0S17",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 4
+          },
+          "recorded_at": "2026-12-02T13:01:09.487000Z",
+          "sequence": 13
+        },
+        {
+          "id": "01M8VDGE28XABGH0G4V7KV7691",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDGE1Y50938M13NH1J63N0",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGDZFBZPYPGY8AN6W0S17",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwo2MjAyNi0xMi0wMlQxMzowMTowMy41NjIwMDBa",
+              "codec": "avro"
+            },
+            "sequence": 4
+          },
+          "recorded_at": "2026-12-02T13:01:09.576000Z",
+          "sequence": 15
+        }
+      ],
+      "expected": {
+        "after": "2026-12-02T13:01:03.562000Z",
+        "before": "2026-12-02T13:01:03.470000Z",
+        "echoed": "2026-12-02T13:01:03.562000Z",
+        "repeated_reads_equal": true,
+        "satisfied": true,
+        "winner": "anchor"
+      }
+    },
+    {
+      "id": "ordered-update",
+      "workflow": "ordered-update",
+      "bindings": [
+        "python",
+        "rust",
+        "php"
+      ],
+      "description": "Native export of the live ordered-update scenario.",
+      "workflow_id": "cr-python-ordered-update-22c17cd0-run",
+      "run_id": "01M8VDHD8GT0R73JRFD0Y3SZNQ",
+      "input": [
+        "cr-python-ordered-update-22c17cd0-activities"
+      ],
+      "history": [
+        {
+          "id": "01M8VDHD8H281MF032S5W035AH",
+          "event_type": "WorkflowStarted",
+          "payload": {
+            "execution_deadline_at": "2026-12-02T14:01:41.520Z",
+            "execution_timeout_seconds": 3600,
+            "run_deadline_at": "2026-12-02T13:11:41.520Z",
+            "run_timeout_seconds": 600,
+            "workflow_class": "conformance.condition-resolution.ordered-update",
+            "workflow_command_id": "01M8VDHD8GT0R73JRFD0Y3SZNR",
+            "workflow_instance_id": "cr-python-ordered-update-22c17cd0-run",
+            "workflow_run_id": "01M8VDHD8GT0R73JRFD0Y3SZNQ",
+            "workflow_type": "conformance.condition-resolution.ordered-update"
+          },
+          "recorded_at": "2026-12-02T13:01:41.521000Z",
+          "sequence": 2
+        },
+        {
+          "id": "01M8VDHD9T6HP2STXGNSEPTHNK",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDHD9T6HP2STXGNSEPTHNJ",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:41.562000Z",
+          "sequence": 3
+        },
+        {
+          "id": "01M8VDHDA7GE8ED7HB87NP26Z8",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDHD9Y9BMYQ5W9YXKRA2RY",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDHD9T6HP2STXGNSEPTHNJ",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwoMYW5jaG9y",
+              "codec": "avro"
+            },
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:41.575000Z",
+          "sequence": 5
+        },
+        {
+          "id": "01M8VDHDAQJ5CE5QWM8EJCWRJS",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDHDAPWDJH1DD2MZDMPQZK",
+            "condition_wait_input_order": "durable_receipt_order",
+            "condition_wait_resolution_clock_policy": "task_start_v1",
+            "condition_wait_timeout_budget_seconds": 600,
+            "deadline_policy": "occurrence",
+            "occurrence_deadline_at": "2026-12-02T13:11:41.590000Z",
+            "sequence": 2,
+            "timeout_seconds": 600,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:41.590000Z",
+          "sequence": 6
+        },
+        {
+          "id": "01M8VDHDAQJ5CE5QWM8EJCWRJV",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDHDAPWDJH1DD2MZDMPQZK",
+            "condition_wait_input_order": "durable_receipt_order",
+            "deadline_policy": "occurrence",
+            "delay_seconds": 600,
+            "fire_at": "2026-12-02T13:11:41.590000Z",
+            "occurrence_deadline_at": "2026-12-02T13:11:41.590000Z",
+            "sequence": 2,
+            "timer_id": "01M8VDHDAQJ5CE5QWM8EJCWRJT",
+            "timer_kind": "condition_timeout",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:41.591000Z",
+          "sequence": 7
+        },
+        {
+          "id": "01M8VDHDCPK0HNK1SXA3D46624",
+          "event_type": "UpdateAccepted",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwCAgEA",
+              "codec": "avro"
+            },
+            "ordering_state": "ready",
+            "queued_behind_command_id": null,
+            "queued_behind_command_sequence": null,
+            "queued_behind_command_type": null,
+            "request_id": "sdk-python-update-ad361d3ee73341128456d0ba1fdf6458",
+            "update_id": "01M8VDHDCN0TNYR6TXXZWJ1DV1",
+            "update_name": "approve",
+            "workflow_command_id": "01M8VDHDCN0TNYR6TXXZWJ1DV0",
+            "workflow_instance_id": "cr-python-ordered-update-22c17cd0-run",
+            "workflow_run_id": "01M8VDHD8GT0R73JRFD0Y3SZNQ"
+          },
+          "recorded_at": "2026-12-02T13:01:41.653000Z",
+          "sequence": 8
+        },
+        {
+          "id": "01M8VDHDDC7HVZA3DDYSNRJQJM",
+          "event_type": "UpdateApplied",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwCAgEA",
+              "codec": "avro"
+            },
+            "sequence": 3,
+            "update_id": "01M8VDHDCN0TNYR6TXXZWJ1DV1",
+            "update_name": "approve",
+            "workflow_command_id": "01M8VDHDCN0TNYR6TXXZWJ1DV0",
+            "workflow_instance_id": "cr-python-ordered-update-22c17cd0-run",
+            "workflow_run_id": "01M8VDHD8GT0R73JRFD0Y3SZNQ"
+          },
+          "recorded_at": "2026-12-02T13:01:41.676000Z",
+          "sequence": 9
+        },
+        {
+          "id": "01M8VDHDDDZWS4ZP1C2PS51ZRG",
+          "event_type": "UpdateCompleted",
+          "payload": {
+            "result": {
+              "blob": "wwHioz3/VYAiNwIB",
+              "codec": "avro"
+            },
+            "sequence": 3,
+            "update_id": "01M8VDHDCN0TNYR6TXXZWJ1DV1",
+            "update_name": "approve",
+            "workflow_command_id": "01M8VDHDCN0TNYR6TXXZWJ1DV0",
+            "workflow_instance_id": "cr-python-ordered-update-22c17cd0-run",
+            "workflow_run_id": "01M8VDHD8GT0R73JRFD0Y3SZNQ"
+          },
+          "recorded_at": "2026-12-02T13:01:41.677000Z",
+          "sequence": 10
+        },
+        {
+          "id": "01M8VDHDDS36BVZ8XKTP85KSYW",
+          "event_type": "ConditionWaitSatisfied",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDHDAPWDJH1DD2MZDMPQZK",
+            "condition_wait_input_order": "durable_receipt_order",
+            "condition_wait_resolution_clock": {
+              "resolved_at": "2026-12-02T13:01:41.677000Z",
+              "schema": "durable-workflow.condition-wait-resolution-clock/v1"
+            },
+            "input_receipt_sequence": 8,
+            "sequence": 2,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:41.689000Z",
+          "sequence": 12
+        },
+        {
+          "id": "01M8VDHDDTV1BBP369DF0GAXZV",
+          "event_type": "TimerCancelled",
+          "payload": {
+            "cancelled_at": "2026-12-02T13:01:41.689Z",
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDHDAPWDJH1DD2MZDMPQZK",
+            "delay_seconds": 600,
+            "fire_at": "2026-12-02T13:11:41.590000Z",
+            "sequence": 2,
+            "timer_id": "01M8VDHDAQJ5CE5QWM8EJCWRJT",
+            "timer_kind": "condition_timeout",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:41.690000Z",
+          "sequence": 13
+        },
+        {
+          "id": "01M8VDHDDTV1BBP369DF0GAXZX",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDHDDTV1BBP369DF0GAXZW",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:41.690000Z",
+          "sequence": 14
+        },
+        {
+          "id": "01M8VDHDH3V5DDKFZMEKC84WTC",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDHDGRSV2R42EWCZSRVJQB",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDHDDTV1BBP369DF0GAXZW",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwo2MjAyNi0xMi0wMlQxMzowMTo0MS42NzcwMDBa",
+              "codec": "avro"
+            },
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:41.795000Z",
+          "sequence": 16
+        }
+      ],
+      "expected": {
+        "after": "2026-12-02T13:01:41.677000Z",
+        "before": "2026-12-02T13:01:41.575000Z",
+        "echoed": "2026-12-02T13:01:41.677000Z",
+        "repeated_reads_equal": true,
+        "satisfied": true
+      }
+    },
+    {
+      "id": "legacy-unmarked",
+      "workflow": "signal",
+      "bindings": [
+        "python",
+        "rust",
+        "php",
+        "embedded-worker-protocol"
+      ],
+      "description": "The marked-signal export without the policy or the clock, as a pre-v1 history records it.",
+      "workflow_id": "cr-python-marked-signal-61a95ceb-run",
+      "run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW",
+      "input": [
+        "cr-python-marked-signal-61a95ceb-activities"
+      ],
+      "history": [
+        {
+          "id": "01M8VDG6ZQDWQZGQJEJ2QYHQ35",
+          "event_type": "WorkflowStarted",
+          "payload": {
+            "execution_deadline_at": "2026-12-02T14:01:02.325Z",
+            "execution_timeout_seconds": 3600,
+            "run_deadline_at": "2026-12-02T13:11:02.325Z",
+            "run_timeout_seconds": 600,
+            "workflow_class": "conformance.condition-resolution.signal",
+            "workflow_command_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCX",
+            "workflow_instance_id": "cr-python-marked-signal-61a95ceb-run",
+            "workflow_run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW",
+            "workflow_type": "conformance.condition-resolution.signal"
+          },
+          "recorded_at": "2026-12-02T13:01:02.327000Z",
+          "sequence": 2
+        },
+        {
+          "id": "01M8VDG71ATVD04TV08DMMNBJ2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG71ATVD04TV08DMMNBJ1",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:02.378000Z",
+          "sequence": 3
+        },
+        {
+          "id": "01M8VDG71S1NBQ93Q741YXVFN3",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG71EY4FTE9X5MXYQ090C",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG71ATVD04TV08DMMNBJ1",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwoMYW5jaG9y",
+              "codec": "avro"
+            },
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:02.393000Z",
+          "sequence": 5
+        },
+        {
+          "id": "01M8VDG72ACNDNSAHZ5KGMEEJ7",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG72ACNDNSAHZ5KGMEEJ6",
+            "sequence": 2,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:02.410000Z",
+          "sequence": 6
+        },
+        {
+          "id": "01M8VDG73Z65Q8M4SYNSY6Q523",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDG73Z65Q8M4SYNSY6Q522",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_command_id": "01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_instance_id": "cr-python-marked-signal-61a95ceb-run",
+            "workflow_run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW"
+          },
+          "recorded_at": "2026-12-02T13:01:02.463000Z",
+          "sequence": 7
+        },
+        {
+          "id": "01M8VDG74KN2K72YR15KT6NCHE",
+          "event_type": "ConditionWaitSatisfied",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG72ACNDNSAHZ5KGMEEJ6",
+            "sequence": 2,
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_signal_id": "01M8VDG73Z65Q8M4SYNSY6Q522",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:02.483000Z",
+          "sequence": 9
+        },
+        {
+          "id": "01M8VDG74KN2K72YR15KT6NCHG",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG74KN2K72YR15KT6NCHF",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:02.483000Z",
+          "sequence": 10
+        },
+        {
+          "id": "01M8VDG78JHMEAH1M29FVR0QMH",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG787GAAFEHKB2K894NEQ",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG74KN2K72YR15KT6NCHF",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwo2MjAyNi0xMi0wMlQxMzowMTowMi4zOTMwMDBa",
+              "codec": "avro"
+            },
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:02.610000Z",
+          "sequence": 12
+        }
+      ],
+      "expected": {
+        "after": "2026-12-02T13:01:02.393000Z",
+        "before": "2026-12-02T13:01:02.393000Z",
+        "echoed": "2026-12-02T13:01:02.393000Z",
+        "repeated_reads_equal": true,
+        "satisfied": true
+      }
+    },
+    {
+      "id": "invalid-schema",
+      "workflow": "signal",
+      "bindings": [
+        "python",
+        "rust",
+        "php",
+        "embedded-worker-protocol"
+      ],
+      "description": "The marked-signal export with invalid evidence: An unknown schema version. The clock is unavailable after the wait.",
+      "workflow_id": "cr-python-marked-signal-61a95ceb-run",
+      "run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW",
+      "input": [
+        "cr-python-marked-signal-61a95ceb-activities"
+      ],
+      "history": [
+        {
+          "id": "01M8VDG6ZQDWQZGQJEJ2QYHQ35",
+          "event_type": "WorkflowStarted",
+          "payload": {
+            "execution_deadline_at": "2026-12-02T14:01:02.325Z",
+            "execution_timeout_seconds": 3600,
+            "run_deadline_at": "2026-12-02T13:11:02.325Z",
+            "run_timeout_seconds": 600,
+            "workflow_class": "conformance.condition-resolution.signal",
+            "workflow_command_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCX",
+            "workflow_instance_id": "cr-python-marked-signal-61a95ceb-run",
+            "workflow_run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW",
+            "workflow_type": "conformance.condition-resolution.signal"
+          },
+          "recorded_at": "2026-12-02T13:01:02.327000Z",
+          "sequence": 2
+        },
+        {
+          "id": "01M8VDG71ATVD04TV08DMMNBJ2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG71ATVD04TV08DMMNBJ1",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:02.378000Z",
+          "sequence": 3
+        },
+        {
+          "id": "01M8VDG71S1NBQ93Q741YXVFN3",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG71EY4FTE9X5MXYQ090C",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG71ATVD04TV08DMMNBJ1",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwoMYW5jaG9y",
+              "codec": "avro"
+            },
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:02.393000Z",
+          "sequence": 5
+        },
+        {
+          "id": "01M8VDG72ACNDNSAHZ5KGMEEJ7",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG72ACNDNSAHZ5KGMEEJ6",
+            "condition_wait_resolution_clock_policy": "task_start_v1",
+            "sequence": 2,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:02.410000Z",
+          "sequence": 6
+        },
+        {
+          "id": "01M8VDG73Z65Q8M4SYNSY6Q523",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDG73Z65Q8M4SYNSY6Q522",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_command_id": "01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_instance_id": "cr-python-marked-signal-61a95ceb-run",
+            "workflow_run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW"
+          },
+          "recorded_at": "2026-12-02T13:01:02.463000Z",
+          "sequence": 7
+        },
+        {
+          "id": "01M8VDG74KN2K72YR15KT6NCHE",
+          "event_type": "ConditionWaitSatisfied",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG72ACNDNSAHZ5KGMEEJ6",
+            "condition_wait_resolution_clock": {
+              "resolved_at": "2026-12-02T13:01:02.463000Z",
+              "schema": "durable-workflow.condition-wait-resolution-clock/v2"
+            },
+            "sequence": 2,
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_signal_id": "01M8VDG73Z65Q8M4SYNSY6Q522",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:02.483000Z",
+          "sequence": 9
+        },
+        {
+          "id": "01M8VDG74KN2K72YR15KT6NCHG",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG74KN2K72YR15KT6NCHF",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:02.483000Z",
+          "sequence": 10
+        },
+        {
+          "id": "01M8VDG78JHMEAH1M29FVR0QMH",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG787GAAFEHKB2K894NEQ",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG74KN2K72YR15KT6NCHF",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwA=",
+              "codec": "avro"
+            },
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:02.610000Z",
+          "sequence": 12
+        }
+      ],
+      "expected": {
+        "after": null,
+        "before": "2026-12-02T13:01:02.393000Z",
+        "echoed": null,
+        "repeated_reads_equal": true,
+        "satisfied": true
+      }
+    },
+    {
+      "id": "invalid-instant",
+      "workflow": "signal",
+      "bindings": [
+        "python",
+        "rust",
+        "php",
+        "embedded-worker-protocol"
+      ],
+      "description": "The marked-signal export with invalid evidence: A resolved_at that is not the canonical microsecond form. The clock is unavailable after the wait.",
+      "workflow_id": "cr-python-marked-signal-61a95ceb-run",
+      "run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW",
+      "input": [
+        "cr-python-marked-signal-61a95ceb-activities"
+      ],
+      "history": [
+        {
+          "id": "01M8VDG6ZQDWQZGQJEJ2QYHQ35",
+          "event_type": "WorkflowStarted",
+          "payload": {
+            "execution_deadline_at": "2026-12-02T14:01:02.325Z",
+            "execution_timeout_seconds": 3600,
+            "run_deadline_at": "2026-12-02T13:11:02.325Z",
+            "run_timeout_seconds": 600,
+            "workflow_class": "conformance.condition-resolution.signal",
+            "workflow_command_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCX",
+            "workflow_instance_id": "cr-python-marked-signal-61a95ceb-run",
+            "workflow_run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW",
+            "workflow_type": "conformance.condition-resolution.signal"
+          },
+          "recorded_at": "2026-12-02T13:01:02.327000Z",
+          "sequence": 2
+        },
+        {
+          "id": "01M8VDG71ATVD04TV08DMMNBJ2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG71ATVD04TV08DMMNBJ1",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:02.378000Z",
+          "sequence": 3
+        },
+        {
+          "id": "01M8VDG71S1NBQ93Q741YXVFN3",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG71EY4FTE9X5MXYQ090C",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG71ATVD04TV08DMMNBJ1",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwoMYW5jaG9y",
+              "codec": "avro"
+            },
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:02.393000Z",
+          "sequence": 5
+        },
+        {
+          "id": "01M8VDG72ACNDNSAHZ5KGMEEJ7",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG72ACNDNSAHZ5KGMEEJ6",
+            "condition_wait_resolution_clock_policy": "task_start_v1",
+            "sequence": 2,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:02.410000Z",
+          "sequence": 6
+        },
+        {
+          "id": "01M8VDG73Z65Q8M4SYNSY6Q523",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDG73Z65Q8M4SYNSY6Q522",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_command_id": "01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_instance_id": "cr-python-marked-signal-61a95ceb-run",
+            "workflow_run_id": "01M8VDG6ZN0MZ8AEMH8HXJZPCW"
+          },
+          "recorded_at": "2026-12-02T13:01:02.463000Z",
+          "sequence": 7
+        },
+        {
+          "id": "01M8VDG74KN2K72YR15KT6NCHE",
+          "event_type": "ConditionWaitSatisfied",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG72ACNDNSAHZ5KGMEEJ6",
+            "condition_wait_resolution_clock": {
+              "resolved_at": "2026-12-02T13:01:02.463Z",
+              "schema": "durable-workflow.condition-wait-resolution-clock/v1"
+            },
+            "sequence": 2,
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG73Z65Q8M4SYNSY6Q521",
+            "workflow_signal_id": "01M8VDG73Z65Q8M4SYNSY6Q522",
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:02.483000Z",
+          "sequence": 9
+        },
+        {
+          "id": "01M8VDG74KN2K72YR15KT6NCHG",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG74KN2K72YR15KT6NCHF",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:02.483000Z",
+          "sequence": 10
+        },
+        {
+          "id": "01M8VDG78JHMEAH1M29FVR0QMH",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG787GAAFEHKB2K894NEQ",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG74KN2K72YR15KT6NCHF",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwA=",
+              "codec": "avro"
+            },
+            "sequence": 3
+          },
+          "recorded_at": "2026-12-02T13:01:02.610000Z",
+          "sequence": 12
+        }
+      ],
+      "expected": {
+        "after": null,
+        "before": "2026-12-02T13:01:02.393000Z",
+        "echoed": null,
+        "repeated_reads_equal": true,
+        "satisfied": true
+      }
+    },
+    {
+      "id": "timer-task-confirms",
+      "workflow": "bare",
+      "bindings": [
+        "python",
+        "rust",
+        "php",
+        "embedded-worker-protocol"
+      ],
+      "description": "The loser timer's task is the first to run past the marked wait and confirms it with no clock; the read keeps the prior value. A later approving signal records no second satisfaction.",
+      "workflow_id": "cr-python-bare-confirmation-a66d1a70-run",
+      "run_id": "01M8VDG822FEY298YV8FN43AJT",
+      "input": [
+        "cr-python-bare-confirmation-a66d1a70-activities"
+      ],
+      "history": [
+        {
+          "id": "01M8VDG823CM4349GDTMK18XJM",
+          "event_type": "WorkflowStarted",
+          "payload": {
+            "execution_deadline_at": "2026-12-02T14:01:03.426Z",
+            "execution_timeout_seconds": 3600,
+            "run_deadline_at": "2026-12-02T13:11:03.426Z",
+            "run_timeout_seconds": 600,
+            "workflow_class": "conformance.condition-resolution.bare",
+            "workflow_command_id": "01M8VDG822FEY298YV8FN43AJV",
+            "workflow_instance_id": "cr-python-bare-confirmation-a66d1a70-run",
+            "workflow_run_id": "01M8VDG822FEY298YV8FN43AJT",
+            "workflow_type": "conformance.condition-resolution.bare"
+          },
+          "recorded_at": "2026-12-02T13:01:03.426000Z",
+          "sequence": 1
+        },
+        {
+          "id": "01M8VDG8329ME22MEEG01SRS3H",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG8329ME22MEEG01SRS3G",
+            "activity_type": "conformance.condition-resolution.echo",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_index": 0,
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_path": [
+              {
+                "parallel_group_base_sequence": 1,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_index": 0,
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_size": 2,
+                "selection_member_base_sequence": 1,
+                "selection_member_index": 0,
+                "selection_member_key": "anchor",
+                "selection_member_kind": "activity",
+                "selection_member_size": 1
+              }
+            ],
+            "parallel_group_size": 2,
+            "selection_member_base_sequence": 1,
+            "selection_member_index": 0,
+            "selection_member_key": "anchor",
+            "selection_member_kind": "activity",
+            "selection_member_size": 1,
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:03.458000Z",
+          "sequence": 2
+        },
+        {
+          "id": "01M8VDG8329ME22MEEG01SRS3M",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "delay_seconds": 6,
+            "fire_at": "2026-12-02T13:01:09.458000Z",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_index": 1,
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_path": [
+              {
+                "parallel_group_base_sequence": 1,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_index": 1,
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_size": 2,
+                "selection_member_base_sequence": 2,
+                "selection_member_index": 1,
+                "selection_member_key": "loser",
+                "selection_member_kind": "timer",
+                "selection_member_size": 1
+              }
+            ],
+            "parallel_group_size": 2,
+            "selection_member_base_sequence": 2,
+            "selection_member_index": 1,
+            "selection_member_key": "loser",
+            "selection_member_kind": "timer",
+            "selection_member_size": 1,
+            "sequence": 2,
+            "timer_id": "01M8VDG8329ME22MEEG01SRS3K"
+          },
+          "recorded_at": "2026-12-02T13:01:03.458000Z",
+          "sequence": 3
+        },
+        {
+          "id": "01M8VDG83EM8476BYK137MFEF0",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDG834MG1V8GDG8PK86AP7",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDG8329ME22MEEG01SRS3G",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "parallel_group_base_sequence": 1,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_index": 0,
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_path": [
+              {
+                "parallel_group_base_sequence": 1,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_index": 0,
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_size": 2,
+                "selection_member_base_sequence": 1,
+                "selection_member_index": 0,
+                "selection_member_key": "anchor",
+                "selection_member_kind": "activity",
+                "selection_member_size": 1
+              }
+            ],
+            "parallel_group_size": 2,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwoMYW5jaG9y",
+              "codec": "avro"
+            },
+            "selection_member_base_sequence": 1,
+            "selection_member_index": 0,
+            "selection_member_key": "anchor",
+            "selection_member_kind": "activity",
+            "selection_member_size": 1,
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:01:03.470000Z",
+          "sequence": 4
+        },
+        {
+          "id": "01M8VDG83EM8476BYK137MFEF1",
+          "event_type": "SelectionResolved",
+          "payload": {
+            "member_base_sequence": 1,
+            "member_index": 0,
+            "member_key": "anchor",
+            "member_size": 1,
+            "operation_identity": "01M8VDG8329ME22MEEG01SRS3G",
+            "operation_kind": "activity",
+            "outcome": "completed",
+            "resolution_event_id": "01M8VDG83EM8476BYK137MFEF0",
+            "resolution_event_type": "ActivityCompleted",
+            "selection_group_base_sequence": 1,
+            "selection_group_id": "select-calls:1:2",
+            "selection_group_size": 2
+          },
+          "recorded_at": "2026-12-02T13:01:03.470000Z",
+          "sequence": 5
+        },
+        {
+          "id": "01M8VDG83SY35AGDKD7KAFYV8X",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG83RMMJBWQY82TGYREEZ",
+            "condition_wait_resolution_clock_policy": "task_start_v1",
+            "sequence": 3,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:03.481000Z",
+          "sequence": 6
+        },
+        {
+          "id": "01M8VDG869NHJTEG0WW4HDBBDQ",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDG868BN5E9JK7S5Q0XANR",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG868BN5E9JK7S5Q0XANQ",
+            "workflow_command_id": "01M8VDG868BN5E9JK7S5Q0XANQ",
+            "workflow_instance_id": "cr-python-bare-confirmation-a66d1a70-run",
+            "workflow_run_id": "01M8VDG822FEY298YV8FN43AJT"
+          },
+          "recorded_at": "2026-12-02T13:01:03.561000Z",
+          "sequence": 7
+        },
+        {
+          "id": "01M8VDGDZ26ZGQE18DJW2V4XPG",
+          "event_type": "TimerFired",
+          "payload": {
+            "delay_seconds": 6,
+            "fire_at": "2026-12-02T13:01:09.458000Z",
+            "fired_at": "2026-12-02T13:01:09.474Z",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_index": 1,
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_path": [
+              {
+                "parallel_group_base_sequence": 1,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_index": 1,
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_size": 2,
+                "selection_member_base_sequence": 2,
+                "selection_member_index": 1,
+                "selection_member_key": "loser",
+                "selection_member_kind": "timer",
+                "selection_member_size": 1
+              }
+            ],
+            "parallel_group_size": 2,
+            "selection_member_base_sequence": 2,
+            "selection_member_index": 1,
+            "selection_member_key": "loser",
+            "selection_member_kind": "timer",
+            "selection_member_size": 1,
+            "sequence": 2,
+            "timer_id": "01M8VDG8329ME22MEEG01SRS3K"
+          },
+          "recorded_at": "2026-12-02T13:01:09.474000Z",
+          "sequence": 8
+        },
+        {
+          "id": "01M8VDG870ZNATN49SVZNY77AZ",
+          "event_type": "ConditionWaitSatisfied",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VDG83RMMJBWQY82TGYREEZ",
+            "sequence": 3,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:01:09.474000Z",
+          "sequence": 9
+        },
+        {
+          "id": "01M8VDG869NHJTEG0WW4HDBBDZ",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VDG868BN5E9JK7S5Q0XANZ",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VDG868BN5E9JK7S5Q0XANQ",
+            "workflow_command_id": "01M8VDG868BN5E9JK7S5Q0XANQ",
+            "workflow_instance_id": "cr-python-bare-confirmation-a66d1a70-run",
+            "workflow_run_id": "01M8VDG822FEY298YV8FN43AJT"
+          },
+          "recorded_at": "2026-12-02T13:01:09.474000Z",
+          "sequence": 10
+        },
+        {
+          "id": "01M8VDGDZFBZPYPGY8AN6W0S18",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGDZFBZPYPGY8AN6W0S17",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 4
+          },
+          "recorded_at": "2026-12-02T13:01:09.487000Z",
+          "sequence": 11
+        },
+        {
+          "id": "01M8VDGE28XABGH0G4V7KV7691",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VDGE1Y50938M13NH1J63N0",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VDGDZFBZPYPGY8AN6W0S17",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwo2MjAyNi0xMi0wMlQxMzowMTowMy40NzAwMDBa",
+              "codec": "avro"
+            },
+            "sequence": 4
+          },
+          "recorded_at": "2026-12-02T13:01:09.576000Z",
+          "sequence": 12
+        }
+      ],
+      "expected": {
+        "after": "2026-12-02T13:01:03.470000Z",
+        "before": "2026-12-02T13:01:03.470000Z",
+        "echoed": "2026-12-02T13:01:03.470000Z",
+        "repeated_reads_equal": true,
+        "satisfied": true,
+        "winner": "anchor"
+      }
+    },
+    {
+      "id": "timer-pass",
+      "workflow": "timer-pass",
+      "bindings": [
+        "rust"
+      ],
+      "description": "Native export of the live timer-pass scenario: a concurrent branch's timer task passes the marked wait and confirms it with no clock, so the read keeps the timer fire. A later approving signal records no second satisfaction.",
+      "workflow_id": "cr-rust-timer-pass-90a727a8-run",
+      "run_id": "01M8VETZG29ZE9E70NF7136DFT",
+      "input": [
+        "cr-rust-timer-pass-90a727a8-activities"
+      ],
+      "history": [
+        {
+          "id": "01M8VETZMCXZHPZE95C4P9HJQV",
+          "event_type": "WorkflowStarted",
+          "payload": {
+            "execution_deadline_at": "2026-12-02T14:24:23.682Z",
+            "execution_timeout_seconds": 3600,
+            "run_deadline_at": "2026-12-02T13:34:23.682Z",
+            "run_timeout_seconds": 600,
+            "workflow_class": "conformance.condition-resolution.timer-pass",
+            "workflow_command_id": "01M8VETZG29ZE9E70NF7136DFV",
+            "workflow_instance_id": "cr-rust-timer-pass-90a727a8-run",
+            "workflow_run_id": "01M8VETZG29ZE9E70NF7136DFT",
+            "workflow_type": "conformance.condition-resolution.timer-pass"
+          },
+          "recorded_at": "2026-12-02T13:24:23.819000Z",
+          "sequence": 2
+        },
+        {
+          "id": "01M8VETZNT8CQ60GS7NH6RXHDH",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VETZNT8CQ60GS7NH6RXHDG",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:24:23.866000Z",
+          "sequence": 3
+        },
+        {
+          "id": "01M8VETZQ1TWR32ZFB84GCMYFZ",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VETZP78BMJ6CDQZ2QMC9QY",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VETZNT8CQ60GS7NH6RXHDG",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwoMYW5jaG9y",
+              "codec": "avro"
+            },
+            "sequence": 1
+          },
+          "recorded_at": "2026-12-02T13:24:23.905000Z",
+          "sequence": 5
+        },
+        {
+          "id": "01M8VETZQN29Q2SY9TVHDPE287",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "delay_seconds": 4,
+            "fire_at": "2026-12-02T13:24:27.924000Z",
+            "sequence": 2,
+            "timer_id": "01M8VETZQM080CK69JSKFC6XDZ"
+          },
+          "recorded_at": "2026-12-02T13:24:23.924000Z",
+          "sequence": 6
+        },
+        {
+          "id": "01M8VETZQQV1PNMS5H4NZJCADG",
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VETZQPH75SKR0BNYB8CDMF",
+            "condition_wait_resolution_clock_policy": "task_start_v1",
+            "sequence": 3,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:24:23.926000Z",
+          "sequence": 7
+        },
+        {
+          "id": "01M8VEV3NH0DV8B15RG0Y3XGW4",
+          "event_type": "TimerFired",
+          "payload": {
+            "delay_seconds": 4,
+            "fire_at": "2026-12-02T13:24:27.924000Z",
+            "fired_at": "2026-12-02T13:24:27.953Z",
+            "sequence": 2,
+            "timer_id": "01M8VETZQM080CK69JSKFC6XDZ"
+          },
+          "recorded_at": "2026-12-02T13:24:27.953000Z",
+          "sequence": 8
+        },
+        {
+          "id": "01M8VEV3PKWJQJ2Q2Q0W4G2JTY",
+          "event_type": "ConditionWaitSatisfied",
+          "payload": {
+            "condition_key": "approval",
+            "condition_wait_id": "01M8VETZQPH75SKR0BNYB8CDMF",
+            "sequence": 3,
+            "condition_wait_occurrence_ordinal": 0
+          },
+          "recorded_at": "2026-12-02T13:24:27.986000Z",
+          "sequence": 9
+        },
+        {
+          "id": "01M8VEV3PMGMYMDJ93ZHPZFGHM",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VEV3PKWJQJ2Q2Q0W4G2JTZ",
+            "activity_type": "conformance.condition-resolution.echo",
+            "sequence": 4
+          },
+          "recorded_at": "2026-12-02T13:24:27.988000Z",
+          "sequence": 10
+        },
+        {
+          "id": "01M8VEV3TD8704X2YQD6FT4MCD",
+          "event_type": "SignalReceived",
+          "payload": {
+            "arguments": {
+              "blob": "wwHioz3/VYAiNwwA",
+              "codec": "avro"
+            },
+            "payload_codec": "avro",
+            "signal_id": "01M8VEV3TCEM04D8HHJQXV2PB9",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VEV3TCEM04D8HHJQXV2PB8",
+            "workflow_command_id": "01M8VEV3TCEM04D8HHJQXV2PB8",
+            "workflow_instance_id": "cr-rust-timer-pass-90a727a8-run",
+            "workflow_run_id": "01M8VETZG29ZE9E70NF7136DFT"
+          },
+          "recorded_at": "2026-12-02T13:24:28.109000Z",
+          "sequence": 11
+        },
+        {
+          "id": "01M8VEVD8SJE6VKD2KDK72DG20",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "activity_attempt_id": "01M8VEVD7RPSA8CE429103WZ9M",
+            "activity_class": "conformance.condition-resolution.echo",
+            "activity_execution_id": "01M8VEV3PKWJQJ2Q2Q0W4G2JTZ",
+            "activity_type": "conformance.condition-resolution.echo",
+            "attempt_number": 1,
+            "payload_codec": "avro",
+            "result": {
+              "blob": "wwHioz3/VYAiNwo2MjAyNi0xMi0wMlQxMzoyNDoyNy45NTMwMDBa",
+              "codec": "avro"
+            },
+            "sequence": 4
+          },
+          "recorded_at": "2026-12-02T13:24:37.785000Z",
+          "sequence": 13
+        },
+        {
+          "id": "01M8VEVD9T880454NCJX8YZCF7",
+          "event_type": "SignalRejected",
+          "payload": {
+            "command_sequence": 2,
+            "rejection_reason": "run_closed_before_signal_applied",
+            "signal_id": "01M8VEV3TCEM04D8HHJQXV2PB9",
+            "signal_name": "approve",
+            "signal_wait_id": "signal-command:01M8VEV3TCEM04D8HHJQXV2PB8",
+            "terminal_reason": "completed",
+            "workflow_command_id": "01M8VEV3TCEM04D8HHJQXV2PB8"
+          },
+          "recorded_at": "2026-12-02T13:24:37.818000Z",
+          "sequence": 15
+        }
+      ],
+      "expected": {
+        "after": "2026-12-02T13:24:27.953000Z",
+        "before": "2026-12-02T13:24:23.905000Z",
+        "echoed": "2026-12-02T13:24:27.953000Z",
+        "repeated_reads_equal": true,
+        "satisfied": true
+      }
+    }
+  ],
+  "binding_overrides": {
+    "embedded-worker-protocol": {
+      "_note": "The worker-protocol runner's versioned clock covers groups, selections and condition waits. A scalar activity leaves it unavailable, so the read before the wait is null and a wait without a v1 clock keeps that null.",
+      "marked-signal": {
+        "before": null
+      },
+      "false-wake": {
+        "before": null
+      },
+      "timed-false-wake": {
+        "before": null
+      },
+      "fired-then-live": {
+        "before": null
+      },
+      "legacy-unmarked": {
+        "before": null,
+        "after": null
+      },
+      "invalid-schema": {
+        "before": null
+      },
+      "invalid-instant": {
+        "before": null
+      }
+    }
+  }
+}
