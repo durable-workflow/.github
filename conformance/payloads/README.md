@@ -51,10 +51,11 @@ the replacement binds the result.
    that cannot bind to the workflow's declared activity result type. Each
    SDK chooses its own diagnostic type and message. Check that the selected
    run is still waiting and has no terminal outcome.
-3. Have a compatible replacement worker process the re-delivered task and
-   finish the timer. Read the completed result for the same run ID and compare
-   its recovered map to the named Avro golden frame. Count activity invocations
-   and compare the canonical history with `expected.recovery.history`.
+3. Stop the incompatible worker before the compatible replacement polls. Have
+   the replacement process the re-delivered task and finish the timer. Read the
+   completed result for the same run ID and compare its recovered map to the
+   named Avro golden frame. Count activity invocations and compare the canonical
+   history with `expected.recovery.history`.
 
 The first consumer is the [Go Native 3.33.2 control](https://github.com/durable-workflow/sdk-go/pull/22).
 Installed SDK coverage and the other payload boundaries are tracked in
