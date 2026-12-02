@@ -1,0 +1,43 @@
+name: Watch for Laravel PHP durable workflows
+
+# Daily watch for first-party Laravel durable workflows for PHP. On a hit it
+# opens one issue here, or comments on it when the detected signals change.
+# API errors fail the run and never open an issue. It only reads code and
+# writes issues.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: laravel-workflow-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Laravel PHP durable workflow signals
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GITHUB_TOKEN: ''
+      GH_TOKEN: ''
+    steps:
+      - name: Check out the watch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Use the existing authenticated clean-store predecessor
+        uses: durable-workflow/.github/.github/actions/bootstrap-patched-pip@242c2a7fb23459db2e1ada5f84dbee6d61d9b1e5 # clean-trust
+        with:
+          clients: python
+      - name: Check Laravel signals and report a detection
+        env:
+          WATCH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/laravel_workflow_watch.py
