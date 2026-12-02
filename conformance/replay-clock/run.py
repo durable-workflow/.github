@@ -105,7 +105,7 @@ CASE_VECTORS = "/case/vectors-v1.json"
 
 def _docker(name: str, image: str, mounts: list[tuple[Path, str, str]], script: str, env: dict[str, str]) -> str:
     uid, gid = os.getuid(), os.getgid()
-    command = ["docker", "run", "--rm", "--init", "--cpus", "2", "--memory", "4g", "--name", name,
+    command = ["docker", "run", "--rm", "--init", "--cpus", "2", "--memory", "4g", "--pids-limit", "1024", "--name", name,
                "-u", f"{uid}:{gid}",
                "--tmpfs", f"{SCRATCH}:rw,exec,nosuid,nodev,size=2g,mode=0700,uid={uid},gid={gid}",
                "-e", f"HOME={SCRATCH}"]
@@ -147,7 +147,8 @@ def _run_rust(name: str, version: str | None, source: Path | None, work: Path,
     mounts = [(HERE, "/case", "ro"), (project, PROJECT, "rw")] + ([(source, "/sdk", "ro")] if source else [])
     script = f"cd {PROJECT} && cargo run -q --release -- /case/{vectors_file}"
     return _docker(name, "rust:1.86.0", mounts, script,
-                   {"CARGO_HOME": f"{SCRATCH}/cargo", "DW_RUST_SDK_VERSION": version or "source"})
+                   {"CARGO_HOME": f"{SCRATCH}/cargo", "CARGO_BUILD_JOBS": "2",
+                    "DW_RUST_SDK_VERSION": version or "source"})
 
 
 def _run_php(name: str, binding: str, version: str | None, source: Path | None, work: Path,

@@ -7,6 +7,6 @@ publish = false
 
 [dependencies]
 durable-workflow = @DURABLE_WORKFLOW@
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+jiff = { version = "1.0", default-features = false, features = ["std"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "macros"] }

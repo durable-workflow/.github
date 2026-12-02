@@ -3,6 +3,7 @@
 //! Reads the vectors JSON from the path in argv[1] and prints one JSON object
 //! mapping each case id to its observations. Times are UTC RFC 3339 with six
 //! fractional digits and Z; an unavailable read is null.
+use std::fmt::Debug;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,6 +12,7 @@ use durable_workflow::{
     ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelOperation, Worker,
     WorkflowContext,
 };
+use jiff::Timestamp;
 use serde_json::{json, Map, Value};
 
 const GROUPED_CHILD_SCHEMA: &str = "durable-workflow.replay-clock-grouped-child-conformance/v1";
@@ -46,18 +48,24 @@ fn with_condition_identity(vectors: &mut Value) {
 /// is then left absent during replay.
 const BUILDER_REFUSES: [&str; 2] = ["carrier-for-another-run", "carrier-low-precision"];
 
+// Both SDK timestamp types render RFC 3339 in UTC. Read that spelling
+// so the fixture runs with the default features of either published SDK.
+fn clock_value(time: impl Debug) -> Timestamp {
+    format!("{time:?}").parse().expect("valid UTC clock observation")
+}
+
 /// Only an unavailable clock is reported as null; any other error fails the run.
 fn read(ctx: &WorkflowContext) -> Result<Value, Error> {
     match ctx.replay_now() {
-        Ok(time) => Ok(json!(time.to_rfc3339_opts(chrono::SecondsFormat::Micros, true))),
+        Ok(time) => Ok(json!(format!("{:.6}", clock_value(time)))),
         Err(Error::ReplayClockUnavailable) => Ok(Value::Null),
         Err(error) => Err(error),
     }
 }
 
 fn micros(text: &Value) -> Option<i64> {
-    let parsed = chrono::DateTime::parse_from_rfc3339(text.as_str()?).ok()?;
-    Some(parsed.timestamp_micros())
+    let parsed = text.as_str()?.parse::<Timestamp>().ok()?;
+    parsed.as_nanosecond().div_euclid(1_000).try_into().ok()
 }
 
 fn main() {
@@ -212,29 +220,29 @@ fn main() {
         });
     } else {
         let (activity, seconds) = (spec["activity_type"].as_str().unwrap().to_owned(), spec["timer_seconds"].as_u64().unwrap());
-        let deadline = chrono::DateTime::parse_from_rfc3339(spec["deadline_at"].as_str().expect("deadline"))
-            .expect("deadline timestamp").with_timezone(&chrono::Utc);
+        let deadline = spec["deadline_at"].as_str().expect("deadline")
+            .parse::<Timestamp>().expect("deadline timestamp");
         worker.register_workflow(spec["type"].as_str().unwrap(), move |ctx: WorkflowContext, _args: Value| {
             let (activity, sink) = (activity.clone(), sink.clone());
             async move {
                 let entry = read(&ctx)?;
                 let mut repeated = read(&ctx)? == entry;
                 ctx.activity(activity, json!([])).await?;
-                let after_activity = ctx.replay_now()?;
+                let after_activity = clock_value(ctx.replay_now()?);
                 let mut current = after_activity;
-                repeated &= ctx.replay_now()? == current;
+                repeated &= clock_value(ctx.replay_now()?) == current;
                 let mut timer_reads = Vec::new();
                 while current < deadline {
                     ctx.sleep(Duration::from_secs(seconds)).await?;
-                    let after_timer = ctx.replay_now()?;
+                    let after_timer = clock_value(ctx.replay_now()?);
                     assert!(after_timer > current, "the timer did not advance the replay clock");
                     current = after_timer;
-                    repeated &= ctx.replay_now()? == current;
-                    timer_reads.push(current.to_rfc3339_opts(chrono::SecondsFormat::Micros, true));
+                    repeated &= clock_value(ctx.replay_now()?) == current;
+                    timer_reads.push(format!("{current:.6}"));
                 }
                 let observed = json!({"entry":entry,"repeated_reads_equal":repeated,
-                    "after_activity":after_activity.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
-                    "after_timer":current.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+                    "after_activity":format!("{after_activity:.6}"),
+                    "after_timer":format!("{current:.6}"),
                     "timer_reads":timer_reads});
                 *sink.lock().unwrap() = Some(observed.clone());
                 Ok(observed)
