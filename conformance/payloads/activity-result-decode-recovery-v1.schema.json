@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/durable-workflow/.github/main/conformance/payloads/activity-result-decode-recovery-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fixture_schema", "id", "input", "expected"],
+  "properties": {
+    "fixture_schema": {"const": "durable-workflow.activity-result-decode-recovery/v1"},
+    "id": {"const": "activity_result_incompatible_type"},
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["activity_result_golden_case", "incompatible_result_kind", "compatible_result_kind"],
+      "properties": {
+        "activity_result_golden_case": {"$ref": "#/$defs/goldenCase"},
+        "incompatible_result_kind": {"const": "long"},
+        "compatible_result_kind": {"const": "map"}
+      }
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fault", "recovery"],
+      "properties": {
+        "fault": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scope", "event", "history_sequence", "codec_error", "run_status"],
+          "properties": {
+            "scope": {"const": "workflow_task"},
+            "event": {"const": "ActivityCompleted"},
+            "history_sequence": {"const": 5},
+            "codec_error": {"const": "unsupported_value_type"},
+            "run_status": {"const": "waiting"}
+          }
+        },
+        "recovery": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["same_run", "activity_invocations", "run_status", "result_golden_case", "history"],
+          "properties": {
+            "same_run": {"const": true},
+            "activity_invocations": {"const": 1},
+            "run_status": {"const": "completed"},
+            "result_golden_case": {"$ref": "#/$defs/goldenCase"},
+            "history": {
+              "const": [
+                "StartAccepted",
+                "WorkflowStarted",
+                "ActivityScheduled",
+                "ActivityStarted",
+                "ActivityCompleted",
+                "TimerScheduled",
+                "TimerFired",
+                "WorkflowCompleted"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "goldenCase": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+  }
+}
