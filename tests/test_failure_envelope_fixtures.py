@@ -22,8 +22,22 @@ REQUIRED_RUNTIME_CASES = {
 }
 
 
+def unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def load_document(name):
+    path = FIXTURES / name
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+
+
 def load_fixture():
-    return json.loads((FIXTURES / "failure-envelope-v1.json").read_text(encoding="utf-8"))
+    return load_document("failure-envelope-v1.json")
 
 
 def validate_semantics(fixture):
@@ -86,7 +100,7 @@ def validate_semantics(fixture):
 class FailureEnvelopeFixtureTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        schema = json.loads((FIXTURES / "failure-envelope-v1.schema.json").read_text(encoding="utf-8"))
+        schema = load_document("failure-envelope-v1.schema.json")
         Draft202012Validator.check_schema(schema)
         cls.validator = Draft202012Validator(schema)
 
@@ -94,6 +108,10 @@ class FailureEnvelopeFixtureTest(unittest.TestCase):
         fixture = load_fixture()
         self.validator.validate(fixture)
         validate_semantics(fixture)
+
+    def test_duplicate_json_keys_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "duplicate JSON key 'type'"):
+            json.loads('{"classification":{"type":"object","type":"object"}}', object_pairs_hook=unique_keys)
 
     def test_invalid_runtime_outcomes_are_refused_by_schema(self):
         invalid_cases = [

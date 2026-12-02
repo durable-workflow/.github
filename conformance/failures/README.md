@@ -9,9 +9,10 @@ For each application case, construct the classified application error from
 `input`. Apply the ordinary language-native wrappers from innermost to
 outermost, then apply any `classified_wrappers` in the same order.
 Report the innermost classified type, message and details. Set
-`non_retryable` if any classified layer sets it. Compare those fields with
-`expected`. An expected null details value represents absence in the
-failure carrier.
+`non_retryable` if any classified layer sets it. Outer classified layers
+contribute only to `non_retryable`. Cause chains stay local to each SDK.
+Compare those fields with `expected`. An expected null details value represents
+absence in the failure carrier.
 
 The remote activity report uses `failure.type`, `failure.message`,
 `failure.non_retryable`, and optional `failure.details`. The fixture uses
