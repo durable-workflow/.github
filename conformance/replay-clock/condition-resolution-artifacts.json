@@ -2,8 +2,8 @@
   "_note": "Exact producer and binding artifacts for --case condition-resolution. An entry that has not published yet pins a reviewed source commit. To switch an entry to its published artifact, replace it with {\"version\": \"X.Y.Z\"} (Native: {\"image\": \"durableworkflow/server@sha256:...\"}).",
   "native": {
     "repository": "durable-workflow/server",
-    "commit": "a6654c52e5985d31135ca149d9d34ea803f7b215",
-    "pull_request": 1450
+    "commit": "1ada61ea4730660a8416b45f23eba90b0e772ed7",
+    "pull_request": 1465
   },
   "python": {
     "version": "2.32.0"
