@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/durable-workflow/.github/main/conformance/failures/failure-envelope-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fixture_schema", "application_cases", "runtime_cases", "shutdown_cases"],
+  "properties": {
+    "fixture_schema": {"const": "durable-workflow.failure-envelope-fixtures/v1"},
+    "application_cases": {
+      "type": "array",
+      "minItems": 2,
+      "items": {"$ref": "#/$defs/application_case"}
+    },
+    "runtime_cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/runtime_case"}
+    },
+    "shutdown_cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/shutdown_case"}
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$"},
+    "classification": {
+      "type": "object",
+      "required": ["exception_type", "message", "non_retryable"],
+      "properties": {
+        "exception_type": {"type": "string", "minLength": 1},
+        "message": {"type": "string", "minLength": 1},
+        "non_retryable": {"type": "boolean"}
+      }
+    },
+    "details": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["codec", "blob"],
+          "properties": {
+            "codec": {"const": "avro"},
+            "blob": {"type": "string", "minLength": 1, "contentEncoding": "base64"}
+          }
+        }
+      ]
+    },
+    "application_case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "input", "expected"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "input": {
+          "$ref": "#/$defs/classification",
+          "unevaluatedProperties": false,
+          "required": ["wrappers", "details_golden_case"],
+          "properties": {
+            "wrappers": {
+              "type": "array",
+              "items": {"type": "string", "minLength": 1}
+            },
+            "details_golden_case": {
+              "oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]
+            }
+          }
+        },
+        "expected": {
+          "$ref": "#/$defs/classification",
+          "unevaluatedProperties": false,
+          "required": ["details"],
+          "properties": {"details": {"$ref": "#/$defs/details"}}
+        }
+      }
+    },
+    "runtime_case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "history", "expected"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "history": {}, "expected": {}},
+      "oneOf": [
+        {
+          "properties": {
+            "history": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["event_type", "payload"],
+              "properties": {
+                "event_type": {"enum": ["ActivityCancelled", "WorkflowCancelled"]},
+                "payload": {"const": {}}
+              }
+            },
+            "expected": {"const": {"outcome": "cancelled", "timeout_kind": null}}
+          }
+        },
+        {
+          "properties": {
+            "history": {"const": {"event_type": "ActivityTimedOut", "payload": {"timeout_kind": "schedule_to_start"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "schedule_to_start"}}
+          }
+        },
+        {
+          "properties": {
+            "history": {"const": {"event_type": "ActivityTimedOut", "payload": {"timeout_kind": "start_to_close"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "start_to_close"}}
+          }
+        },
+        {
+          "properties": {
+            "history": {"const": {"event_type": "ActivityTimedOut", "payload": {"timeout_kind": "schedule_to_close"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "schedule_to_close"}}
+          }
+        },
+        {
+          "properties": {
+            "history": {"const": {"event_type": "ActivityTimedOut", "payload": {"timeout_kind": "heartbeat"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "heartbeat"}}
+          }
+        },
+        {
+          "properties": {
+            "history": {"const": {"event_type": "WorkflowTimedOut", "payload": {"timeout_kind": "execution_timeout"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "execution_timeout"}}
+          }
+        },
+        {
+          "properties": {
+            "history": {"const": {"event_type": "WorkflowTimedOut", "payload": {"timeout_kind": "run_timeout"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "run_timeout"}}
+          }
+        }
+      ]
+    },
+    "shutdown_case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "application_case", "when", "expected"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "application_case": {"$ref": "#/$defs/id"},
+        "when": {"const": "after_outcome_selected_before_report_completes"},
+        "expected": {"const": "preserve_selected_application_failure"}
+      }
+    }
+  }
+}
