@@ -29,6 +29,8 @@ class ActivityResultDecodeRecoveryFixtureTest(unittest.TestCase):
 
     def validate_fixture(self, fixture):
         self.validator.validate(fixture)
+        if type(fixture["expected"]["fault"]["failure"]["sequence"]) is not int:
+            raise ValueError("workflow-task failure sequence must be an integer JSON number")
         given = fixture["input"]
         recovered = fixture["expected"]["recovery"]
         source = self.golden_cases.get(given["activity_result_golden_case"])
@@ -46,7 +48,10 @@ class ActivityResultDecodeRecoveryFixtureTest(unittest.TestCase):
     def test_wrong_fault_scope_and_recovery_history_are_refused(self):
         controls = (
             lambda doc: doc["expected"]["fault"].update(scope="workflow_run"),
-            lambda doc: doc["expected"]["fault"].update(history_sequence=4),
+            lambda doc: doc["expected"]["fault"]["failure"].update(sequence=4),
+            lambda doc: doc["expected"]["fault"]["failure"].update(sequence="5"),
+            lambda doc: doc["expected"]["fault"]["failure"].update(reason="unsupported_value_type"),
+            lambda doc: doc["expected"]["fault"]["failure"].pop("reason"),
             lambda doc: doc["expected"]["fault"].update(run_status="failed"),
             lambda doc: doc["expected"]["recovery"].update(same_run=False),
             lambda doc: doc["expected"]["recovery"].update(activity_invocations=2),
@@ -72,3 +77,9 @@ class ActivityResultDecodeRecoveryFixtureTest(unittest.TestCase):
             fixture["expected"]["recovery"]["result_golden_case"] = result
             with self.subTest(source=source, result=result), self.assertRaisesRegex(ValueError, expected):
                 self.validate_fixture(fixture)
+
+    def test_failure_sequence_uses_the_native_integer_representation(self):
+        fixture = read_document(FIXTURE)
+        fixture["expected"]["fault"]["failure"]["sequence"] = 5.0
+        with self.assertRaisesRegex(ValueError, "integer JSON number"):
+            self.validate_fixture(fixture)

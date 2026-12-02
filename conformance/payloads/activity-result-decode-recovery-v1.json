@@ -10,8 +10,10 @@
     "fault": {
       "scope": "workflow_task",
       "event": "ActivityCompleted",
-      "history_sequence": 5,
-      "codec_error": "unsupported_value_type",
+      "failure": {
+        "reason": "payload_type_mismatch",
+        "sequence": 5
+      },
       "run_status": "waiting"
     },
     "recovery": {

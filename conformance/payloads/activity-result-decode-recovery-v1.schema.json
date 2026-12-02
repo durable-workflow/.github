@@ -25,12 +25,19 @@
         "fault": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["scope", "event", "history_sequence", "codec_error", "run_status"],
+          "required": ["scope", "event", "failure", "run_status"],
           "properties": {
             "scope": {"const": "workflow_task"},
             "event": {"const": "ActivityCompleted"},
-            "history_sequence": {"const": 5},
-            "codec_error": {"const": "unsupported_value_type"},
+            "failure": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["reason", "sequence"],
+              "properties": {
+                "reason": {"const": "payload_type_mismatch"},
+                "sequence": {"type": "integer", "const": 5}
+              }
+            },
             "run_status": {"const": "waiting"}
           }
         },
