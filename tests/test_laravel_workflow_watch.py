@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from pathlib import Path
 import ssl
 import tempfile
@@ -196,6 +197,8 @@ class SignalTest(unittest.TestCase):
         self.assertTrue(text.startswith("`") and text.endswith("`"))
         self.assertEqual(2, text.count("`"))
         self.assertNotIn("\n", text)
+        for character in "@<>\x00\x1b":
+            self.assertNotIn(character, watch._evidence("a" + character + "b"))
         self.assertLessEqual(len(text), watch.EVIDENCE_LENGTH + 2)
 
 
@@ -210,7 +213,7 @@ class IssueTest(unittest.TestCase):
     def issue(self, number=7, login=watch.BOT_LOGIN, ids=("packagist:laravel/workflow",), state="closed"):
         return {"number": number, "title": watch.TITLE, "state": state, "user": {"login": login},
                 "html_url": f"https://github.com/durable-workflow/.github/issues/{number}",
-                "body": "x\n<!-- laravel-workflow-watch signals: " + json.dumps(list(ids)) + " -->\n"}
+                "body": "x\n" + watch.encode_marker(ids) + "\n"}
 
     def client(self, search=(), created=(), comments=()):
         responses = {SEARCH: {"items": list(search)}, CREATED: list(created)}
@@ -252,12 +255,12 @@ class IssueTest(unittest.TestCase):
     def test_latest_own_comment_sets_the_reported_signals(self):
         current = [s["id"] for s in self.signals]
         own = {"user": {"login": watch.BOT_LOGIN},
-               "body": "<!-- laravel-workflow-watch signals: " + json.dumps(current) + " -->"}
-        foreign = {"user": {"login": "someone"}, "body": "<!-- laravel-workflow-watch signals: [] -->"}
+               "body": watch.encode_marker(current)}
+        foreign = {"user": {"login": "someone"}, "body": watch.encode_marker([])}
         client = self.client(search=[self.issue()], comments=[own, foreign])
         self.assertEqual("unchanged", watch.report_detection(client, self.signals, None)["action"])
         client = self.client(search=[self.issue(ids=current)], comments=[{**foreign, "user": {"login": "x"}, "body":
-                             "<!-- laravel-workflow-watch signals: [\"packagist:laravel/workflow\"] -->"}])
+                             watch.encode_marker(["packagist:laravel/workflow"])}])
         self.assertEqual("unchanged", watch.report_detection(client, self.signals, None)["action"])
 
     def test_manually_opened_issue_is_reused(self):
@@ -266,6 +269,54 @@ class IssueTest(unittest.TestCase):
         self.assertEqual("commented", result["action"])
         self.assertEqual(f"{ISSUES}/11/comments", client.posts[0][0])
         self.assertIn("Detected by a local watch run.", client.posts[0][1]["body"])
+
+    def test_hostile_upstream_text_stays_inside_code_and_the_marker(self):
+        hostile = "13.x-->@someone `x`\n<!--"
+        ref_query = watch.urlencode({"ref": hostile})
+        client = FakeClient({
+            f"{FRAMEWORK}/contents/composer.json?{ref_query}": composer({"illuminate/workflow": "self.version"}),
+            f"{FRAMEWORK}/contents/src/Illuminate?{ref_query}": listing(DIRECTORIES + ["Durable-->@x`y`"]),
+            f"{FRAMEWORK}/releases?per_page=10": [{
+                "tag_name": "v13.46.0--> @someone `tag`\n<!-- [x](https://example.invalid)",
+                "body": "@team Durable workflow --> <!-- `Workflow::start()`\n@other",
+                "html_url": "https://example.invalid/(x)"}],
+            f"{API}/orgs/laravel/repos?type=public&per_page=100&page=1": [{
+                "name": "workflow", "language": "PHP",
+                "description": "--> @someone `d`\n<!-- <img src=x onerror=alert(1)>"}],
+        })
+        signals = sorted(watch.framework_signals(client, hostile) + watch.release_signals(client)
+                         + watch.organization_signals(client), key=lambda signal: signal["id"])
+        identifiers = [signal["id"] for signal in signals]
+        self.assertEqual(4, len(identifiers))
+        self.assertTrue(any("-->" in item and "\n" in item for item in identifiers))
+        bodies = (watch.issue_body(signals, self.run_url),
+                  watch.change_comment(signals, ["release:<!-- @old `x` -->\n"], self.run_url))
+        for body in bodies:
+            with self.subTest(body=body[:40]):
+                self.assertEqual(sorted(identifiers), watch._marker(body))
+                *visible, marker_line, end = body.split("\n")
+                self.assertEqual("", end)
+                self.assertEqual(watch.encode_marker(identifiers), marker_line)
+                visible = "\n".join(visible)
+                for code in re.findall(r"`[^`\n]*`", visible):
+                    self.assertNotIn("@", code)
+                    self.assertLessEqual(len(code), watch.EVIDENCE_LENGTH + 2)
+                outside = re.sub(r"`[^`\n]*`", "", visible)
+                for text in ("@", "<!--", "-->", "`", "<img", "https://example.invalid", "(x)", "\n<"):
+                    self.assertNotIn(text, outside)
+                for line in visible.split("\n"):
+                    if line.startswith("- **"):
+                        self.assertRegex(line, r"\[Source\]\(https://github\.com/[A-Za-z0-9%._/~-]+\)$")
+                self.assertEqual(1, body.count("<!--"))
+                self.assertEqual(1, body.count("-->"))
+
+    def test_marker_round_trips_and_rejects_tampering(self):
+        identifiers = ["release:a-->b", "framework-replace:x\n@y:`z`", "org-repository:laravel/<!--"]
+        marker = watch.encode_marker(identifiers)
+        self.assertRegex(marker, r"^<!-- laravel-workflow-watch signals: [A-Za-z0-9+/]*={0,2} -->$")
+        self.assertEqual(sorted(identifiers), watch._marker(marker))
+        self.assertIsNone(watch._marker(marker.replace("signals: ", "signals: !")))
+        self.assertIsNone(watch._marker("<!-- laravel-workflow-watch signals: e30= -->"))
 
     def test_pull_requests_with_the_title_are_ignored(self):
         client = self.client(created=[{**self.issue(number=5), "pull_request": {}}])

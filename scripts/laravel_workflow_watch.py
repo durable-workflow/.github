@@ -29,6 +29,7 @@ Actions. Errors never open an issue. Run it locally with
 from __future__ import annotations
 
 import argparse
+import base64
 import http.client
 import json
 import os
@@ -72,7 +73,9 @@ IGNORED_REPOSITORIES = frozenset({
     "go", "go-framework", "rust", "rust-framework", "forge-monitor-go", "vite-rust",
     "cloud-starter-go", "cloud-starter-laravel-go", "cloud-starter-laravel-rust", "laravel-rust-flux-react",
 })
-MARKER = re.compile(r"<!-- laravel-workflow-watch signals: (\[[^\n]*?\]) -->")
+# The reported signal set is base64 of its canonical JSON. That alphabet has
+# no "-", "<" or ">", so upstream text can never close the HTML comment.
+MARKER = re.compile(r"<!-- laravel-workflow-watch signals: ([A-Za-z0-9+/]{0,65536}={0,2}) -->")
 
 ATTEMPTS = 4
 BACKOFF = (5, 20, 60)
@@ -83,6 +86,7 @@ MAX_RESPONSE = 8 * 1024 * 1024
 MAX_PAGES = 20
 MAX_TOKEN = 4096
 EVIDENCE_LENGTH = 200
+EVIDENCE_SUBSTITUTES = str.maketrans({"`": "'", "@": "(at)", "<": "\u2039", ">": "\u203a"})
 
 
 class WatchError(RuntimeError):
@@ -199,8 +203,15 @@ def _pages(client: Client, url: str) -> list:
 
 
 def _evidence(text: object) -> str:
-    """Untrusted text as one bounded inline-code span (no mentions, links or markup)."""
-    flat = " ".join(str(text or "").split()).replace("`", "'")
+    """Untrusted text as one bounded inline-code span.
+
+    Every upstream-derived string reaches issue text only through this. It
+    removes line breaks and control characters, replaces backticks so the
+    span cannot close early, replaces "@" so no mention can fire, and
+    replaces angle brackets so no HTML comment or tag can start or end.
+    """
+    printable = "".join(character if character.isprintable() else " " for character in str(text or ""))
+    flat = " ".join(printable.split()).translate(EVIDENCE_SUBSTITUTES)
     if len(flat) > EVIDENCE_LENGTH:
         flat = flat[:EVIDENCE_LENGTH - 3] + "..."
     return f"`{flat}`" if flat else "(empty)"
@@ -246,7 +257,7 @@ def framework_signals(client: Client, ref: str) -> list[dict]:
     for entry in listing:
         name = entry.get("name") if isinstance(entry, dict) else None
         if isinstance(name, str) and entry.get("type") == "dir" and COMPONENT_DIRECTORY.fullmatch(name):
-            tree = f"https://github.com/{FRAMEWORK}/tree/{quote(ref, safe='')}/src/Illuminate/{quote(name)}"
+            tree = f"https://github.com/{FRAMEWORK}/tree/{quote(ref, safe='')}/src/Illuminate/{quote(name, safe='')}"
             signals.append(_signal(f"framework-directory:{ref}:src/Illuminate/{name}",
                                    f"{FRAMEWORK} {ref} source tree", tree,
                                    f"directory {_evidence('src/Illuminate/' + name)} exists"))
@@ -269,7 +280,7 @@ def organization_signals(client: Client) -> list[dict]:
             continue
         name = repository["name"]
         signals.append(_signal(f"org-repository:{ORGANIZATION}/{name.lower()}", f"{ORGANIZATION}/{name}",
-                               f"https://github.com/{ORGANIZATION}/{quote(name)}",
+                               f"https://github.com/{ORGANIZATION}/{quote(name, safe='')}",
                                f"language {_evidence(repository.get('language') or 'none')}, "
                                f"description {_evidence(description)}"))
     return signals
@@ -282,12 +293,6 @@ def packagist_signals(client: Client) -> list[dict]:
             signals.append(_signal(f"packagist:{package}", f"Packagist {package}",
                                    f"{PACKAGIST}/packages/{package}", "package metadata returns HTTP 200"))
     return signals
-
-
-def _release_url(release: dict) -> str:
-    url = release.get("html_url")
-    prefix = f"https://github.com/{FRAMEWORK}/releases/"
-    return url if isinstance(url, str) and url.startswith(prefix) and " " not in url else prefix
 
 
 def release_signals(client: Client) -> list[dict]:
@@ -303,7 +308,7 @@ def release_signals(client: Client) -> list[dict]:
         if match:
             excerpt = body[max(0, match.start() - 80):match.end() + 80]
             signals.append(_signal(f"release:{release['tag_name']}", f"{FRAMEWORK} release {release['tag_name']}",
-                                   _release_url(release),
+                                   f"https://github.com/{FRAMEWORK}/releases/tag/{quote(release['tag_name'], safe='')}",
                                    f"release notes mention {_evidence(excerpt)}"))
     return signals
 
@@ -338,12 +343,17 @@ def find_issue(client: Client) -> dict | None:
     return min(matches, key=lambda issue: issue["number"]) if matches else None
 
 
+def encode_marker(identifiers) -> str:
+    canonical = json.dumps(sorted(identifiers), ensure_ascii=True, separators=(",", ":"))
+    return f"<!-- laravel-workflow-watch signals: {base64.b64encode(canonical.encode('ascii')).decode('ascii')} -->"
+
+
 def _marker(text: object) -> list[str] | None:
     matches = MARKER.findall(text) if isinstance(text, str) else []
     if not matches:
         return None
     try:
-        value = json.loads(matches[-1])
+        value = json.loads(base64.b64decode(matches[-1], validate=True))
     except ValueError:
         return None
     return sorted(value) if isinstance(value, list) and all(isinstance(item, str) for item in value) else None
@@ -367,8 +377,7 @@ def _signal_lines(signals: list[dict]) -> list[str]:
 
 def _footer(signals: list[dict], run_url: str | None) -> list[str]:
     lines = [f"Detected by [this watch run]({run_url})." if run_url else "Detected by a local watch run."]
-    marker = json.dumps(sorted(signal["id"] for signal in signals), separators=(",", ":"))
-    return lines + ["", f"<!-- laravel-workflow-watch signals: {marker} -->"]
+    return lines + ["", encode_marker(signal["id"] for signal in signals)]
 
 
 def issue_body(signals: list[dict], run_url: str | None) -> str:
@@ -407,22 +416,27 @@ def change_comment(signals: list[dict], previous: list[str] | None, run_url: str
     return "\n".join(lines) + "\n"
 
 
+def _issue_url(issue: object) -> str | None:
+    number = issue.get("number") if isinstance(issue, dict) else None
+    return f"https://github.com/{REPOSITORY}/issues/{number}" if type(number) is int else None
+
+
 def report_detection(client: Client, signals: list[dict], run_url: str | None) -> dict:
     issue = find_issue(client)
     if issue is None:
         created = client.post_json(f"{API}/repos/{REPOSITORY}/issues",
                                    {"title": TITLE, "body": issue_body(signals, run_url)})
-        return {"action": "opened", "issue": created.get("html_url") if isinstance(created, dict) else None}
+        return {"action": "opened", "issue": _issue_url(created)}
     previous = reported_signals(client, issue)
     if previous == sorted(signal["id"] for signal in signals):
-        return {"action": "unchanged", "issue": issue.get("html_url")}
+        return {"action": "unchanged", "issue": _issue_url(issue)}
     client.post_json(f"{API}/repos/{REPOSITORY}/issues/{issue['number']}/comments",
                      {"body": change_comment(signals, previous, run_url)})
-    return {"action": "commented", "issue": issue.get("html_url")}
+    return {"action": "commented", "issue": _issue_url(issue)}
 
 
 def summary_markdown(report: dict) -> str:
-    refs = ", ".join(f"`{ref}`" for ref in report["framework_refs"])
+    refs = ", ".join(_evidence(ref) for ref in report["framework_refs"])
     if not report["signals"]:
         return f"No Laravel first-party PHP durable workflow signals. Checked laravel/framework {refs}.\n"
     lines = [f"Laravel first-party PHP durable workflow signals detected. Checked laravel/framework {refs}.", "",
