@@ -9,7 +9,7 @@
     "version": "2.32.0"
   },
   "php": {
-    "version": "3.39.0"
+    "version": "3.40.0"
   },
   "rust": {
     "version": "5.1.0"
