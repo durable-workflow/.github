@@ -370,7 +370,12 @@ class ConditionResolutionConformanceTest(unittest.TestCase):
         artifacts = run.load_artifacts(CASE / "condition-resolution-artifacts.json")
         self.assertEqual({"native", *run.BINDINGS}, set(artifacts))
         for entry in artifacts.values():
-            self.assertRegex(entry["commit"], r"^[0-9a-f]{40}$")
+            if "commit" in entry:
+                self.assertRegex(entry["commit"], r"^[0-9a-f]{40}$")
+            elif "image" in entry:
+                self.assertRegex(entry["image"], r"@sha256:[0-9a-f]{64}$")
+            else:
+                self.assertRegex(entry["version"], r"^\d+\.\d+\.\d+$")
         with tempfile.TemporaryDirectory() as directory, self.assertRaises(SystemExit):
             run.load_artifacts(Path(directory) / "condition-resolution-artifacts.json")
         with tempfile.TemporaryDirectory() as directory, \

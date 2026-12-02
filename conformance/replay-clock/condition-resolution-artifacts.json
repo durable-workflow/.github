@@ -1,26 +1,22 @@
 {
-  "_note": "Exact producer and binding artifacts for --case condition-resolution. Until they publish, each entry pins a reviewed source commit. To switch an entry to its published artifact, replace it with {\"version\": \"X.Y.Z\"} (Native: {\"image\": \"durableworkflow/server@sha256:...\"}).",
+  "_note": "Exact producer and binding artifacts for --case condition-resolution. An entry that has not published yet pins a reviewed source commit. To switch an entry to its published artifact, replace it with {\"version\": \"X.Y.Z\"} (Native: {\"image\": \"durableworkflow/server@sha256:...\"}).",
   "native": {
     "repository": "durable-workflow/server",
     "commit": "a6654c52e5985d31135ca149d9d34ea803f7b215",
     "pull_request": 1450
   },
   "python": {
-    "repository": "durable-workflow/sdk-python",
-    "commit": "23584751422b0629593aaefa84f79b5c20e5b86c",
-    "pull_request": 409
+    "version": "2.32.0"
   },
   "php": {
-    "repository": "durable-workflow/sdk-php",
-    "commit": "9684e8de4b1d9c460df4f735ecf65eab475ae6f1",
-    "pull_request": 547
+    "version": "3.39.0"
   },
   "rust": {
     "version": "5.1.0"
   },
   "embedded-worker-protocol": {
     "repository": "durable-workflow/workflow",
-    "commit": "18820d74e74e7982beb6ed4c31bc73865396363a",
-    "pull_request": 1371
+    "commit": "76464b34a5dc670d8909e881bf78b984cec802af",
+    "pull_request": 1372
   }
 }

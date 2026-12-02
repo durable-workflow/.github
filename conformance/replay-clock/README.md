@@ -163,8 +163,8 @@ python3 conformance/replay-clock/run.py --case condition-resolution --live \
   --artifacts conformance/replay-clock/condition-resolution-artifacts.json
 ```
 
-Until the producer and the bindings publish, every entry pins a reviewed
-source commit, and the results are source evidence only. To switch an entry
+An entry that has not published yet pins a reviewed source commit, and its
+results are source evidence only. To switch an entry
 to its published artifact, replace it with `{"version": "X.Y.Z"}`. For Native,
 use `{"image": "durableworkflow/server@sha256:..."}`. The
 [workflow](../../.github/workflows/replay-clock-condition-resolution.yml) runs
