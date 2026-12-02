@@ -3,8 +3,9 @@
 //! Reads the vectors JSON from the path in argv[1] and prints one JSON object
 //! mapping each case id to its observations. Times are UTC RFC 3339 with six
 //! fractional digits and Z; an unavailable read is null.
+use std::fmt::Debug;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use durable_workflow::testing::{WorkflowEnvironment, WorkflowHistory};
 use durable_workflow::{
@@ -47,11 +48,10 @@ fn with_condition_identity(vectors: &mut Value) {
 /// is then left absent during replay.
 const BUILDER_REFUSES: [&str; 2] = ["carrier-for-another-run", "carrier-low-precision"];
 
-// The SDK returns Chrono in 4.x and Jiff in 5.x. Both convert to SystemTime,
-// so the same conformance binary source can read either published API.
-fn clock_value(time: impl TryInto<SystemTime>) -> Timestamp {
-    let time = time.try_into().ok().expect("SDK timestamp fits SystemTime");
-    Timestamp::try_from(time).expect("vector timestamp fits Jiff")
+// Both SDK timestamp types render RFC 3339 in UTC. Read that spelling
+// so the fixture runs with the default features of either published SDK.
+fn clock_value(time: impl Debug) -> Timestamp {
+    format!("{time:?}").parse().expect("valid UTC clock observation")
 }
 
 /// Only an unavailable clock is reported as null; any other error fails the run.
