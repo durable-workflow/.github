@@ -371,7 +371,10 @@ class ConditionResolutionConformanceTest(unittest.TestCase):
         self.assertEqual({"native", *run.BINDINGS}, set(artifacts))
         for entry in artifacts.values():
             self.assertRegex(entry["commit"], r"^[0-9a-f]{40}$")
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, self.assertRaises(SystemExit):
+            run.load_artifacts(Path(directory) / "condition-resolution-artifacts.json")
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(run, "ARTIFACTS", (Path(directory).resolve() / "artifacts.json",)):
             path = Path(directory) / "artifacts.json"
             for invalid in ({"python": {"repository": "durable-workflow/sdk-python", "commit": "main"}},
                             {"python": {"version": "latest"}},

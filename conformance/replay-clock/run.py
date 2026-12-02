@@ -471,8 +471,17 @@ _COMMIT = re.compile(r"[0-9a-f]{40}")
 _REPOSITORY = re.compile(r"durable-workflow/[A-Za-z0-9._-]+")
 
 
-def load_artifacts(path: Path) -> dict[str, dict[str, Any]]:
-    """Read the pinned artifact tuple; each entry is an exact commit or an exact published release."""
+ARTIFACTS = (HERE / "condition-resolution-artifacts.json",)
+
+
+def load_artifacts(requested: Path) -> dict[str, dict[str, Any]]:
+    """Read a pinned artifact tuple; each entry is an exact commit or an exact published release.
+
+    Only the case's own tuple files are read; any other path is refused.
+    """
+    path = next((allowed for allowed in ARTIFACTS if allowed == requested.resolve()), None)
+    if path is None:
+        raise SystemExit(f"artifacts must be one of {[str(allowed) for allowed in ARTIFACTS]}, got {str(requested)!r}")
     document = json.loads(path.read_text(encoding="utf-8"))
     artifacts = {key: value for key, value in document.items() if not key.startswith("_")}
     unknown = set(artifacts) - {"native", *BINDINGS}
@@ -502,15 +511,14 @@ def _checkout(repository: str, commit: str, target: Path) -> Path:
     return target
 
 
-def _native_image(entry: dict[str, Any], work: Path, prefix: str) -> str:
+def _native_image(entry: dict[str, Any], work: Path) -> str:
     """The published image, or one built from the pinned Server commit's Dockerfile.native."""
     if "image" in entry:
         return str(entry["image"])
     source = _checkout(entry["repository"], entry["commit"], work / "native-source")
-    image = f"{prefix}-native:{entry['commit'][:12]}"
-    subprocess.run(["docker", "build", "-q", "-f", "Dockerfile.native", "--build-arg",
-                    f"CARGO_BUILD_JOBS={os.environ.get('CARGO_BUILD_JOBS', '4')}", "-t", image, "."],
-                   cwd=source, check=True, capture_output=True, text=True)
+    image = f"dw-replay-clock-native:{entry['commit'][:12]}"
+    subprocess.run(["docker", "build", "-q", "-f", "Dockerfile.native", "--build-arg", "CARGO_BUILD_JOBS=2",
+                    "-t", image, "."], cwd=source, check=True, capture_output=True, text=True)
     return image
 
 
@@ -586,7 +594,7 @@ def main(argv: list[str] | None = None) -> int:
                 os.environ[VERSION_ENV[binding]] = entry["version"]
         selected = _selected(args.only, sources)
         if args.live and "native" in artifacts:
-            args.native_image = _native_image(artifacts["native"], work, args.container_prefix)
+            args.native_image = _native_image(artifacts["native"], work)
         try:
             if args.live:
                 natives = {}
