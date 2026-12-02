@@ -49,6 +49,8 @@ class WorkerLifecycleFixtureTest(unittest.TestCase):
             lambda doc: doc["shutdown_delivery"]["expected"].update(deregistration_retry_reason="worker_lost"),
             lambda doc: doc["worker_lease_loss"]["expected"].update(stale_report="accepted"),
             lambda doc: doc["terminal_report"]["expected"].update(scheduled_retries=1),
+            lambda doc: doc["terminal_report"]["retry_policy"].update(max_attempts=1),
+            lambda doc: doc["terminal_report"]["retry_policy"]["non_retryable_error_types"].append("ledger.period_closed"),
             lambda doc: doc["cancellation_latency"]["expected_observation"].update(can_continue=True),
             lambda doc: doc["cancellation_latency"]["callback_stop_budget"].remove("callback_cleanup_timeout_ms"),
         )

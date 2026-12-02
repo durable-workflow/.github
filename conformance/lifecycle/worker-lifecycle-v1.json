@@ -28,6 +28,7 @@
   },
   "terminal_report": {
     "shutdown_case": "shutdown_preserves_non_retryable_failure",
+    "retry_policy": {"max_attempts": 2, "non_retryable_error_types": []},
     "expected": {
       "durable_failures": 1,
       "durable_cancellations": 0,

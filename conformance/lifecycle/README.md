@@ -27,11 +27,13 @@ history, worker reports, and exit status for the assertions.
   durable outcome. Server-owned expiry and deregistration use their own
   reasons from the delivery case.
 - **Terminal report.** Resolve the named shutdown case in the [failure
-  fixture](../failures/failure-envelope-v1.json). Hold the reporting path
-  after the handler selects its application failure, send SIGTERM, and
-  release the report while the attempt still owns its fence. Compare the
-  durable failure to the referenced classification and check that no
-  cancellation or retry replaced it.
+  fixture](../failures/failure-envelope-v1.json). Use two allowed attempts
+  and an empty configured non-retryable type list so the worker's flag
+  determines whether the failure is retried. Hold the reporting path after
+  the handler selects its application failure, send SIGTERM, and release
+  the report while the attempt still owns its fence. Compare the recorded
+  type and non-retryable flag to the referenced classification, and check
+  that no cancellation or retry replaced it.
 - **Cancellation latency.** Record request acceptance, canonical workflow
   delivery, and activity callback stop separately using one observer's
   monotonic clock. Check the Server observation after canonical delivery.

@@ -63,9 +63,10 @@
     "terminal_report": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["shutdown_case", "expected"],
+      "required": ["shutdown_case", "retry_policy", "expected"],
       "properties": {
         "shutdown_case": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$"},
+        "retry_policy": {"const": {"max_attempts": 2, "non_retryable_error_types": []}},
         "expected": {
           "const": {
             "durable_failures": 1,
