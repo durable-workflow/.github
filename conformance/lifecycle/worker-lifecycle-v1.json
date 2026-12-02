@@ -1,0 +1,48 @@
+{
+  "fixture_schema": "durable-workflow.worker-lifecycle-fixtures/v1",
+  "sigterm_drain": {
+    "exit_limit_ms": 30000,
+    "expected": {
+      "new_polls_after_drain_starts": 0,
+      "durable_completions": 1,
+      "exit_status": 0
+    }
+  },
+  "shutdown_delivery": {
+    "max_attempts": 2,
+    "expected": {
+      "deregistration_retry_reason": "worker_deregistered",
+      "expiry_retry_reason": "lease_expired",
+      "replacement_attempt": 2,
+      "durable_terminal_outcomes": 1
+    }
+  },
+  "worker_lease_loss": {
+    "max_attempts": 2,
+    "expected": {
+      "fenced_release_type": "worker_lost",
+      "stale_report": "refused",
+      "replacement_attempt": 2,
+      "durable_terminal_outcomes": 1
+    }
+  },
+  "terminal_report": {
+    "shutdown_case": "shutdown_preserves_non_retryable_failure",
+    "expected": {
+      "durable_failures": 1,
+      "durable_cancellations": 0,
+      "scheduled_retries": 0
+    }
+  },
+  "cancellation_latency": {
+    "callback_stop_budget": [
+      "observation_interval_ms",
+      "observation_request_timeout_ms",
+      "callback_cleanup_timeout_ms"
+    ],
+    "expected_observation": {
+      "cancel_requested": true,
+      "can_continue": false
+    }
+  }
+}
