@@ -40,7 +40,7 @@ SUPPORTED_FORMATS = {
     "replay-regression-v1",
 }
 SUPPORTED_CATEGORIES = {"codec", "replay"}
-SUPPORTED_BINDINGS = {"php", "python", "rust"}
+SUPPORTED_BINDINGS = {"go", "php", "python", "rust"}
 SUPPORTED_REPLAY_CONSUMERS = {
     "query-state-replayer",
     "workflow-executor",
