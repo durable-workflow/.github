@@ -17,7 +17,7 @@
   },
   "rust": {
     "repository": "durable-workflow/sdk-rust",
-    "commit": "f8bc32bca2c746d12447bba6bc6bbd003d81cbbf",
+    "commit": "295af3084151f134ac2ee6f800b51f8179c2c06d",
     "pull_request": 385
   },
   "embedded-worker-protocol": {
