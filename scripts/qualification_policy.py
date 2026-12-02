@@ -51,6 +51,16 @@ EXPECTED_TARGETS = {
     "workflow": ("workflow", "main"),
 }
 EXPECTED_PUBLIC_AUDIT_TARGETS = set(EXPECTED_TARGETS) - {"cloud"}
+SDK_GO_LOCAL_TARGET = {
+    "repository": "sdk-go",
+    "branch": "main",
+    "workflows": [{
+        "path": "action-policy.yml",
+        "required_check": "Go Actions policy",
+        "matrix_independent": False,
+        "action_policy_preflight": True,
+    }],
+}
 GITHUB_API_MAX_ATTEMPTS = 5
 GITHUB_API_RETRY_BASE_SECONDS = 2.0
 GITHUB_API_RETRY_MAX_SECONDS = 120.0
@@ -785,7 +795,7 @@ def _policy_preflight_job(label, jobs):
     return preflight
 
 
-def _verify_policy_checkouts(label, candidate, central):
+def _verify_policy_checkouts(label, candidate, central, central_ref="main"):
     if (
         not _is_action_step(candidate, "actions/checkout")
         or candidate.get("with") != {"persist-credentials": "false"}
@@ -796,7 +806,7 @@ def _verify_policy_checkouts(label, candidate, central):
         or central.get("with")
         != {
             "repository": CENTRAL_ACTION_REPOSITORY,
-            "ref": "main",
+            "ref": central_ref,
             "path": ".central-action-policy",
             "persist-credentials": "false",
         }
@@ -840,8 +850,9 @@ def _verify_pinned_policy_steps(target_name, label, preflight, steps, approved_b
     candidate, central, head_check, setup_python, bootstrap, install, readback, validate = steps
     if any(set(step) - {"name", "uses", "with"} for step in (candidate, central, setup_python)):
         raise PolicyError(f"{label} pinned central preflight has an unreviewed action context")
-    _verify_policy_checkouts(label, candidate, central)
     _verify_pinned_policy_head(label, head_check)
+    central_ref = head_check["env"]["POLICY_CENTRAL_SHA"] if target_name == "sdk-go" else "main"
+    _verify_policy_checkouts(label, candidate, central, central_ref)
     _verify_policy_python(label, setup_python, "3.13.18")
     revisions = {CLEAN_POLICY_BOOTSTRAP} if approved_bootstraps is None else approved_bootstraps
     expected = "durable-workflow/.github/.github/actions/bootstrap-patched-pip@" + CLEAN_POLICY_BOOTSTRAP
@@ -978,6 +989,8 @@ def _verify_action_policy_preflight(
     preflight = _policy_preflight_job(label, jobs)
     steps = preflight.get("steps")
     pinned = isinstance(steps, list) and len(steps) == 8 and all(isinstance(step, dict) for step in steps)
+    if target_name == "sdk-go" and not pinned:
+        raise PolicyError(f"{label} local Go preflight requires the complete pinned profile")
     if pinned:
         _verify_pinned_policy_steps(target_name, label, preflight, steps, approved_bootstraps)
     else:
@@ -1305,8 +1318,13 @@ def _merge_queue_sonar_workflow(document: dict[str, Any], target: str, path: str
     ]
 
 
-def _sonar_coverage_handoff(jobs: dict[str, Any], job: dict[str, Any], download_index: int) -> bool:
-    """Accept only Clover data from the same build's named coverage producer."""
+def _sonar_coverage_handoff(
+    jobs: dict[str, Any],
+    job: dict[str, Any],
+    download_index: int,
+    target: str,
+) -> bool:
+    """Accept only approved coverage data from the same build's named producer."""
     if download_index != 1 or not _main_sonar_coverage_condition(job) or not _isolated_sonar_job(job):
         return False
     producer = jobs.get("coverage")
@@ -1322,10 +1340,10 @@ def _sonar_coverage_handoff(jobs: dict[str, Any], job: dict[str, Any], download_
                and step.get("id") == "sonar_coverage"]
     if len(uploads) != 1:
         return False
-    return _sonar_report_upload(uploads[0])
+    return _sonar_report_upload(uploads[0], target)
 
 
-def _sonar_report_upload(upload: dict[str, Any]) -> bool:
+def _sonar_report_upload(upload: dict[str, Any], target: str) -> bool:
     if set(upload) - {"id", "name", "uses", "with"} or not _is_action_step(upload, "actions/upload-artifact"):
         return False
     settings = upload.get("with")
@@ -1337,6 +1355,8 @@ def _sonar_report_upload(upload: dict[str, Any]) -> bool:
     paths = settings.get("path")
     if not isinstance(paths, str) or not paths.strip():
         return False
+    if target == "sdk-go":
+        return paths.strip() == "coverage.out"
     return all(
         path == "coverage.xml" or re.fullmatch(r"build/[a-zA-Z0-9_/-]+-coverage\.xml", path) is not None
         for path in (line.strip() for line in paths.splitlines())
@@ -2222,7 +2242,7 @@ def _scan_workflow_trust(
                         f"{label} privileged artifact consumer {job_name!r} has no exact artifact selector"
                     )
                 if not reviewed_workflow_run and not _sonar_coverage_handoff(
-                    jobs, job, action_steps_by_identity[id(step)]
+                    jobs, job, action_steps_by_identity[id(step)], target_name
                 ) and not _direct_artifact_handoff(
                     document,
                     jobs,
@@ -2918,6 +2938,9 @@ def verify_composer_container_callers(target: str, sources: dict[str, str], appr
 def validate_local_action_references(
     policy: dict[str, Any], directory: Path, target_name: str = "github-control-plane"
 ) -> list[str]:
+    if target_name == "sdk-go":
+        # The repository check uses the shared validator outside the audit roster.
+        policy = {**policy, "targets": {**policy["targets"], target_name: SDK_GO_LOCAL_TARGET}}
     sources = {
         path.as_posix(): (
             path.read_bytes().decode("utf-8") if target_name == "github-control-plane"
