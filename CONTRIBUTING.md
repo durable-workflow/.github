@@ -37,8 +37,7 @@ pull request. Machine-only experiment state is not release evidence.
 A confirmed replay defect must add the smallest checked-in history or
 command-sequence fixture that reproduces the failure. A confirmed
 payload-codec defect must add the same minimal wire fixture to every applicable
-official PHP, Python, and Rust binding, preserving its tagged value, type,
-framing, and accept/reject policy.
+SDK binding, preserving its tagged value, type, framing, and accept/reject policy.
 
 Regression evidence is append-only. Do not rename, rewrite, or delete an
 existing fixture. Protocol supersession adds a new fixture that explicitly

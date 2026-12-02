@@ -17,6 +17,7 @@
       "uniqueItems": true,
       "items": {
         "enum": [
+          "go",
           "php",
           "python",
           "rust"
