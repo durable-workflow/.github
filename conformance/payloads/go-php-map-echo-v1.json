@@ -1,0 +1,12 @@
+{
+  "fixture_schema": "durable-workflow.go-php-map-echo/v1",
+  "id": "numeric_string_keys",
+  "input": {
+    "entries": [["1", "one"], ["0", "zero"]]
+  },
+  "expected": {
+    "avro_golden_case": "map_keys_0_1",
+    "php_activity_argument_type": "DurableWorkflow\\Codec\\AvroMapValue",
+    "go_result_kind": "map"
+  }
+}
