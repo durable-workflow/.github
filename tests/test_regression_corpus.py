@@ -295,6 +295,22 @@ class RegressionCorpusTest(unittest.TestCase):
         with self.assertRaisesRegex(CorpusError, "immutable fixture .* was changed"):
             validate(self.root, Path("regression-corpus-policy.json"), self.base)
 
+    def test_go_binding_is_accepted_by_schema_and_validator(self) -> None:
+        go_policy = policy()
+        go_policy["binding"] = "go"
+        go_fixture = codec_fixture("go-value-long-zero", "wwHioz3/VYAiNwQA")
+        go_fixture["bindings"] = ["go"]
+        for file, document in (
+            ("policy-schema.json", go_policy),
+            ("evidence-schema.json", go_fixture),
+        ):
+            schema = json.loads((ROOT / "regression-corpus" / file).read_text(encoding="utf-8"))
+            Draft202012Validator(schema).validate(document)
+
+        self.assertEqual("go", corpus._policy(go_policy, "policy.json")["binding"])
+        [fixture] = corpus._codec_fixture(go_fixture, "long-zero.json", "go")
+        self.assertEqual("go-value-long-zero", fixture.identity)
+
     def test_semantic_duplicate_is_rejected_even_with_another_id(self) -> None:
         write_json(
             self.root,

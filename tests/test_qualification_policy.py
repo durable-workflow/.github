@@ -935,6 +935,48 @@ class QualificationPolicyTest(unittest.TestCase):
         evidence = self.scan(self.coverage_sonar_workflow())
         self.assertEqual(["test"], evidence[".github/workflows/test.yml"]["privileged_jobs"])
 
+    def test_local_go_policy_uses_exact_ref_and_go_coverage_outside_audit_roster(self) -> None:
+        jobs = self.pinned_policy_preflight()
+        jobs["gate"]["name"] = "Go Actions policy"
+        steps = jobs["action-policy"]["steps"]
+        steps[1]["with"]["ref"] = steps[2]["env"]["POLICY_CENTRAL_SHA"]
+        steps[7]["run"] = steps[7]["run"].replace("--target cloud", "--target sdk-go")
+        prefix = "name: Go Actions policy\non:\n  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:\n"
+        sonar = self.coverage_sonar_workflow().replace(
+            "path: |\n            coverage.xml\n            build/feature-coverage/mysql-shard-0-coverage.xml",
+            "path: coverage.out",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / ".github" / "workflows"
+            directory.mkdir(parents=True)
+            action_workflow = directory / "action-policy.yml"
+            sonar_workflow = directory / "sonar.yml"
+
+            def write_action_workflow():
+                document = {"permissions": {"contents": "read"}, "jobs": jobs}
+                source = prefix + yaml.safe_dump(document, sort_keys=False)
+                for releases in self.policy["action_runtime"]["allowed_releases"].values():
+                    for commit, version in releases.items():
+                        source = source.replace(f"@{commit}\n", f"@{commit} # {version}\n")
+                action_workflow.write_text(source, encoding="utf-8")
+
+            write_action_workflow()
+            sonar_workflow.write_text(sonar, encoding="utf-8")
+            validate_local_action_references(self.policy, directory, "sdk-go")
+            self.assertNotIn("sdk-go", self.policy["targets"])
+            with self.assertRaises(PolicyError):
+                scan_workflow_sources(self.policy, "sdk-php", {".github/workflows/sonar.yml": sonar})
+
+            sonar_workflow.write_text(sonar.replace("path: coverage.out", "path: build/coverage.out"), encoding="utf-8")
+            with self.assertRaisesRegex(PolicyError, "exact producer"):
+                validate_local_action_references(self.policy, directory, "sdk-go")
+            sonar_workflow.write_text(sonar, encoding="utf-8")
+
+            steps[1]["with"]["ref"] = "main"
+            write_action_workflow()
+            with self.assertRaisesRegex(PolicyError, "protected central policy source"):
+                validate_local_action_references(self.policy, directory, "sdk-go")
+
     def test_standalone_scan_can_leave_missing_coverage_unmeasured(self) -> None:
         source = self.sonar_workflow().replace(
             "-Dsonar.qualitygate.timeout=300",
