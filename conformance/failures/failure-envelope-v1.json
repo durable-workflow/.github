@@ -32,6 +32,54 @@
         "non_retryable": true,
         "details": null
       }
+    },
+    {
+      "id": "outer_classification_stops_retry",
+      "input": {
+        "exception_type": "ledger.check_failed",
+        "message": "The ledger check failed",
+        "non_retryable": false,
+        "wrappers": ["Failed to post invoice"],
+        "details_golden_case": null,
+        "classified_wrappers": [
+          {
+            "exception_type": "billing.outcome_final",
+            "message": "The invoice outcome is final",
+            "non_retryable": true,
+            "details_golden_case": "long_7"
+          }
+        ]
+      },
+      "expected": {
+        "exception_type": "ledger.check_failed",
+        "message": "The ledger check failed",
+        "non_retryable": true,
+        "details": null
+      }
+    },
+    {
+      "id": "retryable_outer_classification_keeps_inner_stop",
+      "input": {
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true,
+        "wrappers": ["Failed to check ledger"],
+        "details_golden_case": "long_7",
+        "classified_wrappers": [
+          {
+            "exception_type": "billing.invoice_error",
+            "message": "The invoice could not be posted",
+            "non_retryable": false,
+            "details_golden_case": null
+          }
+        ]
+      },
+      "expected": {
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true,
+        "details": {"codec": "avro", "blob": "wwHioz3/VYAiNwQO"}
+      }
     }
   ],
   "runtime_cases": [

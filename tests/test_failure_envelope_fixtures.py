@@ -39,11 +39,22 @@ def validate_semantics(fixture):
         if case["application_case"] not in application_ids:
             raise ValueError("unknown shutdown application case")
 
+    nested_retry_flags = set()
     for case in applications:
         given = case["input"]
         expected = case["expected"]
-        if any(given[field] != expected[field] for field in ("exception_type", "message", "non_retryable")):
-            raise ValueError("expected application classification differs from input")
+        wrappers = given.get("classified_wrappers", [])
+        outer_non_retryable = any(wrapper["non_retryable"] for wrapper in wrappers)
+        if wrappers:
+            nested_retry_flags.add((given["non_retryable"], outer_non_retryable))
+        if any(given[field] != expected[field] for field in ("exception_type", "message")) or (
+            expected["non_retryable"] != (given["non_retryable"] or outer_non_retryable)
+        ):
+            raise ValueError("expected application classification differs from input and wrappers")
+        for wrapper in wrappers:
+            golden_name = wrapper["details_golden_case"]
+            if golden_name is not None and golden_name not in GOLDEN_DETAILS:
+                raise ValueError("unknown Avro golden case in classified wrapper")
 
         golden_name = given["details_golden_case"]
         details = None
@@ -54,8 +65,15 @@ def validate_semantics(fixture):
         if expected["details"] != details:
             raise ValueError("expected details differ from the referenced Avro golden frame")
 
-    if not any(case["input"]["wrappers"] and case["input"]["non_retryable"] for case in applications):
+    if not any(
+        case["input"]["wrappers"]
+        and case["input"]["non_retryable"]
+        and not case["input"].get("classified_wrappers")
+        for case in applications
+    ):
         raise ValueError("missing wrapped non-retryable case")
+    if not {(False, True), (True, False)} <= nested_retry_flags:
+        raise ValueError("missing nested retry-flag cases")
 
     outcomes = {
         (case["history"]["event_type"], case["history"]["payload"].get("timeout_kind"))
@@ -103,6 +121,30 @@ class FailureEnvelopeFixtureTest(unittest.TestCase):
                 case["expected"] = expected
             with self.subTest(case=case), self.assertRaises(ValidationError):
                 self.validator.validate(fixture)
+
+    def test_nested_failure_expectations_are_checked(self):
+        controls = (
+            ("outer_classification_stops_retry", {"non_retryable": False}, "classification differs"),
+            ("retryable_outer_classification_keeps_inner_stop", {"non_retryable": False}, "classification differs"),
+            (
+                "outer_classification_stops_retry",
+                {"exception_type": "billing.outcome_final"},
+                "classification differs",
+            ),
+            (
+                "outer_classification_stops_retry",
+                {"details": {"codec": "avro", "blob": GOLDEN_DETAILS["long_7"]}},
+                "referenced Avro golden frame",
+            ),
+        )
+        for case_id, fields, error in controls:
+            fixture = load_fixture()
+            case = next(case for case in fixture["application_cases"] if case["id"] == case_id)
+            case["expected"].update(fields)
+            with self.subTest(case_id=case_id, fields=fields):
+                self.validator.validate(fixture)
+                with self.assertRaisesRegex(ValueError, error):
+                    validate_semantics(fixture)
 
     def test_invalid_references_and_inventory_are_refused(self):
         controls = (

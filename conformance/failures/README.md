@@ -6,19 +6,21 @@ preserve when shutdown races with reporting. Its
 [schema](failure-envelope-v1.schema.json) defines the fixture document.
 
 For each application case, construct the classified application error from
-`input`. Apply the ordinary language-native wrappers in the listed order,
-from innermost to outermost. Report the innermost classified type and message.
-A wrapper cannot clear a non-retryable decision. Compare the type, message,
-retry flag, and optional details in `expected`. An expected null details
-value represents absence in the failure carrier.
+`input`. Apply the ordinary language-native wrappers from innermost to
+outermost, then apply any `classified_wrappers` in the same order.
+Report the innermost classified type, message and details. Set
+`non_retryable` if any classified layer sets it. Compare those fields with
+`expected`. An expected null details value represents absence in the
+failure carrier.
 
-The worker request carries `exception_type`, `message`, and `non_retryable`.
-History exposes the same portable fields and `exception.details`. When
-details are present, compare the Avro single-object frame byte for byte.
+The remote activity report uses `failure.type`, `failure.message`,
+`failure.non_retryable`, and optional `failure.details`. The fixture uses
+`exception_type` for the normalized portable type. When details are present,
+compare the Avro single-object frame byte for byte.
 The example uses `long_7` from the
 [shared Avro golden vectors](https://github.com/durable-workflow/workflow/blob/29a4ff543c695fa1881ed68fefbd44034598e78a/resources/protocol/avro-value-v1-golden.json).
 JSON object order and runtime diagnostics are outside the failure assertion.
-See the [worker request schema](https://github.com/durable-workflow/server/blob/3.33.2/resources/platform-protocol-specs/worker-protocol-api.openapi.yaml#L4153-L4162)
+See the [Native activity failure fields](https://github.com/durable-workflow/server/blob/3.33.2/rust/src/runtime/activity_failures.rs#L135-L152)
 and [frozen history visibility contract](https://github.com/durable-workflow/workflow/blob/29a4ff543c695fa1881ed68fefbd44034598e78a/docs/api-stability.md#failure-payload-visibility).
 
 Each runtime case is a projection of the relevant history fields. Consumers
