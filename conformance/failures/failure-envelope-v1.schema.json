@@ -75,45 +75,63 @@
         }
       }
     },
-    "timeout_kind": {
-      "enum": [
-        "schedule_to_start",
-        "start_to_close",
-        "schedule_to_close",
-        "heartbeat",
-        "execution_timeout",
-        "run_timeout"
-      ]
-    },
     "runtime_case": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "history", "expected"],
-      "properties": {
-        "id": {"$ref": "#/$defs/id"},
-        "history": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["event_type", "payload"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "history": {}, "expected": {}},
+      "oneOf": [
+        {
           "properties": {
-            "event_type": {"enum": ["ActivityCancelled", "ActivityTimedOut", "WorkflowCancelled", "WorkflowTimedOut"]},
-            "payload": {
+            "history": {
               "type": "object",
               "additionalProperties": false,
-              "properties": {"timeout_kind": {"$ref": "#/$defs/timeout_kind"}}
-            }
+              "required": ["event_type", "payload"],
+              "properties": {
+                "event_type": {"enum": ["ActivityCancelled", "WorkflowCancelled"]},
+                "payload": {"const": {}}
+              }
+            },
+            "expected": {"const": {"outcome": "cancelled", "timeout_kind": null}}
           }
         },
-        "expected": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["outcome", "timeout_kind"],
+        {
           "properties": {
-            "outcome": {"enum": ["cancelled", "timed_out"]},
-            "timeout_kind": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/timeout_kind"}]}
+            "history": {"const": {"event_type": "ActivityTimedOut", "payload": {"timeout_kind": "schedule_to_start"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "schedule_to_start"}}
+          }
+        },
+        {
+          "properties": {
+            "history": {"const": {"event_type": "ActivityTimedOut", "payload": {"timeout_kind": "start_to_close"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "start_to_close"}}
+          }
+        },
+        {
+          "properties": {
+            "history": {"const": {"event_type": "ActivityTimedOut", "payload": {"timeout_kind": "schedule_to_close"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "schedule_to_close"}}
+          }
+        },
+        {
+          "properties": {
+            "history": {"const": {"event_type": "ActivityTimedOut", "payload": {"timeout_kind": "heartbeat"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "heartbeat"}}
+          }
+        },
+        {
+          "properties": {
+            "history": {"const": {"event_type": "WorkflowTimedOut", "payload": {"timeout_kind": "execution_timeout"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "execution_timeout"}}
+          }
+        },
+        {
+          "properties": {
+            "history": {"const": {"event_type": "WorkflowTimedOut", "payload": {"timeout_kind": "run_timeout"}}},
+            "expected": {"const": {"outcome": "timed_out", "timeout_kind": "run_timeout"}}
           }
         }
-      }
+      ]
     },
     "shutdown_case": {
       "type": "object",

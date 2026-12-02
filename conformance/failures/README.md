@@ -33,3 +33,8 @@ and [failure-envelope qualification](https://github.com/durable-workflow/.github
 SDKs classify wrappers before writing the published failure fields. The
 proposed cross-process cause carrier has its own
 [Server issue](https://github.com/durable-workflow/server/issues/1477).
+
+The shared contract CI job runs
+`python -m unittest tests.test_failure_envelope_fixtures`. It checks event
+and outcome pairs, case IDs and references, the pinned golden frame, and
+coverage of the timeout kinds and wrapped non-retryable behavior.
