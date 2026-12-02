@@ -1,9 +1,7 @@
 {
   "_note": "Exact producer and binding artifacts for --case condition-resolution. An entry that has not published yet pins a reviewed source commit. To switch an entry to its published artifact, replace it with {\"version\": \"X.Y.Z\"} (Native: {\"image\": \"durableworkflow/server@sha256:...\"}).",
   "native": {
-    "repository": "durable-workflow/server",
-    "commit": "1ada61ea4730660a8416b45f23eba90b0e772ed7",
-    "pull_request": 1465
+    "image": "ghcr.io/durable-workflow/server@sha256:74f428d2fdf38d7e9603ec2b0d147a512bdec761ba83bcadead69b183c7cd3e8"
   },
   "python": {
     "version": "2.32.0"
@@ -15,8 +13,6 @@
     "version": "5.1.0"
   },
   "embedded-worker-protocol": {
-    "repository": "durable-workflow/workflow",
-    "commit": "76464b34a5dc670d8909e881bf78b984cec802af",
-    "pull_request": 1372
+    "version": "2.48.0"
   }
 }
