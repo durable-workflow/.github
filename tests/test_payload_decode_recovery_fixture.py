@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+import base64
+from hashlib import sha256
+import io
+import json
+from pathlib import Path
+import unittest
+
+import avro.io
+import avro.schema
+from jsonschema import Draft202012Validator, ValidationError
+
+from tests.test_failure_envelope_fixtures import unique_keys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PAYLOADS = ROOT / "conformance" / "payloads"
+FIXTURE = PAYLOADS / "payload-decode-recovery-v1.json"
+GOLDEN = ROOT / "tests" / "fixtures" / "avro-value-v1"
+
+EVENTS = {
+    "activity_result": ("activity_result", "ActivityCompleted", 5),
+    "signal_input": ("signal_input", "SignalReceived", 4),
+    "update_input": ("committed_update_input", "UpdateAccepted", 7),
+    "child_result": ("child_workflow_result", "ChildRunCompleted", 5),
+    "external_payload": ("external_payload_integrity", "ActivityCompleted", 5),
+}
+
+
+def read_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+
+
+class PayloadDecodeRecoveryFixtureTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        schema = read_json(FIXTURE.with_suffix(".schema.json"))
+        Draft202012Validator.check_schema(schema)
+        cls.validator = Draft202012Validator(schema)
+        source = read_json(GOLDEN / "avro-value-v1-golden.json")
+        cls.golden = {case["name"]: case for case in source["cases"]}
+        cls.prefix = bytes.fromhex(source["magic_hex"] + source["fingerprint"])
+        value_schema = avro.schema.parse(
+            (GOLDEN / "durable_workflow.protocol.Value.v1.avsc").read_text(encoding="utf-8")
+        )
+        cls.reader = avro.io.DatumReader(value_schema)
+
+    def decode_frame(self, frame):
+        raw = base64.b64decode(frame, validate=True)
+        if not raw.startswith(self.prefix):
+            raise ValueError("unexpected Avro single-object prefix")
+        source = io.BytesIO(raw[len(self.prefix):])
+        datum = self.reader.read(avro.io.BinaryDecoder(source))
+        if source.read(1):
+            raise ValueError("trailing Avro payload bytes")
+        return datum
+
+    def validate_external(self, case, payload):
+        reference = payload["external_storage"]
+        before = case["external_object"]["before_repair"]
+        after = case["external_object"]["after_repair"]
+        if len(before.encode()) != reference["size_bytes"] or len(after.encode()) != reference["size_bytes"]:
+            raise ValueError("external control must isolate a SHA-256 mismatch at the original size")
+        if sha256(before.encode()).hexdigest() == reference["sha256"]:
+            raise ValueError("corrupt object unexpectedly matches the history reference")
+        if sha256(after.encode()).hexdigest() != reference["sha256"]:
+            raise ValueError("restored object does not match the original history reference")
+        if self.decode_frame(before) == self.decode_frame(after):
+            raise ValueError("external control must change the value while preserving Avro framing")
+        if after != case["repair"]["recovered_payload"]["blob"]:
+            raise ValueError("restored object differs from the expected recovered value")
+
+    def validate_fixture(self, fixture):
+        self.validator.validate(fixture)
+        cases = fixture["cases"]
+        ids = [case["id"] for case in cases]
+        if not EVENTS.keys() <= set(ids) or len(set(ids)) != len(ids):
+            raise ValueError("the corpus must contain each required fault boundary exactly once")
+        for case in cases:
+            history = case["history"]
+            fault = case["expected_fault"]
+            repair = case["repair"]
+            sequence = fault["failure"]["sequence"]
+            recorded = case["fault_checkpoint_sequence"]
+            if type(sequence) is not int or sequence < 1 or sequence > recorded:
+                raise ValueError("the failure must point to a native integer sequence in the recorded prefix")
+            if [event["sequence"] for event in history] != list(range(1, len(history) + 1)):
+                raise ValueError("history sequence must be contiguous")
+            if case["id"] in EVENTS and (case["boundary"], fault["event_type"], sequence) != EVENTS[case["id"]]:
+                raise ValueError("failure is bound to the wrong history boundary")
+            affected = history[sequence - 1]
+            if affected["type"] != fault["event_type"] or [event for event in history if "payload" in event] != [affected]:
+                raise ValueError("failure sequence must name the event carrying the payload")
+            types = [event["type"] for event in history]
+            if repair["preserve_history_through"] != recorded or recorded >= len(types):
+                raise ValueError("repair must preserve the entire recorded prefix")
+            if types[-1] != "WorkflowCompleted" or types.count("WorkflowCompleted") != 1:
+                raise ValueError("history must end with exactly one successful completion")
+
+            payload = affected["payload"]
+            recovered = repair["recovered_payload"]
+            golden = self.golden[recovered["golden_case"]]
+            if recovered["blob"] != golden["wire_base64"]:
+                raise ValueError("recovered bytes differ from the pinned Avro value")
+            if case["id"] == "external_payload":
+                if repair["action"] != "restore_external_payload" or fault["failure"]["codec_error"] != "external_payload_sha256_mismatch":
+                    raise ValueError("external control must repair storage after a digest failure")
+                self.validate_external(case, payload)
+            elif "binding" in case:
+                binding = case["binding"]
+                if repair["action"] != "compatible_worker" or fault["failure"]["codec_error"] != "value_kind_mismatch":
+                    raise ValueError("inline control must recover with the compatible payload binding")
+                if payload != recovered or golden["kind"] != binding["compatible_kind"] or golden["kind"] == binding["incompatible_kind"]:
+                    raise ValueError("inline recovery must preserve the original incompatible Avro value")
+            if "source_fixture" in case:
+                original = read_json(PAYLOADS / case["source_fixture"])
+                if types != original["expected"]["recovery"]["history"]:
+                    raise ValueError("the suite changed an existing fixture's history inventory")
+
+    def test_all_boundaries_and_repair(self):
+        self.validate_fixture(read_json(FIXTURE))
+
+    def test_refuse_inconsistent_histories_and_repairs(self):
+        mutations = (
+            ("required fault boundary exactly once", lambda doc: doc["cases"].__setitem__(0, doc["cases"][1])),
+            ("native integer sequence", lambda doc: doc["cases"][2]["expected_fault"]["failure"].update(sequence=7.0)),
+            ("native integer sequence", lambda doc: doc["cases"][0].update(fault_checkpoint_sequence=4)),
+            ("history sequence must be contiguous", lambda doc: doc["cases"][0]["history"][0].update(sequence=2)),
+            ("wrong history boundary", lambda doc: doc["cases"][1]["expected_fault"]["failure"].update(sequence=3)),
+            ("event carrying the payload", lambda doc: doc["cases"][0]["history"][4].update(type="ActivityStarted")),
+            ("preserve the entire recorded prefix", lambda doc: doc["cases"][3]["repair"].update(preserve_history_through=4)),
+            ("exactly one successful completion", lambda doc: doc["cases"][3]["history"][-1].update(type="TimerFired")),
+            ("recovered bytes differ", lambda doc: doc["cases"][1]["repair"]["recovered_payload"].update(blob="AA==")),
+            ("external control must repair storage", lambda doc: doc["cases"][4]["repair"].update(action="compatible_worker")),
+            ("inline control must recover", lambda doc: doc["cases"][0]["expected_fault"]["failure"].update(codec_error="external_payload_sha256_mismatch")),
+            ("preserve the original incompatible Avro value", lambda doc: doc["cases"][1]["history"][3]["payload"].update(blob="AA==")),
+            ("preserve the original incompatible Avro value", lambda doc: doc["cases"][1]["binding"].update(compatible_kind="long")),
+            ("changed an existing fixture", lambda doc: doc["cases"][0]["history"][1].update(type="TimerScheduled")),
+        )
+        for index, (error, mutate) in enumerate(mutations):
+            document = read_json(FIXTURE)
+            mutate(document)
+            with self.subTest(index=index, error=error), self.assertRaisesRegex(ValueError, error):
+                self.validate_fixture(document)
+
+    def test_refuse_invalid_fencing_and_failure_shape(self):
+        mutations = (
+            lambda doc: doc["cases"][0]["expected_fault"].update(run_open=False),
+            lambda doc: doc["cases"][0]["expected_fault"]["failure"].pop("codec_error"),
+            lambda doc: doc["repeated_faults"].update(reject_stale_attempt=False),
+            lambda doc: doc["repeated_faults"]["native_backoff"].update(minimum_second_attempt_delay_ms=0),
+            lambda doc: doc["repeated_faults"]["native_backoff"].update(expected_fault_counts=[1, 1]),
+            lambda doc: doc["repeated_faults"]["embedded_repair_hold"].update(automatic_retry=True),
+        )
+        for index, mutate in enumerate(mutations):
+            document = read_json(FIXTURE)
+            mutate(document)
+            with self.subTest(index=index), self.assertRaises(ValidationError):
+                self.validate_fixture(document)
+
+    def test_refuse_external_controls_that_do_not_isolate_integrity(self):
+        # A different base64 spelling can have the same decoded bytes through
+        # unused padding bits. It must still represent a different Avro value.
+        original = read_json(FIXTURE)["cases"][4]["external_object"]["after_repair"]
+        equivalent = original[:-3] + "B=="
+        self.assertEqual(base64.b64decode(equivalent), base64.b64decode(original))
+        mutations = (
+            ("mismatch at the original size", lambda case: case["external_object"].update(before_repair="AA==")),
+            ("corrupt object unexpectedly matches", lambda case: case["external_object"].update(before_repair=original)),
+            ("restored object does not match", lambda case: case["external_object"].update(after_repair=equivalent)),
+            ("change the value while preserving Avro framing", lambda case: case["external_object"].update(before_repair=equivalent)),
+            ("differs from the expected recovered value", lambda case: case["repair"]["recovered_payload"].update(blob=equivalent)),
+        )
+        for error, mutate in mutations:
+            case = read_json(FIXTURE)["cases"][4]
+            mutate(case)
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self.validate_external(case, case["history"][4]["payload"])
+
+    def test_refuse_invalid_avro_frames(self):
+        raw = base64.b64decode(self.golden["map_keys_0_1"]["wire_base64"])
+        mutations = (
+            ("unexpected Avro single-object prefix", b"\x00" + raw[1:]),
+            ("trailing Avro payload bytes", raw + b"\x00"),
+        )
+        for error, frame in mutations:
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self.decode_frame(base64.b64encode(frame).decode("ascii"))
