@@ -1778,6 +1778,77 @@
         }
       }
     },
+    "workflow-php-embedded-release-replay": {
+      "target": "workflow",
+      "workflows": {
+        "php.yml": [
+          "embedded-release-replay"
+        ]
+      },
+      "commands": [
+        "bash scripts/ci/upgrade-php.sh prepare 8.3 laravel"
+      ],
+      "request_commands": [
+        "bash scripts/ci/release-replay-php.sh"
+      ],
+      "environment": [
+        "WORKFLOW_PUBLISHED_UPGRADE_PHP_STATE"
+      ],
+      "files": {
+        "scripts/ci/upgrade-php.sh": {
+          "sha256": "adf7251496c44b3ad992e3a2c3ae33436548f430077eb7b0f76560f5d6cc12cf",
+          "mode": 493
+        },
+        "scripts/ci/release-php-container-common.sh": {
+          "sha256": "bc5ffbb798a9f3545914a33247aad442d1f9a3b40ce32038df45a26dac590d5d",
+          "mode": 420
+        },
+        "scripts/ci/release-replay-php.sh": {
+          "sha256": "fa0c3a41bb17329c0bfed7ac6b605fe4ca71dc43f25dbf27f8497b54a635feef",
+          "mode": 493
+        },
+        "scripts/ci/install-embedded-release-replay.sh": {
+          "sha256": "a512674b2943774fe9fed615731f6e80d99b26dd3280f39ee472e8dc8b10a451",
+          "mode": 493
+        },
+        "scripts/ci/embedded-release-replay-smoke.sh": {
+          "sha256": "0ea9652d2df551435006848851992af59d058a445b8a943105481f70716177e4",
+          "mode": 493
+        },
+        "scripts/ci/verify-release-archive.py": {
+          "sha256": "662e7646f3c10e518d38ef2535ca9065e3b95fc1dcb5e7ec0dd831a9ffa9f897",
+          "mode": 420
+        },
+        "tests/Fixtures/V2/ReleaseReplay/ReleaseReplayWorkflow.php": {
+          "sha256": "8d2f2224084256003f1131f46e86a7f8d7c7f1562420b4dcc7c7b0e24657595f",
+          "mode": 420
+        },
+        "tests/Fixtures/V2/ReleaseReplay/ReplayActivity.php": {
+          "sha256": "e1028eabc46638b50aba36c7bdcdabb045bd857ba312531a7c1b7559224d3f38",
+          "mode": 420
+        },
+        "tests/Fixtures/V2/ReleaseReplay/ReplayFailedChildWorkflow.php": {
+          "sha256": "469b71707e4c9cd54ac6ecdef41d33af99278b8302efbc9588de061eda4bbe47",
+          "mode": 420
+        },
+        "tests/Fixtures/V2/ReleaseReplay/ReplaySecondActivity.php": {
+          "sha256": "ae31791a5741dc35d23627fd1a79b6c1c25383d925726dbed6555edb61f04c6d",
+          "mode": 420
+        },
+        "tests/Fixtures/V2/ReleaseReplay/inspect.php": {
+          "sha256": "0c021bd5750ae081c36d410a8a871dbde2b06066c07c9293e8acc1306ed7894b",
+          "mode": 420
+        },
+        "tests/Fixtures/V2/ReleaseReplay/project.php": {
+          "sha256": "d5920c247b641db6f8b0ca4e7657e337879683dff858a0d21fe6730db4938197",
+          "mode": 420
+        },
+        "tests/Fixtures/V2/ReleaseReplay/retain.php": {
+          "sha256": "28067251fbb3dafb28e8d51a07cbdb9d153cb47a9aa75e1728e21b27dbf83f4e",
+          "mode": 420
+        }
+      }
+    },
     "workflow-php-tracing-http": {
       "target": "workflow",
       "workflows": {
