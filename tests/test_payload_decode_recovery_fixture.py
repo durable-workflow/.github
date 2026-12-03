@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from copy import deepcopy
 from hashlib import sha256
 import io
 import json
@@ -103,7 +104,7 @@ class PayloadDecodeRecoveryFixtureTest(unittest.TestCase):
             golden = self.golden[recovered["golden_case"]]
             if recovered["blob"] != golden["wire_base64"]:
                 raise ValueError("recovered bytes differ from the pinned Avro value")
-            if case["id"] == "external_payload":
+            if "external_object" in case:
                 if repair["action"] != "restore_external_payload" or fault["failure"]["codec_error"] != "external_payload_sha256_mismatch":
                     raise ValueError("external control must repair storage after a digest failure")
                 self.validate_external(case, payload)
@@ -133,7 +134,7 @@ class PayloadDecodeRecoveryFixtureTest(unittest.TestCase):
             ("exactly one successful completion", lambda doc: doc["cases"][3]["history"][-1].update(type="TimerFired")),
             ("recovered bytes differ", lambda doc: doc["cases"][1]["repair"]["recovered_payload"].update(blob="AA==")),
             ("external control must repair storage", lambda doc: doc["cases"][4]["repair"].update(action="compatible_worker")),
-            ("inline control must recover", lambda doc: doc["cases"][0]["expected_fault"]["failure"].update(codec_error="external_payload_sha256_mismatch")),
+            ("inline control must recover", lambda doc: doc["cases"][0]["expected_fault"]["failure"].update(codec_error="invalid_avro_payload")),
             ("preserve the original incompatible Avro value", lambda doc: doc["cases"][1]["history"][3]["payload"].update(blob="AA==")),
             ("preserve the original incompatible Avro value", lambda doc: doc["cases"][1]["binding"].update(compatible_kind="long")),
             ("changed an existing fixture", lambda doc: doc["cases"][0]["history"][1].update(type="TimerScheduled")),
@@ -187,3 +188,31 @@ class PayloadDecodeRecoveryFixtureTest(unittest.TestCase):
         for error, frame in mutations:
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 self.decode_frame(base64.b64encode(frame).decode("ascii"))
+
+    def test_add_codec_level_control_without_a_golden_input(self):
+        for reason, codec, frame in (
+            ("unsupported_payload_codec", "example-codec", "AA=="),
+            ("invalid_avro_payload", "avro", "AA=="),
+        ):
+            fixture = read_json(FIXTURE)
+            case = deepcopy(fixture["cases"][0])
+            case["id"] = reason
+            del case["binding"], case["source_fixture"]
+            case["history"][4]["payload"] = {"codec": codec, "blob": frame}
+            case["expected_fault"]["failure"]["codec_error"] = reason
+            fixture["cases"].append(case)
+            with self.subTest(reason=reason):
+                self.validate_fixture(fixture)
+
+    def test_hash_fault_requires_an_object_and_a_history_reference(self):
+        for missing in ("object", "reference"):
+            fixture = read_json(FIXTURE)
+            case = deepcopy(fixture["cases"][4])
+            case["id"] = "additional_hash_fault"
+            if missing == "object":
+                del case["external_object"]
+            else:
+                case["history"][4]["payload"] = {"codec": "avro", "blob": "AA=="}
+            fixture["cases"].append(case)
+            with self.subTest(missing=missing), self.assertRaises(ValidationError):
+                self.validate_fixture(fixture)

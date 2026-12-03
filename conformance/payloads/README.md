@@ -148,8 +148,11 @@ golden Value in a one-element argument list. For `/arguments/0/Value`,
 place it in the string-keyed record `{"Value": value}` in that list.
 Encode the containing list or argument field using the adapter's existing
 signal or update wire contract. The fixture's base64 blob encodes the
-projected Value alone. The five cases form the required baseline and
-additional codec-level cases may extend it.
+projected Value alone. The five cases form the required baseline.
+Additional codec-level cases may use a new case ID and an inline payload
+with the original declared codec and base64 bytes, omitting `golden_case`
+when those bytes cannot be decoded. The repair still names a pinned
+golden output.
 
 1. Record the compatible producer's history through the fixture's
    `fault_checkpoint_sequence`. Run an incompatible replacement, or
@@ -179,7 +182,9 @@ additional codec-level cases may extend it.
    `workflow_replay_blocked` liveness, and the failed task exposes
    `replay_blocked: true`. Background `TaskRepair` excludes it from
    the ordinary automatic `TaskRepairPolicy`; each new attempt requires
-   explicit repair.
+   explicit repair. For a decode fault, `workflow_replay_blocked` describes
+   task eligibility. Its cause remains `payload_type_mismatch` in operator
+   and replay reports.
 4. Deploy the compatible worker or restore the original external object
    behind the same reference, then use the supported retry or repair path.
    Require the original run to complete with the recovered payload bytes
