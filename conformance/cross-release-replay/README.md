@@ -35,6 +35,8 @@ Keep one original history export per family as `<case>.json`. Reserve
 variant `default`. Add the states when the carrier from
 [Workflow #1378](https://github.com/durable-workflow/workflow/issues/1378)
 is available. Retain only synthetic data with intact payload envelopes.
+Capture diagnostics under neutral fixture paths such as `/app`. Corpus
+validation rejects private host paths in exported JSON and controls.
 Each set manifest records the archive checksum, source revision, exact
 runtime, export checksums and canonical records. A Native manifest names
 the published image index. Each published set is immutable.
