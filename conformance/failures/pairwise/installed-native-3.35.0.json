@@ -1,0 +1,313 @@
+{
+  "case": "retryable_outer_classification_keeps_inner_stop",
+  "packages": {
+    "go": {
+      "artifact_sha256": "e4770f181606c9121fbad36547c30a955d74254c4306e0e4d511f51d37b752f7",
+      "version": "v0.1.0"
+    },
+    "php": {
+      "artifact_sha256": "86de7495ef2e2d6bdefe315fdb2fa2e45078b7b1c0e3d4a8ea3d2e296a5da984",
+      "version": "3.46.0"
+    },
+    "python": {
+      "artifact_sha256": "acbe89fdb3d9ae142e1602b70544261bc7648f8fbe8529f2014db6ca7f2d6a90",
+      "version": "2.39.0"
+    },
+    "rust": {
+      "artifact_sha256": "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7",
+      "version": "5.5.2"
+    }
+  },
+  "pairs": {
+    "go->php": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "reference": "bbb47d6a6fdb7f3a27e301584db8a7a1949ed253",
+          "version": "3.46.0"
+        },
+        "producer": {
+          "module": "go.durable-workflow.com/sdk",
+          "sum": "h1:ptLKJE9/qwv0zJIrTz5IM4/eiu+APK2xm/pK7ycXpG4=",
+          "version": "v0.1.0"
+        }
+      },
+      "run_id": "01M8YQAVRWQJCZM5DMQ580E0VD"
+    },
+    "go->python": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "editable": false,
+          "version": "2.39.0"
+        },
+        "producer": {
+          "module": "go.durable-workflow.com/sdk",
+          "sum": "h1:ptLKJE9/qwv0zJIrTz5IM4/eiu+APK2xm/pK7ycXpG4=",
+          "version": "v0.1.0"
+        }
+      },
+      "run_id": "01M8YQAXFE31BW8E7JVGRQQDTK"
+    },
+    "go->rust": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "checksum": "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7",
+          "version": "5.5.2"
+        },
+        "producer": {
+          "module": "go.durable-workflow.com/sdk",
+          "sum": "h1:ptLKJE9/qwv0zJIrTz5IM4/eiu+APK2xm/pK7ycXpG4=",
+          "version": "v0.1.0"
+        }
+      },
+      "run_id": "01M8YQAXVC6BSNF7J84WNH3A7W"
+    },
+    "php->python": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "editable": false,
+          "version": "2.39.0"
+        },
+        "producer": {
+          "reference": "bbb47d6a6fdb7f3a27e301584db8a7a1949ed253",
+          "version": "3.46.0"
+        }
+      },
+      "run_id": "01M8YQB04WFRPWTS5S04715W1D"
+    },
+    "php->rust": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "checksum": "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7",
+          "version": "5.5.2"
+        },
+        "producer": {
+          "reference": "bbb47d6a6fdb7f3a27e301584db8a7a1949ed253",
+          "version": "3.46.0"
+        }
+      },
+      "run_id": "01M8YQB3NVF9GWT5B7VRJSYRW7"
+    },
+    "python->php": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "reference": "bbb47d6a6fdb7f3a27e301584db8a7a1949ed253",
+          "version": "3.46.0"
+        },
+        "producer": {
+          "editable": false,
+          "version": "2.39.0"
+        }
+      },
+      "run_id": "01M8YQB8YH91Y5PKZGDE2S1CVH"
+    },
+    "python->rust": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "checksum": "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7",
+          "version": "5.5.2"
+        },
+        "producer": {
+          "editable": false,
+          "version": "2.39.0"
+        }
+      },
+      "run_id": "01M8YQBAHC9JN2NAZ7VM8AHTYA"
+    },
+    "rust->php": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "reference": "bbb47d6a6fdb7f3a27e301584db8a7a1949ed253",
+          "version": "3.46.0"
+        },
+        "producer": {
+          "checksum": "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7",
+          "version": "5.5.2"
+        }
+      },
+      "run_id": "01M8YQBD6P7PAHNN5G3QCJ01BC"
+    },
+    "rust->python": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "editable": false,
+          "version": "2.39.0"
+        },
+        "producer": {
+          "checksum": "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7",
+          "version": "5.5.2"
+        }
+      },
+      "run_id": "01M8YQBFFTK57BQNKPG0K5NYY7"
+    }
+  },
+  "runtime": {
+    "image_index": "sha256:c23dd7b7e288fab2c69d04e6e837998d3f4684e4140a02247d8db16aa5097ec0",
+    "version": "3.35.0"
+  },
+  "schema": "durable-workflow.failure-envelope-pairwise/v1",
+  "scope": "full",
+  "selected_pairs": [
+    "go->php",
+    "go->python",
+    "go->rust",
+    "php->go",
+    "php->python",
+    "php->rust",
+    "python->go",
+    "python->php",
+    "python->rust",
+    "rust->go",
+    "rust->php",
+    "rust->python"
+  ],
+  "unqualified": {
+    "php->go": "Go v0.1.0 cannot catch a terminal activity failure in a workflow.",
+    "portable_cause": "The portable cause carrier is tracked in durable-workflow/server#1477.",
+    "python->go": "Go v0.1.0 cannot catch a terminal activity failure in a workflow.",
+    "rust->go": "Go v0.1.0 cannot catch a terminal activity failure in a workflow."
+  }
+}

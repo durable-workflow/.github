@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use DurableWorkflow\Client;
+use Composer\InstalledVersions;
 use DurableWorkflow\Codec\AvroMapValue;
 use DurableWorkflow\Codec\AvroPayloadCodec;
 use DurableWorkflow\Exception\ActivityFailed;
@@ -14,7 +15,19 @@ use DurableWorkflow\Worker\WorkflowContext;
 const WORKFLOW = 'conformance.failure.workflow';
 const ACTIVITY = 'conformance.failure.activity';
 
-require $argv[1];
+require_once $argv[1];
+
+final class InvalidFixtureObservation extends RuntimeException
+{
+}
+
+if ($argv[2] === 'identity') {
+    echo json_encode([
+        'version' => InstalledVersions::getPrettyVersion('durable-workflow/sdk'),
+        'reference' => InstalledVersions::getReference('durable-workflow/sdk'),
+    ], JSON_THROW_ON_ERROR), PHP_EOL;
+    exit(0);
+}
 
 $endpoint = getenv('DW_REPLAY_ENDPOINT');
 $token = file_get_contents(getenv('DW_REPLAY_TOKEN_FILE'));
@@ -23,7 +36,10 @@ $client = new Client($endpoint, token: $token);
 if ($argv[2] === 'worker') {
     $worker = Worker::create($client, $argv[4]);
     if ($argv[3] === 'activity') {
-        $worker->registerActivity(ACTIVITY, static function (ActivityContext $context, AvroMapValue $_input): never {
+        $worker->registerActivity(ACTIVITY, static function (ActivityContext $context, AvroMapValue $input): never {
+            if ($context->activityType !== ACTIVITY || count($input) !== 0) {
+                throw new InvalidFixtureObservation('expected the matrix activity and one empty map');
+            }
             $inner = ActivityFailure::nonRetryable('ledger.period_closed', 'The ledger period is closed', 7);
             $wrapper = new RuntimeException('Failed to check ledger', previous: $inner);
             throw new ActivityFailure('billing.invoice_error', 'The invoice could not be posted', previous: $wrapper);
@@ -43,7 +59,7 @@ if ($argv[2] === 'worker') {
                     'details_value' => (new AvroPayloadCodec())->decodeEnvelope($failure->failure['exception']['details'] ?? null),
                 ];
             }
-            throw new RuntimeException('expected application failure');
+            throw new InvalidFixtureObservation('expected application failure');
         });
     } else {
         throw new InvalidArgumentException('unknown worker role');

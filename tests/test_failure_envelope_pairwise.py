@@ -1,4 +1,4 @@
-from contextlib import contextmanager, nullcontext, redirect_stdout
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stdout
 from copy import deepcopy
 from hashlib import sha256
 import importlib.util
@@ -14,8 +14,12 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("failure_matrix", ROOT / "conformance/failures/pairwise/run.py")
 matrix = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(matrix)
+probe_spec = importlib.util.spec_from_file_location("python_identity", matrix.PYTHON_IDENTITY)
+python_identity = importlib.util.module_from_spec(probe_spec)
+probe_spec.loader.exec_module(python_identity)
 FIXTURE = json.loads(matrix.FIXTURE.read_text())
 EXPECTED = next(case["expected"] for case in FIXTURE["application_cases"] if case["id"] == matrix.CASE)
+RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.35.0.json"
 
 
 def example():
@@ -31,6 +35,12 @@ def example():
         ],
     }
     return deepcopy(receipt), deepcopy(export)
+
+
+def example_cell(producer, consumer, *_):
+    return {"run_id": "0" * 26, "attempts": 1, "committed": EXPECTED,
+            "caught": matrix.expected_catch(EXPECTED),
+            "installed": {"producer": matrix.IDENTITIES[producer], "consumer": matrix.IDENTITIES[consumer]}}
 
 
 class FailureEnvelopePairwiseTest(unittest.TestCase):
@@ -62,7 +72,7 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
             root = Path(name)
             artifact = root / "package"
             artifact.write_bytes(b"published fixture")
-            config = {"rust": {"version": "1.0.0", "artifact": str(artifact), "argv": ["fixture"]}}
+            config = {"rust": {"version": "1.0.0", "artifact": str(artifact), "argv": [str(artifact)]}}
             path = root / "adapters.json"
             path.write_text(json.dumps(config))
             with patch.object(matrix, "PACKAGES", {"rust": ("1.0.0", sha256(artifact.read_bytes()).hexdigest())}):
@@ -103,7 +113,8 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
             return export
 
         adapters = {"go": "producer", "php": "receiver", "rust": "rust"}
-        with patch.object(matrix, "worker", start_worker), patch.object(matrix, "invoke", invoke):
+        with (patch.object(matrix, "worker", start_worker), patch.object(matrix, "invoke", invoke),
+              patch.object(matrix, "installed_identity", side_effect=lambda language, *_: matrix.IDENTITIES[language])):
             self.assertEqual(matrix.run_cell("go", "php", adapters, {}, Path("."), EXPECTED)["attempts"], 1)
         self.assertEqual([(adapter, role) for adapter, role, _ in launched],
                          [("producer", "activity"), ("receiver", "workflow")])
@@ -140,26 +151,120 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                             self.assertEqual(env["DW_REPLAY_ENDPOINT"], f"http://{address}")
                             self.assertEqual(Path(env["DW_REPLAY_TOKEN_FILE"]).stat().st_mode & 0o777, 0o600)
                     else:
-                        with self.assertRaisesRegex(RuntimeError, "did not map to loopback"):
-                            with matrix.native(root, "fixture"):
-                                self.fail("unexpected runtime address")
+                        manager = matrix.native(root, "fixture")
+                        with ExitStack() as stack, self.assertRaisesRegex(RuntimeError, "did not map to loopback"):
+                            stack.enter_context(manager)
                     stop.assert_called_once()
+
+    def test_native_readiness_timeout_still_cleans_up(self):
+        with (
+            tempfile.TemporaryDirectory() as name,
+            patch.object(matrix, "execute", side_effect=[None, CompletedProcess([], 0, "127.0.0.1:45678")]),
+            patch.object(matrix, "urlopen", side_effect=ConnectionResetError),
+            patch.object(matrix.time, "monotonic", side_effect=[0, 31]),
+            patch.object(matrix.subprocess, "run") as stop,
+        ):
+            manager = matrix.native(Path(name), "fixture")
+            with ExitStack() as stack, self.assertRaisesRegex(RuntimeError, "did not become ready"):
+                stack.enter_context(manager)
+            stop.assert_called_once()
+
+    def test_go_build_identity_refuses_missing_sum_or_replacement(self):
+        expected = matrix.IDENTITIES["go"]
+        valid = f"\tdep\t{matrix.GO_MODULE}\t{expected['version']}\t{expected['sum']}\n"
+        process = CompletedProcess([], 0, valid)
+        with patch.object(matrix, "execute", return_value=process):
+            self.assertEqual(matrix.installed_identity("go", {"argv": ["/fixture"]}, {}), expected)
+        for output in ("", valid + "\t=>\t./local\n", f"\tdep\t{matrix.GO_MODULE}\t(devel)\n"):
+            with self.subTest(output=output), patch.object(matrix, "execute", return_value=CompletedProcess([], 0, output)):
+                with self.assertRaises(RuntimeError):
+                    matrix.installed_identity("go", {"argv": ["/fixture"]}, {})
+
+    def test_installed_identity_probes_the_configured_commands(self):
+        for language in ("python", "php", "rust"):
+            adapter = {"argv": ["/fixture"]}
+            expected = matrix.IDENTITIES[language]
+            with self.subTest(language=language), patch.object(matrix, "invoke", return_value=expected) as probe:
+                self.assertEqual(matrix.installed_identity(language, adapter, {}), expected)
+                if language == "python":
+                    probe.assert_called_once_with({"argv": ["/fixture", "-I", str(matrix.PYTHON_IDENTITY)]}, {})
+                else:
+                    probe.assert_called_once_with(adapter, {}, "identity")
+            with patch.object(matrix, "invoke", return_value={**expected, "version": "0.0.0"}):
+                with self.assertRaisesRegex(RuntimeError, "installed SDK identity"):
+                    matrix.installed_identity(language, adapter, {})
+        package = MagicMock(version="2.39.0")
+        with patch.object(python_identity, "distribution", return_value=package):
+            for direct_url, editable in ((None, False), ('{"dir_info":{"editable":true}}', True)):
+                with self.subTest(editable=editable):
+                    package.read_text.return_value = direct_url
+                    self.assertEqual(python_identity.installed_identity(), {"version": "2.39.0", "editable": editable})
 
     def test_receipt_keeps_unsupported_go_receivers_out_of_passes(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
-            output = root / "receipt.json"
-            args = ["run.py", "config.json", "--work", str(root), "--receipt", str(output),
-                    "--container-prefix", "fixture"]
+            args = ["run.py", "config.json", "--work", str(root), "--container-prefix", "fixture"]
             with (
                 patch("sys.argv", args),
                 patch.object(matrix, "load_adapters", return_value={}),
                 patch.object(matrix, "native", return_value=nullcontext({})),
-                patch.object(matrix, "run_cell", return_value={"attempts": 1}) as run,
+                patch.object(matrix, "run_cell", side_effect=example_cell) as run,
                 redirect_stdout(io.StringIO()),
             ):
                 matrix.main()
+            output, = root.glob("failure-matrix-*/receipt.json")
             result = json.loads(output.read_text())
             self.assertEqual(run.call_count, 9)
+            self.assertEqual(result["scope"], "full")
             self.assertEqual(set(result["unqualified"]), {"portable_cause", "php->go", "python->go", "rust->go"})
             self.assertEqual(len(result["pairs"]), 9)
+
+    def test_partial_run_is_labeled_and_failed_cells_report_the_direction(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            args = ["run.py", "config.json", "--work", str(root), "--container-prefix", "fixture",
+                    "--pair", "php:rust"]
+            with (
+                patch("sys.argv", args),
+                patch.object(matrix, "load_adapters", return_value={}),
+                patch.object(matrix, "native", return_value=nullcontext({})),
+                patch.object(matrix, "run_cell", side_effect=example_cell),
+                redirect_stdout(io.StringIO()),
+            ):
+                matrix.main()
+            output, = root.glob("failure-matrix-*/receipt.json")
+            result = json.loads(output.read_text())
+            self.assertEqual(result["scope"], "partial")
+            self.assertEqual(result["selected_pairs"], ["php->rust"])
+            with (
+                patch("sys.argv", args),
+                patch.object(matrix, "load_adapters", return_value={}),
+                patch.object(matrix, "native", return_value=nullcontext({})),
+                patch.object(matrix, "run_cell", side_effect=RuntimeError("wrong envelope")),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "php->rust: wrong envelope"):
+                    matrix.main()
+
+    def test_checked_in_receipt_is_full_and_rejects_invalid_claims(self):
+        result = json.loads(RECEIPT.read_text())
+        matrix.validate_receipt(result)
+        changes = (
+            (lambda row: row["selected_pairs"].pop(), "select all 12"),
+            (lambda row: row["pairs"].pop("go->rust"), "missing a supported direction"),
+            (lambda row: row["unqualified"].pop("php->go"), "open qualification gaps"),
+            (lambda row: row["packages"]["rust"].update(version="0.0.0"), "receipt metadata"),
+            (lambda row: row["pairs"]["go->rust"].update(run_id="/home/fixture"), "is not portable"),
+            (lambda row: row["pairs"]["go->rust"].update(extra="field"), "go->rust receipt"),
+            (lambda row: row["pairs"]["go->rust"]["installed"]["producer"].update(sum="invalid"), "go->rust receipt"),
+        )
+        for change, message in changes:
+            with self.subTest(message=message):
+                altered = deepcopy(result)
+                change(altered)
+                with self.assertRaisesRegex(RuntimeError, message):
+                    matrix.validate_receipt(altered)
+        partial = {**matrix.receipt_identity("partial", {"go->rust"}), "unqualified": {"portable_cause": matrix.CAUSE_GAP},
+                   "pairs": {"go->rust": result["pairs"]["go->rust"]}}
+        matrix.validate_receipt(partial, allow_partial=True)
+        with self.assertRaisesRegex(RuntimeError, "full installed"):
+            matrix.validate_receipt(partial)

@@ -1,12 +1,12 @@
 use durable_workflow::{
     decode_payload, json, ActivityError, ActivityOptions, ActivityRetryPolicy, AvroValue, Client,
-    Error, PayloadEnvelope, Result, Worker, WorkflowContext, WorkflowResultOptions,
+    Error, PayloadEnvelope, Result, Worker, WorkflowContext, WorkflowResultOptions, SDK_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::env;
-use std::fs;
 use std::time::Duration;
+use tokio::fs;
 use tokio::signal::unix::{signal, SignalKind};
 
 const WORKFLOW: &str = "conformance.failure.workflow";
@@ -65,13 +65,34 @@ async fn workflow(ctx: WorkflowContext, request: Request) -> Result<Value> {
     }))
 }
 
+fn installed_identity() -> Value {
+    let lock = include_str!("../Cargo.lock");
+    let entry = lock
+        .split("[[package]]\n")
+        .find(|entry| entry.starts_with("name = \"durable-workflow\"\n"))
+        .expect("durable-workflow lock entry");
+    let checksum = entry
+        .lines()
+        .find_map(|line| line.strip_prefix("checksum = \""))
+        .and_then(|value| value.strip_suffix('"'))
+        .expect("crates.io checksum");
+    let version = SDK_VERSION
+        .strip_prefix("durable-workflow-rust/")
+        .expect("linked SDK version");
+    json!({"version": version, "checksum": checksum})
+}
+
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<()> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["identity"] {
+        println!("{}", installed_identity());
+        return Ok(());
+    }
     let endpoint = env::var("DW_REPLAY_ENDPOINT").expect("isolated Native origin");
     let token_file = env::var("DW_REPLAY_TOKEN_FILE").expect("isolated token file");
-    let token = fs::read_to_string(token_file).expect("isolated token");
+    let token = fs::read_to_string(token_file).await.expect("isolated token");
     let client = Client::builder(endpoint).token(Some(token)).build()?;
-    let args: Vec<_> = env::args().skip(1).collect();
     let result = match args.as_slice() {
         [verb, role, queue] if verb == "worker" => {
             let mut worker = Worker::new(client, queue).poll_timeout(Duration::from_secs(1));
