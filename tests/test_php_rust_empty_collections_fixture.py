@@ -59,6 +59,22 @@ class PhpRustEmptyCollectionsFixtureTest(unittest.TestCase):
             with self.subTest(position=position), self.assertRaises(AssertionError):
                 self.check_frame(fixture)
 
+    def test_expected_receiver_bindings_distinguish_types_and_keys(self):
+        fixture = read_json(FIXTURE)
+        expected = fixture["expected"]
+        self.assertEqual(expected["untyped_kinds"], ["list", "map", "null", "map", "map"])
+        self.assertEqual(expected["rust"]["bound_arguments"], [{}, *fixture["arguments"][1:]])
+        self.assertEqual(expected["php"]["array_parameter"], [])
+        self.assertEqual(expected["php"]["numeric_array_keys"], ["042", 42])
+        self.assertEqual(expected["php"]["numeric_map_pairs"], list(map(list, fixture["arguments"][3].items())))
+
+    def test_nonempty_list_refusal_is_a_valid_list_frame(self):
+        fixture = read_json(FIXTURE)
+        refusal = fixture["nonempty_list_as_map"]
+        self.assertEqual(refusal["rust_error"], "avro_value_type_mismatch")
+        self.assertEqual(refusal["value"], ["item"])
+        self.check_frame({"arguments": refusal["value"], "wire_base64": refusal["wire_base64"]})
+
 
 if __name__ == "__main__":
     unittest.main()
