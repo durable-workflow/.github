@@ -51,6 +51,16 @@
         "value_pointer": { "enum": ["/arguments/0", "/arguments/0/Value"] }
       }
     },
+    "undecodable_inline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["codec", "blob"],
+      "properties": {
+        "codec": { "type": "string", "pattern": "^[a-z][a-z0-9_+-]{0,63}$" },
+        "blob": { "$ref": "#/$defs/frame" },
+        "value_pointer": { "enum": ["/arguments/0", "/arguments/0/Value"] }
+      }
+    },
     "external": {
       "type": "object",
       "additionalProperties": false,
@@ -86,7 +96,13 @@
             "TimerFired", "WorkflowCompleted"
           ]
         },
-        "payload": { "oneOf": [{ "$ref": "#/$defs/inline" }, { "$ref": "#/$defs/external" }] }
+        "payload": {
+          "oneOf": [
+            { "$ref": "#/$defs/inline" },
+            { "$ref": "#/$defs/external" },
+            { "$ref": "#/$defs/undecodable_inline" }
+          ]
+        }
       }
     },
     "case": {
@@ -165,7 +181,33 @@
       "else": {
         "if": { "properties": { "id": { "enum": ["activity_result", "signal_input", "update_input", "child_result"] } } },
         "then": { "required": ["binding"], "not": { "required": ["external_object"] } }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "expected_fault": {
+                "properties": {
+                  "failure": {
+                    "properties": { "codec_error": { "const": "external_payload_sha256_mismatch" } }
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": ["external_object"],
+            "properties": {
+              "history": {
+                "contains": {
+                  "required": ["payload"],
+                  "properties": { "payload": { "$ref": "#/$defs/external" } }
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }
