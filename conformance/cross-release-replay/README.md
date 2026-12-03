@@ -103,6 +103,26 @@ After publication, the SDK owner adds the candidate's approved history set
 from that release run. Confirm the registry archive has the qualified
 checksum before committing the set. Use that set for the next release.
 
+## Fixture transitions
+
+The set manifest's optional `fixture_version` is a positive integer. Missing
+values mean version 1. Fixture versions can increase between a retained set
+and its successor. Each version uses the same `<case>.json` names, with
+`@variant` reserved for behavior flags.
+
+When a candidate advances the fixture version, run the release comparison
+against the retained predecessor using its original fixture and runtime pin.
+Also run both exact packages on the new fixture with the same new runtime pin,
+including offline replay and cold restart in both directions. Require agreement
+in both comparisons before retaining the candidate's new set. The release
+evidence records both comparisons. The corpus validator checks the manifest
+and the ordering of fixture versions. The SDK release gate verifies the
+comparisons and refuses publication if evidence for either is missing.
+
+Retain the candidate's new set at its normal package, version and backend
+path and preserve the predecessor's original set. Subsequent releases on the
+same fixture version compare directly against the retained predecessor again.
+
 ## Reorder after restart
 
 Retain one synthetic control at `controls/reorder-after-restart.json` in
