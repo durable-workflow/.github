@@ -10,6 +10,7 @@
     "artifact": {"$ref": "#/$defs/artifact"},
     "source_revision": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
     "predecessor": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/artifact"}]},
+    "fixture_version": {"type": "integer", "minimum": 1, "default": 1},
     "runtime": {
       "type": "object",
       "additionalProperties": false,
