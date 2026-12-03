@@ -6,12 +6,15 @@ from hashlib import sha256
 import io
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import avro.io
 import avro.schema
 from jsonschema import Draft202012Validator, ValidationError
 
+from conformance.payloads.verify_native_external_integrity import EVIDENCE_SCHEMA, main, verify_evidence
 from tests.test_failure_envelope_fixtures import unique_keys
 
 
@@ -279,3 +282,79 @@ class PayloadDecodeRecoveryFixtureTest(unittest.TestCase):
             fixture["cases"].append(case)
             with self.subTest(reason=reason, error=error), self.assertRaisesRegex(ValueError, error):
                 self.validate_fixture(fixture)
+
+
+class NativeExternalIntegrityEvidenceTest(unittest.TestCase):
+    def report(self):
+        case = next(case for case in read_json(FIXTURE)["cases"] if case["id"] == "external_payload")
+        failure = case["expected_fault"]["failure"]
+        reference = case["history"][failure["sequence"] - 1]["payload"]["external_storage"]
+        changed = case["external_object"]["before_repair"].encode("utf-8")
+        return {
+            "schema": "durable-workflow.native-external-integrity-evidence/v1",
+            "case_id": "external_payload",
+            "failure": {**failure, "source_codec_error": "external_payload_integrity_mismatch"},
+            "proof": {
+                "reference": reference,
+                "envelope_codec": "avro",
+                "object_size_bytes": len(changed),
+                "object_sha256": sha256(changed).hexdigest(),
+            },
+        }
+
+    def test_accept_digest_fault_for_the_same_object_reference_and_size(self):
+        Draft202012Validator.check_schema(read_json(EVIDENCE_SCHEMA))
+        verify_evidence(self.report())
+
+    def test_cli_checks_a_file_with_the_real_schema_and_fixture(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "evidence.json"
+            report = self.report()
+            for error in (None, "codec", "object_size", "duplicate"):
+                candidate = deepcopy(report)
+                if error == "codec":
+                    candidate["proof"]["envelope_codec"] = "other-codec"
+                if error == "object_size":
+                    candidate["proof"]["object_size_bytes"] = 1
+                body = json.dumps(candidate)
+                if error == "duplicate":
+                    body = body.replace('"case_id":', '"case_id": "external_payload", "case_id":')
+                path.write_text(body, encoding="utf-8")
+                with self.subTest(error=error), patch("sys.argv", ["verify-native-integrity", str(path)]):
+                    with patch("sys.stdout", new_callable=io.StringIO), patch("sys.stderr", new_callable=io.StringIO):
+                        if error is None:
+                            main()
+                        else:
+                            with self.assertRaises(SystemExit) as expected:
+                                main()
+                            self.assertEqual(expected.exception.code, 1)
+
+    def test_refuse_changed_size_digest_reference_and_sequence(self):
+        for error, mutate in (
+            ("object size differs", lambda proof: proof.update(object_size_bytes=1)),
+            ("digest differs", lambda proof: proof.update(object_sha256=proof["reference"]["sha256"])),
+            ("reference differs", lambda proof: proof["reference"].update(sha256=proof["object_sha256"])),
+            ("reference differs", lambda proof: proof["reference"].update(size_bytes=1)),
+        ):
+            report = self.report()
+            mutate(report["proof"])
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                verify_evidence(report)
+        for sequence in (4, 5.0):
+            report = self.report()
+            report["failure"]["sequence"] = sequence
+            with self.subTest(sequence=sequence), self.assertRaisesRegex(ValueError, "fault sequence differs"):
+                verify_evidence(report)
+
+    def test_refuse_missing_raw_code_unrelated_codec_and_reference(self):
+        for mutate in (
+            lambda report: report["failure"].pop("source_codec_error"),
+            lambda report: report["proof"].update(envelope_codec="other-codec"),
+            lambda report: report["proof"]["reference"].update(codec="other-codec"),
+            lambda report: report["proof"]["reference"].update(uri="fixture://payloads/different"),
+            lambda report: report.update(case_id="other_payload"),
+        ):
+            report = self.report()
+            mutate(report)
+            with self.assertRaises(ValidationError):
+                verify_evidence(report)

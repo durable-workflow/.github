@@ -168,6 +168,23 @@ golden output.
    `external_payload_sha256_mismatch`. Adapters project from their SDK's
    native failure carrier into this shape. Keep payload values and storage
    locations out of the diagnostic.
+
+   For the external case, Native 3.35.0 uses
+   `external_payload_integrity_mismatch` for a stored object that fails
+   integrity. An adapter may normalize that Native code to
+   `external_payload_sha256_mismatch` only for this case and only with
+   [validated evidence](native-external-integrity-evidence-v1.schema.json).
+   Keep the original code in `failure.source_codec_error`. Record the
+   fetched reference and envelope codec, and independently measure the
+   substituted object's length and SHA-256 in `proof`. Use the synthetic
+   URI in the evidence after verifying the runtime fetched the registered
+   fixture object. Run `python conformance/payloads/verify_native_external_integrity.py evidence.json`
+   to check the observed reference, length and digest against the pinned
+   history and exact substituted bytes. A generic code without passing
+   evidence leaves this normalization case unqualified. SDKs that verify
+   the digest themselves report the digest-specific code directly.
+   [Native exercise in the Python qualification](https://github.com/durable-workflow/sdk-python/pull/448#issuecomment-7384765325)
+
 3. Exercise two valid attempts while the cause persists. Verify a stale
    attempt cannot settle the current task, the run stays open, and the
    original history prefix remains intact. On Native, use describe to
