@@ -27,6 +27,30 @@ entries against the pinned frame. The workflow schema and vectors are
 copied byte for byte into the test fixtures from the linked Workflow
 commit so the check can run without fetching test data.
 
+## PHP and Rust empty collections
+
+The [PHP and Rust golden fixture](php-rust-empty-collections-v1.json) is one
+positional activity argument frame for both caller directions. It carries an
+empty list, an explicit empty map, null, a map with keys `"42"` and `"042"`,
+and a nested record with all three empty or null shapes. Shared CI computes
+the exact bytes with Apache Avro and checks that interchanging the first
+three value kinds changes the frame.
+
+- **PHP caller, Rust activity.** The PHP caller supplies its ordinary empty
+  array as the first argument. A Rust map-typed parameter accepts it as an
+  empty map. The second argument is already a map on the wire. Null stays
+  null, and the other arguments retain their keys and nested shapes.
+- **Rust caller, PHP activity.** PHP binds the explicit empty map to a
+  parameter declared `array` as an empty array. A native array binding uses
+  integer key `42` and string key `"042"`. An `AvroMapValue` binding keeps
+  both original strings and can echo the map with the same wire identity.
+
+A handler that returns the ordinary PHP empty array emits an Avro list.
+Rust's typed map result can read it. When preserving the map branch matters,
+keep the decoded `AvroMapValue`. The shared schema, untyped decoding, and
+encoding rules stay the same. Native integration evidence is tracked in
+[#529](https://github.com/durable-workflow/.github/issues/529).
+
 ## Activity result decode recovery
 
 The [activity result recovery fixture](activity-result-decode-recovery-v1.json)
