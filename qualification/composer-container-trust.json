@@ -1840,7 +1840,7 @@
           "mode": 420
         },
         "scripts/ci/embedded-release-replay/project.php": {
-          "sha256": "d5920c247b641db6f8b0ca4e7657e337879683dff858a0d21fe6730db4938197",
+          "sha256": "0611c4061c1029299103078f43b146ef9c2b2e80d605877d08b31593e997dd01",
           "mode": 420
         },
         "scripts/ci/embedded-release-replay/retain.php": {
