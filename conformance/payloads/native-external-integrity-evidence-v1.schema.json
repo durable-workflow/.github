@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "case_id", "failure", "proof"],
+  "properties": {
+    "schema": { "const": "durable-workflow.native-external-integrity-evidence/v1" },
+    "case_id": { "const": "external_payload" },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason", "sequence", "codec_error", "source_codec_error"],
+      "properties": {
+        "reason": { "const": "payload_type_mismatch" },
+        "sequence": { "type": "integer", "minimum": 1 },
+        "codec_error": { "const": "external_payload_sha256_mismatch" },
+        "source_codec_error": { "const": "external_payload_integrity_mismatch" }
+      }
+    },
+    "proof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reference", "envelope_codec", "object_size_bytes", "object_sha256"],
+      "properties": {
+        "reference": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["schema", "uri", "codec", "size_bytes", "sha256"],
+          "properties": {
+            "schema": { "const": "durable-workflow.v2.external-payload-reference.v1" },
+            "uri": { "const": "fixture://payloads/activity-result" },
+            "codec": { "const": "avro" },
+            "size_bytes": { "$ref": "#/$defs/size" },
+            "sha256": { "$ref": "#/$defs/digest" }
+          }
+        },
+        "envelope_codec": { "const": "avro" },
+        "object_size_bytes": { "$ref": "#/$defs/size" },
+        "object_sha256": { "$ref": "#/$defs/digest" }
+      }
+    }
+  },
+  "$defs": {
+    "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "size": { "type": "integer", "minimum": 1 }
+  }
+}
