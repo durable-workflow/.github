@@ -2024,6 +2024,9 @@
       "workflows": {
         "published-worker-metrics.yml": [
           "installed-worker-metrics"
+        ],
+        "published-worker-lifecycle.yml": [
+          "installed-worker-lifecycle"
         ]
       },
       "commands": [
