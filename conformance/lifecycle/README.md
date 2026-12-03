@@ -7,6 +7,57 @@ Run each case against the published Server and installed SDK from one
 artifact tuple. Use a fresh task queue or namespace and preserve the run's
 history, worker reports, and exit status for the assertions.
 
+## Recorded evidence
+
+Each SDK runner should preserve its sanitized observations as a JSON artifact and
+validate that artifact before CI passes. The verifier reads the existing fixture
+and the referenced terminal failure. It can run without the runtime or an
+installed SDK.
+
+```sh
+python conformance/lifecycle/check_receipts.py worker-lifecycle-receipt.json
+```
+
+The receipt's `schema` is `durable-workflow.worker-lifecycle-receipts/v1`.
+Its `sdk` and `runtime` entries each specify `name`, `version`, and the
+lowercase hexadecimal `sha256` for the exact installed artifact. In the embedded
+lane, record the Laravel queue backend as the runtime and identify the backend
+artifact. Link the run's source revision, runtime configuration and test command
+with the CI artifact so the observations can be reproduced.
+
+The `cases` object contains the seven cells below. Each cell has a fresh
+`run_id`, an `activity_id`, an `original_attempt` and a `terminal_outcomes`
+array derived from runtime records. An attempt has its fence `id`, worker
+`owner`, attempt `number`, and observed `callbacks` count. Each durable
+outcome has `run_id`, `activity_id`, `attempt_id`, and `kind` (`completed`,
+`failed`, or `cancelled`). Collect those outcomes across the activity's full
+history in the case, including after the replacement exits. Keep callback
+observations independent of the durable history count. Use synthetic
+identities and exclude credentials and payload content from the receipt.
+
+| Cell | Additional fields |
+| --- | --- |
+| `sigterm_drain` | `exit_status`, `new_polls_after_drain_starts`, and `timeline_ms` with `callback_started`, `sigterm`, `drain_started`, `outcome_recorded`, and `exit` |
+| `shutdown_deregistration` | `replacement_attempt`, `retry`, and `timeline_ms` with `claim`, `sigterm`, `reply_released`, `deregistered`, and `retry` |
+| `shutdown_expiry` | `replacement_attempt`, `retry`, and `timeline_ms` with `claim`, `process_stopped`, `lease_expired`, and `retry` |
+| `fenced_worker_release` | `replacement_attempt` and `retry` including `recorded: true` from the accepted SDK report |
+| `stale_report` | `replacement_attempt`, `retry`, and `stale_report` with the original `attempt_id` and `recorded: false` |
+| `terminal_report` | `retry_policy`, `scheduled_retries`, and `timeline_ms` with `outcome_selected`, `sigterm`, `report_released`, and `outcome_recorded`. The recorded failure includes `exception_type` and `non_retryable`. |
+| `cancellation_latency` | Canonical `observation`, declared `budget_ms`, and `timeline_ms` with `callback_started`, `request_accepted`, `canonical_delivery`, and `callback_stopped` |
+
+`retry` carries the runtime's original `attempt_id`, `activity_id`, and
+`reason`. Use elapsed integer milliseconds from one monotonic observer per
+cell. For cancellation delivery, capture the first observation that the
+workflow applied cancellation, with the activity status and callback stop
+observed separately. Record the SDK's configured observation interval,
+request timeout and callback cleanup budget in `budget_ms` before running
+the case. Their sum bounds the time from canonical delivery to callback
+stop. Report acceptance-to-delivery separately without applying that
+worker-side limit. `--case`
+validates a focused artifact. A complete matrix validates without that option.
+
+## Fixture steps
+
 - **SIGTERM drain.** Wait until an activity has started, then send SIGTERM to
   the worker process with the callback still running. Let the callback finish
   while the worker drains. Count new poll requests after the worker enters
