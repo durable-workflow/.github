@@ -135,3 +135,38 @@ different value for the recorded success, check the replay-blocking
 The first consumer is the [Go Native 3.33.2 control](https://github.com/durable-workflow/sdk-go/pull/44).
 Installed cross-SDK coverage is tracked in
 [#548](https://github.com/durable-workflow/.github/issues/548).
+
+## Recoverable decode faults across workflow boundaries
+
+The [shared history cases](payload-decode-recovery-v1.json) extend the
+activity result and committed-update controls to a received signal, a child
+result and an external activity result whose object hash differs from its
+recorded reference. The [schema](payload-decode-recovery-v1.schema.json)
+defines the portable event projection. Each `payload` records the exact
+Avro value at the failing event. A `value_pointer` locates that value
+inside an input envelope.
+
+1. Record the compatible producer's history through the fixture's
+   `fault_checkpoint_sequence`. Run an incompatible replacement, or
+   substitute the external fixture's `before_repair` object behind the
+   recorded reference before the worker fetches it. Both external objects
+   contain valid Avro values and have the same stored byte length.
+2. Verify the fenced workflow-task fault uses
+   `failure.reason=payload_type_mismatch` and the recorded event's integer
+   `failure.sequence`. The fixture's codec error is a normalized diagnostic
+   code for the adapter. Report it with fixed SDK text and keep payload
+   values and storage locations out of the diagnostic.
+3. Exercise two valid attempts while the cause persists. Verify a stale
+   attempt cannot settle the current task, the run stays open, and the
+   original history prefix remains intact. Observe the retry delay or the
+   explicit repair hold. Native's backoff and visibility are tracked in
+   [Server #1500](https://github.com/durable-workflow/server/issues/1500)
+   and implemented in [Server #1501](https://github.com/durable-workflow/server/pull/1501).
+4. Deploy the compatible worker or restore the original external object
+   behind the same reference, then use the supported retry or repair path.
+   Require the original run to complete with the recovered payload bytes
+   and the expected history. Apply the claimed-update refusal separately
+   using the existing update argument fixture.
+
+Live and offline qualification for each SDK is tracked in
+[#534](https://github.com/durable-workflow/.github/issues/534).
