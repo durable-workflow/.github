@@ -288,7 +288,7 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "must be regular files"):
                 python_identity.source_digest(code)
 
-    def test_receipt_keeps_unsupported_go_receivers_out_of_passes(self):
+    def test_full_matrix_runs_all_directions_including_go_receivers(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             args = ["run.py", "config.json", "--work", str(root), "--container-prefix", "fixture"]
@@ -302,16 +302,16 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                 matrix.main()
             output, = root.glob("failure-matrix-*/receipt.json")
             result = json.loads(output.read_text())
-            self.assertEqual(run.call_count, 9)
+            self.assertEqual(run.call_count, 12)
             self.assertEqual(result["scope"], "full")
-            self.assertEqual(set(result["unqualified"]), {"portable_cause", "php->go", "python->go", "rust->go"})
-            self.assertEqual(len(result["pairs"]), 9)
+            self.assertEqual(result["unqualified"], {"portable_cause": matrix.CAUSE_GAP})
+            self.assertEqual(set(result["pairs"]), matrix.ALL_PAIRS)
 
     def test_partial_run_is_labeled_and_failed_cells_report_the_direction(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             args = ["run.py", "config.json", "--work", str(root), "--container-prefix", "fixture",
-                    "--pair", "php:rust"]
+                    "--pair", "php:go"]
             with (
                 patch("sys.argv", args),
                 patch.object(matrix, "load_adapters", return_value={}),
@@ -323,14 +323,15 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
             output, = root.glob("failure-matrix-*/receipt.json")
             result = json.loads(output.read_text())
             self.assertEqual(result["scope"], "partial")
-            self.assertEqual(result["selected_pairs"], ["php->rust"])
+            self.assertEqual(result["selected_pairs"], ["php->go"])
+            self.assertEqual(list(result["pairs"]), ["php->go"])
             with (
                 patch("sys.argv", args),
                 patch.object(matrix, "load_adapters", return_value={}),
                 patch.object(matrix, "native", return_value=nullcontext({})),
                 patch.object(matrix, "run_cell", side_effect=RuntimeError("wrong envelope")),
             ):
-                with self.assertRaisesRegex(RuntimeError, "php->rust: wrong envelope"):
+                with self.assertRaisesRegex(RuntimeError, "php->go: wrong envelope"):
                     matrix.main()
 
     def test_checked_in_receipt_is_full_and_rejects_invalid_claims(self):
@@ -338,8 +339,9 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
         matrix.validate_receipt(result)
         changes = (
             (lambda row: row["selected_pairs"].pop(), "select all 12"),
-            (lambda row: row["pairs"].pop("go->rust"), "missing a supported direction"),
-            (lambda row: row["unqualified"].pop("php->go"), "open qualification gaps"),
+            (lambda row: row["pairs"].pop("php->go"), "directions differ from the selection"),
+            (lambda row: row["unqualified"].update({"php->go": "receiver unavailable"}), "open qualification gaps"),
+            (lambda row: row["unqualified"].pop("portable_cause"), "open qualification gaps"),
             (lambda row: row["packages"]["rust"].update(version="0.0.0"), "receipt metadata"),
             (lambda row: row["pairs"]["go->rust"].update(run_id="/home/fixture"), "is not portable"),
             (lambda row: row["pairs"]["go->rust"].update(extra="field"), "go->rust receipt"),
@@ -351,8 +353,8 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                 change(altered)
                 with self.assertRaisesRegex(RuntimeError, message):
                     matrix.validate_receipt(altered)
-        partial = {**matrix.receipt_identity("partial", {"go->rust"}), "unqualified": {"portable_cause": matrix.CAUSE_GAP},
-                   "pairs": {"go->rust": result["pairs"]["go->rust"]}}
+        partial = {**matrix.receipt_identity("partial", {"rust->go"}), "unqualified": {"portable_cause": matrix.CAUSE_GAP},
+                   "pairs": {"rust->go": result["pairs"]["rust->go"]}}
         matrix.validate_receipt(partial, allow_partial=True)
         with self.assertRaisesRegex(RuntimeError, "full installed"):
             matrix.validate_receipt(partial)

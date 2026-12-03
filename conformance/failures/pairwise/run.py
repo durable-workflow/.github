@@ -21,7 +21,7 @@ NATIVE_VERSION = "3.35.0"
 NATIVE_DIGEST = "c23dd7b7e288fab2c69d04e6e837998d3f4684e4140a02247d8db16aa5097ec0"
 NATIVE_IMAGE = f"ghcr.io/durable-workflow/server@sha256:{NATIVE_DIGEST}"
 PACKAGES = {
-    "go": ("v0.1.0", "e4770f181606c9121fbad36547c30a955d74254c4306e0e4d511f51d37b752f7"),
+    "go": ("v0.2.0", "07d517620b311bcc50e2c38b29d858aa194be80fe6a2679a8c59111b5fcf597f"),
     "php": ("3.46.0", "86de7495ef2e2d6bdefe315fdb2fa2e45078b7b1c0e3d4a8ea3d2e296a5da984"),
     "python": ("2.39.0", "acbe89fdb3d9ae142e1602b70544261bc7648f8fbe8529f2014db6ca7f2d6a90"),
     "rust": ("5.5.2", "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7"),
@@ -33,7 +33,7 @@ SOURCES = {
     "python": "9e7eb1016cbf8bfda719df39ce6539350baea8f7db84462f8a6729dc7265f608",
 }
 IDENTITIES = {
-    "go": {"module": GO_MODULE, "version": "v0.1.0", "sum": "h1:ptLKJE9/qwv0zJIrTz5IM4/eiu+APK2xm/pK7ycXpG4="},
+    "go": {"module": GO_MODULE, "version": "v0.2.0", "sum": "h1:SGq4B6GhbvR0d0F1T5nqktm5+/HQlgxI7GkfeT2/b4o="},
     "php": {"version": "3.46.0", "reference": PHP_REFERENCE, "dist_reference": PHP_REFERENCE,
             "dist_type": "zip", "installation_source": "dist", "archive_sha256": PACKAGES["php"][1],
             "sources_sha256": SOURCES["php"]},
@@ -41,7 +41,6 @@ IDENTITIES = {
     "rust": {"version": "5.5.2", "checksum": PACKAGES["rust"][1]},
 }
 CASE = "retryable_outer_classification_keeps_inner_stop"
-GO_RECEIVER_GAP = "Go v0.1.0 cannot catch a terminal activity failure in a workflow."
 CAUSE_GAP = "The portable cause carrier is tracked in durable-workflow/server#1477."
 FIXTURE = Path(__file__).resolve().parents[1] / "failure-envelope-v1.json"
 PYTHON_IDENTITY = Path(__file__).resolve().with_name("python_identity.py")
@@ -170,11 +169,11 @@ def go_identity(executable, env):
     dependencies = [(index, row) for index, row in enumerate(rows)
                     if row[:2] == ["dep", GO_MODULE]]
     if len(dependencies) != 1:
-        raise RuntimeError("Go producer must link the published SDK module exactly once")
+        raise RuntimeError("Go adapter must link the published SDK module exactly once")
     index, row = dependencies[0]
     following = rows[index + 1:index + 2]
     if len(row) != 4 or (following and following[0][:1] == ["=>"]):
-        raise RuntimeError("Go producer must link a public SDK version without a replacement")
+        raise RuntimeError("Go adapter must link a public SDK version without a replacement")
     return {"module": row[1], "version": row[2], "sum": row[3]}
 
 
@@ -274,10 +273,9 @@ def validate_receipt(receipt, *, allow_partial=False):
         raise RuntimeError("full receipt must select all 12 directions")
     metadata = {key: value for key, value in receipt.items() if key not in {"pairs", "unqualified"}}
     assert_equal(metadata, receipt_identity(scope, required), "receipt metadata")
-    go_gaps = {pair: GO_RECEIVER_GAP for pair in required if pair.endswith("->go")}
-    assert_equal(receipt["unqualified"], {"portable_cause": CAUSE_GAP, **go_gaps}, "open qualification gaps")
-    if set(receipt["pairs"]) != required - go_gaps.keys():
-        raise RuntimeError("receipt is missing a supported direction or claims an unqualified direction")
+    assert_equal(receipt["unqualified"], {"portable_cause": CAUSE_GAP}, "open qualification gaps")
+    if set(receipt["pairs"]) != required:
+        raise RuntimeError("receipt directions differ from the selection")
     expected = expected_failure()
     for pair, cell in receipt["pairs"].items():
         producer, consumer = pair.split("->")
@@ -318,9 +316,6 @@ def main():
     ):
         for producer, consumer in pairs:
             key = f"{producer}->{consumer}"
-            if consumer == "go":
-                receipt["unqualified"][key] = GO_RECEIVER_GAP
-                continue
             try:
                 receipt["pairs"][key] = run_cell(producer, consumer, adapters, env, log_dir, expected)
             except (RuntimeError, subprocess.TimeoutExpired, KeyError, ValueError) as error:

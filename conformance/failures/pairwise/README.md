@@ -8,11 +8,10 @@ map and two allowed attempts. The activity throws the shared
 the committed type, message, non-retryable flag and exact Avro details frame,
 the receiving workflow's decoded details, one activity attempt, and no retry.
 
-Go v0.1.0 can produce the failure. Its workflow dispatcher cannot expose a
-catchable terminal activity failure, so the three Go receiver cells are
-recorded as unqualified. The published envelope classifies native wraps before
-reporting and carries no portable cause chain. The remaining cause work is
-tracked in [Server #1477](https://github.com/durable-workflow/server/issues/1477).
+All four SDKs can produce and catch the failure. The 12 directed pairs cover
+each SDK as a producer and as a workflow receiver. The published envelope
+classifies native wraps before reporting and carries no portable cause chain.
+The remaining cause work is tracked in [Server #1477](https://github.com/durable-workflow/server/issues/1477).
 
 ## Prepare the adapters
 
@@ -29,7 +28,7 @@ loads the SDK from those directories. Generated Python bytecode is omitted.
 
 | Adapter | Package and artifact | Command |
 | --- | --- | --- |
-| Go | `go.durable-workflow.com/sdk@v0.1.0`, public Go proxy ZIP | Build the [Go fixture](https://github.com/durable-workflow/sdk-go/tree/07202462b1b15774b0471c1325112546c2fe7428/scripts/conformance/failure_envelope) with `GOWORK=off go build`. Use the resulting executable. |
+| Go | `go.durable-workflow.com/sdk@v0.2.0`, public Go proxy ZIP | Build the [Go fixture](https://github.com/durable-workflow/sdk-go/tree/820b4126c7abe9ee3aec4842926d6e1f61baf45c/scripts/conformance/failure_envelope) with `GOWORK=off go build`. Use the resulting executable. |
 | PHP | `durable-workflow/sdk:3.46.0`, Composer dist ZIP from commit `bbb47d6a6fdb7f3a27e301584db8a7a1949ed253` | `php php.php <vendor/autoload.php>` with PHP CLI and pcntl. |
 | Python | `durable-workflow==2.39.0`, PyPI wheel | Install with `pip install --index-url https://pypi.org/simple durable-workflow==2.39.0`. Use the virtualenv's Python with `-I` and the reviewed [Python adapter](https://github.com/durable-workflow/sdk-python/blob/fe3227d1781f2df6cd78e4372f10821573461a02/scripts/conformance/activity_failure/adapter.py). |
 | Rust | `durable-workflow = "=5.5.2"`, crates.io archive | `cargo build --locked -j 2 --manifest-path rust/Cargo.toml`. Match the archive hash to `durable-workflow` in the lock before using the executable. |
@@ -56,6 +55,6 @@ python3 -I run.py adapters.json --work "$WORK_DIR" \
 Use `--pair rust:php` to repeat an individual direction. A selected run writes a
 partial receipt, which cannot qualify the full matrix. The runner keeps local
 worker logs separate from the portable receipt and prints the receipt path.
-The [checked-in installed receipt](installed-native-3.35.0.json) has nine passing
-directions, three unqualified Go receiver directions, and the open cause gap.
+The [checked-in installed receipt](installed-native-3.35.0.json) records all 12
+passing directions and the open portable cause gap.
 Shared contract CI exercises the strict receipt validator.
