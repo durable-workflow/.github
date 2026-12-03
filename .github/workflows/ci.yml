@@ -68,6 +68,7 @@ jobs:
           tests.test_payload_decode_recovery_fixture
           tests.test_cross_release_replay_corpus
           tests.test_worker_lifecycle_fixtures
+          tests.test_worker_lifecycle_receipts
           tests.test_visual_evidence
           tests.test_temporal_runtime
           tests.test_cancellation_workflow_policy
