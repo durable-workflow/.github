@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/durable-workflow/.github/main/conformance/lifecycle/worker-lifecycle-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "fixture_schema",
+    "sigterm_drain",
+    "shutdown_delivery",
+    "worker_lease_loss",
+    "terminal_report",
+    "cancellation_latency"
+  ],
+  "properties": {
+    "fixture_schema": {"const": "durable-workflow.worker-lifecycle-fixtures/v1"},
+    "sigterm_drain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exit_limit_ms", "expected"],
+      "properties": {
+        "exit_limit_ms": {"type": "integer", "minimum": 1, "maximum": 30000},
+        "expected": {
+          "const": {
+            "new_polls_after_drain_starts": 0,
+            "durable_completions": 1,
+            "exit_status": 0
+          }
+        }
+      }
+    },
+    "shutdown_delivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_attempts", "expected"],
+      "properties": {
+        "max_attempts": {"const": 2},
+        "expected": {
+          "const": {
+            "deregistration_retry_reason": "worker_deregistered",
+            "expiry_retry_reason": "lease_expired",
+            "replacement_attempt": 2,
+            "durable_terminal_outcomes": 1
+          }
+        }
+      }
+    },
+    "worker_lease_loss": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_attempts", "expected"],
+      "properties": {
+        "max_attempts": {"const": 2},
+        "expected": {
+          "const": {
+            "fenced_release_type": "worker_lost",
+            "stale_report": "refused",
+            "replacement_attempt": 2,
+            "durable_terminal_outcomes": 1
+          }
+        }
+      }
+    },
+    "terminal_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shutdown_case", "retry_policy", "expected"],
+      "properties": {
+        "shutdown_case": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$"},
+        "retry_policy": {"const": {"max_attempts": 2, "non_retryable_error_types": []}},
+        "expected": {
+          "const": {
+            "durable_failures": 1,
+            "durable_cancellations": 0,
+            "scheduled_retries": 0
+          }
+        }
+      }
+    },
+    "cancellation_latency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["callback_stop_budget", "expected_observation"],
+      "properties": {
+        "callback_stop_budget": {
+          "const": ["observation_interval_ms", "observation_request_timeout_ms", "callback_cleanup_timeout_ms"]
+        },
+        "expected_observation": {
+          "const": {"cancel_requested": true, "can_continue": false}
+        }
+      }
+    }
+  }
+}

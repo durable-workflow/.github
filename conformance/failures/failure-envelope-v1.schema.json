@@ -47,6 +47,17 @@
         }
       ]
     },
+    "golden_reference": {
+      "oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]
+    },
+    "classified_wrapper": {
+      "$ref": "#/$defs/classification",
+      "unevaluatedProperties": false,
+      "required": ["details_golden_case"],
+      "properties": {
+        "details_golden_case": {"$ref": "#/$defs/golden_reference"}
+      }
+    },
     "application_case": {
       "type": "object",
       "additionalProperties": false,
@@ -62,8 +73,11 @@
               "type": "array",
               "items": {"type": "string", "minLength": 1}
             },
-            "details_golden_case": {
-              "oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]
+            "details_golden_case": {"$ref": "#/$defs/golden_reference"},
+            "classified_wrappers": {
+              "type": "array",
+              "minItems": 1,
+              "items": {"$ref": "#/$defs/classified_wrapper"}
             }
           }
         },
