@@ -135,3 +135,56 @@ different value for the recorded success, check the replay-blocking
 The first consumer is the [Go Native 3.33.2 control](https://github.com/durable-workflow/sdk-go/pull/44).
 Installed cross-SDK coverage is tracked in
 [#548](https://github.com/durable-workflow/.github/issues/548).
+
+## Recoverable decode faults across workflow boundaries
+
+The [shared history cases](payload-decode-recovery-v1.json) extend the
+activity result and committed-update controls to a received signal, a child
+result and an external activity result whose object hash differs from its
+recorded reference. The [schema](payload-decode-recovery-v1.schema.json)
+defines the portable event projection. Each `payload` records the exact
+Avro value at the failing event. For `/arguments/0`, place the decoded
+golden Value in a one-element argument list. For `/arguments/0/Value`,
+place it in the string-keyed record `{"Value": value}` in that list.
+Encode the containing list or argument field using the adapter's existing
+signal or update wire contract. The fixture's base64 blob encodes the
+projected Value alone. The five cases form the required baseline and
+additional codec-level cases may extend it.
+
+1. Record the compatible producer's history through the fixture's
+   `fault_checkpoint_sequence`. Run an incompatible replacement, or
+   substitute the external fixture's `before_repair` object behind the
+   recorded reference before the worker fetches it. Both external objects
+   contain valid Avro values. The `sha256` and `size_bytes` cover the
+   stored UTF-8 base64 text bytes, before base64 decoding.
+2. Verify the fenced workflow-task fault uses
+   `failure.reason=payload_type_mismatch` and the recorded event's integer
+   `failure.sequence`. Report the codec code as `failure.codec_error`
+   in the normalized fault, alongside `reason` and `sequence`. The
+   binding cases use `value_kind_mismatch` and the external case uses
+   `external_payload_sha256_mismatch`. Adapters project from their SDK's
+   native failure carrier into this shape. Keep payload values and storage
+   locations out of the diagnostic.
+3. Exercise two valid attempts while the cause persists. Verify a stale
+   attempt cannot settle the current task, the run stays open, and the
+   original history prefix remains intact. On Native, use describe to
+   assert `workflow_task_retry.available_at` is at least 1,000 ms after
+   the first fault, so the second attempt cannot claim earlier. Verify
+   `workflow_task_retry.consecutive_fault_count` is 1 and then 2 after
+   the respective faults. Live qualification of this control requires a
+   released Server with the backoff and describe support tracked in
+   [Server #1500](https://github.com/durable-workflow/server/issues/1500)
+   and implemented in [Server #1501](https://github.com/durable-workflow/server/pull/1501).
+   Embedded PHP uses its explicit replay hold. The run exposes
+   `workflow_replay_blocked` liveness, and the failed task exposes
+   `replay_blocked: true`. Background `TaskRepair` excludes it from
+   the ordinary automatic `TaskRepairPolicy`; each new attempt requires
+   explicit repair.
+4. Deploy the compatible worker or restore the original external object
+   behind the same reference, then use the supported retry or repair path.
+   Require the original run to complete with the recovered payload bytes
+   and the expected history. Apply the claimed-update refusal separately
+   using the existing update argument fixture.
+
+Live and offline qualification for each SDK is tracked in
+[#534](https://github.com/durable-workflow/.github/issues/534).
