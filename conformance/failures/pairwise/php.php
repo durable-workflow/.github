@@ -22,9 +22,16 @@ final class InvalidFixtureObservation extends RuntimeException
 }
 
 if ($argv[2] === 'identity') {
+    $manifest = dirname($argv[1]).'/composer/installed.json';
+    $installed = json_decode(file_get_contents($manifest), true, flags: JSON_THROW_ON_ERROR);
+    $package = array_column($installed['packages'], null, 'name')['durable-workflow/sdk'] ?? [];
     echo json_encode([
         'version' => InstalledVersions::getPrettyVersion('durable-workflow/sdk'),
         'reference' => InstalledVersions::getReference('durable-workflow/sdk'),
+        'dist_reference' => $package['dist']['reference'] ?? null,
+        'dist_type' => $package['dist']['type'] ?? null,
+        'installation_source' => $package['installation-source'] ?? null,
+        'archive_sha256' => hash_file('sha256', getenv('DW_MATRIX_PACKAGE_ARCHIVE')),
     ], JSON_THROW_ON_ERROR), PHP_EOL;
     exit(0);
 }

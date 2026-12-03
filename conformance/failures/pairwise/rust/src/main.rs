@@ -65,28 +65,28 @@ async fn workflow(ctx: WorkflowContext, request: Request) -> Result<Value> {
     }))
 }
 
-fn installed_identity() -> Value {
+fn installed_identity() -> Result<Value> {
     let lock = include_str!("../Cargo.lock");
     let entry = lock
         .split("[[package]]\n")
         .find(|entry| entry.starts_with("name = \"durable-workflow\"\n"))
-        .expect("durable-workflow lock entry");
+        .ok_or_else(|| Error::Codec("missing durable-workflow lock entry".into()))?;
     let checksum = entry
         .lines()
         .find_map(|line| line.strip_prefix("checksum = \""))
         .and_then(|value| value.strip_suffix('"'))
-        .expect("crates.io checksum");
+        .ok_or_else(|| Error::Codec("expected a checksummed crates.io SDK in Cargo.lock".into()))?;
     let version = SDK_VERSION
         .strip_prefix("durable-workflow-rust/")
-        .expect("linked SDK version");
-    json!({"version": version, "checksum": checksum})
+        .ok_or_else(|| Error::Codec("missing linked SDK version".into()))?;
+    Ok(json!({"version": version, "checksum": checksum}))
 }
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     if args == ["identity"] {
-        println!("{}", installed_identity());
+        println!("{}", installed_identity()?);
         return Ok(());
     }
     let endpoint = env::var("DW_REPLAY_ENDPOINT").expect("isolated Native origin");

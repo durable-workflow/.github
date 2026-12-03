@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+from shutil import which
 from subprocess import CompletedProcess, TimeoutExpired
 import tempfile
 import unittest
@@ -182,12 +183,14 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
 
     def test_installed_identity_probes_the_configured_commands(self):
         for language in ("python", "php", "rust"):
-            adapter = {"argv": ["/fixture"]}
+            adapter = {"argv": ["/fixture"], "artifact": "/fixture-archive"}
             expected = matrix.IDENTITIES[language]
             with self.subTest(language=language), patch.object(matrix, "invoke", return_value=expected) as probe:
                 self.assertEqual(matrix.installed_identity(language, adapter, {}), expected)
                 if language == "python":
                     probe.assert_called_once_with({"argv": ["/fixture", "-I", str(matrix.PYTHON_IDENTITY)]}, {})
+                elif language == "php":
+                    probe.assert_called_once_with(adapter, {"DW_MATRIX_PACKAGE_ARCHIVE": "/fixture-archive"}, "identity")
                 else:
                     probe.assert_called_once_with(adapter, {}, "identity")
             with patch.object(matrix, "invoke", return_value={**expected, "version": "0.0.0"}):
@@ -195,10 +198,44 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                     matrix.installed_identity(language, adapter, {})
         package = MagicMock(version="2.39.0")
         with patch.object(python_identity, "distribution", return_value=package):
-            for direct_url, editable in ((None, False), ('{"dir_info":{"editable":true}}', True)):
-                with self.subTest(editable=editable):
+            for direct_url in (None, '{"dir_info":{"editable":true}}', '{"dir_info":{}}', '{}'):
+                with self.subTest(direct_url=direct_url):
                     package.read_text.return_value = direct_url
-                    self.assertEqual(python_identity.installed_identity(), {"version": "2.39.0", "editable": editable})
+                    identity = python_identity.installed_identity()
+                    self.assertEqual(identity, {"version": "2.39.0", "index_install": direct_url is None})
+                    if direct_url is not None:
+                        with patch.object(matrix, "invoke", return_value=identity):
+                            with self.assertRaisesRegex(RuntimeError, "python installed SDK identity"):
+                                matrix.installed_identity("python", {"argv": ["/fixture"]}, {})
+
+    @unittest.skipUnless(which("php"), "PHP CLI is required to exercise the Composer probe")
+    def test_php_source_and_path_installs_are_refused_even_with_the_pinned_reference(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            manifest = root / "composer" / "installed.json"
+            manifest.parent.mkdir()
+            archive = root / "sdk.zip"
+            archive.write_bytes(b"test Composer archive")
+            autoload = root / "autoload.php"
+            autoload.write_text(
+                '<?php namespace Composer; final class InstalledVersions {'
+                'public static function getPrettyVersion($name) { return "3.46.0"; }'
+                f'public static function getReference($name) {{ return "{matrix.PHP_REFERENCE}"; }}'
+                '}',
+            )
+            fixture = ROOT / "conformance/failures/pairwise/php.php"
+            adapter = {"argv": [which("php"), str(fixture), str(autoload)], "artifact": str(archive)}
+            expected = {**matrix.IDENTITIES["php"], "archive_sha256": sha256(archive.read_bytes()).hexdigest()}
+            for source, dist_type in (("dist", "zip"), ("dist", "path"), ("source", "zip")):
+                package = {"name": "durable-workflow/sdk", "installation-source": source,
+                           "dist": {"type": dist_type, "reference": matrix.PHP_REFERENCE}}
+                manifest.write_text(json.dumps({"packages": [package]}))
+                with self.subTest(source=source, dist_type=dist_type), patch.dict(matrix.IDENTITIES, php=expected):
+                    if source == "dist" and dist_type == "zip":
+                        self.assertEqual(matrix.installed_identity("php", adapter, {}), expected)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "php installed SDK identity"):
+                            matrix.installed_identity("php", adapter, {})
 
     def test_receipt_keeps_unsupported_go_receivers_out_of_passes(self):
         with tempfile.TemporaryDirectory() as name:

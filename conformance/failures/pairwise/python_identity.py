@@ -6,8 +6,7 @@ import json
 
 def installed_identity():
     sdk = distribution("durable-workflow")
-    origin = json.loads(sdk.read_text("direct_url.json") or "{}")
-    return {"version": sdk.version, "editable": origin.get("dir_info", {}).get("editable", False)}
+    return {"version": sdk.version, "index_install": sdk.read_text("direct_url.json") is None}
 
 
 if __name__ == "__main__":

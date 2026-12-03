@@ -26,10 +26,12 @@ PACKAGES = {
     "rust": ("5.5.2", "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7"),
 }
 GO_MODULE = "go.durable-workflow.com/sdk"
+PHP_REFERENCE = "bbb47d6a6fdb7f3a27e301584db8a7a1949ed253"
 IDENTITIES = {
     "go": {"module": GO_MODULE, "version": "v0.1.0", "sum": "h1:ptLKJE9/qwv0zJIrTz5IM4/eiu+APK2xm/pK7ycXpG4="},
-    "php": {"version": "3.46.0", "reference": "bbb47d6a6fdb7f3a27e301584db8a7a1949ed253"},
-    "python": {"version": "2.39.0", "editable": False},
+    "php": {"version": "3.46.0", "reference": PHP_REFERENCE, "dist_reference": PHP_REFERENCE,
+            "dist_type": "zip", "installation_source": "dist", "archive_sha256": PACKAGES["php"][1]},
+    "python": {"version": "2.39.0", "index_install": True},
     "rust": {"version": "5.5.2", "checksum": PACKAGES["rust"][1]},
 }
 CASE = "retryable_outer_classification_keeps_inner_stop"
@@ -153,6 +155,8 @@ def installed_identity(language, adapter, env):
         identity = go_identity(adapter["argv"][0], env)
     elif language == "python":
         identity = invoke({"argv": [adapter["argv"][0], "-I", str(PYTHON_IDENTITY)]}, env)
+    elif language == "php":
+        identity = invoke(adapter, {**env, "DW_MATRIX_PACKAGE_ARCHIVE": adapter["artifact"]}, "identity")
     else:
         identity = invoke(adapter, env, "identity")
     assert_equal(identity, IDENTITIES[language], f"{language} installed SDK identity")
