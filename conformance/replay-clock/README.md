@@ -88,6 +88,16 @@ opening. When its `ConditionWaitSatisfied` carries a valid v1 object, the read
 after the wait is that object's `resolved_at`. Without the object, the read
 keeps the previous value. Invalid evidence makes the clock unavailable.
 
+Replay requires resolution-clock support when a `ConditionWaitOpened` carries
+the `task_start_v1` policy or a `ConditionWaitSatisfied` carries a v1
+`condition_wait_resolution_clock` object, including when the opening has no
+policy. A worker without this support refuses before invoking workflow code.
+On a live task, it reports `condition_wait_resolution_clock_unsupported` in
+`failure.reason` under the original task fence and sets `failure.sequence` to
+that event's history sequence. The refusal leaves the run open for a
+compatible worker. Offline replay reports the compatibility failure at the
+same history sequence.
+
 Each case names the workflow it replays and the bindings that can author it.
 The shared histories carry `condition_wait_occurrence_ordinal` in place of an
 occurrence ID. Each runner writes its own `<occurrence_prefix><ordinal>` from
