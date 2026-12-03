@@ -415,6 +415,11 @@
           "job": "embedded-release-replay",
           "required": false,
           "workflow": "php.yml"
+        },
+        {
+          "job": "embedded-worker-lifecycle",
+          "required": false,
+          "workflow": "php.yml"
         }
       ],
       "repository": "workflow",
