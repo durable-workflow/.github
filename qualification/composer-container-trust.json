@@ -1804,7 +1804,7 @@
           "mode": 420
         },
         "scripts/ci/release-replay-php.sh": {
-          "sha256": "fa0c3a41bb17329c0bfed7ac6b605fe4ca71dc43f25dbf27f8497b54a635feef",
+          "sha256": "e9eb2bbed7d290bf740de3944fbc0f08b5da2ef6a38e727373c0b9e3604f93b5",
           "mode": 493
         },
         "scripts/ci/install-embedded-release-replay.sh": {
