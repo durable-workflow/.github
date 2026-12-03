@@ -13,7 +13,7 @@ EVIDENCE_SCHEMA = DIRECTORY / "native-external-integrity-evidence-v1.schema.json
 FIXTURE = DIRECTORY / "payload-decode-recovery-v1.json"
 
 
-def read_json(path: Path):
+def parse_json(content: str):
     def unique_fields(pairs):
         fields = {}
         for key, value in pairs:
@@ -22,12 +22,13 @@ def read_json(path: Path):
             fields[key] = value
         return fields
 
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    return json.loads(content, object_pairs_hook=unique_fields)
 
 
 def verify_evidence(report):
-    Draft202012Validator(read_json(EVIDENCE_SCHEMA)).validate(report)
-    case = next(case for case in read_json(FIXTURE)["cases"] if case["id"] == "external_payload")
+    Draft202012Validator(parse_json(EVIDENCE_SCHEMA.read_text(encoding="utf-8"))).validate(report)
+    fixture = parse_json(FIXTURE.read_text(encoding="utf-8"))
+    case = next(case for case in fixture["cases"] if case["id"] == "external_payload")
     fault = case["expected_fault"]["failure"]
     sequence = fault["sequence"]
     reference = case["history"][sequence - 1]["payload"]["external_storage"]
@@ -49,10 +50,10 @@ def verify_evidence(report):
 
 def main():
     parser = argparse.ArgumentParser(description="Verify the Native digest-fault alias against the shared fixture.")
-    parser.add_argument("evidence", type=Path)
+    parser.add_argument("evidence", type=argparse.FileType("r", encoding="utf-8"))
     args = parser.parse_args()
     try:
-        verify_evidence(read_json(args.evidence))
+        verify_evidence(parse_json(args.evidence.read()))
     except ValidationError as error:
         field = ".".join(map(str, error.absolute_path)) or "report"
         parser.exit(1, f"Invalid integrity evidence at {field}.\n")
