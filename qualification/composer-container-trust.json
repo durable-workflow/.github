@@ -1849,6 +1849,77 @@
         }
       }
     },
+    "workflow-php-embedded-worker-lifecycle": {
+      "target": "workflow",
+      "workflows": {
+        "php.yml": [
+          "embedded-worker-lifecycle"
+        ]
+      },
+      "commands": [
+        "bash scripts/ci/upgrade-php.sh prepare 8.3 laravel"
+      ],
+      "request_commands": [
+        "bash scripts/ci/worker-lifecycle-php.sh"
+      ],
+      "environment": [
+        "WORKFLOW_PUBLISHED_UPGRADE_PHP_STATE"
+      ],
+      "files": {
+        "scripts/ci/upgrade-php.sh": {
+          "sha256": "adf7251496c44b3ad992e3a2c3ae33436548f430077eb7b0f76560f5d6cc12cf",
+          "mode": 493
+        },
+        "scripts/ci/release-php-container-common.sh": {
+          "sha256": "bc5ffbb798a9f3545914a33247aad442d1f9a3b40ce32038df45a26dac590d5d",
+          "mode": 420
+        },
+        "scripts/ci/worker-lifecycle-php.sh": {
+          "sha256": "0bde2336344b53ff0897e51dfb3c351af5d33bc78ee37d600df77e889f9c17a5",
+          "mode": 493
+        },
+        "scripts/ci/install-embedded-worker-lifecycle.sh": {
+          "sha256": "5ca87ac96656965af2b5c26667a28dfcabf1bdeab098f55fec34b886c8b52f4d",
+          "mode": 420
+        },
+        "scripts/ci/embedded-worker-lifecycle-smoke.sh": {
+          "sha256": "e28282142b2ee5dd5a0b15473d865ea7514778617fb79f79d5903ee04ae5e2ba",
+          "mode": 420
+        },
+        "scripts/ci/embedded-worker-lifecycle/ProbeActivity.php": {
+          "sha256": "ace52397b73ae7677529d63e0a96e935663867cc7dd3f93cbbd33b4a3982578a",
+          "mode": 420
+        },
+        "scripts/ci/embedded-worker-lifecycle/ProbeWorkflow.php": {
+          "sha256": "2db250eba38ad7542c0e7cbd9fc50695f01dbbaf4a4772ad7157986745a8bfee",
+          "mode": 420
+        },
+        "scripts/ci/embedded-worker-lifecycle/inspect.php": {
+          "sha256": "34e1e87f985290e5c99c0e0dbc64b0d836bb969f382d86a5d9c70548944829cc",
+          "mode": 420
+        },
+        "scripts/ci/embedded-worker-lifecycle/observation-budget.json": {
+          "sha256": "eadff3905a995555e2935a0a90080ce5aecdd037053d96e10add115339ca4156",
+          "mode": 420
+        },
+        "scripts/ci/embedded-worker-lifecycle/verify-cancellation.php": {
+          "sha256": "3f8a2937e7e5a454458c89376685300e7ad78acfe501f4d9b0942754a2ab31ea",
+          "mode": 420
+        },
+        "scripts/ci/embedded-worker-lifecycle/verify-drain.php": {
+          "sha256": "cb07d7856ebef05dd0c6dc46e897d94848ff5d0f9719ad75fad668618e57da55",
+          "mode": 420
+        },
+        "scripts/ci/embedded-worker-lifecycle/verify-recovery.php": {
+          "sha256": "90e2f27b76841e3ddc8c0294b806f260f241c1d368807fd902b64c3a28b1d3e7",
+          "mode": 420
+        },
+        "scripts/ci/embedded-worker-lifecycle/write-receipts.php": {
+          "sha256": "57db2d746cb3a02d166a8a803dcc7942bb4981aca6c25ec056eef8d0d549569f",
+          "mode": 420
+        }
+      }
+    },
     "workflow-php-tracing-http": {
       "target": "workflow",
       "workflows": {
