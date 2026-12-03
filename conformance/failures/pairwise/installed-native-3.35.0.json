@@ -2,8 +2,8 @@
   "case": "retryable_outer_classification_keeps_inner_stop",
   "packages": {
     "go": {
-      "artifact_sha256": "e4770f181606c9121fbad36547c30a955d74254c4306e0e4d511f51d37b752f7",
-      "version": "v0.1.0"
+      "artifact_sha256": "07d517620b311bcc50e2c38b29d858aa194be80fe6a2679a8c59111b5fcf597f",
+      "version": "v0.2.0"
     },
     "php": {
       "artifact_sha256": "86de7495ef2e2d6bdefe315fdb2fa2e45078b7b1c0e3d4a8ea3d2e296a5da984",
@@ -48,11 +48,11 @@
         },
         "producer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:ptLKJE9/qwv0zJIrTz5IM4/eiu+APK2xm/pK7ycXpG4=",
-          "version": "v0.1.0"
+          "sum": "h1:SGq4B6GhbvR0d0F1T5nqktm5+/HQlgxI7GkfeT2/b4o=",
+          "version": "v0.2.0"
         }
       },
-      "run_id": "01M8YRM7BS57ANBJWV0DC0E3TY"
+      "run_id": "01M8YXKWXJCX92HYKKBYVBRJCK"
     },
     "go->python": {
       "attempts": 1,
@@ -79,11 +79,11 @@
         },
         "producer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:ptLKJE9/qwv0zJIrTz5IM4/eiu+APK2xm/pK7ycXpG4=",
-          "version": "v0.1.0"
+          "sum": "h1:SGq4B6GhbvR0d0F1T5nqktm5+/HQlgxI7GkfeT2/b4o=",
+          "version": "v0.2.0"
         }
       },
-      "run_id": "01M8YRM94KWSQY94M7XRRJ5F28"
+      "run_id": "01M8YXKYK3X269JP6Q4KS5Z46W"
     },
     "go->rust": {
       "attempts": 1,
@@ -109,11 +109,46 @@
         },
         "producer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:ptLKJE9/qwv0zJIrTz5IM4/eiu+APK2xm/pK7ycXpG4=",
-          "version": "v0.1.0"
+          "sum": "h1:SGq4B6GhbvR0d0F1T5nqktm5+/HQlgxI7GkfeT2/b4o=",
+          "version": "v0.2.0"
         }
       },
-      "run_id": "01M8YRM9JKD9N3V2FZQS765Q3S"
+      "run_id": "01M8YXKYZFX5H94M83Y9AV6QWB"
+    },
+    "php->go": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "module": "go.durable-workflow.com/sdk",
+          "sum": "h1:SGq4B6GhbvR0d0F1T5nqktm5+/HQlgxI7GkfeT2/b4o=",
+          "version": "v0.2.0"
+        },
+        "producer": {
+          "archive_sha256": "86de7495ef2e2d6bdefe315fdb2fa2e45078b7b1c0e3d4a8ea3d2e296a5da984",
+          "dist_reference": "bbb47d6a6fdb7f3a27e301584db8a7a1949ed253",
+          "dist_type": "zip",
+          "installation_source": "dist",
+          "reference": "bbb47d6a6fdb7f3a27e301584db8a7a1949ed253",
+          "sources_sha256": "26e135ca1b684f21c42a4f6b99509001b349ea89e57dc3bd6063fa0e0d2e9c85",
+          "version": "3.46.0"
+        }
+      },
+      "run_id": "01M8YXM0XNARTYTB7EHJTK892Q"
     },
     "php->python": {
       "attempts": 1,
@@ -148,7 +183,7 @@
           "version": "3.46.0"
         }
       },
-      "run_id": "01M8YRMBWEFEJ4SQESNKG9GMC4"
+      "run_id": "01M8YXM4YMTB1AEVE9NK9F464W"
     },
     "php->rust": {
       "attempts": 1,
@@ -182,7 +217,38 @@
           "version": "3.46.0"
         }
       },
-      "run_id": "01M8YRMF2B3KTPSKH6ET481S3B"
+      "run_id": "01M8YXM8D9SP8Z0XJX3G1BW3YP"
+    },
+    "python->go": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "module": "go.durable-workflow.com/sdk",
+          "sum": "h1:SGq4B6GhbvR0d0F1T5nqktm5+/HQlgxI7GkfeT2/b4o=",
+          "version": "v0.2.0"
+        },
+        "producer": {
+          "index_install": true,
+          "sources_sha256": "9e7eb1016cbf8bfda719df39ce6539350baea8f7db84462f8a6729dc7265f608",
+          "version": "2.39.0"
+        }
+      },
+      "run_id": "01M8YXMCHGN0KW91CMRZ5597F8"
     },
     "python->php": {
       "attempts": 1,
@@ -217,7 +283,7 @@
           "version": "2.39.0"
         }
       },
-      "run_id": "01M8YRMMGS1WC1B0YE7TCE558M"
+      "run_id": "01M8YXME3WFC8HP1GZZ75DKQKS"
     },
     "python->rust": {
       "attempts": 1,
@@ -247,7 +313,37 @@
           "version": "2.39.0"
         }
       },
-      "run_id": "01M8YRMP1XHEVR9RHGPHZG510J"
+      "run_id": "01M8YXMFNDZENFGAZWVCRP42C9"
+    },
+    "rust->go": {
+      "attempts": 1,
+      "caught": {
+        "details_value": 7,
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "committed": {
+        "details": {
+          "blob": "wwHioz3/VYAiNwQO",
+          "codec": "avro"
+        },
+        "exception_type": "ledger.period_closed",
+        "message": "The ledger period is closed",
+        "non_retryable": true
+      },
+      "installed": {
+        "consumer": {
+          "module": "go.durable-workflow.com/sdk",
+          "sum": "h1:SGq4B6GhbvR0d0F1T5nqktm5+/HQlgxI7GkfeT2/b4o=",
+          "version": "v0.2.0"
+        },
+        "producer": {
+          "checksum": "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7",
+          "version": "5.5.2"
+        }
+      },
+      "run_id": "01M8YXMH05RSWJ9E28XYK7BEC6"
     },
     "rust->php": {
       "attempts": 1,
@@ -281,7 +377,7 @@
           "version": "5.5.2"
         }
       },
-      "run_id": "01M8YRMRRB9KWVMTZ4HNWEG9EK"
+      "run_id": "01M8YXMN6MW9Y84HRPMNQB99Y8"
     },
     "rust->python": {
       "attempts": 1,
@@ -311,7 +407,7 @@
           "version": "5.5.2"
         }
       },
-      "run_id": "01M8YRMV3JAEK2MZE66EVB5YJE"
+      "run_id": "01M8YXMQEYAFS3BB0CT1A6J3BV"
     }
   },
   "runtime": {
@@ -335,9 +431,6 @@
     "rust->python"
   ],
   "unqualified": {
-    "php->go": "Go v0.1.0 cannot catch a terminal activity failure in a workflow.",
-    "portable_cause": "The portable cause carrier is tracked in durable-workflow/server#1477.",
-    "python->go": "Go v0.1.0 cannot catch a terminal activity failure in a workflow.",
-    "rust->go": "Go v0.1.0 cannot catch a terminal activity failure in a workflow."
+    "portable_cause": "The portable cause carrier is tracked in durable-workflow/server#1477."
   }
 }
