@@ -48,7 +48,9 @@ three value kinds changes the frame.
 A handler that returns the ordinary PHP empty array emits an Avro list.
 Rust's typed map result can read it. When preserving the map branch matters,
 keep the decoded `AvroMapValue`. The shared schema, untyped decoding, and
-encoding rules stay the same. Native integration evidence is tracked in
+encoding rules stay the same. The fixture records the expected Rust and PHP
+bindings and untyped kinds, plus a valid nonempty list that Rust refuses as a
+map. Native integration evidence is tracked in
 [#529](https://github.com/durable-workflow/.github/issues/529).
 
 ## Activity result decode recovery
