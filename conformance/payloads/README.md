@@ -73,6 +73,11 @@ whose `Value` is set by a successful update at that wait. Both updates receive
 the named Avro long as the field of a single input map. The first worker binds
 `reject-input` to a handler that expects a map in the field and `record` to a
 handler that expects a long. Use a fresh run and no update validator.
+The SDK's declared type or converter must refuse the incompatible field
+before the handler runs. Cover argument-envelope decode failures in the
+per-SDK unit tests, since a conforming Server refuses those envelopes at
+admission. Start the two submissions promptly so both outcomes are recorded
+within the 10-second timer window and before the timer resume is claimed.
 
 1. Submit `reject-input` while the timer is open. The worker sends one
    `fail_update` on the original workflow-task fence. The update receipt is
