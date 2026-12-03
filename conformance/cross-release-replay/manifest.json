@@ -1,0 +1,17 @@
+{
+  "schema": "durable-workflow.cross-release-replay.v1",
+  "rollback_window": {
+    "previous_stable_releases": 1
+  },
+  "families": [
+    "single-activity",
+    "signal-wait",
+    "condition-timeout",
+    "update-wait",
+    "version-marker",
+    "saga-compensation"
+  ],
+  "controls": [
+    "reorder-after-restart"
+  ]
+}
