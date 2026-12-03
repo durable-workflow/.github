@@ -1,0 +1,210 @@
+"""Run the installed SDK activity-failure matrix on disposable Native."""
+
+import argparse
+from contextlib import contextmanager
+from hashlib import sha256
+from itertools import permutations
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import tempfile
+import time
+from urllib.request import urlopen
+from uuid import uuid4
+
+NATIVE_VERSION = "3.35.0"
+NATIVE_DIGEST = "c23dd7b7e288fab2c69d04e6e837998d3f4684e4140a02247d8db16aa5097ec0"
+NATIVE_IMAGE = f"ghcr.io/durable-workflow/server@sha256:{NATIVE_DIGEST}"
+PACKAGES = {
+    "go": ("v0.1.0", "e4770f181606c9121fbad36547c30a955d74254c4306e0e4d511f51d37b752f7"),
+    "php": ("3.46.0", "86de7495ef2e2d6bdefe315fdb2fa2e45078b7b1c0e3d4a8ea3d2e296a5da984"),
+    "python": ("2.39.0", "acbe89fdb3d9ae142e1602b70544261bc7648f8fbe8529f2014db6ca7f2d6a90"),
+    "rust": ("5.5.2", "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7"),
+}
+CASE = "retryable_outer_classification_keeps_inner_stop"
+GO_RECEIVER_GAP = "Go v0.1.0 cannot catch a terminal activity failure in a workflow."
+CAUSE_GAP = "The portable cause carrier is tracked in durable-workflow/server#1477."
+FIXTURE = Path(__file__).resolve().parents[1] / "failure-envelope-v1.json"
+
+
+def execute(command, **kwargs):
+    return subprocess.run(command, check=True, timeout=60, **kwargs)
+
+
+def load_adapters(path):
+    adapters = json.loads(path.read_text())
+    if set(adapters) != PACKAGES.keys():
+        raise ValueError("supply all four installed SDK adapters")
+    for name, (version, digest) in PACKAGES.items():
+        adapter = adapters[name]
+        with Path(adapter["artifact"]).open("rb") as package:
+            actual_digest = sha256(package.read()).hexdigest()
+        if adapter["version"] != version or actual_digest != digest:
+            raise ValueError(f"wrong package identity for {name}")
+        argv = adapter["argv"]
+        if not isinstance(argv, list) or not argv or not all(isinstance(part, str) and part for part in argv):
+            raise ValueError(f"invalid adapter command for {name}")
+    return adapters
+
+
+@contextmanager
+def native(work, prefix):
+    name = f"{prefix}-failure-matrix-{uuid4().hex[:10]}"
+    token = work / "runtime-token"
+    token.write_text(secrets.token_hex(24))
+    token.chmod(0o600)
+    uid, gid = os.getuid(), os.getgid()
+    args = [
+        "docker", "run", "-d", "--rm", "--init", "--name", name, "--user", f"{uid}:{gid}",
+        "--cpus", "1.5", "--memory", "1g", "--pids-limit", "256",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "-p", "127.0.0.1::8080",
+        "--tmpfs", f"/fixture:rw,size=100m,uid={uid},gid={gid},mode=0700",
+        "--mount", f"type=bind,src={token},dst=/fixture-token,readonly",
+        "-e", "DB_CONNECTION=sqlite", "-e", "DB_DATABASE=/fixture/server.sqlite",
+        "--entrypoint", "/bin/sh", NATIVE_IMAGE, "-ec",
+        'DW_AUTH_TOKEN=$(cat /fixture-token); export DW_AUTH_TOKEN; exec /usr/local/bin/durable-workflow-server',
+    ]
+    try:
+        execute(args, stdout=subprocess.DEVNULL)
+        address = execute(["docker", "port", name, "8080/tcp"], capture_output=True, text=True).stdout.strip()
+        if not re.fullmatch(r"127\.0\.0\.1:[0-9]+", address):
+            raise RuntimeError("Native did not map to loopback")
+        endpoint = f"http://{address}"
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                with urlopen(endpoint + "/api/ready", timeout=1):
+                    break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("Native did not become ready") from None
+                time.sleep(0.2)
+        yield {"PATH": os.environ.get("PATH", os.defpath), "DW_REPLAY_ENDPOINT": endpoint,
+               "DW_REPLAY_TOKEN_FILE": str(token)}
+    finally:
+        subprocess.run(["docker", "stop", "-t", "4", name], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, check=False, timeout=12)
+
+
+@contextmanager
+def worker(adapter, role, queue, env, logs):
+    with logs.open("wb") as output:
+        process = subprocess.Popen([*adapter["argv"], "worker", role, queue], env=env,
+                                   stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+        try:
+            yield
+            if process.poll() is not None:
+                raise RuntimeError(f"{logs.stem} exited while the cell was running")
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
+def invoke(adapter, env, *args):
+    result = subprocess.run([*adapter["argv"], *args], env=env, capture_output=True,
+                            check=False, text=True, timeout=50)
+    if result.returncode != 0:
+        raise RuntimeError(f"adapter {args[0]} exited {result.returncode}")
+    return json.loads(result.stdout)
+
+
+def assert_equal(actual, expected, label):
+    # JSON booleans must not compare equal to integer values.
+    if json.dumps(actual, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise RuntimeError(f"{label} differs from the golden fixture")
+
+
+def check_cell(receipt, export, expected):
+    events = [(event.get("event_type") or event["type"], event["payload"])
+              for event in export["history_events"]]
+    for kind in ("ActivityStarted", "ActivityFailed", "WorkflowCompleted"):
+        if sum(event_type == kind for event_type, _ in events) != 1:
+            raise RuntimeError(f"expected exactly one {kind}")
+    if any(event_type == "ActivityRetryScheduled" for event_type, _ in events):
+        raise RuntimeError("a non-retryable failure scheduled a retry")
+    assert_equal(export["workflow"]["run_id"], receipt["run_id"], "export run identity")
+    failure = next(payload for event_type, payload in events if event_type == "ActivityFailed")
+    assert_equal(failure["attempt_number"], 1, "terminal activity attempt")
+    persisted = {
+        "exception_type": failure["exception_type"],
+        "message": failure["message"],
+        "non_retryable": failure["non_retryable"],
+        "details": (failure.get("exception") or {}).get("details"),
+    }
+    assert_equal(persisted, expected, "committed failure envelope")
+    wanted_catch = {key: expected[key] for key in ("exception_type", "message", "non_retryable")}
+    assert_equal(receipt["observed"], {**wanted_catch, "details_value": 7}, "SDK workflow catch")
+    return {"run_id": receipt["run_id"], "attempts": 1, "committed": persisted, "caught": receipt["observed"]}
+
+
+def run_cell(producer, consumer, adapters, env, work, expected):
+    unique = f"failure-{producer}-{consumer}-{uuid4().hex[:10]}"
+    workflow_queue = f"{unique}-workflow"
+    activity_queue = f"{unique}-activity"
+    with (
+        worker(adapters[producer], "activity", activity_queue, env, work / f"{unique}-producer.log"),
+        worker(adapters[consumer], "workflow", workflow_queue, env, work / f"{unique}-consumer.log"),
+    ):
+        result = invoke(adapters[consumer], env, "run", workflow_queue, activity_queue, unique)
+        assert_equal(result["workflow_id"], unique, "started workflow identity")
+        export = invoke(adapters["rust"], env, "export", unique, result["run_id"])
+        return check_cell(result, export, expected)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("adapters", type=Path)
+    parser.add_argument("--work", type=Path, required=True, help="private directory for local worker logs")
+    parser.add_argument("--receipt", type=Path, required=True)
+    parser.add_argument("--container-prefix", required=True)
+    parser.add_argument("--pair", action="append", choices=[f"{a}:{b}" for a, b in permutations(PACKAGES, 2)])
+    args = parser.parse_args()
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", args.container_prefix):
+        parser.error("container prefix must start with a letter and contain only lowercase letters, digits or dashes")
+    adapters = load_adapters(args.adapters)
+    fixture = json.loads(FIXTURE.read_text())
+    case = next(row for row in fixture["application_cases"] if row["id"] == CASE)
+    if case["input"]["details_golden_case"] != "long_7":
+        raise RuntimeError("the SDK observation must use the fixture's Avro long 7")
+    expected = case["expected"]
+    pairs = [tuple(pair.split(":")) for pair in args.pair] if args.pair else permutations(PACKAGES, 2)
+    receipt = {
+        "schema": "durable-workflow.failure-envelope-pairwise/v1",
+        "case": CASE,
+        "runtime": {"version": NATIVE_VERSION, "image_index": f"sha256:{NATIVE_DIGEST}"},
+        "packages": {sdk: {"version": version, "artifact_sha256": digest}
+                     for sdk, (version, digest) in PACKAGES.items()},
+        "pairs": {},
+        "unqualified": {"portable_cause": CAUSE_GAP},
+    }
+    args.work.mkdir(mode=0o700, parents=True, exist_ok=True)
+    log_dir = Path(tempfile.mkdtemp(dir=args.work, prefix="failure-matrix-"))
+    with tempfile.TemporaryDirectory(dir=args.work, prefix="native-") as runtime_dir:
+        with native(Path(runtime_dir), args.container_prefix) as env:
+            for producer, consumer in pairs:
+                key = f"{producer}->{consumer}"
+                if consumer == "go":
+                    receipt["unqualified"][key] = GO_RECEIVER_GAP
+                    continue
+                try:
+                    receipt["pairs"][key] = run_cell(producer, consumer, adapters, env, log_dir, expected)
+                except (RuntimeError, subprocess.TimeoutExpired, KeyError, ValueError) as error:
+                    raise RuntimeError(f"{key}: {error}. Worker logs: {log_dir}") from None
+                print(f"{key}: preserved the failure envelope in one attempt", flush=True)
+    args.receipt.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, ValueError) as error:
+        raise SystemExit(str(error)) from None
