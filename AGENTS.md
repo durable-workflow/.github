@@ -27,8 +27,9 @@ but they must not replace these project-wide rules.
   Laravel, self-hosted Server, and Durable Workflow Cloud. Embedded applications
   own their runtime, self-hosted customers operate Server, and Cloud customers
   run SDK clients and workers against a runtime operated by Durable Workflow.
-- PHP, Python, and Rust are first-party service-mode SDKs with one portable
-  protocol and one capability model. Portable service behavior should converge
+- PHP, Python, Rust, and Go are first-party service-mode SDKs with one
+  portable protocol and one capability model. Go is in preview until its
+  qualification gates close (sdk-go#1). Portable service behavior should converge
   across SDKs; language-specific ergonomics must not change durable semantics.
 - The existing Laravel audience is the primary adoption path into 2.0. Moving
   from embedded Laravel to PHP service mode must preserve dependency injection,
@@ -301,7 +302,7 @@ ceremonial tracking issue, new coordinator, or script-driven release pipeline.
    deployment decisions and evidence in its private repository.
 3. Select the affected experiments from the conformance runbook before calling
    the change complete. Cover the actual changed behavior and its consumers,
-   including PHP, Python and Rust when the portable contract is affected.
+   including PHP, Python, Rust and Go when the portable contract is affected.
    Scale coverage to risk; do not rerun unrelated matrices for cosmetic changes.
 4. After publication, verify registry availability and run those experiments
    with the exact published packages and images customers can install. Record

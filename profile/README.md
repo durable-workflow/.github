@@ -1,6 +1,6 @@
 # Durable Workflow
 
-**Durable execution for PHP, Python, and Rust.**
+**Durable execution for PHP, Python, Rust, and Go.**
 
 Durable Workflow keeps long-running application code moving through process
 restarts, retries, timers, and human input. Workflows and activities are written
@@ -27,6 +27,7 @@ without repeating completed steps.
 | PHP | [php.durable-workflow.com](https://php.durable-workflow.com/) | [`sdk-php`](https://github.com/durable-workflow/sdk-php) | [`durable-workflow/sdk`](https://packagist.org/packages/durable-workflow/sdk) |
 | Python | [python.durable-workflow.com](https://python.durable-workflow.com/) | [`sdk-python`](https://github.com/durable-workflow/sdk-python) | [`durable-workflow`](https://pypi.org/project/durable-workflow/) |
 | Rust | [rust.durable-workflow.com](https://rust.durable-workflow.com/) | [`sdk-rust`](https://github.com/durable-workflow/sdk-rust) | [`durable-workflow`](https://crates.io/crates/durable-workflow) |
+| Go (preview) | [go.durable-workflow.com](https://go.durable-workflow.com/) | [`sdk-go`](https://github.com/durable-workflow/sdk-go) | [`go.durable-workflow.com/sdk`](https://pkg.go.dev/go.durable-workflow.com/sdk) |
 
 The SDKs share workflow and activity type names, task queues, namespaces, and a
 portable Avro value protocol. A workflow in one language can dispatch an
