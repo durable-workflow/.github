@@ -27,8 +27,8 @@ stable local directory name, such as `durable-workflow` or
 `durable-workflow-laravel` for Rust. The [set manifest](set-manifest.schema.json)
 identifies the exact registry name and package. Use the registry's exact
 version string as the directory name. Go's module proxy supplies its own
-`v` prefix. The backend is a separate key, such as Native `sqlite` or embedded
-`redis`.
+`v` prefix. The backend is a separate key, such as Native `sqlite` or
+embedded `pgsql`.
 
 Keep one original history export per family as `<case>.json`. Reserve
 `<case>@<variant>.json` for behavior-flag states. The base filename uses
@@ -45,12 +45,18 @@ For each case, `checkpoint_history_sequence` identifies the persisted event
 at which the producer stops. Use the one-based sequence from history.
 The `decisions` array is in the original order. Each entry has a one-based
 decision index, the last history event sequence the decision used and the
-ordered authored commands. A command records its portable
+ordered authored commands. Skip workflow task deliveries with no commands.
+The index counts only command-bearing decisions, including the final
+decision. A command records its worker protocol
 `command_type`, the original workflow command `sequence`, and the typed
 `authored` fields in the set schema. If the runtime command has no authored
 sequence, use JSON null. Preserve the sequence of every sequenced command.
-The `terminal` object records the final status and the `result` on success
-or `failure.type` on failure.
+Record `complete_workflow`, `fail_workflow` or `continue_as_new` as the
+last command with its authored result, failure type or continuation
+arguments. The matching `terminal` object states the final status and
+`result`, `failure.type` or `arguments`. Record `open_signal_wait` only
+where the worker authors such a command. Condition waits use
+`open_condition_wait` and, when authored, `resolve_condition_wait`.
 
 Use canonical single-object Value v1 Avro frames for the arguments and
 results, including embedded values projected from the engine representation.
@@ -71,7 +77,9 @@ The rollback window is the closest lower stable version available for the
 same registry package. Exclude yanked, deleted and abandoned versions.
 Name the exact predecessor and its archive checksum in the set manifest and
 the release evidence. Verify the installed predecessor against that identity
-and the retained set. A missing or inconsistent set fails the gate.
+and the retained set. A missing or inconsistent set fails the gate. Corpus
+validation checks that the named predecessor is lower by registry version
+order and that no newer stable retained set lies between the two.
 Bootstrap once per package and backend by installing an existing release and
 recording its histories. Its set uses null for the predecessor. Go starts
 successive-release qualification once two eligible versions exist.
@@ -82,8 +90,9 @@ exact registry install of the predecessor. In both directions, replay the
 opposite package's complete exports offline. Separately start live runs on
 the producer, stop it after the recorded checkpoint and let a fresh process
 from the opposite package continue the original run. Compare both canonical
-records after the checkpoint, including their authored commands and terminal
-result. Missing commands, histories or results fail the gate. For embedded
+records from the checkpoint onward, including decisions that have the
+checkpoint as their last input event, authored commands and terminal result.
+Missing commands, histories or results fail the gate. For embedded
 rollback, preserve the database schema created by the candidate. Migrations
 within the window must remain additive so the previous package can resume
 without a down-migration.

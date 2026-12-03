@@ -50,7 +50,7 @@
   },
   "$defs": {
     "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-    "version": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9.+_-]*$"},
+    "version": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9.!+_-]*$"},
     "artifact": {
       "type": "object",
       "additionalProperties": false,
@@ -72,7 +72,11 @@
       }
     },
     "command_type": {
-      "enum": ["schedule_activity", "start_timer", "wait_signal", "wait_condition", "start_child_workflow", "record_version_marker", "complete_update", "fail_update"]
+      "enum": [
+        "schedule_activity", "start_timer", "open_signal_wait", "open_condition_wait", "resolve_condition_wait",
+        "start_child_workflow", "record_version_marker", "record_side_effect", "complete_update", "fail_update",
+        "complete_workflow", "fail_workflow", "continue_as_new"
+      ]
     },
     "authored": {
       "type": "object",
@@ -85,6 +89,7 @@
         "delay_seconds": {"type": "integer", "minimum": 0},
         "name": {"type": "string", "minLength": 1},
         "predicate": {"type": "string", "minLength": 1},
+        "satisfied": {"type": "boolean"},
         "marker_id": {"type": "string", "minLength": 1},
         "version": {"type": "integer"},
         "result": {"$ref": "#/$defs/payload"},
@@ -104,11 +109,16 @@
         {"if": {"properties": {"command_type": {"const": "schedule_activity"}}}, "then": {"properties": {"authored": {"required": ["activity_type", "arguments", "options"]}}}},
         {"if": {"properties": {"command_type": {"const": "start_child_workflow"}}}, "then": {"properties": {"authored": {"required": ["workflow_type", "arguments", "options"]}}}},
         {"if": {"properties": {"command_type": {"const": "start_timer"}}}, "then": {"properties": {"authored": {"required": ["delay_seconds"]}}}},
-        {"if": {"properties": {"command_type": {"const": "wait_signal"}}}, "then": {"properties": {"authored": {"required": ["name", "options"]}}}},
-        {"if": {"properties": {"command_type": {"const": "wait_condition"}}}, "then": {"properties": {"authored": {"required": ["name", "predicate", "options"]}}}},
+        {"if": {"properties": {"command_type": {"const": "open_signal_wait"}}}, "then": {"properties": {"authored": {"required": ["name", "options"]}}}},
+        {"if": {"properties": {"command_type": {"const": "open_condition_wait"}}}, "then": {"properties": {"authored": {"required": ["name", "predicate", "options"]}}}},
+        {"if": {"properties": {"command_type": {"const": "resolve_condition_wait"}}}, "then": {"properties": {"authored": {"required": ["satisfied", "options"]}}}},
         {"if": {"properties": {"command_type": {"const": "record_version_marker"}}}, "then": {"properties": {"authored": {"required": ["marker_id", "version", "options"]}}}},
+        {"if": {"properties": {"command_type": {"const": "record_side_effect"}}}, "then": {"properties": {"authored": {"required": ["result"]}}}},
         {"if": {"properties": {"command_type": {"const": "complete_update"}}}, "then": {"properties": {"authored": {"required": ["name", "result"]}}}},
-        {"if": {"properties": {"command_type": {"const": "fail_update"}}}, "then": {"properties": {"authored": {"required": ["name", "failure_type"]}}}}
+        {"if": {"properties": {"command_type": {"const": "fail_update"}}}, "then": {"properties": {"authored": {"required": ["name", "failure_type"]}}}},
+        {"if": {"properties": {"command_type": {"const": "complete_workflow"}}}, "then": {"properties": {"authored": {"required": ["result"]}}}},
+        {"if": {"properties": {"command_type": {"const": "fail_workflow"}}}, "then": {"properties": {"authored": {"required": ["failure_type"]}}}},
+        {"if": {"properties": {"command_type": {"const": "continue_as_new"}}}, "then": {"properties": {"authored": {"required": ["arguments", "options"]}}}}
       ]
     },
     "decision": {
@@ -136,6 +146,10 @@
               "properties": {"type": {"type": "string", "minLength": 1}}
             }
           }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["status", "arguments"],
+          "properties": {"status": {"const": "continued_as_new"}, "arguments": {"$ref": "#/$defs/payload"}}
         }
       ]
     },

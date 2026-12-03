@@ -5,15 +5,21 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
 
 from jsonschema import Draft202012Validator, ValidationError
+from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS = ROOT / "conformance" / "cross-release-replay"
 SETS = CORPUS.relative_to(ROOT) / "sets"
+SEMVER = re.compile(
+    r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
 
 
 def read_json(path):
@@ -33,23 +39,66 @@ def check_file(path, digest):
         raise ValueError(f"history checksum mismatch for {path.name}")
 
 
+def version_order(artifact):
+    registry = artifact["registry"]
+    raw = artifact["version"]
+    if registry in ("pypi", "packagist"):
+        version = Version(raw)
+        return version, not version.is_prerelease
+    value = raw.removeprefix("v") if registry == "go-module-proxy" else raw
+    match = SEMVER.fullmatch(value)
+    if match is None:
+        raise ValueError(f"invalid registry version {raw}")
+    major, minor, patch, prerelease = match.groups()
+    identifiers = tuple(
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in prerelease.split(".")
+    ) if prerelease else ()
+    stable = prerelease is None
+    return (int(major), int(minor), int(patch), stable, identifiers), stable
+
+
+def check_predecessor(directory, artifact, predecessor):
+    candidate_order, _ = version_order(artifact)
+    if predecessor is None:
+        return
+    identity = ("registry", "package")
+    if any(predecessor[field] != artifact[field] for field in identity):
+        raise ValueError("predecessor must identify the same registry package")
+    prior_order, stable = version_order(predecessor)
+    if not stable or prior_order >= candidate_order:
+        raise ValueError("predecessor must name an earlier stable registry version")
+    package = directory.parent.parent
+    prior_path = package / predecessor["version"] / directory.name / "manifest.json"
+    if not prior_path.is_file():
+        raise ValueError("missing retained predecessor set")
+    if read_json(prior_path)["artifact"] != predecessor:
+        raise ValueError("predecessor artifact differs from retained provenance")
+    for path in package.glob(f"*/{directory.name}/manifest.json"):
+        retained = read_json(path)["artifact"]
+        if all(retained[field] == artifact[field] for field in identity):
+            retained_order, stable = version_order(retained)
+            if stable and prior_order < retained_order < candidate_order:
+                raise ValueError("a newer eligible predecessor set is already retained")
+
+
+def terminal_command(terminal):
+    match terminal["status"]:
+        case "completed":
+            return "complete_workflow", "result", terminal["result"]
+        case "failed":
+            return "fail_workflow", "failure_type", terminal["failure"]["type"]
+        case "continued_as_new":
+            return "continue_as_new", "arguments", terminal["arguments"]
+
+
 def check_set(directory, document, policy, schema):
     schema.validate(document)
     artifact = document["artifact"]
     key = (document["sdk"], document["package_key"], artifact["version"], document["runtime"]["backend"])
     if tuple(directory.parts[-4:]) != key:
         raise ValueError("set path does not match the exact package, version and backend")
-    predecessor = document["predecessor"]
-    if predecessor is not None:
-        if any(predecessor[field] != artifact[field] for field in ("registry", "package")):
-            raise ValueError("predecessor must identify the same registry package")
-        if predecessor["version"] == artifact["version"]:
-            raise ValueError("predecessor must name an earlier release")
-        prior_path = directory.parent.parent / predecessor["version"] / directory.name / "manifest.json"
-        if not prior_path.is_file():
-            raise ValueError("missing retained predecessor set")
-        if read_json(prior_path)["artifact"] != predecessor:
-            raise ValueError("predecessor artifact differs from retained provenance")
+    check_predecessor(directory, artifact, document["predecessor"])
     for name, case in document["cases"].items():
         family, _, variant = name.partition("@")
         if policy["golden_family"][family] != case["golden_family"] or (variant or "default") != case["variant"]:
@@ -60,8 +109,12 @@ def check_set(directory, document, policy, schema):
             raise ValueError(f"non-contiguous decision indices in {name}")
         sequence = [decision["history_sequence"] for decision in decisions]
         checkpoint = case["checkpoint_history_sequence"]
-        if sequence != sorted(set(sequence)) or not sequence[0] < checkpoint < sequence[-1]:
-            raise ValueError(f"expected ordered decisions on both sides of checkpoint in {name}")
+        if sequence != sorted(set(sequence)) or not sequence[0] < checkpoint <= sequence[-1]:
+            raise ValueError(f"expected ordered decisions before and from the checkpoint in {name}")
+        command = decisions[-1]["commands"][-1]
+        kind, field, value = terminal_command(case["terminal"])
+        if command["command_type"] != kind or command["authored"].get(field) != value:
+            raise ValueError(f"terminal outcome differs from the last authored command in {name}")
     for name, control in document["controls"].items():
         check_file(directory / "controls" / f"{name}.json", control["sha256"])
         expected = control["expected"]
@@ -74,7 +127,7 @@ def git(repository, *args):
 
 
 def protect_published_sets(repository, base):
-    for name in git(repository, "diff", "--name-only", base, "--", str(SETS)).splitlines():
+    for name in git(repository, "diff", "--name-only", "--no-renames", base, "--", str(SETS)).splitlines():
         set_path = Path(name).relative_to(SETS)
         if len(set_path.parts) < 5:
             continue
@@ -109,9 +162,9 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
             "sequence": 1, "command_type": "schedule_activity",
             "authored": {"activity_type": "fixture", "arguments": payload, "options": {}},
         }
-        timer = {
-            "sequence": 2, "command_type": "start_timer",
-            "authored": {"delay_seconds": 1},
+        complete = {
+            "sequence": None, "command_type": "complete_workflow",
+            "authored": {"result": payload},
         }
         body = b'{"synthetic": true}\n'
         digest = sha256(body).hexdigest()
@@ -124,7 +177,7 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
                 "checkpoint_history_sequence": 3,
                 "decisions": [
                     {"index": 1, "history_sequence": 2, "commands": [activity]},
-                    {"index": 2, "history_sequence": 4, "commands": [timer]},
+                    {"index": 2, "history_sequence": 4, "commands": [complete]},
                 ],
                 "terminal": {"status": "completed", "result": payload},
             }
@@ -159,6 +212,73 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
                 check_set(directory, document, self.policy, self.set_schema)
             path.write_bytes(b"{}")
             with self.assertRaisesRegex(ValueError, "history checksum mismatch"):
+                check_set(directory, document, self.policy, self.set_schema)
+
+    def test_single_activity_completes_after_its_checkpoint(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "rust" / "durable-workflow" / "5.4.0" / "sqlite"
+            document = self.sample(directory)
+            path = directory / "single-activity.json"
+            case = document["cases"]["single-activity"]
+            payload = case["terminal"]["result"]
+            history = [
+                {"sequence": 1, "type": "WorkflowStarted"},
+                {"sequence": 2, "type": "ActivityScheduled", "payload": {"sequence": 1, "arguments": payload}},
+                {"sequence": 3, "type": "ActivityCompleted", "payload": {"sequence": 1, "result": payload}},
+                {"sequence": 4, "type": "WorkflowCompleted", "payload": {"output": payload}},
+            ]
+            path.write_text(json.dumps({"history_events": history}))
+            case["sha256"] = sha256(path.read_bytes()).hexdigest()
+            case["decisions"][0]["history_sequence"] = 1
+            case["decisions"][1]["history_sequence"] = 3
+            check_set(directory, document, self.policy, self.set_schema)
+
+    def test_mismatched_path_decisions_and_shape_control_are_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "rust" / "durable-workflow" / "5.4.0" / "sqlite"
+            original = self.sample(directory)
+            tests = (
+                ("exact package, version and backend", lambda entry: entry["runtime"].update(backend="pgsql")),
+                ("golden family or variant", lambda entry: entry["cases"]["single-activity"].update(variant="ab")),
+                ("golden family or variant", lambda entry: entry["cases"]["single-activity"].update(golden_family="wait-condition")),
+                ("ordered decisions", lambda entry: entry["cases"]["single-activity"]["decisions"][0].update(history_sequence=5)),
+                ("ordered decisions", lambda entry: entry["cases"]["single-activity"].update(checkpoint_history_sequence=5)),
+                ("change the command type", lambda entry: entry["controls"]["reorder-after-restart"]["expected"].update(replayed="schedule_activity")),
+                ("terminal outcome differs", lambda entry: entry["cases"]["single-activity"]["terminal"].update(result={"codec": "avro", "blob": "YQ=="})),
+            )
+            for expected, change in tests:
+                with self.subTest(expected=expected):
+                    document = copy.deepcopy(original)
+                    change(document)
+                    with self.assertRaisesRegex(ValueError, expected):
+                        check_set(directory, document, self.policy, self.set_schema)
+
+    def test_predecessor_identity_and_registry_order(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            package = Path(temporary) / "rust" / "durable-workflow"
+            directory = package / "5.4.0" / "sqlite"
+            document = self.sample(directory)
+            prior = {**document["artifact"], "version": "5.3.1"}
+            document["predecessor"] = prior.copy()
+            earlier_path = package / prior["version"] / "sqlite" / "manifest.json"
+            earlier_path.parent.mkdir(parents=True)
+            earlier_path.write_text(json.dumps({"artifact": prior}))
+            check_set(directory, document, self.policy, self.set_schema)
+            for fields, expected in (
+                ({"package": "other"}, "same registry package"),
+                ({"artifact_sha256": "b" * 64}, "differs from retained provenance"),
+                ({"version": "5.10.0"}, "earlier stable registry version"),
+                ({"version": "5.3.0-rc.1"}, "earlier stable registry version"),
+            ):
+                document["predecessor"] = {**prior, **fields}
+                with self.assertRaisesRegex(ValueError, expected):
+                    check_set(directory, document, self.policy, self.set_schema)
+            between = {**prior, "version": "5.3.10"}
+            between_path = package / between["version"] / "sqlite" / "manifest.json"
+            between_path.parent.mkdir(parents=True)
+            between_path.write_text(json.dumps({"artifact": between}))
+            document["predecessor"] = prior
+            with self.assertRaisesRegex(ValueError, "newer eligible predecessor"):
                 check_set(directory, document, self.policy, self.set_schema)
 
     def test_unknown_cases_and_missing_identity_are_refused(self):
