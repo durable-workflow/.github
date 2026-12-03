@@ -410,6 +410,11 @@
           "job": "feature-mysql",
           "required": true,
           "workflow": "php.yml"
+        },
+        {
+          "job": "embedded-release-replay",
+          "required": false,
+          "workflow": "php.yml"
         }
       ],
       "repository": "workflow",

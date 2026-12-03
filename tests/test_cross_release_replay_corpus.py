@@ -20,6 +20,13 @@ SEMVER = re.compile(
     r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
     r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
 )
+HOST_PATH = re.compile(
+    r"(?:(?<![\w:/])|(?<=file://))/"
+    r"(?:home|Users|tmp|root|private/(?:tmp|var)|var/(?:tmp|folders|lib/jenkins)|"
+    r"workspace|workspaces|mnt|runner)/"
+    r"|(?<!\w)[a-z]:[\\/](?:Users|Temp|Windows|a|workspace|workspaces|runner)[\\/]",
+    re.IGNORECASE,
+)
 
 
 def read_json(path):
@@ -35,8 +42,21 @@ def validator(name):
 def check_file(path, digest):
     if not path.is_file():
         raise ValueError(f"missing history file {path.name}")
-    if sha256(path.read_bytes()).hexdigest() != digest:
+    body = path.read_bytes()
+    if sha256(body).hexdigest() != digest:
         raise ValueError(f"history checksum mismatch for {path.name}")
+    if contains_host_path(json.loads(body)):
+        raise ValueError(f"local absolute path in retained history {path.name}")
+
+
+def contains_host_path(value):
+    if isinstance(value, str):
+        return HOST_PATH.search(value) is not None
+    if isinstance(value, dict):
+        return any(contains_host_path(key) or contains_host_path(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(map(contains_host_path, value))
+    return False
 
 
 def version_order(artifact):
@@ -232,6 +252,34 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
             case["decisions"][0]["history_sequence"] = 1
             case["decisions"][1]["history_sequence"] = 3
             check_set(directory, document, self.policy, self.set_schema)
+
+    def test_exports_and_controls_refuse_private_host_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "rust" / "durable-workflow" / "5.4.0" / "sqlite"
+            document = self.sample(directory)
+            export = directory / "single-activity.json"
+            for trace in (
+                "#0 /home/build/project/src/app.php(7)",
+                "/tmp/fixture/app.php", "/root/project/app.php", "/Users/build/app.php",
+                "file:///private/tmp/sdk/app.php", "D:\\a\\project\\src\\app.php",
+                "C:\\Users\\build\\app.php", "/workspace/project/app.php",
+            ):
+                with self.subTest(trace=trace):
+                    export.write_text(json.dumps({"failure": {"stack_trace": trace}}))
+                    document["cases"]["single-activity"]["sha256"] = sha256(export.read_bytes()).hexdigest()
+                    with self.assertRaisesRegex(ValueError, "local absolute path"):
+                        check_set(directory, document, self.policy, self.set_schema)
+            export.write_text(json.dumps({"failure": {
+                "stack_trace": "#0 /app/fixture/app.php(7)",
+                "guide": "https://example.invalid/home/help",
+            }}))
+            document["cases"]["single-activity"]["sha256"] = sha256(export.read_bytes()).hexdigest()
+            check_set(directory, document, self.policy, self.set_schema)
+            control = directory / "controls" / "reorder-after-restart.json"
+            control.write_text(json.dumps({"failure": ["#0 /private/var/build/app.php(7)"]}))
+            document["controls"]["reorder-after-restart"]["sha256"] = sha256(control.read_bytes()).hexdigest()
+            with self.assertRaisesRegex(ValueError, "local absolute path"):
+                check_set(directory, document, self.policy, self.set_schema)
 
     def test_mismatched_path_decisions_and_shape_control_are_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
