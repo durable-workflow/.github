@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 import unittest
 
-import avro.errors
 import avro.io
 import avro.schema
 from jsonschema import Draft202012Validator, ValidationError
@@ -83,16 +82,18 @@ class PayloadDecodeRecoveryFixtureTest(unittest.TestCase):
             raise ValueError("an Avro framing or fingerprint fault requires the Avro codec")
 
         frame = payload["blob"]
+        raw = base64.b64decode(frame, validate=True)
         if codec_error == "unknown_writer_fingerprint":
-            raw = base64.b64decode(frame, validate=True)
             if len(raw) < len(self.prefix) or not raw.startswith(self.prefix[:2]) or raw.startswith(self.prefix):
                 raise ValueError("the frame must declare a different writer fingerprint")
             return
 
         if codec_error == "invalid_avro_payload":
+            if not raw.startswith(self.prefix):
+                raise ValueError("invalid Avro fixture must use the known writer fingerprint")
             try:
                 self.decode_frame(frame)
-            except (ValueError, avro.errors.AvroException):
+            except Exception:
                 return
             raise ValueError("the frame is a readable Avro Value")
 
@@ -219,9 +220,11 @@ class PayloadDecodeRecoveryFixtureTest(unittest.TestCase):
 
     def test_add_codec_level_control_without_a_golden_input(self):
         unknown = self.prefix[:2] + b"fixture!" + b"\x00"
+        invalid_union = self.prefix + b"\x7e"
         for reason, codec, frame in (
             ("unsupported_payload_codec", "example-codec", "AA=="),
-            ("invalid_avro_payload", "avro", "AA=="),
+            ("invalid_avro_payload", "avro", base64.b64encode(invalid_union).decode("ascii")),
+            ("invalid_avro_payload", "avro", base64.b64encode(self.prefix).decode("ascii")),
             ("unknown_writer_fingerprint", "avro", base64.b64encode(unknown).decode("ascii")),
         ):
             fixture = read_json(FIXTURE)
@@ -258,17 +261,21 @@ class PayloadDecodeRecoveryFixtureTest(unittest.TestCase):
 
     def test_additional_codec_fault_must_match_the_bytes(self):
         good = self.golden["map_keys_0_1"]["wire_base64"]
-        for reason, error in (
-            ("unsupported_payload_codec", "declared codec is supported"),
-            ("invalid_avro_payload", "readable Avro Value"),
-            ("unknown_writer_fingerprint", "different writer fingerprint"),
+        unknown = base64.b64encode(self.prefix[:2] + b"fixture!" + b"\x00").decode("ascii")
+        for reason, codec, frame, error in (
+            ("unsupported_payload_codec", "avro", good, "declared codec is supported"),
+            ("invalid_avro_payload", "avro", good, "readable Avro Value"),
+            ("invalid_avro_payload", "avro", unknown, "known writer fingerprint"),
+            ("invalid_avro_payload", "example-codec", "AA==", "requires the Avro codec"),
+            ("unknown_writer_fingerprint", "avro", good, "different writer fingerprint"),
+            ("value_kind_mismatch", "avro", good, "requires a binding"),
         ):
             fixture = read_json(FIXTURE)
             case = deepcopy(fixture["cases"][0])
             case["id"] = reason
             del case["binding"], case["source_fixture"]
-            case["history"][4]["payload"] = {"codec": "avro", "blob": good}
+            case["history"][4]["payload"] = {"codec": codec, "blob": frame}
             case["expected_fault"]["failure"]["codec_error"] = reason
             fixture["cases"].append(case)
-            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, error):
+            with self.subTest(reason=reason, error=error), self.assertRaisesRegex(ValueError, error):
                 self.validate_fixture(fixture)
