@@ -89,9 +89,12 @@ after the wait is that object's `resolved_at`. Without the object, the read
 keeps the previous value. Invalid evidence makes the clock unavailable.
 
 Replay requires resolution-clock support when a `ConditionWaitOpened` carries
-the `task_start_v1` policy or a `ConditionWaitSatisfied` carries a v1
-`condition_wait_resolution_clock` object, including when the opening has no
-policy. A worker without this support refuses before invoking workflow code.
+a resolution-clock policy (currently `task_start_v1`) or a
+`ConditionWaitSatisfied` carries the `condition_wait_resolution_clock` field
+with a non-null value, including when the opening has no policy. A v1 Server's
+routing fence normally reserves these tasks for capable workers. On pre-v1
+Servers, in mixed fleets, and during offline replay, a worker without clock
+support falls back to refusing before invoking workflow code.
 On a live task, it reports `condition_wait_resolution_clock_unsupported` in
 `failure.reason` under the original task fence and sets `failure.sequence` to
 that event's history sequence. The refusal leaves the run open for a
