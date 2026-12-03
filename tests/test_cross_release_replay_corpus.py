@@ -78,10 +78,12 @@ def version_order(artifact):
     return (int(major), int(minor), int(patch), stable, identifiers), stable
 
 
-def check_predecessor(directory, artifact, predecessor):
-    candidate_order, _ = version_order(artifact)
+def check_predecessor(directory, document):
+    predecessor = document["predecessor"]
     if predecessor is None:
         return
+    artifact = document["artifact"]
+    candidate_order, _ = version_order(artifact)
     identity = ("registry", "package")
     if any(predecessor[field] != artifact[field] for field in identity):
         raise ValueError("predecessor must identify the same registry package")
@@ -92,8 +94,11 @@ def check_predecessor(directory, artifact, predecessor):
     prior_path = package / predecessor["version"] / directory.name / "manifest.json"
     if not prior_path.is_file():
         raise ValueError("missing retained predecessor set")
-    if read_json(prior_path)["artifact"] != predecessor:
+    prior_document = read_json(prior_path)
+    if prior_document["artifact"] != predecessor:
         raise ValueError("predecessor artifact differs from retained provenance")
+    if document.get("fixture_version", 1) < prior_document.get("fixture_version", 1):
+        raise ValueError("fixture version precedes the retained predecessor's fixture version")
     for path in package.glob(f"*/{directory.name}/manifest.json"):
         retained = read_json(path)["artifact"]
         if all(retained[field] == artifact[field] for field in identity):
@@ -118,7 +123,7 @@ def check_set(directory, document, policy, schema):
     key = (document["sdk"], document["package_key"], artifact["version"], document["runtime"]["backend"])
     if tuple(directory.parts[-4:]) != key:
         raise ValueError("set path does not match the exact package, version and backend")
-    check_predecessor(directory, artifact, document["predecessor"])
+    check_predecessor(directory, document)
     for name, case in document["cases"].items():
         family, _, variant = name.partition("@")
         if policy["golden_family"][family] != case["golden_family"] or (variant or "default") != case["variant"]:
@@ -348,6 +353,37 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
             missing["predecessor"] = {**original["artifact"], "version": "5.3.0"}
             with self.assertRaisesRegex(ValueError, "missing retained predecessor"):
                 check_set(directory, missing, self.policy, self.set_schema)
+
+    def test_fixture_version_defaults_to_one_and_accepts_a_newer_fixture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            package = Path(temporary) / "rust" / "durable-workflow"
+            directory = package / "5.4.0" / "sqlite"
+            document = self.sample(directory)
+            prior = {**document["artifact"], "version": "5.3.1"}
+            document["predecessor"] = prior
+            earlier_path = package / prior["version"] / "sqlite" / "manifest.json"
+            earlier_path.parent.mkdir(parents=True)
+            earlier_path.write_text(json.dumps({"artifact": prior}))
+            for version in (1, 2):
+                with self.subTest(version=version):
+                    document["fixture_version"] = version
+                    check_set(directory, document, self.policy, self.set_schema)
+
+            earlier_path.write_text(json.dumps({"artifact": prior, "fixture_version": 2}))
+            check_set(directory, document, self.policy, self.set_schema)
+            with self.assertRaisesRegex(ValueError, "fixture version precedes"):
+                check_set(directory, {**document, "fixture_version": 1}, self.policy, self.set_schema)
+            del document["fixture_version"]
+            with self.assertRaisesRegex(ValueError, "fixture version precedes"):
+                check_set(directory, document, self.policy, self.set_schema)
+
+    def test_fixture_version_must_be_a_positive_integer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "rust" / "durable-workflow" / "5.4.0" / "sqlite"
+            document = self.sample(directory)
+            for version in (None, True, "2", 0, -1, 1.5):
+                with self.subTest(version=version), self.assertRaises(ValidationError):
+                    check_set(directory, {**document, "fixture_version": version}, self.policy, self.set_schema)
 
     def test_a_published_set_cannot_be_changed(self):
         with tempfile.TemporaryDirectory() as temporary:
