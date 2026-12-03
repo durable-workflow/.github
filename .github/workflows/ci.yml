@@ -61,6 +61,7 @@ jobs:
           tests.test_regression_evidence_schema
           tests.test_server_codec_counterfactual_schema
           tests.test_failure_envelope_fixtures
+          tests.test_failure_envelope_pairwise
           tests.test_go_php_map_echo_fixture
           tests.test_php_rust_empty_collections_fixture
           tests.test_activity_result_decode_recovery_fixture

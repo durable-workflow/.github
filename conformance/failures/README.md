@@ -33,6 +33,8 @@ terminal report once the application outcome has been selected. Real worker
 drain and cross-language runs are tracked in
 [lifecycle qualification](https://github.com/durable-workflow/.github/issues/536)
 and [failure-envelope qualification](https://github.com/durable-workflow/.github/issues/535).
+The [installed pairwise runner](pairwise/README.md) binds its Native readback
+and SDK catch to the same workflow run.
 SDKs classify wrappers before writing the published failure fields. The
 proposed cross-process cause carrier has its own
 [Server issue](https://github.com/durable-workflow/server/issues/1477).
