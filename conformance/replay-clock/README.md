@@ -78,6 +78,98 @@ worker-protocol runner's versioned clock also keeps the previous value; its
 legacy `Workflow::now()` moves to the `SignalApplied` time, which
 `binding_overrides` pins.
 
+[`vectors-condition-resolution-v1.json`](vectors-condition-resolution-v1.json)
+(`--case condition-resolution`) covers the
+[condition wait resolution clock](https://github.com/durable-workflow/server/blob/main/docs/contracts/condition-wait-resolution-clock.md)
+(`condition_wait_resolution_clock` v1) for
+[issue 525](https://github.com/durable-workflow/.github/issues/525). A marked
+wait carries `condition_wait_resolution_clock_policy: "task_start_v1"` on its
+opening. When its `ConditionWaitSatisfied` carries a valid v1 object, the read
+after the wait is that object's `resolved_at`. Without the object, the read
+keeps the previous value. Invalid evidence makes the clock unavailable.
+
+Each case names the workflow it replays and the bindings that can author it.
+The shared histories carry `condition_wait_occurrence_ordinal` in place of an
+occurrence ID. Each runner writes its own `<occurrence_prefix><ordinal>` from
+`binding_identity`, and Rust adds its predicate fingerprint. The recorded cases
+are:
+
+| Case | Workflow | History | Read after the wait |
+| --- | --- | --- | --- |
+| `marked-signal` | `signal` | Native export: a signal satisfies the marked wait | `resolved_at` |
+| `false-wake` | `signal` | Native export: a `noise` signal leaves the predicate false, then `approve` | the `approve` task's `resolved_at` |
+| `timed-false-wake` | `timed-signal` | The same false wake on a wait with a 600-second timeout | the `approve` task's `resolved_at` |
+| `fired-then-live` | `fired-then-live` | Native export: a marked wait times out, then a second marked wait is satisfied | the fire's time, then the live wait's `resolved_at` |
+| `bare-confirmation` | `bare` | Native export: the wake has no new commands while a selection's loser timer runs | `resolved_at` |
+| `ordered-update` | `ordered-update` | Native export: an update resolves a receipt-ordered marked wait | `resolved_at` |
+| `legacy-unmarked` | `signal` | `marked-signal` without the policy or the clock | the previous value |
+| `timer-task-confirms` | `bare` | The loser timer's task runs past the wait first and confirms it with no clock; a later signal records nothing | the previous value |
+| `invalid-schema`, `invalid-instant` | `signal` | `marked-signal` with an unknown schema version, or a `resolved_at` that is not canonical | unavailable (`null`) |
+| `timer-pass` (Rust) | `timer-pass` | Native export: a timer in a concurrent branch passes the marked wait, which confirms with no clock; a later signal records nothing | the timer's fire, which the wait keeps |
+
+The embedded worker-protocol runner settles each wait from its recorded
+outcome, and its versioned clock covers groups, selections and condition
+waits. After a scalar activity, its read before the wait is `null`, and a wait
+without a v1 clock keeps that `null`. `binding_overrides` pins those reads.
+`ordered-update` is Native's receipt-ordered resolution, so it runs on the
+three service SDKs only.
+
+The case also has live scenarios (`--live`). `run.py` starts a disposable
+Native Server, using SQLite in tmpfs, for each `native_profile`. The `ordered`
+profile sets `DW_ORDERED_CONDITION_WAIT_AUTHORING=1`. Each runner container
+joins the Server's network namespace, so no port is published. For each
+scenario the runner does the following:
+
+1. A first Worker starts the run and stops once every scenario wait is open.
+2. The scenario's signals or update are sent.
+3. A fresh replacement Worker takes the resuming task and runs past the wait.
+   It persists its first-execution read through the echo activity. The echo
+   runs on a separate activity queue whose worker is stopped, so the
+   replacement stops while the echo is still scheduled.
+4. A cold Worker and a new activity worker replay the passed wait and complete
+   the run. The run's result holds the cold replacement's read.
+5. The runner replays the exported history offline with the same workflow code.
+
+`run.py` checks every live result against the run's own export. The first
+execution's read, the cold replacement's read and the offline replay must all
+equal the value the recorded `ConditionWaitSatisfied` implies. The check also
+covers the contract evidence for each scenario:
+
+| Scenario | Profile | Checked in the export |
+| --- | --- | --- |
+| `marked-signal` | default | The opening is marked; `resolved_at` lies between the approving `SignalReceived` and `ConditionWaitSatisfied` |
+| `false-wake`, `timed-false-wake` | default | The false wake records no satisfaction. If the SDK reopens the wait instead of settling the signal with no commands, the reopen keeps the occurrence, key and fingerprint, and a timed reopen reports `timeout_seconds` from 0 through the original. `result.json` records which path the SDK took |
+| `fired-then-live` | default | The fired wait reads its condition-timeout fire. The live wait still gets a candidate because a fired wait no longer counts as open |
+| `bare-confirmation` | default | The satisfaction, with its clock, precedes the loser timer's fire |
+| `timer-pass` (Rust) | default | A timer in a concurrent branch passes the wait. The satisfaction has no clock, and the later approving signal records no second satisfaction |
+| `two-waits` (Rust) | default | With two marked waits open, the first satisfaction has no clock. The wait left open alone then gets its candidate |
+| `ordered-update` | ordered | The opening is `durable_receipt_order`, and the update's resolution carries the clock |
+
+Python authors durable steps only from `run()`, and the PHP SDK has no
+concurrent workflow branch. Neither can author `timer-pass` or `two-waits`,
+so those scenarios run on Rust only.
+
+### Artifact tuple
+
+[`condition-resolution-artifacts.json`](condition-resolution-artifacts.json)
+pins the Native Server and each binding. `--artifacts` checks out each pinned
+commit and builds Native from its `Dockerfile.native`:
+
+```sh
+python3 conformance/replay-clock/run.py --case condition-resolution \
+  --artifacts conformance/replay-clock/condition-resolution-artifacts.json
+python3 conformance/replay-clock/run.py --case condition-resolution --live \
+  --only python,rust,php \
+  --artifacts conformance/replay-clock/condition-resolution-artifacts.json
+```
+
+An entry that has not published yet pins a reviewed source commit, and its
+results are source evidence only. To switch an entry
+to its published artifact, replace it with `{"version": "X.Y.Z"}`. For Native,
+use `{"image": "durableworkflow/server@sha256:..."}`. The
+[workflow](../../.github/workflows/replay-clock-condition-resolution.yml) runs
+whatever the file pins.
+
 The scalar and grouped-child cases read the clock at entry (twice) and after each durable step (twice after each child group in `grouped-child`). Times are UTC RFC 3339 with six fractional digits and `Z`, and an unavailable read is `null`. The orchestrator computes the elapsed time between the two durable steps from the observed values.
 
 ## What the cases pin
@@ -106,7 +198,8 @@ python3 conformance/replay-clock/run.py --result-dir "$(mktemp -d)"
 
 What the runner does:
 - It installs each release in a throwaway `--rm` container (`python:3.12-slim`, `rust:1.86.0`, `composer:2.10.3` and `php:8.4-cli`), runs the binding's runner and compares every observation with the vectors.
-- `--case` selects the conformance vector suite (`scalar` default, `grouped-child`, `mixed-group`, `selection`, `condition`, or `signal`).
+- `--case` selects the conformance vector suite (`scalar` default, `grouped-child`, `mixed-group`, `selection`, `condition`, `signal`, or `condition-resolution`).
+- `--live` runs the `condition-resolution` live scenarios against `--native-image` (or `$DW_NATIVE_IMAGE`, or the `native` entry of `--artifacts`).
 - `--only` selects bindings.
 - Each container runs as the invoking user with a private `--tmpfs /scratch` (mode 0700) holding the venv, source copy, `HOME`, `CARGO_HOME` and `COMPOSER_HOME`.
 - A binding whose container fails or prints no observations is recorded as `"status": "error"` and the other bindings still run.

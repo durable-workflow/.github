@@ -239,6 +239,170 @@ class ReplayClockConformanceTest(unittest.TestCase):
         self.assertEqual("not_applicable", result["status"])
 
 
+class ConditionResolutionConformanceTest(unittest.TestCase):
+    """The condition wait resolution clock case (.github#525)."""
+
+    def setUp(self) -> None:
+        self.vectors = run.load_vectors(run.CASES["condition-resolution"])
+        self.cases = {case["id"]: case for case in self.vectors["cases"]}
+
+    def _live(self, case_id: str) -> dict[str, object]:
+        """A recorded case as the live observation its run produced."""
+        case = self.cases[case_id]
+        prefix = self.vectors["binding_identity"]["python"]["occurrence_prefix"]
+        history = copy.deepcopy(case["history"])
+        for event in history:
+            ordinal = event["payload"].pop("condition_wait_occurrence_ordinal", None)
+            if ordinal is not None:
+                event["payload"]["condition_wait_occurrence_id"] = f"{prefix}{ordinal}"
+        result = run.expected_for(self.vectors, "python", case_id)
+        return {"result": result, "offline_result": copy.deepcopy(result), "history": history}
+
+    def _scenario(self, scenario_id: str) -> dict[str, object]:
+        return next(s for s in self.vectors["live"]["scenarios"] if s["id"] == scenario_id)
+
+    def test_vectors_follow_the_resolution_rule(self) -> None:
+        self.assertEqual("durable-workflow.replay-clock-condition-resolution-conformance/v1", self.vectors["schema"])
+        self.assertEqual(set(run.BINDINGS), set(self.vectors["requires_newer_than"]))
+        self.assertEqual(len(self.cases), len(self.vectors["cases"]))
+        for case_id, case in self.cases.items():
+            self.assertIn(case["workflow"], self.vectors["workflow"]["types"])
+            self.assertLessEqual(set(case["bindings"]), set(run.BINDINGS))
+            expected = case["expected"]
+            self.assertTrue(expected["repeated_reads_equal"])
+            self.assertEqual(expected["after"], expected["echoed"], case_id)
+            settled = [e for e in case["history"] if e["event_type"] == "ConditionWaitSatisfied"][-1]["payload"]
+            if "condition_wait_resolution_clock" not in settled and case["workflow"] == "timer-pass":
+                # The concurrent branch's timer fire is the value the wait keeps.
+                fired = next(e for e in case["history"] if e["event_type"] == "TimerFired")
+                self.assertEqual(fired["recorded_at"], expected["after"], case_id)
+            elif "condition_wait_resolution_clock" not in settled:
+                self.assertEqual(expected["before"], expected["after"], case_id)
+            elif run._clock(settled) is None:
+                self.assertIsNone(expected["after"], case_id)
+            else:
+                self.assertEqual(settled["condition_wait_resolution_clock"]["resolved_at"], expected["after"], case_id)
+                self.assertNotEqual(expected["before"], expected["after"], case_id)
+        for binding in run.BINDINGS:
+            observed = {case_id: run.expected_for(self.vectors, binding, case_id)
+                        for case_id in run.applicable_cases(self.vectors, binding)}
+            self.assertEqual([], run.compare(self.vectors, binding, observed))
+
+    def test_each_required_case_is_recorded(self) -> None:
+        for required in ("marked-signal", "false-wake", "timed-false-wake", "legacy-unmarked", "timer-task-confirms",
+                         "bare-confirmation", "fired-then-live", "invalid-schema", "invalid-instant", "ordered-update"):
+            self.assertIn(required, self.cases)
+        legacy = self.cases["legacy-unmarked"]["history"]
+        self.assertFalse(any("condition_wait_resolution_clock_policy" in e["payload"] for e in legacy))
+        timer = self.cases["timer-task-confirms"]["history"]
+        kinds = [e["event_type"] for e in timer]
+        satisfied = kinds.index("ConditionWaitSatisfied")
+        self.assertEqual(1, kinds.count("ConditionWaitSatisfied"))
+        self.assertEqual("TimerFired", kinds[satisfied - 1])
+        self.assertIn("SignalReceived", kinds[satisfied + 1:])
+
+    def test_a_drifted_binding_is_reported(self) -> None:
+        observed = {case_id: run.expected_for(self.vectors, "php", case_id)
+                    for case_id in run.applicable_cases(self.vectors, "php")}
+        observed["marked-signal"] = dict(observed["marked-signal"], after=observed["marked-signal"]["before"])
+        observed["invalid-schema"] = dict(observed["invalid-schema"], after=observed["invalid-schema"]["before"])
+        mismatches = run.compare(self.vectors, "php", observed)
+        self.assertEqual(2, len(mismatches))
+        self.assertIn("php/marked-signal/after", mismatches[0])
+
+    def test_live_runs_pass_only_with_identical_reads(self) -> None:
+        spec = self.vectors["workflow"]
+        for scenario_id in ("marked-signal", "false-wake", "timed-false-wake", "fired-then-live",
+                            "bare-confirmation", "ordered-update"):
+            observed = self._live(scenario_id)
+            self.assertEqual([], run._check_scenario(spec, self._scenario(scenario_id), observed), scenario_id)
+            drifted = copy.deepcopy(observed)
+            drifted["offline_result"]["after"] = drifted["result"]["before"]
+            self.assertTrue(run._check_scenario(spec, self._scenario(scenario_id), drifted))
+            first_execution = copy.deepcopy(observed)
+            first_execution["result"]["echoed"] = first_execution["result"]["before"]
+            first_execution["offline_result"] = first_execution["result"]
+            self.assertTrue(run._check_scenario(spec, self._scenario(scenario_id), first_execution))
+
+    def test_a_reopen_outside_the_original_timeout_is_reported(self) -> None:
+        spec = self.vectors["workflow"]
+        observed = self._live("timed-false-wake")
+        history = observed["history"]
+        opening = next(e for e in history if e["event_type"] == "ConditionWaitOpened")
+        noise = next(i for i, e in enumerate(history) if e["payload"].get("signal_name") == spec["noise_signal"])
+        for remaining, accepted in ((spec["timed_wait_timeout_seconds"], True), (0, True),
+                                    (spec["timed_wait_timeout_seconds"] + 1, False), (-1, False)):
+            reopened = copy.deepcopy(observed)
+            reopen = copy.deepcopy(opening)
+            reopen["payload"]["timeout_seconds"] = remaining
+            reopened["history"].insert(noise + 1, reopen)
+            problems = run._check_scenario(spec, self._scenario("timed-false-wake"), reopened)
+            self.assertEqual(accepted, not problems, (remaining, problems))
+            self.assertIn("reopen(timeout_seconds=", run._summary({"timed-false-wake": reopened})
+                          ["timed-false-wake"]["false_wake"])
+
+    def test_a_late_or_clocked_confirmation_fails_the_live_checks(self) -> None:
+        spec = self.vectors["workflow"]
+        observed = self._live("fired-then-live")
+        # The fired wait no longer counts as open, so the live wait gets its candidate.
+        settled = next(e for e in observed["history"] if e["event_type"] == "ConditionWaitSatisfied")
+        del settled["payload"]["condition_wait_resolution_clock"]
+        self.assertTrue(run._check_scenario(spec, self._scenario("fired-then-live"), observed))
+        missing = run.check_live(self.vectors, "rust", {})
+        self.assertEqual(len(run.live_scenarios(self.vectors, "rust")), len(missing))
+
+    def test_live_scenarios_name_known_workflows_and_profiles(self) -> None:
+        live = self.vectors["live"]
+        ids = [scenario["id"] for scenario in live["scenarios"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        for scenario in live["scenarios"]:
+            self.assertIn(scenario["workflow"], self.vectors["workflow"]["types"])
+            self.assertIn(scenario["native_profile"], live["native_profiles"])
+            self.assertLessEqual(set(scenario["bindings"]), set(run.LIVE_BINDINGS))
+            for step in scenario["steps"]:
+                self.assertIn(step["kind"], {"signal", "update", "await_event"})
+        self.assertEqual({"DW_ORDERED_CONDITION_WAIT_AUTHORING": "1"}, live["native_profiles"]["ordered"])
+        python = {s["id"] for s in run.live_scenarios(self.vectors, "python")}
+        self.assertNotIn("two-waits", python)
+        self.assertNotIn("timer-pass", python)
+
+    def test_the_artifact_tuple_pins_exact_commits_or_releases(self) -> None:
+        artifacts = run.load_artifacts(CASE / "condition-resolution-artifacts.json")
+        self.assertEqual({"native", *run.BINDINGS}, set(artifacts))
+        for entry in artifacts.values():
+            if "commit" in entry:
+                self.assertRegex(entry["commit"], r"^[0-9a-f]{40}$")
+            elif "image" in entry:
+                self.assertRegex(entry["image"], r"@sha256:[0-9a-f]{64}$")
+            else:
+                self.assertRegex(entry["version"], r"^\d+\.\d+\.\d+$")
+        with tempfile.TemporaryDirectory() as directory, self.assertRaises(SystemExit):
+            run.load_artifacts(Path(directory) / "condition-resolution-artifacts.json")
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(run, "ARTIFACTS", (Path(directory).resolve() / "artifacts.json",)):
+            path = Path(directory) / "artifacts.json"
+            for invalid in ({"python": {"repository": "durable-workflow/sdk-python", "commit": "main"}},
+                            {"python": {"version": "latest"}},
+                            {"native": {"image": "durableworkflow/server:latest"}},
+                            {"go": {"version": "1.0.0"}}):
+                path.write_text(json.dumps(invalid), encoding="utf-8")
+                with self.assertRaises((SystemExit, ValueError)):
+                    run.load_artifacts(path)
+            path.write_text(json.dumps({"python": {"version": "2.32.0"}, "native": {
+                "image": "durableworkflow/server@sha256:" + "0" * 64}}), encoding="utf-8")
+            self.assertEqual("2.32.0", run.load_artifacts(path)["python"]["version"])
+
+    def test_live_containers_join_the_native_namespace_without_ports(self) -> None:
+        completed = subprocess.CompletedProcess([], 0, stdout='{"observations": {}}\n', stderr="")
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(run.subprocess, "run", return_value=completed) as docker:
+            run._run_binding("python", "9.9.9", None, Path(directory), prefix="test-prefix",
+                             vectors_file="vectors-condition-resolution-v1.json", live=("test-native", "default"))
+        command = docker.call_args.args[0]
+        self.assertEqual("container:test-native", command[command.index("--network") + 1])
+        self.assertNotIn("-p", command)
+        self.assertTrue(command[-1].endswith(f"--live {run.LIVE_URL} default"))
+
 class ReplayClockRunnerTest(unittest.TestCase):
     def setUp(self) -> None:
         self.vectors = run.load_vectors()

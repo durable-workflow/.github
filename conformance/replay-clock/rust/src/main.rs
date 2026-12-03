@@ -15,6 +15,8 @@ use durable_workflow::{
 use jiff::Timestamp;
 use serde_json::{json, Map, Value};
 
+mod condition_resolution;
+
 const GROUPED_CHILD_SCHEMA: &str = "durable-workflow.replay-clock-grouped-child-conformance/v1";
 const MIXED_GROUP_SCHEMA: &str = "durable-workflow.replay-clock-mixed-group-conformance/v1";
 const SELECTION_SCHEMA: &str = "durable-workflow.replay-clock-selection-conformance/v1";
@@ -71,6 +73,10 @@ fn micros(text: &Value) -> Option<i64> {
 fn main() {
     let path = std::env::args().nth(1).expect("vectors path");
     let mut vectors: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("vectors")).expect("json");
+    if vectors["schema"] == condition_resolution::SCHEMA {
+        let args: Vec<String> = std::env::args().collect();
+        return condition_resolution::main(vectors, &args);
+    }
     with_condition_identity(&mut vectors);
     let schema = vectors["schema"].as_str().unwrap_or_default().to_owned();
     let spec = vectors["workflow"].clone();

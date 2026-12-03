@@ -19,6 +19,7 @@ const MIXED_GROUP_SCHEMA = 'durable-workflow.replay-clock-mixed-group-conformanc
 const SELECTION_SCHEMA = 'durable-workflow.replay-clock-selection-conformance/v1';
 const CONDITION_SCHEMA = 'durable-workflow.replay-clock-condition-conformance/v1';
 const SIGNAL_SCHEMA = 'durable-workflow.replay-clock-signal-conformance/v1';
+const RESOLUTION_SCHEMA = 'durable-workflow.replay-clock-condition-resolution-conformance/v1';
 const CONDITION_READS = ['after_selection', 'after_satisfied', 'after_native_timeout', 'after_core_timeout',
     'after_late_timeout', 'after_second_satisfied'];
 
@@ -186,9 +187,100 @@ final class ReplayClockConformanceWorkflow extends Workflow
     }
 }
 
+/**
+ * The condition-resolution scenarios (.github#525). The runner settles each
+ * wait from its recorded outcome, so the predicates are never true here.
+ */
+final class ConditionResolutionConformanceWorkflow extends Workflow
+{
+    public static string $scenario = '';
+
+    /** @var array<string, mixed> */
+    public static array $spec = [];
+
+    /** @return array<string, mixed> */
+    public function handle(string $activities): array
+    {
+        $spec = self::$spec;
+        $read = static fn (): ?string => WorkflowFiberContext::replayClockV1()?->utc()->format('Y-m-d\TH:i:s.u\Z');
+        $activity = $spec['activity_type'];
+        $result = [];
+        $loser = null;
+        if (self::$scenario === 'bare') {
+            $selection = Workflow::select([
+                'anchor' => static fn () => Workflow::activity($activity, 'anchor'),
+                'loser' => static fn () => Workflow::timer($spec['loser_timer_seconds']),
+            ]);
+            $result['winner'] = $selection->key;
+            $loser = $selection->handles['loser'];
+        } else {
+            Workflow::activity($activity, 'anchor');
+        }
+        $result['before'] = $read();
+        if (self::$scenario === 'fired-then-live') {
+            $result['fired_satisfied'] = (bool) Workflow::await(static fn (): bool => false,
+                $spec['fired_wait_timeout_seconds'], $spec['fired_condition_key']);
+            $result['after_fired'] = $read();
+        }
+        $timeout = match (self::$scenario) {
+            'timed-signal' => $spec['timed_wait_timeout_seconds'],
+            'ordered-update' => $spec['ordered_timeout_seconds'],
+            default => null,
+        };
+        $result['satisfied'] = (bool) Workflow::await(static fn (): bool => false, $timeout, $spec['condition_key']);
+        $after = $read();
+        $result['after'] = $after;
+        $result['repeated_reads_equal'] = $read() === $after;
+        $loser?->await();
+        $result['echoed'] = Workflow::activity($activity, $after);
+
+        return $result;
+    }
+}
+
 $vectors = json_decode((string) file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
 $schema = $vectors['schema'];
 $spec = $vectors['workflow'];
+
+if ($schema === RESOLUTION_SCHEMA) {
+    ConditionResolutionConformanceWorkflow::$spec = $spec;
+    $prefix = $vectors['binding_identity']['embedded-worker-protocol']['occurrence_prefix'];
+    $observations = [];
+    foreach ($vectors['cases'] as $case) {
+        if (! in_array('embedded-worker-protocol', $case['bindings'], true)) {
+            continue;
+        }
+        $history = $case['history'];
+        foreach ($history as &$event) {
+            if (array_key_exists('condition_wait_occurrence_ordinal', $event['payload'])) {
+                $event['payload']['condition_wait_occurrence_id'] = $prefix.$event['payload']['condition_wait_occurrence_ordinal'];
+                unset($event['payload']['condition_wait_occurrence_ordinal']);
+            }
+        }
+        unset($event);
+        ConditionResolutionConformanceWorkflow::$scenario = $case['workflow'];
+        $step = WorkflowFiberRunner::forClass(
+            ConditionResolutionConformanceWorkflow::class,
+            $case['workflow_id'],
+            $case['run_id'],
+            $case['input'],
+            $spec['payload_codec'],
+            $history,
+        )->step();
+        if (! $step->completed || ! is_array($step->result)) {
+            fwrite(STDERR, "{$case['id']}: the runner did not complete\n");
+            exit(1);
+        }
+        $observations[$case['id']] = $step->result;
+    }
+    echo json_encode([
+        'binding' => 'embedded-worker-protocol',
+        'mode' => 'offline',
+        'sdk_version' => InstalledVersions::getPrettyVersion('durable-workflow/workflow'),
+        'observations' => $observations,
+    ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), "\n";
+    exit(0);
+}
 ReplayClockConformanceWorkflow::$schema = $schema;
 ReplayClockConformanceWorkflow::$activity = $spec['activity_type'] ?? '';
 ReplayClockConformanceWorkflow::$seconds = (int) ($spec['timer_seconds'] ?? 0);

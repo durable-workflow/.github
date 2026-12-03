@@ -1,0 +1,98 @@
+name: Condition resolution conformance
+
+# Runs conformance/replay-clock --case condition-resolution against the exact
+# artifact tuple in conformance/replay-clock/condition-resolution-artifacts.json.
+# Each entry pins a reviewed source commit until its release publishes; switch
+# an entry to {"version": ...} (Native: {"image": ...@sha256:...}) to run the
+# published artifact instead. Source results are not release evidence.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - conformance/replay-clock/**
+      - tests/test_replay_clock_conformance.py
+      - .github/workflows/replay-clock-condition-resolution.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: condition-resolution-conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vectors:
+    name: Replay-clock vector checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - uses: durable-workflow/.github/.github/actions/bootstrap-patched-pip@75587fc33ff40c34f32ef777293dad56bb6f48c7 # clean-trust
+        with:
+          clients: pip,python
+      - name: Install Python test dependencies
+        run: >-
+          python -m pip install --only-binary :all: jsonschema==4.23.0 PyYAML==6.0.2
+      - name: Test the replay-clock vectors and runner
+        run: python -m unittest tests.test_replay_clock_conformance
+
+  # Recorded histories through Python, Rust, PHP and the embedded
+  # worker-protocol runner.
+  offline:
+    name: offline condition resolution
+    needs: [vectors]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: Run the recorded cases
+        run: >-
+          python -I conformance/replay-clock/run.py --case condition-resolution
+          --artifacts conformance/replay-clock/condition-resolution-artifacts.json
+          --container-prefix dw-condition-resolution --result-dir evidence/offline
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: condition-resolution-offline-${{ github.sha }}
+          path: evidence/offline
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Native: live first execution, cold worker replacement and offline replay of
+  # each run's export through Python, Rust and PHP.
+  live:
+    name: live condition resolution
+    needs: [vectors]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: Run the live scenarios on Native
+        run: >-
+          python -I conformance/replay-clock/run.py --case condition-resolution --live --only python,rust,php
+          --artifacts conformance/replay-clock/condition-resolution-artifacts.json
+          --container-prefix dw-condition-resolution --result-dir evidence/live
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: condition-resolution-live-${{ github.sha }}
+          path: evidence/live
+          if-no-files-found: warn
+          retention-days: 30

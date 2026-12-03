@@ -8,5 +8,6 @@ publish = false
 [dependencies]
 durable-workflow = @DURABLE_WORKFLOW@
 jiff = { version = "1.0", default-features = false, features = ["std"] }
+futures-util = "0.3"
 serde_json = "1"
-tokio = { version = "1", features = ["rt", "macros"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time"] }
