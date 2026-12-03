@@ -4,7 +4,18 @@
     "minimum_fenced_attempts": 2,
     "reject_stale_attempt": true,
     "preserve_history": true,
-    "retry_policy": "bounded_backoff_or_explicit_repair_hold"
+    "native_backoff": {
+      "minimum_second_attempt_delay_ms": 1000,
+      "next_attempt_field": "/workflow_task_retry/available_at",
+      "fault_count_field": "/workflow_task_retry/consecutive_fault_count",
+      "expected_fault_counts": [1, 2]
+    },
+    "embedded_repair_hold": {
+      "run_liveness": "workflow_replay_blocked",
+      "task_status": "failed",
+      "task_replay_blocked": true,
+      "automatic_retry": false
+    }
   },
   "cases": [
     {
@@ -54,10 +65,10 @@
         "scope": "workflow_task",
         "failure": {
           "reason": "payload_type_mismatch",
-          "sequence": 5
+          "sequence": 5,
+          "codec_error": "value_kind_mismatch"
         },
         "event_type": "ActivityCompleted",
-        "codec_error": "unsupported_value_type",
         "run_open": true
       },
       "repair": {
@@ -129,10 +140,10 @@
         "scope": "workflow_task",
         "failure": {
           "reason": "payload_type_mismatch",
-          "sequence": 4
+          "sequence": 4,
+          "codec_error": "value_kind_mismatch"
         },
         "event_type": "SignalReceived",
-        "codec_error": "unsupported_value_type",
         "run_open": true
       },
       "repair": {
@@ -216,10 +227,10 @@
         "scope": "workflow_task",
         "failure": {
           "reason": "payload_type_mismatch",
-          "sequence": 7
+          "sequence": 7,
+          "codec_error": "value_kind_mismatch"
         },
         "event_type": "UpdateAccepted",
-        "codec_error": "unsupported_value_type",
         "run_open": true
       },
       "repair": {
@@ -287,10 +298,10 @@
         "scope": "workflow_task",
         "failure": {
           "reason": "payload_type_mismatch",
-          "sequence": 5
+          "sequence": 5,
+          "codec_error": "value_kind_mismatch"
         },
         "event_type": "ChildRunCompleted",
-        "codec_error": "unsupported_value_type",
         "run_open": true
       },
       "repair": {
@@ -361,10 +372,10 @@
         "scope": "workflow_task",
         "failure": {
           "reason": "payload_type_mismatch",
-          "sequence": 5
+          "sequence": 5,
+          "codec_error": "external_payload_sha256_mismatch"
         },
         "event_type": "ActivityCompleted",
-        "codec_error": "external_payload_sha256_mismatch",
         "run_open": true
       },
       "repair": {

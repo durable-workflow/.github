@@ -8,18 +8,32 @@
     "repeated_faults": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["minimum_fenced_attempts", "reject_stale_attempt", "preserve_history", "retry_policy"],
+      "required": ["minimum_fenced_attempts", "reject_stale_attempt", "preserve_history", "native_backoff", "embedded_repair_hold"],
       "properties": {
         "minimum_fenced_attempts": { "const": 2 },
         "reject_stale_attempt": { "const": true },
         "preserve_history": { "const": true },
-        "retry_policy": { "const": "bounded_backoff_or_explicit_repair_hold" }
+        "native_backoff": {
+          "const": {
+            "minimum_second_attempt_delay_ms": 1000,
+            "next_attempt_field": "/workflow_task_retry/available_at",
+            "fault_count_field": "/workflow_task_retry/consecutive_fault_count",
+            "expected_fault_counts": [1, 2]
+          }
+        },
+        "embedded_repair_hold": {
+          "const": {
+            "run_liveness": "workflow_replay_blocked",
+            "task_status": "failed",
+            "task_replay_blocked": true,
+            "automatic_retry": false
+          }
+        }
       }
     },
     "cases": {
       "type": "array",
       "minItems": 5,
-      "maxItems": 5,
       "items": { "$ref": "#/$defs/case" }
     }
   },
@@ -80,7 +94,7 @@
       "additionalProperties": false,
       "required": ["id", "boundary", "history", "fault_checkpoint_sequence", "expected_fault", "repair"],
       "properties": {
-        "id": { "enum": ["activity_result", "signal_input", "update_input", "child_result", "external_payload"] },
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
         "boundary": {
           "enum": ["activity_result", "signal_input", "committed_update_input", "child_workflow_result", "external_payload_integrity"]
         },
@@ -89,20 +103,25 @@
         "expected_fault": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["scope", "failure", "event_type", "codec_error", "run_open"],
+          "required": ["scope", "failure", "event_type", "run_open"],
           "properties": {
             "scope": { "const": "workflow_task" },
             "failure": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["reason", "sequence"],
+              "required": ["reason", "sequence", "codec_error"],
               "properties": {
                 "reason": { "const": "payload_type_mismatch" },
-                "sequence": { "$ref": "#/$defs/sequence" }
+                "sequence": { "$ref": "#/$defs/sequence" },
+                "codec_error": {
+                  "enum": [
+                    "value_kind_mismatch", "external_payload_sha256_mismatch", "unsupported_payload_codec",
+                    "unknown_writer_fingerprint", "invalid_avro_payload"
+                  ]
+                }
               }
             },
             "event_type": { "enum": ["ActivityCompleted", "SignalReceived", "UpdateAccepted", "ChildRunCompleted"] },
-            "codec_error": { "enum": ["unsupported_value_type", "external_payload_sha256_mismatch"] },
             "run_open": { "const": true }
           }
         },
@@ -143,7 +162,10 @@
       },
       "if": { "properties": { "id": { "const": "external_payload" } } },
       "then": { "required": ["external_object"], "not": { "required": ["binding"] } },
-      "else": { "required": ["binding"], "not": { "required": ["external_object"] } }
+      "else": {
+        "if": { "properties": { "id": { "enum": ["activity_result", "signal_input", "update_input", "child_result"] } } },
+        "then": { "required": ["binding"], "not": { "required": ["external_object"] } }
+      }
     }
   }
 }
