@@ -49,8 +49,11 @@ identities and exclude credentials and payload content from the receipt.
 `reason`. Use elapsed integer milliseconds from one monotonic observer per
 cell. For cancellation delivery, capture the first observation that the
 workflow applied cancellation, with the activity status and callback stop
-observed separately. Use the configured interval, request, and callback
-cleanup budgets from the fixture for the callback-stop bound. `--case`
+observed separately. Record the SDK's configured observation interval,
+request timeout and callback cleanup budget in `budget_ms` before running
+the case. Their sum bounds the time from canonical delivery to callback
+stop. Report acceptance-to-delivery separately without applying that
+worker-side limit. `--case`
 validates a focused artifact. A complete matrix validates without that option.
 
 ## Fixture steps

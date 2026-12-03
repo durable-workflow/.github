@@ -1,7 +1,11 @@
+import contextlib
 import importlib.util
+import io
 import json
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 LIFECYCLE = Path(__file__).resolve().parents[1] / "conformance" / "lifecycle"
 spec = importlib.util.spec_from_file_location("check_receipts", LIFECYCLE / "check_receipts.py")
@@ -75,6 +79,29 @@ class WorkerLifecycleReceiptTest(unittest.TestCase):
 
     def test_wrong_observations_are_refused(self):
         changes = (
+            ("sigterm_drain", lambda row: row.update(exit_status=1), "wrong exit_status"),
+            ("sigterm_drain", lambda row: row["timeline_ms"].update(callback_started=1.0), "integer milliseconds"),
+            ("sigterm_drain", lambda row: row["timeline_ms"].update(callback_started=-1), "integer milliseconds"),
+            ("sigterm_drain", lambda row: row.update(run_id=""), "missing run or activity"),
+            ("sigterm_drain", lambda row: row.update(activity_id=""), "missing run or activity"),
+            ("sigterm_drain", lambda row: row["original_attempt"].update(id=""), "missing original attempt fence"),
+            ("sigterm_drain", lambda row: row["original_attempt"].update(owner=""), "missing original attempt fence"),
+            ("sigterm_drain", lambda row: row["original_attempt"].update(number=2), "expected original attempt one"),
+            ("sigterm_drain", lambda row: row["original_attempt"].update(callbacks=True), "expected one original callback"),
+            ("sigterm_drain", lambda row: row["original_attempt"].update(callbacks=0), "expected one original callback"),
+            ("terminal_report", lambda row: row["terminal_outcomes"][0].update(kind="cancelled"), "wrong durable terminal outcome"),
+            ("terminal_report", lambda row: row["terminal_outcomes"][0].update(kind="completed"), "wrong durable terminal outcome"),
+            ("terminal_report", lambda row: row["terminal_outcomes"][0].update(activity_id="other"), "outcome changed activity"),
+            ("terminal_report", lambda row: row["terminal_outcomes"][0].update(attempt_id="other"), "outcome changed attempt"),
+            ("terminal_report", lambda row: row["terminal_outcomes"][0].update(exception_type="other"), "recorded failure changed exception_type"),
+            ("terminal_report", lambda row: row["terminal_outcomes"][0].update(non_retryable=False), "recorded failure changed non_retryable"),
+            ("terminal_report", lambda row: row["retry_policy"].update(max_attempts=1), "wrong terminal retry policy"),
+            ("cancellation_latency", lambda row: row["budget_ms"].pop("callback_cleanup_timeout_ms"), "invalid cancellation budget"),
+            ("cancellation_latency", lambda row: row["budget_ms"].update(extra=0), "invalid cancellation budget"),
+            ("cancellation_latency", lambda row: row["budget_ms"].update(callback_cleanup_timeout_ms=0.1), "invalid cancellation budget"),
+            ("shutdown_deregistration", lambda row: row["retry"].update(activity_id="other"), "retry changed activity"),
+            ("shutdown_deregistration", lambda row: row["retry"].update(attempt_id="other"), "retry changed original attempt"),
+            ("fenced_worker_release", lambda row: row["original_attempt"].update(callbacks=0), "release did not follow a running original callback"),
             ("sigterm_drain", lambda row: row["timeline_ms"].update(exit=31000), "exit budget"),
             ("sigterm_drain", lambda row: row.update(new_polls_after_drain_starts=1), "new_polls"),
             ("sigterm_drain", lambda row: row["terminal_outcomes"].clear(), "unpack"),
@@ -98,9 +125,20 @@ class WorkerLifecycleReceiptTest(unittest.TestCase):
                 receipts.validate(document, FIXTURE, FAILURES)
 
     def test_artifact_identity_is_required(self):
+        for target, field, value, error in (
+            ("sdk", "sha256", "latest", "SHA-256"),
+            ("sdk", "name", "", "missing artifact identity"),
+            ("runtime", "version", None, "missing artifact identity"),
+        ):
+            with self.subTest(target=target, field=field), self.assertRaisesRegex(ValueError, error):
+                document = example()
+                document[target][field] = value
+                receipts.validate(document, FIXTURE, FAILURES)
+
+    def test_schema_version_is_required(self):
         document = example()
-        document["sdk"]["sha256"] = "latest"
-        with self.assertRaisesRegex(ValueError, "SHA-256"):
+        document["schema"] = "other/v1"
+        with self.assertRaisesRegex(ValueError, "unknown lifecycle receipt schema"):
             receipts.validate(document, FIXTURE, FAILURES)
 
     def test_reusing_a_run_is_refused(self):
@@ -108,3 +146,25 @@ class WorkerLifecycleReceiptTest(unittest.TestCase):
         document["cases"]["terminal_report"]["run_id"] = "sigterm_drain"
         with self.assertRaisesRegex(ValueError, "fresh run"):
             receipts.validate(document, FIXTURE, FAILURES)
+
+    def test_cli_normalizes_failures_and_identifies_the_case(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "receipt.json"
+            args = ["check_receipts.py", str(path), "--case", "terminal_report"]
+            document = example()
+            terminal = document["cases"]["terminal_report"]
+            document["cases"] = {"terminal_report": terminal}
+            path.write_text(json.dumps(document))
+            stdout = io.StringIO()
+            with patch("sys.argv", args), contextlib.redirect_stdout(stdout):
+                receipts.main()
+            self.assertEqual(stdout.getvalue().strip(), "Passed 1 worker lifecycle cases")
+
+            terminal["terminal_outcomes"].append(terminal["terminal_outcomes"][0])
+            path.write_text(json.dumps(document))
+            stderr = io.StringIO()
+            with patch("sys.argv", args), contextlib.redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as raised:
+                    receipts.main()
+            self.assertEqual(raised.exception.code, 1)
+            self.assertTrue(stderr.getvalue().startswith("terminal_report:"))
