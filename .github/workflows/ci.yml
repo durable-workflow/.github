@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
@@ -44,6 +46,8 @@ jobs:
           python -m pip install --only-binary :all: jsonschema==4.23.0 PyYAML==6.0.2 avro==1.12.1
 
       - name: Test retained shared contracts
+        env:
+          CROSS_RELEASE_REPLAY_BASE: ${{ github.event.pull_request.base.sha }}
         run: >-
           python -m unittest
           tests.test_qualification_policy
@@ -61,6 +65,7 @@ jobs:
           tests.test_php_rust_empty_collections_fixture
           tests.test_activity_result_decode_recovery_fixture
           tests.test_update_argument_decode_recovery_fixture
+          tests.test_cross_release_replay_corpus
           tests.test_worker_lifecycle_fixtures
           tests.test_visual_evidence
           tests.test_temporal_runtime
