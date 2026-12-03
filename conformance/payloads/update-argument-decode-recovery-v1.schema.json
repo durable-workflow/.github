@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/durable-workflow/.github/main/conformance/payloads/update-argument-decode-recovery-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fixture_schema", "id", "input", "expected"],
+  "properties": {
+    "fixture_schema": {"const": "durable-workflow.update-argument-decode-recovery/v1"},
+    "id": {"const": "update_input_and_committed_history_decode"},
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "argument_field", "argument_golden_case", "incompatible_field_kind", "compatible_field_kind",
+        "bad_input_update", "committed_update", "timer_delay_seconds"
+      ],
+      "properties": {
+        "argument_field": {"const": "Value"},
+        "argument_golden_case": {"$ref": "#/$defs/goldenCase"},
+        "incompatible_field_kind": {"const": "map"},
+        "compatible_field_kind": {"const": "long"},
+        "bad_input_update": {"const": "reject-input"},
+        "committed_update": {"const": "record"},
+        "timer_delay_seconds": {"type": "integer", "const": 10}
+      }
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claimed_input", "committed_history", "missing_handler", "recovery"],
+      "properties": {
+        "claimed_input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "exception_type", "message_policy", "update_status", "workflow_task_faults", "run_open"],
+          "properties": {
+            "command": {"const": "fail_update"},
+            "exception_type": {"const": "update_argument_decode_failed"},
+            "message_policy": {"const": "fixed_sdk_text"},
+            "update_status": {"const": "failed"},
+            "workflow_task_faults": {"type": "integer", "const": 0},
+            "run_open": {"const": true}
+          }
+        },
+        "committed_history": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scope", "event", "failure", "update_commands", "run_open"],
+          "properties": {
+            "scope": {"const": "workflow_task"},
+            "event": {"const": "UpdateAccepted"},
+            "failure": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["reason", "sequence"],
+              "properties": {
+                "reason": {"const": "payload_type_mismatch"},
+                "sequence": {"type": "integer", "const": 7}
+              }
+            },
+            "update_commands": {"type": "integer", "const": 0},
+            "run_open": {"const": true}
+          }
+        },
+        "missing_handler": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scope", "event", "failure", "update_commands", "run_open"],
+          "properties": {
+            "scope": {"const": "workflow_task"},
+            "event": {"const": "UpdateAccepted"},
+            "failure": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["reason", "sequence"],
+              "properties": {
+                "reason": {"const": "update_handler_unavailable"},
+                "sequence": {"type": "integer", "const": 7}
+              }
+            },
+            "update_commands": {"type": "integer", "const": 0},
+            "run_open": {"const": true}
+          }
+        },
+        "recovery": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["same_run", "successful_applications", "run_status", "result_field_golden_case", "history"],
+          "properties": {
+            "same_run": {"const": true},
+            "successful_applications": {"type": "integer", "const": 1},
+            "run_status": {"const": "completed"},
+            "result_field_golden_case": {"$ref": "#/$defs/goldenCase"},
+            "history": {
+              "const": [
+                "StartAccepted",
+                "WorkflowStarted",
+                "TimerScheduled",
+                "UpdateAccepted",
+                "UpdateCompleted",
+                "MessageCursorAdvanced",
+                "UpdateAccepted",
+                "UpdateApplied",
+                "UpdateCompleted",
+                "MessageCursorAdvanced",
+                "TimerFired",
+                "WorkflowCompleted"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "goldenCase": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+  }
+}

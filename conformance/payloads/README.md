@@ -60,3 +60,47 @@ the replacement binds the result.
 The first consumer is the [Go Native 3.33.2 control](https://github.com/durable-workflow/sdk-go/pull/22).
 Installed SDK coverage and the other payload boundaries are tracked in
 [#534](https://github.com/durable-workflow/.github/issues/534).
+
+## Workflow update argument decode and recovery
+
+The [update argument fixture](update-argument-decode-recovery-v1.json)
+uses a valid Avro record with one field and three worker configurations.
+Its [schema](update-argument-decode-recovery-v1.schema.json) defines the
+expected update receipt, task failures and final history.
+
+The workflow opens the fixture's timer on its first task. It returns a map
+whose `Value` is set by a successful update at that wait. Both updates receive
+the named Avro long as the field of a single input map. The first worker binds
+`reject-input` to a handler that expects a map in the field and `record` to a
+handler that expects a long. Use a fresh run and no update validator.
+
+1. Submit `reject-input` while the timer is open. The worker sends one
+   `fail_update` on the original workflow-task fence. The update receipt is
+   failed and `UpdateCompleted.exception_type` equals
+   `update_argument_decode_failed`. Check the fixed SDK message for the
+   absence of the caller value and decoder diagnostic. The run stays open
+   and the worker sends zero workflow-task faults for this update.
+2. Submit `record` and wait for its successful typed outcome. Stop that
+   worker before the timer resume is claimed. Have an incompatible
+   replacement claim the resumed task with a map binding for `record`.
+   Observe the original `lease_owner` and `workflow_task_attempt` in the
+   request to `POST /api/worker/workflow-tasks/{taskId}/fail`. Confirm that
+   `failure.reason` is `payload_type_mismatch` and the integer sequence
+   identifies the successful update's earlier `UpdateAccepted`.
+3. Stop the incompatible worker. Give the retried task to a replacement
+   whose registry lacks `record`. It sends a fenced
+   `update_handler_unavailable` failure at the same sequence. Both faults
+   leave the run open and send zero update commands.
+4. Stop that worker. Run a compatible replacement with the original long
+   binding. It completes the original run. Compare its result field to the
+   named Avro golden frame. Check the entire exported history and count one
+   successful application. Replay the completed export with the compatible
+   registry.
+
+If a registered handler now errors, panics, fails to encode or returns a
+different value for the recorded success, check the replay-blocking
+`recorded_command_detail_mismatch` on a separate run.
+
+The first consumer is the [Go Native 3.33.2 control](https://github.com/durable-workflow/sdk-go/pull/44).
+Installed cross-SDK coverage is tracked in
+[#548](https://github.com/durable-workflow/.github/issues/548).
