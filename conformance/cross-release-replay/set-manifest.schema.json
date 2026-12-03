@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "sdk", "package_key", "artifact", "source_revision", "predecessor", "runtime", "cases", "controls"],
+  "properties": {
+    "schema": {"const": "durable-workflow.cross-release-replay-set.v1"},
+    "sdk": {"enum": ["rust", "php", "python", "embedded-php", "go"]},
+    "package_key": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "artifact": {"$ref": "#/$defs/artifact"},
+    "source_revision": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
+    "predecessor": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/artifact"}]},
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "backend", "version"],
+      "properties": {
+        "kind": {"enum": ["native", "embedded"]},
+        "backend": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+        "version": {"$ref": "#/$defs/version"},
+        "image_index": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}
+      },
+      "if": {"properties": {"kind": {"const": "native"}}},
+      "then": {"required": ["image_index"]}
+    },
+    "cases": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["single-activity", "signal-wait", "condition-timeout", "update-wait", "version-marker", "saga-compensation"],
+      "patternProperties": {
+        "^(single-activity|signal-wait|condition-timeout|update-wait|version-marker|saga-compensation)(@[a-z0-9-]+)?$": {"$ref": "#/$defs/case"}
+      }
+    },
+    "controls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reorder-after-restart"],
+      "properties": {
+        "reorder-after-restart": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sha256", "expected"],
+          "properties": {
+            "sha256": {"$ref": "#/$defs/sha256"},
+            "expected": {"$ref": "#/$defs/shape_mismatch"}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "version": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9.!+_-]*$"},
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["registry", "package", "version", "artifact_sha256"],
+      "properties": {
+        "registry": {"enum": ["crates.io", "packagist", "pypi", "go-module-proxy"]},
+        "package": {"type": "string", "minLength": 1},
+        "version": {"$ref": "#/$defs/version"},
+        "artifact_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["codec", "blob"],
+      "properties": {
+        "codec": {"const": "avro"},
+        "blob": {"type": "string", "pattern": "^[A-Za-z0-9+/]+={0,2}$"}
+      }
+    },
+    "command_type": {
+      "enum": [
+        "schedule_activity", "start_timer", "open_signal_wait", "open_condition_wait", "resolve_condition_wait",
+        "start_child_workflow", "record_version_marker", "record_side_effect", "complete_update", "fail_update",
+        "complete_workflow", "fail_workflow", "continue_as_new"
+      ]
+    },
+    "authored": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "activity_type": {"type": "string", "minLength": 1},
+        "workflow_type": {"type": "string", "minLength": 1},
+        "arguments": {"$ref": "#/$defs/payload"},
+        "options": {"type": "object"},
+        "delay_seconds": {"type": "integer", "minimum": 0},
+        "name": {"type": "string", "minLength": 1},
+        "predicate": {"type": "string", "minLength": 1},
+        "satisfied": {"type": "boolean"},
+        "marker_id": {"type": "string", "minLength": 1},
+        "version": {"type": "integer"},
+        "result": {"$ref": "#/$defs/payload"},
+        "failure_type": {"type": "string", "minLength": 1}
+      }
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sequence", "command_type", "authored"],
+      "properties": {
+        "sequence": {"type": ["integer", "null"], "minimum": 1},
+        "command_type": {"$ref": "#/$defs/command_type"},
+        "authored": {"$ref": "#/$defs/authored"}
+      },
+      "allOf": [
+        {"if": {"properties": {"command_type": {"const": "schedule_activity"}}}, "then": {"properties": {"authored": {"required": ["activity_type", "arguments", "options"]}}}},
+        {"if": {"properties": {"command_type": {"const": "start_child_workflow"}}}, "then": {"properties": {"authored": {"required": ["workflow_type", "arguments", "options"]}}}},
+        {"if": {"properties": {"command_type": {"const": "start_timer"}}}, "then": {"properties": {"authored": {"required": ["delay_seconds"]}}}},
+        {"if": {"properties": {"command_type": {"const": "open_signal_wait"}}}, "then": {"properties": {"authored": {"required": ["name", "options"]}}}},
+        {"if": {"properties": {"command_type": {"const": "open_condition_wait"}}}, "then": {"properties": {"authored": {"required": ["name", "predicate", "options"]}}}},
+        {"if": {"properties": {"command_type": {"const": "resolve_condition_wait"}}}, "then": {"properties": {"authored": {"required": ["satisfied", "options"]}}}},
+        {"if": {"properties": {"command_type": {"const": "record_version_marker"}}}, "then": {"properties": {"authored": {"required": ["marker_id", "version", "options"]}}}},
+        {"if": {"properties": {"command_type": {"const": "record_side_effect"}}}, "then": {"properties": {"authored": {"required": ["result"]}}}},
+        {"if": {"properties": {"command_type": {"const": "complete_update"}}}, "then": {"properties": {"authored": {"required": ["name", "result"]}}}},
+        {"if": {"properties": {"command_type": {"const": "fail_update"}}}, "then": {"properties": {"authored": {"required": ["name", "failure_type"]}}}},
+        {"if": {"properties": {"command_type": {"const": "complete_workflow"}}}, "then": {"properties": {"authored": {"required": ["result"]}}}},
+        {"if": {"properties": {"command_type": {"const": "fail_workflow"}}}, "then": {"properties": {"authored": {"required": ["failure_type"]}}}},
+        {"if": {"properties": {"command_type": {"const": "continue_as_new"}}}, "then": {"properties": {"authored": {"required": ["arguments", "options"]}}}}
+      ]
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "history_sequence", "commands"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 1},
+        "history_sequence": {"type": "integer", "minimum": 1},
+        "commands": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/command"}}
+      }
+    },
+    "terminal": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["status", "result"],
+          "properties": {"status": {"const": "completed"}, "result": {"$ref": "#/$defs/payload"}}
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["status", "failure"],
+          "properties": {
+            "status": {"const": "failed"},
+            "failure": {
+              "type": "object", "additionalProperties": false, "required": ["type"],
+              "properties": {"type": {"type": "string", "minLength": 1}}
+            }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["status", "arguments"],
+          "properties": {"status": {"const": "continued_as_new"}, "arguments": {"$ref": "#/$defs/payload"}}
+        }
+      ]
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["golden_family", "variant", "sha256", "checkpoint_history_sequence", "decisions", "terminal"],
+      "properties": {
+        "golden_family": {"enum": ["activity", "signal-update", "wait-condition", "version-marker", "saga-compensation"]},
+        "variant": {"type": "string", "pattern": "^[a-z0-9-]+$"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "checkpoint_history_sequence": {"type": "integer", "minimum": 1},
+        "decisions": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/decision"}},
+        "terminal": {"$ref": "#/$defs/terminal"}
+      }
+    },
+    "shape_mismatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "history_sequence", "recorded", "replayed"],
+      "properties": {
+        "type": {"const": "workflow_history_shape_mismatch"},
+        "history_sequence": {"type": "integer", "minimum": 1},
+        "recorded": {"$ref": "#/$defs/command_type"},
+        "replayed": {"$ref": "#/$defs/command_type"}
+      }
+    }
+  }
+}

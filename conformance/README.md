@@ -14,6 +14,10 @@ and `WorkerReplayClock` carrier through the published Python, Rust and PHP
 SDKs and the embedded worker-protocol runner, and requires identical clock
 values at entry and after each durable step.
 
+The [cross-release replay corpus](cross-release-replay/README.md) defines the
+golden-history families, release artifact identities and immediate-predecessor
+rollback window for SDK upgrades and rollback.
+
 The [payload protection v1 contract](payload-protection/README.md) fixes the
 portable protected envelope, authenticated context, deterministic vector and
 initial supported/refused call-site inventory. It is an implementation contract,

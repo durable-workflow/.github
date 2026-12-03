@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "rollback_window", "families", "golden_family", "controls", "normalized_fields"],
+  "properties": {
+    "schema": {"const": "durable-workflow.cross-release-replay.v1"},
+    "rollback_window": {"const": {"previous_stable_releases": 1}},
+    "families": {"const": ["single-activity", "signal-wait", "condition-timeout", "update-wait", "version-marker", "saga-compensation"]},
+    "golden_family": {
+      "const": {
+        "single-activity": "activity",
+        "signal-wait": "signal-update",
+        "condition-timeout": "wait-condition",
+        "update-wait": "wait-condition",
+        "version-marker": "version-marker",
+        "saga-compensation": "saga-compensation"
+      }
+    },
+    "controls": {"const": ["reorder-after-restart"]},
+    "normalized_fields": {
+      "const": [
+        "activity_id", "child_instance_id", "child_run_id", "child_workflow_id",
+        "deadline", "deadline_at", "event_id", "fire_at", "lease_owner",
+        "occurred_at", "recorded_at", "request_id", "resolved_at", "run_id",
+        "scheduled_at", "started_at", "task_id", "timer_id", "update_id",
+        "worker_id", "workflow_command_id", "workflow_id", "workflow_instance_id"
+      ]
+    }
+  }
+}

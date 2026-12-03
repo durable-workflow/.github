@@ -1,0 +1,125 @@
+# Cross-release replay
+
+[Issue #533](https://github.com/durable-workflow/.github/issues/533) tracks
+release qualification across exact SDK versions. Each SDK runs the check
+before its publication credential is available.
+
+## Retained corpus
+
+The [manifest](manifest.json) gives the family mapping and rollback window.
+Use fixed, synthetic workflow definitions and input. Treat a change to those
+definitions or input as a new fixture version. The mappings follow the
+[Python golden histories](https://github.com/durable-workflow/sdk-python/tree/main/tests/fixtures/golden_history)
+and [embedded PHP golden histories](https://github.com/durable-workflow/workflow/tree/main/tests/Fixtures/V2/GoldenHistory).
+
+| Case | Existing family | Existing scenario and required behavior |
+| --- | --- | --- |
+| `single-activity` | `activity` | Python `golden.single-activity`, PHP `single-activity`. Consume a recorded activity result. |
+| `signal-wait` | `signal-update` | Python `golden.signal-wait` waits for a signal. Embedded PHP uses `signal-activity` and schedules an activity after the signal. |
+| `condition-timeout` | `wait-condition` | Python `golden.timeout-wait`. Resolve a durable condition by timeout. |
+| `update-wait` | `wait-condition` | Embedded PHP `wait-condition`. Read a committed update to satisfy a durable condition. |
+| `version-marker` | `version-marker` | Python `golden.version-marker`, PHP `version-marker`. Select a branch from a recorded version marker. |
+| `saga-compensation` | `saga-compensation` | Python `golden.saga-compensation`, PHP `saga-compensation`. Compensate after child failure. |
+
+Each set lives at `sets/<sdk>/<package-key>/<version>/<backend>/`. SDK names
+are `rust`, `php`, `python`, `embedded-php` and `go`. The package key is a
+stable local directory name, such as `durable-workflow` or
+`durable-workflow-laravel` for Rust. The [set manifest](set-manifest.schema.json)
+identifies the exact registry name and package. Use the registry's exact
+version string as the directory name. Go's module proxy supplies its own
+`v` prefix. The backend is a separate key, such as Native `sqlite` or
+embedded `pgsql`.
+
+Keep one original history export per family as `<case>.json`. Reserve
+`<case>@<variant>.json` for behavior-flag states. The base filename uses
+variant `default`. Add the states when the carrier from
+[Workflow #1378](https://github.com/durable-workflow/workflow/issues/1378)
+is available. Retain only synthetic data with intact payload envelopes.
+Each set manifest records the archive checksum, source revision, exact
+runtime, export checksums and canonical records. A Native manifest names
+the published image index. Each published set is immutable.
+
+## Decision record
+
+For each case, `checkpoint_history_sequence` identifies the persisted event
+at which the producer stops. Use the one-based sequence from history.
+The `decisions` array is in the original order. Each entry has a one-based
+decision index, the last history event sequence the decision used and the
+ordered authored commands. Skip workflow task deliveries with no commands.
+The index counts only command-bearing decisions, including the final
+decision. A command records its worker protocol
+`command_type`, the original workflow command `sequence`, and the typed
+`authored` fields in the set schema. If the runtime command has no authored
+sequence, use JSON null. Preserve the sequence of every sequenced command.
+Record `complete_workflow`, `fail_workflow` or `continue_as_new` as the
+last command with its authored result, failure type or continuation
+arguments. The matching `terminal` object states the final status and
+`result`, `failure.type` or `arguments`. Record `open_signal_wait` only
+where the worker authors such a command. Condition waits use
+`open_condition_wait` and, when authored, `resolve_condition_wait`.
+
+Use canonical single-object Value v1 Avro frames for the arguments and
+results, including embedded values projected from the engine representation.
+Map entry ordering follows the canonical Avro writer. Compare the codec and
+the canonical base64 bytes. Compare the authored options as JSON objects.
+Use the same units and fields for candidates and predecessors.
+
+The [manifest](manifest.json) enumerates the only runtime identity and
+timestamp field names an adapter may remove from observations. This rule
+applies to generated metadata, so values with those names inside authored
+arguments and options retain their contents. History event sequences,
+workflow command sequences, and authored timer durations remain in the
+record.
+
+## Release comparison
+
+The rollback window is the closest lower stable version available for the
+same registry package. Exclude yanked, deleted and abandoned versions.
+Name the exact predecessor and its archive checksum in the set manifest and
+the release evidence. Verify the installed predecessor against that identity
+and the retained set. A missing or inconsistent set fails the gate. Corpus
+validation checks that the named predecessor is lower by registry version
+order and that no newer stable retained set lies between the two.
+Bootstrap once per package and backend by installing an existing release and
+recording its histories. Its set uses null for the predecessor. Go starts
+successive-release qualification once two eligible versions exist.
+
+Use one fixed application definition and runtime pin for the release pair.
+Run the credential-free gate against the approved candidate archive and an
+exact registry install of the predecessor. In both directions, replay the
+opposite package's complete exports offline. Separately start live runs on
+the producer, stop it after the recorded checkpoint and let a fresh process
+from the opposite package continue the original run. Compare both canonical
+records from the checkpoint onward, including decisions that have the
+checkpoint as their last input event, authored commands and terminal result.
+Missing commands, histories or results fail the gate. For embedded
+rollback, preserve the database schema created by the candidate. Migrations
+within the window must remain additive so the previous package can resume
+without a down-migration.
+
+After publication, the SDK owner adds the candidate's approved history set
+from that release run. Confirm the registry archive has the qualified
+checksum before committing the set. Use that set for the next release.
+
+## Reorder after restart
+
+Retain one synthetic control at `controls/reorder-after-restart.json` in
+each set. Author an ordered workflow whose first activity result selects an
+activity command on one branch and a different command kind on the other.
+Record successful completions with distinguishable values and a later
+restart checkpoint. In the control, deliver the second completion at the
+first recorded command position. Keep the recorded commands and their
+sequences. Use the identical altered completion delivery for offline replay
+and for the isolated replacement worker, starting it only after the
+producer commits the checkpoint and stops. An SDK's fixture driver supplies
+the altered history to that worker on its first delivery of the original
+checkpointed run. Keep the persisted run and its recorded command positions
+intact. The retained control stores the altered offline history and the
+expected report alongside it in the manifest.
+
+Require both paths to report `workflow_history_shape_mismatch`, the
+history sequence of the recorded decision, its recorded command type and
+the replayed command type. The set manifest holds this four-field expected
+report. A legitimate change in arrival order for independent activities can
+still replay correctly. This control changes the value delivered for an
+ordered command, so the next authored command differs.
