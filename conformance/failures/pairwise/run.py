@@ -15,6 +15,7 @@ import time
 from urllib.parse import urlunsplit
 from urllib.request import urlopen
 from uuid import uuid4
+from zipfile import ZipFile
 
 NATIVE_VERSION = "3.35.0"
 NATIVE_DIGEST = "c23dd7b7e288fab2c69d04e6e837998d3f4684e4140a02247d8db16aa5097ec0"
@@ -27,11 +28,16 @@ PACKAGES = {
 }
 GO_MODULE = "go.durable-workflow.com/sdk"
 PHP_REFERENCE = "bbb47d6a6fdb7f3a27e301584db8a7a1949ed253"
+SOURCES = {
+    "php": "26e135ca1b684f21c42a4f6b99509001b349ea89e57dc3bd6063fa0e0d2e9c85",
+    "python": "9e7eb1016cbf8bfda719df39ce6539350baea8f7db84462f8a6729dc7265f608",
+}
 IDENTITIES = {
     "go": {"module": GO_MODULE, "version": "v0.1.0", "sum": "h1:ptLKJE9/qwv0zJIrTz5IM4/eiu+APK2xm/pK7ycXpG4="},
     "php": {"version": "3.46.0", "reference": PHP_REFERENCE, "dist_reference": PHP_REFERENCE,
-            "dist_type": "zip", "installation_source": "dist", "archive_sha256": PACKAGES["php"][1]},
-    "python": {"version": "2.39.0", "index_install": True},
+            "dist_type": "zip", "installation_source": "dist", "archive_sha256": PACKAGES["php"][1],
+            "sources_sha256": SOURCES["php"]},
+    "python": {"version": "2.39.0", "index_install": True, "sources_sha256": SOURCES["python"]},
     "rust": {"version": "5.5.2", "checksum": PACKAGES["rust"][1]},
 }
 CASE = "retryable_outer_classification_keeps_inner_stop"
@@ -47,6 +53,26 @@ def execute(command, **kwargs):
     return subprocess.run(command, check=True, timeout=60, **kwargs)
 
 
+def archive_source_digest(language, artifact):
+    files = {}
+    with ZipFile(artifact) as archive:
+        for entry in archive.infolist():
+            if entry.is_dir():
+                continue
+            parts = entry.filename.split("/")
+            if language == "php" and len(parts) > 2 and parts[1] == "src":
+                name = "/".join(parts[2:])
+            elif language == "python" and len(parts) > 1 and parts[0] == "durable_workflow":
+                name = "/".join(parts[1:])
+            else:
+                continue
+            if name in files:
+                raise ValueError(f"duplicate source in the {language} archive")
+            files[name] = sha256(archive.read(entry)).hexdigest()
+    manifest = "".join(f"{name}\0{digest}\n" for name, digest in sorted(files.items()))
+    return sha256(manifest.encode()).hexdigest()
+
+
 def load_adapters(path):
     adapters = json.loads(path.read_text())
     if set(adapters) != PACKAGES.keys():
@@ -57,6 +83,8 @@ def load_adapters(path):
             actual_digest = sha256(package.read()).hexdigest()
         if adapter["version"] != version or actual_digest != digest:
             raise ValueError(f"wrong package identity for {name}")
+        if name in SOURCES and archive_source_digest(name, adapter["artifact"]) != SOURCES[name]:
+            raise ValueError(f"wrong source tree for the {name} archive")
         argv = adapter["argv"]
         if not isinstance(argv, list) or not argv or not all(isinstance(part, str) and part for part in argv):
             raise ValueError(f"invalid adapter command for {name}")

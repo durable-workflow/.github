@@ -3,5 +3,10 @@
   <testsuites>
     <testsuite name="Composer trust"><directory>tests/php</directory></testsuite>
   </testsuites>
-  <source><include><file>.github/actions/verify-composer-trust/verify.php</file></include></source>
+  <source>
+    <include>
+      <file>.github/actions/verify-composer-trust/verify.php</file>
+      <file>conformance/failures/pairwise/php_source.php</file>
+    </include>
+  </source>
 </phpunit>
