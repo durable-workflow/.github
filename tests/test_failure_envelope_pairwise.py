@@ -8,8 +8,10 @@ from pathlib import Path
 from shutil import which
 from subprocess import CompletedProcess, TimeoutExpired
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("failure_matrix", ROOT / "conformance/failures/pairwise/run.py")
@@ -197,16 +199,28 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "installed SDK identity"):
                     matrix.installed_identity(language, adapter, {})
         package = MagicMock(version="2.39.0")
-        with patch.object(python_identity, "distribution", return_value=package):
+        with (
+            tempfile.TemporaryDirectory() as name,
+            patch.object(python_identity, "distribution", return_value=package),
+        ):
+            root = Path(name)
+            entry = root / "__init__.py"
+            entry.write_text("# fixture\n")
+            package.locate_file.return_value = root
             for direct_url in (None, '{"dir_info":{"editable":true}}', '{"dir_info":{}}', '{}'):
-                with self.subTest(direct_url=direct_url):
+                with (self.subTest(direct_url=direct_url),
+                      patch.object(python_identity, "find_spec", return_value=SimpleNamespace(origin=str(entry)))):
                     package.read_text.return_value = direct_url
                     identity = python_identity.installed_identity()
-                    self.assertEqual(identity, {"version": "2.39.0", "index_install": direct_url is None})
+                    self.assertEqual(identity, {"version": "2.39.0", "index_install": direct_url is None,
+                                                "sources_sha256": python_identity.source_digest(root)})
                     if direct_url is not None:
                         with patch.object(matrix, "invoke", return_value=identity):
                             with self.assertRaisesRegex(RuntimeError, "python installed SDK identity"):
                                 matrix.installed_identity("python", {"argv": ["/fixture"]}, {})
+            with patch.object(python_identity, "find_spec", return_value=SimpleNamespace(origin=str(root / "other.py"))):
+                with self.assertRaisesRegex(ValueError, "outside the installed distribution"):
+                    python_identity.installed_identity()
 
     @unittest.skipUnless(which("php"), "PHP CLI is required to exercise the Composer probe")
     def test_php_source_and_path_installs_are_refused_even_with_the_pinned_reference(self):
@@ -216,16 +230,23 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
             manifest.parent.mkdir()
             archive = root / "sdk.zip"
             archive.write_bytes(b"test Composer archive")
+            sources = root / "sdk" / "src"
+            sources.mkdir(parents=True)
+            client = sources / "Client.php"
+            client.write_text("<?php namespace DurableWorkflow; final class Client {}")
             autoload = root / "autoload.php"
             autoload.write_text(
                 '<?php namespace Composer; final class InstalledVersions {'
                 'public static function getPrettyVersion($name) { return "3.46.0"; }'
                 f'public static function getReference($name) {{ return "{matrix.PHP_REFERENCE}"; }}'
-                '}',
+                'public static function getInstallPath($name) { return __DIR__."/sdk"; }'
+                '} require __DIR__."/sdk/src/Client.php";',
             )
             fixture = ROOT / "conformance/failures/pairwise/php.php"
             adapter = {"argv": [which("php"), str(fixture), str(autoload)], "artifact": str(archive)}
-            expected = {**matrix.IDENTITIES["php"], "archive_sha256": sha256(archive.read_bytes()).hexdigest()}
+            manifest_row = f"Client.php\0{sha256(client.read_bytes()).hexdigest()}\n"
+            expected = {**matrix.IDENTITIES["php"], "archive_sha256": sha256(archive.read_bytes()).hexdigest(),
+                        "sources_sha256": sha256(manifest_row.encode()).hexdigest()}
             for source, dist_type in (("dist", "zip"), ("dist", "path"), ("source", "zip")):
                 package = {"name": "durable-workflow/sdk", "installation-source": source,
                            "dist": {"type": dist_type, "reference": matrix.PHP_REFERENCE}}
@@ -236,6 +257,36 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(RuntimeError, "php installed SDK identity"):
                             matrix.installed_identity("php", adapter, {})
+            package["installation-source"] = "dist"
+            manifest.write_text(json.dumps({"packages": [package]}))
+            client.write_text("<?php namespace DurableWorkflow; final class Client { public const FIXTURE = true; }")
+            with patch.dict(matrix.IDENTITIES, php=expected):
+                with self.assertRaisesRegex(RuntimeError, "php installed SDK identity"):
+                    matrix.installed_identity("php", adapter, {})
+
+    def test_archive_source_digest_detects_installed_edits(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            archive = root / "package.zip"
+            code = root / "durable_workflow"
+            code.mkdir()
+            entry = code / "__init__.py"
+            entry.write_text("# released fixture\n")
+            cache = code / "__pycache__"
+            cache.mkdir()
+            (cache / "generated.pyc").write_bytes(b"generated")
+            with ZipFile(archive, "w") as package:
+                package.write(entry, "durable_workflow/__init__.py")
+                package.write(entry, "composer-dist-sha/src/__init__.py")
+                package.writestr("unrelated.txt", "archive metadata")
+            source = matrix.archive_source_digest("python", archive)
+            self.assertEqual(source, matrix.archive_source_digest("php", archive))
+            self.assertEqual(source, python_identity.source_digest(code))
+            entry.write_text("# edited fixture\n")
+            self.assertNotEqual(source, python_identity.source_digest(code))
+            (code / "linked.py").symlink_to(entry)
+            with self.assertRaisesRegex(ValueError, "must be regular files"):
+                python_identity.source_digest(code)
 
     def test_receipt_keeps_unsupported_go_receivers_out_of_passes(self):
         with tempfile.TemporaryDirectory() as name:

@@ -16,6 +16,7 @@ const WORKFLOW = 'conformance.failure.workflow';
 const ACTIVITY = 'conformance.failure.activity';
 
 require_once $argv[1];
+require_once __DIR__.'/php_source.php';
 
 final class InvalidFixtureObservation extends RuntimeException
 {
@@ -32,6 +33,10 @@ if ($argv[2] === 'identity') {
         'dist_type' => $package['dist']['type'] ?? null,
         'installation_source' => $package['installation-source'] ?? null,
         'archive_sha256' => hash_file('sha256', getenv('DW_MATRIX_PACKAGE_ARCHIVE')),
+        'sources_sha256' => verifiedSourceDigest(
+            InstalledVersions::getInstallPath('durable-workflow/sdk'),
+            (new ReflectionClass(Client::class))->getFileName(),
+        ),
     ], JSON_THROW_ON_ERROR), PHP_EOL;
     exit(0);
 }

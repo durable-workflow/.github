@@ -23,6 +23,9 @@ Go checksum without a replacement in `go version -m`. PHP reports its
 Composer version, published ZIP reference, and archive checksum. Python reports
 its version and requires a PyPI index install without direct URL metadata.
 Rust reports the linked SDK version and the checksum embedded from its lockfile.
+The runner also compares installed PHP `src/` and Python `durable_workflow/`
+file paths and bytes to the pinned archives. The probes check that the runtime
+loads the SDK from those directories. Generated Python bytecode is omitted.
 
 | Adapter | Package and artifact | Command |
 | --- | --- | --- |
