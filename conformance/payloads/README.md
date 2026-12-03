@@ -168,6 +168,18 @@ golden output.
    `external_payload_sha256_mismatch`. Adapters project from their SDK's
    native failure carrier into this shape. Keep payload values and storage
    locations out of the diagnostic.
+
+   For the external case, Native 3.35.0 uses
+   `external_payload_integrity_mismatch` for a stored object that fails
+   integrity. An adapter may normalize that Native code to
+   `external_payload_sha256_mismatch` when the harness independently
+   verifies the unchanged reference and codec, the recorded byte length,
+   and a different SHA-256 for the substituted object. Record the original
+   Native code alongside the normalized result. If those controls are
+   absent, retain the generic integrity code. SDKs that verify the digest
+   themselves report the digest-specific code directly.
+   [Native exercise in the Python qualification](https://github.com/durable-workflow/sdk-python/pull/448#issuecomment-7384765325)
+
 3. Exercise two valid attempts while the cause persists. Verify a stale
    attempt cannot settle the current task, the run stays open, and the
    original history prefix remains intact. On Native, use describe to
