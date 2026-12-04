@@ -15,6 +15,7 @@ RECOVERY = {
     "stale_report": ("worker_lease_loss", None),
 }
 CASES = {"sigterm_drain", "terminal_report", "cancellation_latency", *RECOVERY}
+PROVISIONAL = "shutdown_provisional_delivery"
 
 
 def require(condition, message):
@@ -99,7 +100,37 @@ def check_recovery(case, receipt, fixture):
         )
 
 
+def check_provisional_delivery(receipt, fixture):
+    expected = fixture["expected"]
+    original = receipt["original_attempt"]
+    replacement = receipt["replacement_attempt"]
+    check_outcomes(receipt, "completed", replacement["id"])
+    require(original["callbacks"] == expected["original_callbacks"], "provisional delivery entered the original callback")
+    require(
+        identity(replacement["id"]) and replacement["id"] != original["id"]
+        and identity(replacement["owner"]) and replacement["owner"] != original["owner"]
+        and count(replacement["number"]) and replacement["number"] == expected["replacement_attempt"]
+        and count(replacement["callbacks"]) and replacement["callbacks"] == expected["replacement_callbacks"],
+        "replacement must hold a distinct delivery and invoke one callback at attempt one",
+    )
+    require(receipt["release"] == {
+        "attempt_id": original["id"], "owner": original["owner"], "outcome": "released",
+    }, "expected the exact provisional release acknowledgement")
+    require(count(receipt["max_attempts"]) and receipt["max_attempts"] == fixture["max_attempts"],
+            "the fixture needs a single application attempt")
+    for key in ("activity_starts", "scheduled_retries", "exit_status"):
+        require(count(receipt[key]) and receipt[key] == expected[key], f"wrong {key}")
+    timeline = receipt["timeline_ms"]
+    ordered(timeline, "claim", "sigterm", "drain_started", "reply_released", "release_acknowledged",
+            "exit", "replacement_started", "outcome_recorded")
+    require(timeline["exit"] - timeline["sigterm"] <= fixture["exit_limit_ms"],
+            "SIGTERM drain exceeded its exit budget")
+
+
 def check_receipt(case, receipt, fixture, failures):
+    if case == PROVISIONAL:
+        check_provisional_delivery(receipt, fixture[PROVISIONAL])
+        return
     if case in RECOVERY:
         check_recovery(case, receipt, fixture)
         return
@@ -161,7 +192,7 @@ def validate(document, fixture, failures, selected=CASES):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receipt", type=Path)
-    parser.add_argument("--case", action="append", choices=sorted(CASES), help="validate a focused subset")
+    parser.add_argument("--case", action="append", choices=sorted(CASES | {PROVISIONAL}), help="validate a focused subset")
     args = parser.parse_args()
     try:
         document = json.loads(args.receipt.read_text())

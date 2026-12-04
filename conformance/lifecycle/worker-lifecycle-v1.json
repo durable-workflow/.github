@@ -17,6 +17,18 @@
       "durable_terminal_outcomes": 1
     }
   },
+  "shutdown_provisional_delivery": {
+    "max_attempts": 1,
+    "exit_limit_ms": 30000,
+    "expected": {
+      "original_callbacks": 0,
+      "replacement_attempt": 1,
+      "replacement_callbacks": 1,
+      "activity_starts": 1,
+      "scheduled_retries": 0,
+      "exit_status": 0
+    }
+  },
   "worker_lease_loss": {
     "max_attempts": 2,
     "expected": {
