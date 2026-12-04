@@ -77,6 +77,32 @@ class WorkerLifecycleReceiptTest(unittest.TestCase):
             receipts.validate(document, FIXTURE, FAILURES)
         receipts.validate(document, FIXTURE, FAILURES, {"sigterm_drain"})
 
+    def test_provisional_release_preserves_the_only_application_attempt(self):
+        case = receipts.PROVISIONAL
+        document = example()
+        row = document["cases"]["shutdown_deregistration"]
+        document["cases"] = {case: row}
+        row.pop("retry")
+        row["replacement_attempt"]["number"] = 1
+        row["release"] = {"attempt_id": "first", "owner": "original", "outcome": "released"}
+        row["timeline_ms"] = dict(claim=1, sigterm=10, drain_started=11, reply_released=12,
+                                  release_acknowledged=20, exit=30, replacement_started=40, outcome_recorded=50)
+        row.update(max_attempts=1, activity_starts=1, scheduled_retries=0, exit_status=0)
+        receipts.validate(document, FIXTURE, FAILURES, {case})
+
+        for target, key, value, error in (
+            (row["original_attempt"], "callbacks", 1, "original callback"),
+            (row["replacement_attempt"], "number", 2, "attempt one"),
+            (row["replacement_attempt"], "owner", "original", "distinct delivery"),
+            (row["release"], "attempt_id", "second", "release acknowledgement"),
+            (row["timeline_ms"], "release_acknowledged", 31, "out of order"),
+            (row["terminal_outcomes"][0], "run_id", "different", "run identity"),
+            (row, "activity_starts", 2, "wrong activity_starts"),
+            (row, "scheduled_retries", 1, "wrong scheduled_retries"),
+        ):
+            with self.subTest(key=key), patch.dict(target, {key: value}), self.assertRaisesRegex(ValueError, error):
+                receipts.validate(document, FIXTURE, FAILURES, {case})
+
     def test_wrong_observations_are_refused(self):
         changes = (
             ("sigterm_drain", lambda row: row.update(exit_status=1), "wrong exit_status"),
