@@ -71,10 +71,19 @@ immutable and execute in the normal suite. New Server wire fixtures retain the
 counterfactual checks below. This distinction does not relax product tests or
 authorize skipping a failing reproduction.
 
-Server codec regressions use a single counterfactual proof for one defect. Its
+PHP Server codec regressions use a single counterfactual proof for one defect. Its
 `boundaries` list names each changed pre-existing public boundary, and the
 Server validator executes and attributes that proof independently for every
 listed source path. Newly added guarded abstractions have candidate-focused
 coverage instead because they do not have a real base implementation to
 revert. The proof document is defined by
 `server-codec-counterfactual-schema.json`.
+
+The Native Server proof manifest selects the portable fixture and each changed, pre-existing Rust boundary
+responsible for the defect. The repository's official adapter submits the
+fixture's wire bytes through the supported API and records the fixture identity
+and wire digest. Qualification checks the exact candidate, the target revision,
+and the candidate with each claimed boundary restored separately. The candidate
+must satisfy the contract. The target revision and every boundary reversion must
+reach the assertion and fail it. Existing PHP proof manifests remain immutable
+evidence for their historical revisions. [Native proof schema](native-server-codec-counterfactual-schema.json)
