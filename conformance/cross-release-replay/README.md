@@ -41,6 +41,21 @@ Each set manifest records the archive checksum, source revision, exact
 runtime, export checksums and canonical records. A Native manifest names
 the published image index. Each published set is immutable.
 
+### Go version-marker family
+
+[Go v0.4.0 version-marker fixtures](families/go/v0.4.0/sqlite/version-marker/golden.json)
+record two portable histories from Native Server 3.38.1. Go v0.4.0
+authored both markers and a cold Go v0.3.1 worker completed both runs.
+The hosted run also checked the opposite direction, including offline
+replay in both directions. The fixture lists the exact exports,
+expected branches, SDK module checksums, and Server image.
+
+The `families/` directory holds individually verified golden histories
+for reader development. A Go release set under `sets/` requires all six
+families and the reordered-activity control on the same artifact tuple.
+Track the shared reader matrix in [Server #1476](https://github.com/durable-workflow/server/issues/1476)
+and Go release replay in [SDK Go #54](https://github.com/durable-workflow/sdk-go/issues/54).
+
 ## Decision record
 
 For each case, `checkpoint_history_sequence` identifies the persisted event

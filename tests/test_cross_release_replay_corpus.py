@@ -181,6 +181,29 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
                 self.assertNotIn(key, bootstraps, f"duplicate first set for {key}")
                 bootstraps.add(key)
 
+    def test_retained_go_version_marker_goldens_match_the_portable_exports(self):
+        directory = CORPUS / "families/go/v0.4.0/sqlite/version-marker"
+        fixture = read_json(directory / "golden.json")
+        self.assertEqual(fixture["fixture_schema"], "durable-workflow.golden-history.v1")
+        self.assertEqual(fixture["source"]["runtime"], "sdk-go")
+        self.assertEqual(fixture["source"]["version"], "v0.4.0")
+        self.assertEqual([case["name"] for case in fixture["cases"]],
+                         ["version-marker-legacy", "version-marker-patched"])
+        for case, version in zip(fixture["cases"], (-1, 1), strict=True):
+            with self.subTest(case=case["name"]):
+                path = directory / f"{case['name']}.json"
+                check_file(path, case["portable_export_sha256"])
+                bundle = read_json(path)
+                self.assertEqual(bundle["schema_version"], 3)
+                self.assertTrue(bundle["history_complete"])
+                events = bundle["history_events"]
+                marker = next(event for event in events if event["type"] == "VersionMarkerRecorded")
+                self.assertEqual(case["history"][0]["payload"]["version"], version)
+                self.assertEqual(marker["payload"]["version"], version)
+                self.assertEqual(events[case["checkpoint_history_sequence"] - 1]["type"], "SignalWaitOpened")
+                self.assertEqual(events[-1]["type"], "WorkflowCompleted")
+                self.assertEqual(bundle["payloads"]["output"]["data"], case["expected"]["output"]["blob"])
+
     def sample(self, directory):
         payload = {"codec": "avro", "blob": "wwHioz3/VYAiNwA="}
         activity = {
