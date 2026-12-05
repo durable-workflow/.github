@@ -312,6 +312,32 @@ class QualificationPolicyTest(unittest.TestCase):
         with self.assertRaisesRegex(PolicyError, "clean-trust"):
             _verify_action_policy_preflight("cloud", "fixture", jobs, "gate", set())
 
+    def test_native_server_qualification_requires_the_isolated_policy_preflight(self):
+        jobs = self.pinned_policy_preflight()
+        steps = jobs["action-policy"]["steps"]
+        jobs["action-policy"]["steps"] = [steps[index] for index in (0, 1, 3, 4, 5, 7)]
+        steps[3]["with"]["python-version"] = "3.13"
+        steps[5]["env"] = {"PIP_USE_DEPRECATED": "legacy-certs"}
+        steps[7]["run"] = steps[7]["run"].replace("--target cloud", "--target server")
+        jobs["gate"]["name"] = "Native source result"
+        jobs["gate"]["needs"].append("contracts")
+        jobs["contracts"] = {"needs": "action-policy", "runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}
+        prefix = "name: Native source\non:\n  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:\npermissions:\n  contents: read\n"
+        definition = {"path": "native-source.yml", "required_check": "Native source result",
+                      "matrix_independent": False, "action_policy_preflight": True}
+        source = prefix + yaml.safe_dump({"jobs": jobs}, sort_keys=False)
+        verify_workflow_source("server", "main", definition, source)
+        for changed in (
+            source.replace("--require-hashes", ""),
+            source.replace("legacy-certs", "truststore"),
+            source.replace("python -I .central-action-policy", "python .central-action-policy"),
+            source.replace('test "$ACTION_POLICY_RESULT" = success', "true"),
+            source + "env:\n  PYTHONPATH: candidate\n",
+        ):
+            self.assertNotEqual(changed, source)
+            with self.subTest(source=changed), self.assertRaises(PolicyError):
+                verify_workflow_source("server", "main", definition, changed)
+
     def test_pinned_profile_is_checked_through_the_actual_workflow_source_parser(self):
         jobs = self.pinned_policy_preflight()
         jobs["gate"]["name"] = "Source qualification"
@@ -818,16 +844,20 @@ class QualificationPolicyTest(unittest.TestCase):
         source = (ROOT / "tests/fixtures/merge-queue-sonar.yml").read_text(encoding="utf-8")
         policy = copy.deepcopy(self.policy)
         policy["workflow_trust"]["privileged_tag_dispatch_workflows"] = {}
-        scan_workflow_sources(policy, "server", {".github/workflows/queue-sonar.yml": source})
-        with self.assertRaises(PolicyError):
-            scan_workflow_sources(policy, "sdk-php", {".github/workflows/queue-sonar.yml": source})
-        with self.assertRaises(PolicyError):
-            scan_workflow_sources(policy, "server", {".github/workflows/another-scanner.yml": source})
+        for producer in ("PHPUnit Feature", "Native source"):
+            workflow = source.replace("workflows: [PHPUnit Feature]", f"workflows: [{producer}]")
+            with self.subTest(producer=producer):
+                scan_workflow_sources(policy, "server", {".github/workflows/queue-sonar.yml": workflow})
+                with self.assertRaises(PolicyError):
+                    scan_workflow_sources(policy, "sdk-php", {".github/workflows/queue-sonar.yml": workflow})
+                with self.assertRaises(PolicyError):
+                    scan_workflow_sources(policy, "server", {".github/workflows/another-scanner.yml": workflow})
 
     def test_merge_queue_sonar_refuses_candidate_execution_and_privilege_expansion(self) -> None:
         source = (ROOT / "tests/fixtures/merge-queue-sonar.yml").read_text(encoding="utf-8")
         mutations = [
             source.replace("workflows: [PHPUnit Feature]", "workflows: [Other workflow]"),
+            source.replace("workflows: [PHPUnit Feature]", "workflows: [PHPUnit Feature, Native source]"),
             source.replace("types: [completed]", "types: [requested]"),
             source.replace("  workflow_run:", "  pull_request:\n  workflow_run:"),
             source.replace("event == 'merge_group'", "event == 'pull_request'"),
