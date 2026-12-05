@@ -312,21 +312,51 @@ class QualificationPolicyTest(unittest.TestCase):
         with self.assertRaisesRegex(PolicyError, "clean-trust"):
             _verify_action_policy_preflight("cloud", "fixture", jobs, "gate", set())
 
-    def test_native_server_qualification_requires_the_isolated_policy_preflight(self):
+    def native_server_policy_jobs(self):
         jobs = self.pinned_policy_preflight()
         steps = jobs["action-policy"]["steps"]
         jobs["action-policy"]["steps"] = [steps[index] for index in (0, 1, 3, 4, 5, 7)]
         steps[3]["with"]["python-version"] = "3.13"
         steps[5]["env"] = {"PIP_USE_DEPRECATED": "legacy-certs"}
         steps[7]["run"] = steps[7]["run"].replace("--target cloud", "--target server")
-        jobs["gate"]["name"] = "Native source result"
-        jobs["gate"]["needs"].append("contracts")
+        gate = jobs["gate"]
+        gate["name"] = "Native source result"
+        gate["needs"] += ["contracts", "codec-counterfactual"]
+        gate["timeout-minutes"] = "3"
+        gate["env"] = {
+            "CONTRACTS_RESULT": "${{ needs.contracts.result }}",
+            "NEEDS_CODEC_PROOFS": "${{ needs.contracts.outputs.needs_codec_proofs }}",
+            "PROOFS_RESULT": "${{ needs.codec-counterfactual.result }}",
+        }
+        gate["steps"].append({"run": """test "$CONTRACTS_RESULT" = success
+if [[ "$NEEDS_CODEC_PROOFS/$PROOFS_RESULT" == true/success ]] ||
+  [[ "$NEEDS_CODEC_PROOFS/$PROOFS_RESULT" == false/skipped ]]; then
+  exit 0
+fi
+printf 'Unexpected Native codec proof result: %s/%s\\n' "$NEEDS_CODEC_PROOFS" "$PROOFS_RESULT" >&2
+exit 1
+"""})
         jobs["contracts"] = {"needs": "action-policy", "runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}
+        jobs["codec-counterfactual"] = {
+            "needs": "contracts",
+            "if": "${{ needs.contracts.outputs.needs_codec_proofs == 'true' }}",
+            "runs-on": "ubuntu-latest",
+            "steps": [{"run": "true"}],
+        }
+        return jobs
+
+    def native_server_policy_source(self, jobs):
         prefix = "name: Native source\non:\n  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:\npermissions:\n  contents: read\n"
+        return prefix + yaml.safe_dump({"jobs": jobs}, sort_keys=False)
+
+    def verify_native_server_policy_source(self, source):
         definition = {"path": "native-source.yml", "required_check": "Native source result",
                       "matrix_independent": False, "action_policy_preflight": True}
-        source = prefix + yaml.safe_dump({"jobs": jobs}, sort_keys=False)
         verify_workflow_source("server", "main", definition, source)
+
+    def test_native_server_qualification_requires_the_isolated_policy_preflight(self):
+        source = self.native_server_policy_source(self.native_server_policy_jobs())
+        self.verify_native_server_policy_source(source)
         for changed in (
             source.replace("--require-hashes", ""),
             source.replace("legacy-certs", "truststore"),
@@ -336,7 +366,35 @@ class QualificationPolicyTest(unittest.TestCase):
         ):
             self.assertNotEqual(changed, source)
             with self.subTest(source=changed), self.assertRaises(PolicyError):
-                verify_workflow_source("server", "main", definition, changed)
+                self.verify_native_server_policy_source(changed)
+
+    def test_native_server_qualification_binds_the_closed_result_gate(self):
+        jobs = self.native_server_policy_jobs()
+        for change in (
+            {"if": "${{ always() && github.event_name == 'push' }}"},
+            {"if": ["always()"]},
+            {"needs": ["action-policy", "contracts"]},
+            {"needs": ["action-policy", "codec-counterfactual"]},
+            {"continue-on-error": "true"},
+            {"defaults": {"run": {"shell": "true {0}"}}},
+            {"env": {**jobs["gate"]["env"], "PROOFS_RESULT": "success"}},
+        ):
+            modified = {**jobs, "gate": {**jobs["gate"], **change}}
+            with self.subTest(change=change), self.assertRaisesRegex(PolicyError, "closed result gate"):
+                self.verify_native_server_policy_source(self.native_server_policy_source(modified))
+
+        preflight, contracts = jobs["gate"]["steps"]
+        for steps in (
+            [preflight],
+            [contracts, preflight],
+            [preflight, {**contracts, "if": "false"}],
+            [preflight, {**contracts, "run": contracts["run"].replace("false/skipped", "true/skipped")}],
+            [preflight, {**contracts, "run": contracts["run"].replace('test "$CONTRACTS_RESULT" = success', "true")}],
+            [{**preflight, "continue-on-error": "true"}, contracts],
+        ):
+            modified = {**jobs, "gate": {**jobs["gate"], "steps": steps}}
+            with self.subTest(steps=steps), self.assertRaisesRegex(PolicyError, "reviewed result assertions"):
+                self.verify_native_server_policy_source(self.native_server_policy_source(modified))
 
     def test_pinned_profile_is_checked_through_the_actual_workflow_source_parser(self):
         jobs = self.pinned_policy_preflight()

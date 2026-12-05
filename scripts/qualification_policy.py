@@ -768,6 +768,7 @@ PINNED_POLICY_READBACK = (
     'assert yaml.__version__ == "6.0.2"; print(sys.version.split()[0], yaml.__version__)\''
 )
 CLEAN_POLICY_BOOTSTRAP = "75587fc33ff40c34f32ef777293dad56bb6f48c7"
+POLICY_BOOTSTRAP_ACTION = "durable-workflow/.github/.github/actions/bootstrap-patched-pip"
 CLOUD_ROUTE_ENV_KEYS = frozenset((
     "APP_ENV", "APP_KEY", "BCRYPT_ROUNDS", "BROADCAST_CONNECTION", "CACHE_STORE",
     "DB_CONNECTION", "DB_DATABASE", "MAIL_MAILER", "QUEUE_CONNECTION", "SESSION_DRIVER",
@@ -855,7 +856,7 @@ def _verify_pinned_policy_steps(target_name, label, preflight, steps, approved_b
     _verify_policy_checkouts(label, candidate, central, central_ref)
     _verify_policy_python(label, setup_python, "3.13.18")
     revisions = {CLEAN_POLICY_BOOTSTRAP} if approved_bootstraps is None else approved_bootstraps
-    expected = "durable-workflow/.github/.github/actions/bootstrap-patched-pip@" + CLEAN_POLICY_BOOTSTRAP
+    expected = f"{POLICY_BOOTSTRAP_ACTION}@{CLEAN_POLICY_BOOTSTRAP}"
     if (CLEAN_POLICY_BOOTSTRAP not in revisions or set(bootstrap) - {"name", "uses", "with"}
             or bootstrap.get("uses") != expected
             or bootstrap.get("with") not in (None, {"clients": "pip,python"})):
@@ -870,7 +871,7 @@ def _verify_legacy_policy_steps(target_name, label, steps, approved_bootstraps):
     if isinstance(steps, list) and len(steps) == 6:
         bootstrap = steps[3]
         revisions = approved_bootstraps if approved_bootstraps is not None else {"ff93e15dd3d3aa0b5ba8991fe5101a9e1be49c10"}
-        references = {"durable-workflow/.github/.github/actions/bootstrap-patched-pip@" + sha for sha in revisions}
+        references = {f"{POLICY_BOOTSTRAP_ACTION}@{sha}" for sha in revisions}
         if (
             not isinstance(bootstrap, dict)
             or set(bootstrap) - {"name", "uses"}
@@ -905,7 +906,7 @@ def _verify_native_server_policy_steps(label, preflight, steps, approved_bootstr
     _verify_policy_checkouts(label, candidate, central)
     _verify_policy_python(label, setup_python, "3.13")
     revisions = {CLEAN_POLICY_BOOTSTRAP} if approved_bootstraps is None else approved_bootstraps
-    expected = "durable-workflow/.github/.github/actions/bootstrap-patched-pip@" + CLEAN_POLICY_BOOTSTRAP
+    expected = f"{POLICY_BOOTSTRAP_ACTION}@{CLEAN_POLICY_BOOTSTRAP}"
     if (CLEAN_POLICY_BOOTSTRAP not in revisions or set(bootstrap) - {"name", "uses"}
             or bootstrap.get("uses") != expected):
         raise PolicyError(f"{label} Native source preflight requires the reviewed clean-trust bootstrap")
@@ -973,6 +974,44 @@ def _verify_pinned_policy_gate(label, gate, cloud_route=False):
         raise PolicyError(f"{label} pinned central preflight requires a closed unconditional result assertion")
 
 
+def _verify_native_server_policy_gate(label, gate):
+    allowed = {"name", "needs", "if", "runs-on", "timeout-minutes", "env", "steps"}
+    expected_env = {
+        "CONTRACTS_RESULT": "${{ needs.contracts.result }}",
+        "NEEDS_CODEC_PROOFS": "${{ needs.contracts.outputs.needs_codec_proofs }}",
+        "PROOFS_RESULT": "${{ needs.codec-counterfactual.result }}",
+    }
+    condition = gate.get("if")
+    if (set(gate) - allowed
+            or not isinstance(condition, str)
+            or _condition_without_expression_wrapper(condition) != "always()"
+            or gate.get("runs-on") != "ubuntu-latest"
+            or gate.get("timeout-minutes") != "3"
+            or gate.get("needs") != ["action-policy", "contracts", "codec-counterfactual"]
+            or gate.get("env") != expected_env):
+        raise PolicyError(f"{label} Native source requires the unconditional closed result gate")
+
+    assertions = (
+        ({"ACTION_POLICY_RESULT": "${{ needs.action-policy.result }}"}, 'test "$ACTION_POLICY_RESULT" = success'),
+        (None,
+         'test "$CONTRACTS_RESULT" = success\n'
+         'if [[ "$NEEDS_CODEC_PROOFS/$PROOFS_RESULT" == true/success ]] ||\n'
+         '  [[ "$NEEDS_CODEC_PROOFS/$PROOFS_RESULT" == false/skipped ]]; then\n'
+         '  exit 0\n'
+         'fi\n'
+         'printf \'Unexpected Native codec proof result: %s/%s\\n\' "$NEEDS_CODEC_PROOFS" "$PROOFS_RESULT" >&2\n'
+         'exit 1'),
+    )
+    steps = gate.get("steps")
+    if not isinstance(steps, list) or len(steps) != len(assertions):
+        raise PolicyError(f"{label} Native source requires both reviewed result assertions")
+    for step, (environment, command) in zip(steps, assertions):
+        if (not isinstance(step, dict) or set(step) - {"name", "env", "run"}
+                or step.get("env") != environment
+                or not isinstance(step.get("run"), str) or step["run"].strip() != command):
+            raise PolicyError(f"{label} Native source requires both reviewed result assertions")
+
+
 def _verify_policy_result_gate(label, jobs, gate_job_name, pinned=False, target_name=None):
     accepted_conditions = {"", "github.server_url == 'https://github.com'"}
     gate = jobs[gate_job_name]
@@ -1016,12 +1055,14 @@ def _verify_action_policy_preflight(
         raise PolicyError(f"{label} local Go preflight requires the complete pinned profile")
     if native_server:
         _verify_native_server_policy_steps(label, preflight, steps, approved_bootstraps)
-    elif pinned:
+        _verify_native_server_policy_gate(label, jobs[gate_job_name])
+        return True
+    if pinned:
         _verify_pinned_policy_steps(target_name, label, preflight, steps, approved_bootstraps)
     else:
         _verify_legacy_policy_steps(target_name, label, steps, approved_bootstraps)
     _verify_policy_result_gate(label, jobs, gate_job_name, pinned, target_name)
-    return pinned or native_server
+    return pinned
 
 
 def _stable_check_jobs(jobs: dict[str, Any], required_check: str) -> list[str]:
