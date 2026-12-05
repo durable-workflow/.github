@@ -15,7 +15,7 @@
     },
     "fixture": {
       "type": "string",
-      "pattern": "^tests/Fixtures/CodecRegression/[a-z0-9][a-z0-9_-]*\\.json$"
+      "pattern": "^tests/Fixtures/CodecRegression/[a-z0-9][a-z0-9_-]*\\.json(?![\\s\\S])"
     },
     "boundaries": {
       "type": "array",
@@ -23,8 +23,8 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "pattern": "^rust/src/(?:[a-z_][a-z0-9_]*/)*[a-z_][a-z0-9_]*\\.rs$",
-        "not": {"pattern": "_tests\\.rs$"}
+        "pattern": "^rust/src/(?:[a-z_][a-z0-9_]*/)*[a-z_][a-z0-9_]*\\.rs(?![\\s\\S])",
+        "not": {"pattern": "_tests\\.rs(?![\\s\\S])"}
       }
     }
   }
