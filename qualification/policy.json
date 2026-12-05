@@ -330,8 +330,8 @@
         {
           "action_policy_preflight": true,
           "matrix_independent": false,
-          "path": "phpunit-feature.yml",
-          "required_check": "PHPUnit feature suite"
+          "path": "native-source.yml",
+          "required_check": "Native source result"
         }
       ]
     },
