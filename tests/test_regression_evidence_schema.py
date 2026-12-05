@@ -45,6 +45,29 @@ def checked_in_fixture(name: str) -> dict[str, object]:
     return json.loads((FIXTURE_ROOT / name).read_text(encoding="utf-8"))
 
 
+class NativeCodecProofSchemaTest(unittest.TestCase):
+    def test_fixture_and_boundary_paths_have_no_trailing_line_breaks(self) -> None:
+        schema = json.loads(
+            (ROOT / "regression-corpus/native-server-codec-counterfactual-schema.json").read_text(encoding="utf-8")
+        )
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema)
+        fixture = "tests/Fixtures/CodecRegression/exact-wire.json"
+        boundary = "rust/src/runtime/store.rs"
+        manifest = {
+            "$schema": schema["$id"],
+            "proof_schema": "durable-workflow.native-server-codec-counterfactual/v1",
+            "fixture": fixture,
+            "boundaries": [boundary],
+        }
+        self.assertTrue(validator.is_valid(manifest))
+        for ending in ("\n", "\r\n", "\u2028", "\u2029"):
+            with self.subTest(ending=repr(ending), field="fixture"):
+                self.assertFalse(validator.is_valid({**manifest, "fixture": fixture + ending}))
+            with self.subTest(ending=repr(ending), field="boundaries"):
+                self.assertFalse(validator.is_valid({**manifest, "boundaries": [boundary + ending]}))
+
+
 class ReplayEvidenceSchemaTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
