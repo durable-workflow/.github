@@ -24,7 +24,7 @@ but they must not replace these project-wide rules.
 ## Product Stewardship
 
 - Durable Workflow is one product with three deployment modes: embedded
-  Laravel, self-hosted Server, and Durable Workflow Cloud. Embedded applications
+  Laravel and self-hosted Server. Embedded applications
   own their runtime, self-hosted customers operate Server, and Cloud customers
   run SDK clients and workers against a runtime operated by Durable Workflow.
 - PHP, Python, Rust, and Go are first-party service-mode SDKs with one
