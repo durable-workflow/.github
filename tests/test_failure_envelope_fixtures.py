@@ -109,6 +109,29 @@ class FailureEnvelopeFixtureTest(unittest.TestCase):
         self.validator.validate(fixture)
         validate_semantics(fixture)
 
+    def test_portable_activity_causes_fixture(self):
+        fixture = load_document("activity-failure-causes-v1.json")
+        self.assertEqual(fixture["fixture_schema"], "durable-workflow.activity-failure-causes-fixture/v1")
+        base = next(
+            case for case in load_fixture()["application_cases"]
+            if case["id"] == fixture["application_case"]
+        )
+        self.assertEqual(base["expected"]["details"], {"codec": "avro", "blob": GOLDEN_DETAILS["long_7"]})
+        causes = fixture["causes"]
+        self.assertEqual([cause["type"] for cause in causes], ["ledger.storage_busy", "ledger.connection_reset"])
+        self.assertEqual([set(cause) for cause in causes], [{"type", "message"}] * 2)
+        self.assertEqual(fixture["nested_type_in_retry_policy"], causes[0]["type"])
+        self.assertNotEqual(fixture["nested_type_in_retry_policy"], base["expected"]["exception_type"])
+        encoded = json.dumps(causes, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.assertEqual(len(encoded), fixture["encoded_causes_bytes"])
+        self.assertEqual(
+            fixture["attempts"],
+            [
+                {"report_non_retryable": False, "expected_event": "ActivityRetryScheduled"},
+                {"report_non_retryable": True, "expected_event": "ActivityFailed"},
+            ],
+        )
+
     def test_duplicate_json_keys_are_refused(self):
         with self.assertRaisesRegex(ValueError, "duplicate JSON key 'type'"):
             json.loads('{"classification":{"type":"object","type":"object"}}', object_pairs_hook=unique_keys)
