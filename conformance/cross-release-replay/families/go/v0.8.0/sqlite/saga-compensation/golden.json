@@ -1,0 +1,88 @@
+{
+  "fixture_schema": "durable-workflow.golden-history.v1",
+  "source": {
+    "runtime": "sdk-go",
+    "package": "go.durable-workflow.com/sdk",
+    "version": "v0.8.0",
+    "worker_protocol_version": "1.24",
+    "activity_protocol_version": "1.20",
+    "control_plane_version": "2",
+    "payload_codec": "avro",
+    "source_revision": "d01c9d368f1e3feaecff97df558a872446dcec56",
+    "module_sum": "h1:t9w4rmkKsTOgjs4MPN6mJ6xguKUDA6RmgjRZ2CMuOLg=",
+    "rollback_reader_version": "v0.7.0",
+    "rollback_reader_module_sum": "h1:ibEbvZluqkxpn5n1E4eIaxUGNczOOI+ICnH0hex3uKo=",
+    "server": {
+      "version": "3.38.3",
+      "revision": "ee87089061e9a78ae898c51a2cc1f4212ba01235",
+      "image": "ghcr.io/durable-workflow/server@sha256:8f5a372c60436a5ad2d2bc1b6333d16369f86c575cb1905e63daf607963fddca"
+    },
+    "evidence_url": "https://github.com/durable-workflow/sdk-go/releases/download/v0.8.0/go-saga-v0.7.0-v0.8.0.tar.gz"
+  },
+  "cases": [
+    {
+      "name": "saga-compensation",
+      "family": "saga-compensation",
+      "workflow_type": "qualification.release-replay.saga-compensation",
+      "start_input": [
+        {
+          "Value": "replay"
+        }
+      ],
+      "history": [
+        {
+          "event_type": "ChildWorkflowScheduled",
+          "payload": {
+            "sequence": 1,
+            "child_workflow_type": "qualification.release-replay.failing-child",
+            "child_workflow_run_id": "01M94VY8BG481HEG2WA4RHK03M",
+            "child_call_id": "01M94VY8BG481HEG2WA4RHK03N"
+          }
+        },
+        {
+          "event_type": "ChildRunFailed",
+          "payload": {
+            "sequence": 1,
+            "child_workflow_run_id": "01M94VY8BG481HEG2WA4RHK03M",
+            "child_call_id": "01M94VY8BG481HEG2WA4RHK03N",
+            "closed_reason": "failed",
+            "exception_type": "fixture.child",
+            "message": "synthetic saga child failure"
+          }
+        },
+        {
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "qualification.release-replay.compensate",
+            "activity_execution_id": "01M94VY8H688J07HRA2D5E05S1"
+          }
+        },
+        {
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "qualification.release-replay.compensate",
+            "activity_execution_id": "01M94VY8H688J07HRA2D5E05S1",
+            "payload_codec": "avro",
+            "result": {
+              "codec": "avro",
+              "blob": "wwHioz3/VYAiNwoWY29tcGVuc2F0ZWQ="
+            }
+          }
+        }
+      ],
+      "expected": {
+        "command_type": "CompleteWorkflow",
+        "result": "compensated",
+        "output": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwoWY29tcGVuc2F0ZWQ="
+        }
+      },
+      "checkpoint_history_sequence": 5,
+      "portable_export": "sets/go/durable-workflow-sdk/v0.8.0/sqlite/saga-compensation.json",
+      "portable_export_sha256": "add426d9e9926839f0985c0d1916f207bbc3f62c1f19ec644f4ac7218ea7ae67"
+    }
+  ]
+}

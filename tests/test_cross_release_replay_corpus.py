@@ -254,6 +254,26 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
                     self.assertEqual(bundle["payloads"]["output"]["data"], case["expected"]["output"]["blob"])
         self.assertEqual(seen, set(expected))
 
+    def test_retained_go_saga_golden_matches_the_bootstrap_set(self):
+        path = CORPUS / "families/go/v0.8.0/sqlite/saga-compensation/golden.json"
+        fixture = read_json(path)
+        self.assertEqual(len(_golden_history_fixture(fixture, str(path), require_single_case=True)), 1)
+        case, = fixture["cases"]
+        export = CORPUS / "sets/go/durable-workflow-sdk/v0.8.0/sqlite/saga-compensation.json"
+        self.assertEqual(CORPUS / case["portable_export"], export)
+        check_file(export, case["portable_export_sha256"])
+        bundle = read_json(export)
+        events = bundle["history_events"]
+        event_types = ("ChildWorkflowScheduled", "ChildRunFailed", "ActivityScheduled", "ActivityCompleted")
+        self.assertEqual(tuple(event["event_type"] for event in case["history"]), event_types)
+        recorded_events = [event for event in events if event["type"] in event_types]
+        for golden, recorded in zip(case["history"], recorded_events, strict=True):
+            self.assertEqual(golden["event_type"], recorded["type"])
+            self.assertEqual(golden["payload"], {key: recorded["payload"][key] for key in golden["payload"]})
+        self.assertEqual(events[case["checkpoint_history_sequence"] - 1]["type"], "ChildRunFailed")
+        self.assertEqual(events[-1]["type"], "WorkflowCompleted")
+        self.assertEqual(case["expected"]["output"]["blob"], bundle["payloads"]["output"]["data"])
+
     def sample(self, directory):
         payload = {"codec": "avro", "blob": "wwHioz3/VYAiNwA="}
         activity = {
