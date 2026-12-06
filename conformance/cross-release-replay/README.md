@@ -61,6 +61,15 @@ The retained schema 2 histories cover
 Each descriptor records the original export digest, the live restart
 checkpoint, and the terminal payload checked by offline replay.
 
+### Go v0.8.0 retained set
+
+The [first Go set](sets/go/durable-workflow-sdk/v0.8.0/sqlite/manifest.json)
+was recorded by published Go v0.8.0 on Native Server 3.38.3 SQLite. It
+retains all six families, their authored decisions and the
+reorder-after-restart control. For saga compensation, Go v0.8.0 authored
+the terminal child failure and Go v0.7.0 completed the original parent
+after restart. [Saga golden fixture](families/go/v0.8.0/sqlite/saga-compensation/golden.json) · [Published saga evidence](https://github.com/durable-workflow/sdk-go/releases/download/v0.8.0/go-saga-v0.7.0-v0.8.0.tar.gz)
+
 The `families/` directory holds individually verified golden histories
 for reader development. A Go release set under `sets/` requires all six
 families and the reordered-activity control on the same artifact tuple.
