@@ -13,6 +13,8 @@ import unittest
 from jsonschema import Draft202012Validator, ValidationError
 from packaging.version import Version
 
+from scripts.regression_corpus import _golden_history_fixture
+
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS = ROOT / "conformance" / "cross-release-replay"
 SETS = CORPUS.relative_to(ROOT) / "sets"
@@ -203,6 +205,54 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
                 self.assertEqual(events[case["checkpoint_history_sequence"] - 1]["type"], "SignalWaitOpened")
                 self.assertEqual(events[-1]["type"], "WorkflowCompleted")
                 self.assertEqual(bundle["payloads"]["output"]["data"], case["expected"]["output"]["blob"])
+
+    def test_retained_go_release_goldens_match_the_portable_exports(self):
+        root = CORPUS / "families/go/v0.7.0/sqlite"
+        expected = {
+            "single-activity": ("ActivityCompleted", ("ActivityScheduled", "ActivityCompleted"), "Hello, replay!"),
+            "signal-wait": ("SignalWaitOpened", ("SignalWaitOpened", "SignalReceived", "SignalApplied"), "replay signal"),
+            "condition-timeout": ("ConditionWaitOpened", ("ConditionWaitOpened", "TimerScheduled", "TimerFired"), "timed out"),
+            "update-wait": (
+                "UpdateAccepted",
+                ("SignalWaitOpened", "UpdateAccepted", "UpdateApplied", "UpdateCompleted", "SignalReceived", "SignalApplied"),
+                "replay update",
+            ),
+        }
+        seen = set()
+        for path in sorted(root.glob("*/golden.json")):
+            fixture = read_json(path)
+            evidence = _golden_history_fixture(fixture, str(path), require_single_case=False)
+            self.assertEqual(len(evidence), len(fixture["cases"]))
+            source = fixture["source"]
+            self.assertEqual((source["runtime"], source["version"]), ("sdk-go", "v0.7.0"))
+            for case in fixture["cases"]:
+                name = case["name"]
+                with self.subTest(case=name):
+                    self.assertNotIn(name, seen)
+                    seen.add(name)
+                    self.assertEqual(case["family"], self.policy["golden_family"][name])
+                    self.assertEqual(path.parent.name, case["family"])
+                    export = path.parent / f"{name}.json"
+                    check_file(export, case["portable_export_sha256"])
+                    bundle = read_json(export)
+                    self.assertEqual(bundle["schema_version"], 2)
+                    self.assertTrue(bundle["history_complete"])
+                    events = bundle["history_events"]
+                    self.assertEqual(events[0]["payload"]["workflow_type"], case["workflow_type"])
+                    checkpoint, projected_types, outcome = expected[name]
+                    self.assertEqual(events[case["checkpoint_history_sequence"] - 1]["type"], checkpoint)
+                    self.assertEqual(tuple(event["event_type"] for event in case["history"]), projected_types)
+                    projection = [
+                        {"event_type": event["type"], "payload": {
+                            key: value for key, value in event["payload"].items() if key != "task"
+                        }}
+                        for event in events if event["type"] in projected_types
+                    ]
+                    self.assertEqual(case["history"], projection)
+                    self.assertEqual(events[-1]["type"], "WorkflowCompleted")
+                    self.assertEqual(case["expected"]["result"], outcome)
+                    self.assertEqual(bundle["payloads"]["output"]["data"], case["expected"]["output"]["blob"])
+        self.assertEqual(seen, set(expected))
 
     def sample(self, directory):
         payload = {"codec": "avro", "blob": "wwHioz3/VYAiNwA="}

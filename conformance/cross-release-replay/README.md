@@ -50,6 +50,17 @@ The hosted run also checked the opposite direction, including offline
 replay in both directions. The fixture lists the exact exports,
 expected branches, SDK module checksums, and Server image.
 
+### Go v0.7.0 replay fixtures
+
+The [Go v0.7.0 release replay archive](https://github.com/durable-workflow/sdk-go/releases/download/v0.7.0/go-replay-v0.6.4-v0.7.0.tar.gz)
+qualifies both upgrade and rollback with Go v0.6.4 on Native 3.35.1 SQLite.
+The retained schema 2 histories cover
+[activity](families/go/v0.7.0/sqlite/activity/golden.json),
+[signal](families/go/v0.7.0/sqlite/signal-update/golden.json), and
+[condition timeout and admitted update](families/go/v0.7.0/sqlite/wait-condition/golden.json).
+Each descriptor records the original export digest, the live restart
+checkpoint, and the terminal payload checked by offline replay.
+
 The `families/` directory holds individually verified golden histories
 for reader development. A Go release set under `sets/` requires all six
 families and the reordered-activity control on the same artifact tuple.
