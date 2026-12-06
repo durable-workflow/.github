@@ -43,3 +43,20 @@ The shared contract CI job runs
 `python -m unittest tests.test_failure_envelope_fixtures`. It checks event
 and outcome pairs, case IDs and references, the pinned golden frame, and
 coverage of the timeout kinds and wrapped non-retryable behavior.
+
+## Portable activity causes
+
+The [activity causes fixture](activity-failure-causes-v1.json) extends the
+existing Avro detail case with two application-authored causes. Use the same
+ordered `causes` list on both reports. Configure the named nested type in the
+non-retryable policy and use the ordered `attempts` to select the top-level
+flag. The first attempt records a retry and the second records the terminal
+failure. The encoded byte count uses compact UTF-8 JSON, including the
+required escapes in the two messages.
+
+On a qualified Server and SDK pair, compare the cause list in both retained
+events, in the receiving workflow, and after portable export, import and cold
+replay. Compare the original type, message and Avro detail at the same
+boundaries. Use the original v1 fixture for the legacy control. The fixture
+provides inputs and expected outcomes for the compatible-reader qualification
+in [Server #1477](https://github.com/durable-workflow/server/issues/1477).
