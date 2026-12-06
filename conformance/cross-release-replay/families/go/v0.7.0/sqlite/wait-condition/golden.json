@@ -1,0 +1,373 @@
+{
+  "fixture_schema": "durable-workflow.golden-history.v1",
+  "source": {
+    "runtime": "sdk-go",
+    "package": "go.durable-workflow.com/sdk",
+    "version": "v0.7.0",
+    "worker_protocol_version": "1.20",
+    "control_plane_version": "2",
+    "payload_codec": "avro",
+    "source_revision": "aa715123f2dc2872e0168d211e74dda6ee0b89eb",
+    "module_sum": "h1:ibEbvZluqkxpn5n1E4eIaxUGNczOOI+ICnH0hex3uKo=",
+    "rollback_reader_version": "v0.6.4",
+    "rollback_reader_module_sum": "h1:CXq3jzkSXxVBRddKy98MtAp2MELBxJDJjy7T3cEGh0Y=",
+    "server": {
+      "image": "ghcr.io/durable-workflow/server@sha256:3803f4807b3028b7d935a9155c0b1b516ada210affc09a416b2bb7f82df036b4",
+      "version": "3.35.1",
+      "revision": "bee30f97fa8ccf6a808ec0d1435d29f538e530be",
+      "image_index_sha256": "3803f4807b3028b7d935a9155c0b1b516ada210affc09a416b2bb7f82df036b4"
+    },
+    "evidence_url": "https://github.com/durable-workflow/sdk-go/actions/runs/47600472645",
+    "fixture_source_revision": "aa715123f2dc2872e0168d211e74dda6ee0b89eb",
+    "evidence_archive_sha256": "6911b8ff6ba465fcec850ffd8eec3a74da1d8e7267fd6a5602c5c9c9a7c217f6"
+  },
+  "cases": [
+    {
+      "name": "condition-timeout",
+      "family": "wait-condition",
+      "workflow_type": "qualification.release-replay.condition-timeout",
+      "start_input": [
+        {
+          "Value": "replay"
+        }
+      ],
+      "history": [
+        {
+          "event_type": "ConditionWaitOpened",
+          "payload": {
+            "condition_key": "fixture.ready",
+            "condition_definition_fingerprint": "revision:v1:v1",
+            "condition_wait_occurrence_id": "go:condition:v1:0",
+            "timeout_seconds": 1,
+            "deadline_policy": "occurrence",
+            "condition_wait_timeout_budget_seconds": 1,
+            "condition_wait_id": "01M94MBYM7WYG47DN1957TGGSJ",
+            "sequence": 1,
+            "occurrence_deadline_at": "2026-12-06T02:54:13.615000Z"
+          }
+        },
+        {
+          "event_type": "TimerScheduled",
+          "payload": {
+            "timer_id": "01M94MBYM7WYG47DN1957TGGSM",
+            "sequence": 1,
+            "delay_seconds": 1,
+            "fire_at": "2026-12-06T02:54:13.615000Z",
+            "timer_kind": "condition_timeout",
+            "deadline_policy": "occurrence",
+            "occurrence_deadline_at": "2026-12-06T02:54:13.615000Z",
+            "condition_wait_id": "01M94MBYM7WYG47DN1957TGGSJ",
+            "condition_wait_occurrence_id": "go:condition:v1:0",
+            "condition_key": "fixture.ready",
+            "condition_definition_fingerprint": "revision:v1:v1"
+          }
+        },
+        {
+          "event_type": "TimerFired",
+          "payload": {
+            "timer_id": "01M94MBYM7WYG47DN1957TGGSM",
+            "sequence": 1,
+            "delay_seconds": 1,
+            "fire_at": "2026-12-06T02:54:13.615000Z",
+            "fired_at": "2026-12-06T02:54:13.835Z",
+            "timer_kind": "condition_timeout",
+            "condition_wait_id": "01M94MBYM7WYG47DN1957TGGSJ",
+            "condition_wait_occurrence_id": "go:condition:v1:0",
+            "condition_key": "fixture.ready",
+            "condition_definition_fingerprint": "revision:v1:v1"
+          }
+        }
+      ],
+      "expected": {
+        "command_type": "CompleteWorkflow",
+        "result": "timed out",
+        "output": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwoSdGltZWQgb3V0"
+        }
+      },
+      "checkpoint_history_sequence": 3,
+      "portable_export_sha256": "a62973b700555f716f638e2f5cda8563b8a5758f06abc596310e339b8508c922"
+    },
+    {
+      "name": "update-wait",
+      "family": "wait-condition",
+      "workflow_type": "qualification.release-replay.update-wait",
+      "start_input": [
+        {
+          "Value": "replay"
+        }
+      ],
+      "history": [
+        {
+          "event_type": "SignalWaitOpened",
+          "payload": {
+            "signal_name": "qualification.release-replay.answer",
+            "signal_wait_id": "01M94MC2DC6BQ7SNHXJD0G0N9T",
+            "sequence": 1
+          }
+        },
+        {
+          "event_type": "UpdateAccepted",
+          "payload": {
+            "workflow_command_id": "01M94MC2DHBV2ZVK27NKW0X0QA",
+            "update_id": "01M94MC2DHBV2ZVK27NKW0X0QB",
+            "workflow_instance_id": "qualification-go-replay-update-wait-candidate",
+            "workflow_run_id": "01M94MC2D51G7X12QB38TT9F9T",
+            "update_name": "qualification.release-replay.decide",
+            "arguments": {
+              "codec": "avro",
+              "blob": "wwHioz3/VYAiNwwCDgIKVmFsdWUKGnJlcGxheSB1cGRhdGUAAA=="
+            },
+            "ordering_state": "ready",
+            "queued_behind_command_id": null,
+            "queued_behind_command_sequence": null,
+            "queued_behind_command_type": null,
+            "request_id": "recorded-replay-update",
+            "command": {
+              "id": "01M94MC2DHBV2ZVK27NKW0X0QA",
+              "sequence": 2,
+              "message_sequence": 1,
+              "type": "update",
+              "target_scope": "instance",
+              "resolved_run_id": "01M94MC2D51G7X12QB38TT9F9T",
+              "target_name": "qualification.release-replay.decide",
+              "payload_codec": "avro",
+              "payload": {
+                "codec": "avro",
+                "blob": "wwHioz3/VYAiNw4GInZhbGlkYXRpb25fZXJyb3JzDAAIbmFtZQpGcXVhbGlmaWNhdGlvbi5yZWxlYXNlLXJlcGxheS5kZWNpZGUSYXJndW1lbnRzDAIOAgpWYWx1ZQoacmVwbGF5IHVwZGF0ZQAAAA=="
+              },
+              "source": "control_plane",
+              "context": {
+                "principal": {
+                  "type": "auth:token",
+                  "id": "legacy-token",
+                  "label": "Admin"
+                }
+              },
+              "caller_label": "Standalone Server",
+              "principal_type": "auth:token",
+              "principal_id": "legacy-token",
+              "principal_label": "Admin",
+              "auth_status": "authorized",
+              "auth_method": "token",
+              "request_method": "POST",
+              "request_path": "/api/workflows/qualification-go-replay-update-wait-candidate/runs/01M94MC2D51G7X12QB38TT9F9T/update/qualification.release-replay.decide",
+              "request_fingerprint": "sha256:dfcc81a6248880c47a1773fef3a1f6dbe50a0e72868363ebdabf2b69b73c74af",
+              "request_id": "update-v1:650ab30b7b6a33f70c74f7a56ae845888d34ee7728358d403350a5d93dc42a81",
+              "status": "accepted",
+              "accepted_at": "2026-12-06T02:54:16.497000Z"
+            }
+          }
+        },
+        {
+          "event_type": "UpdateApplied",
+          "payload": {
+            "workflow_command_id": "01M94MC2DHBV2ZVK27NKW0X0QA",
+            "update_id": "01M94MC2DHBV2ZVK27NKW0X0QB",
+            "workflow_instance_id": "qualification-go-replay-update-wait-candidate",
+            "workflow_run_id": "01M94MC2D51G7X12QB38TT9F9T",
+            "update_name": "qualification.release-replay.decide",
+            "sequence": 2,
+            "arguments": {
+              "codec": "avro",
+              "blob": "wwHioz3/VYAiNwwCDgIKVmFsdWUKGnJlcGxheSB1cGRhdGUAAA=="
+            },
+            "command": {
+              "id": "01M94MC2DHBV2ZVK27NKW0X0QA",
+              "sequence": 2,
+              "message_sequence": 1,
+              "type": "update",
+              "target_scope": "instance",
+              "resolved_run_id": "01M94MC2D51G7X12QB38TT9F9T",
+              "target_name": "qualification.release-replay.decide",
+              "payload_codec": "avro",
+              "payload": {
+                "codec": "avro",
+                "blob": "wwHioz3/VYAiNw4GInZhbGlkYXRpb25fZXJyb3JzDAAIbmFtZQpGcXVhbGlmaWNhdGlvbi5yZWxlYXNlLXJlcGxheS5kZWNpZGUSYXJndW1lbnRzDAIOAgpWYWx1ZQoacmVwbGF5IHVwZGF0ZQAAAA=="
+              },
+              "source": "control_plane",
+              "context": {
+                "principal": {
+                  "type": "auth:token",
+                  "id": "legacy-token",
+                  "label": "Admin"
+                }
+              },
+              "caller_label": "Standalone Server",
+              "principal_type": "auth:token",
+              "principal_id": "legacy-token",
+              "principal_label": "Admin",
+              "auth_status": "authorized",
+              "auth_method": "token",
+              "request_method": "POST",
+              "request_path": "/api/workflows/qualification-go-replay-update-wait-candidate/runs/01M94MC2D51G7X12QB38TT9F9T/update/qualification.release-replay.decide",
+              "request_fingerprint": "sha256:dfcc81a6248880c47a1773fef3a1f6dbe50a0e72868363ebdabf2b69b73c74af",
+              "request_id": "update-v1:650ab30b7b6a33f70c74f7a56ae845888d34ee7728358d403350a5d93dc42a81",
+              "status": "accepted",
+              "accepted_at": "2026-12-06T02:54:16.497000Z"
+            }
+          }
+        },
+        {
+          "event_type": "UpdateCompleted",
+          "payload": {
+            "workflow_command_id": "01M94MC2DHBV2ZVK27NKW0X0QA",
+            "update_id": "01M94MC2DHBV2ZVK27NKW0X0QB",
+            "workflow_instance_id": "qualification-go-replay-update-wait-candidate",
+            "workflow_run_id": "01M94MC2D51G7X12QB38TT9F9T",
+            "update_name": "qualification.release-replay.decide",
+            "sequence": 2,
+            "result": {
+              "codec": "avro",
+              "blob": "wwHioz3/VYAiNwoacmVwbGF5IHVwZGF0ZQ=="
+            },
+            "command": {
+              "id": "01M94MC2DHBV2ZVK27NKW0X0QA",
+              "sequence": 2,
+              "message_sequence": 1,
+              "type": "update",
+              "target_scope": "instance",
+              "resolved_run_id": "01M94MC2D51G7X12QB38TT9F9T",
+              "target_name": "qualification.release-replay.decide",
+              "payload_codec": "avro",
+              "payload": {
+                "codec": "avro",
+                "blob": "wwHioz3/VYAiNw4GInZhbGlkYXRpb25fZXJyb3JzDAAIbmFtZQpGcXVhbGlmaWNhdGlvbi5yZWxlYXNlLXJlcGxheS5kZWNpZGUSYXJndW1lbnRzDAIOAgpWYWx1ZQoacmVwbGF5IHVwZGF0ZQAAAA=="
+              },
+              "source": "control_plane",
+              "context": {
+                "principal": {
+                  "type": "auth:token",
+                  "id": "legacy-token",
+                  "label": "Admin"
+                }
+              },
+              "caller_label": "Standalone Server",
+              "principal_type": "auth:token",
+              "principal_id": "legacy-token",
+              "principal_label": "Admin",
+              "auth_status": "authorized",
+              "auth_method": "token",
+              "request_method": "POST",
+              "request_path": "/api/workflows/qualification-go-replay-update-wait-candidate/runs/01M94MC2D51G7X12QB38TT9F9T/update/qualification.release-replay.decide",
+              "request_fingerprint": "sha256:dfcc81a6248880c47a1773fef3a1f6dbe50a0e72868363ebdabf2b69b73c74af",
+              "request_id": "update-v1:650ab30b7b6a33f70c74f7a56ae845888d34ee7728358d403350a5d93dc42a81",
+              "status": "accepted",
+              "accepted_at": "2026-12-06T02:54:16.497000Z"
+            }
+          }
+        },
+        {
+          "event_type": "SignalReceived",
+          "payload": {
+            "workflow_command_id": "01M94MC2FDPYN0RMXS5XX957PT",
+            "signal_id": "01M94MC2FDPYN0RMXS5XX957PV",
+            "workflow_instance_id": "qualification-go-replay-update-wait-candidate",
+            "workflow_run_id": "01M94MC2D51G7X12QB38TT9F9T",
+            "signal_name": "qualification.release-replay.answer",
+            "signal_wait_id": "01M94MC2DC6BQ7SNHXJD0G0N9T",
+            "arguments": {
+              "codec": "avro",
+              "blob": "wwHioz3/VYAiNwwCDgIKVmFsdWUKGnJlcGxheSBzaWduYWwAAA=="
+            },
+            "payload_codec": "avro",
+            "command": {
+              "id": "01M94MC2FDPYN0RMXS5XX957PT",
+              "sequence": 3,
+              "message_sequence": 2,
+              "type": "signal",
+              "target_scope": "instance",
+              "resolved_run_id": "01M94MC2D51G7X12QB38TT9F9T",
+              "target_name": "qualification.release-replay.answer",
+              "payload_codec": "avro",
+              "payload": {
+                "codec": "avro",
+                "blob": "wwHioz3/VYAiNw4GInZhbGlkYXRpb25fZXJyb3JzDAAIbmFtZQpGcXVhbGlmaWNhdGlvbi5yZWxlYXNlLXJlcGxheS5hbnN3ZXISYXJndW1lbnRzDAIOAgpWYWx1ZQoacmVwbGF5IHNpZ25hbAAAAA=="
+              },
+              "source": "control_plane",
+              "context": {
+                "principal": {
+                  "type": "auth:token",
+                  "id": "legacy-token",
+                  "label": "Admin"
+                }
+              },
+              "caller_label": "Standalone Server",
+              "principal_type": "auth:token",
+              "principal_id": "legacy-token",
+              "principal_label": "Admin",
+              "auth_status": "authorized",
+              "auth_method": "token",
+              "request_method": "POST",
+              "request_path": "/api/workflows/qualification-go-replay-update-wait-candidate/runs/01M94MC2D51G7X12QB38TT9F9T/signal/qualification.release-replay.answer",
+              "request_fingerprint": "sha256:acf68b96ca00b07a37b6b48ad26dff6705b6d11bfb9f278a8c17c154ac09bc9c",
+              "status": "accepted",
+              "outcome": "signal_received",
+              "accepted_at": "2026-12-06T02:54:16.557000Z"
+            }
+          }
+        },
+        {
+          "event_type": "SignalApplied",
+          "payload": {
+            "workflow_command_id": "01M94MC2FDPYN0RMXS5XX957PT",
+            "signal_id": "01M94MC2FDPYN0RMXS5XX957PV",
+            "signal_name": "qualification.release-replay.answer",
+            "value": {
+              "codec": "avro",
+              "blob": "wwHioz3/VYAiNw4CClZhbHVlChpyZXBsYXkgc2lnbmFsAA=="
+            },
+            "signal_wait_id": "01M94MC2DC6BQ7SNHXJD0G0N9T",
+            "sequence": 1,
+            "command": {
+              "id": "01M94MC2FDPYN0RMXS5XX957PT",
+              "sequence": 3,
+              "message_sequence": 2,
+              "type": "signal",
+              "target_scope": "instance",
+              "resolved_run_id": "01M94MC2D51G7X12QB38TT9F9T",
+              "target_name": "qualification.release-replay.answer",
+              "payload_codec": "avro",
+              "payload": {
+                "codec": "avro",
+                "blob": "wwHioz3/VYAiNw4GInZhbGlkYXRpb25fZXJyb3JzDAAIbmFtZQpGcXVhbGlmaWNhdGlvbi5yZWxlYXNlLXJlcGxheS5hbnN3ZXISYXJndW1lbnRzDAIOAgpWYWx1ZQoacmVwbGF5IHNpZ25hbAAAAA=="
+              },
+              "source": "control_plane",
+              "context": {
+                "principal": {
+                  "type": "auth:token",
+                  "id": "legacy-token",
+                  "label": "Admin"
+                }
+              },
+              "caller_label": "Standalone Server",
+              "principal_type": "auth:token",
+              "principal_id": "legacy-token",
+              "principal_label": "Admin",
+              "auth_status": "authorized",
+              "auth_method": "token",
+              "request_method": "POST",
+              "request_path": "/api/workflows/qualification-go-replay-update-wait-candidate/runs/01M94MC2D51G7X12QB38TT9F9T/signal/qualification.release-replay.answer",
+              "request_fingerprint": "sha256:acf68b96ca00b07a37b6b48ad26dff6705b6d11bfb9f278a8c17c154ac09bc9c",
+              "status": "accepted",
+              "outcome": "signal_received",
+              "accepted_at": "2026-12-06T02:54:16.557000Z",
+              "applied_at": "2026-12-06T02:54:16.567000Z"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "command_type": "CompleteWorkflow",
+        "result": "replay update",
+        "output": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwoacmVwbGF5IHVwZGF0ZQ=="
+        }
+      },
+      "checkpoint_history_sequence": 4,
+      "portable_export_sha256": "8b262ba80f87be0a7d544227940e09dbea7a02e269ef5d55f903856a1e84b118"
+    }
+  ]
+}
