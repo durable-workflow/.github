@@ -23,10 +23,9 @@ but they must not replace these project-wide rules.
 
 ## Product Stewardship
 
-- Durable Workflow is one product with three deployment modes: embedded
-  Laravel and self-hosted Server. Embedded applications
-  own their runtime, self-hosted customers operate Server, and Cloud customers
-  run SDK clients and workers against a runtime operated by Durable Workflow.
+- Durable Workflow is a sponsor-supported open-source project. Applications
+  either embed the Laravel runtime or connect SDK clients and workers to a
+  self-hosted Server.
 - PHP, Python, Rust, and Go are first-party service-mode SDKs with one
   portable protocol and one capability model. Go is in preview until its
   qualification gates close (sdk-go#1). Portable service behavior should converge
@@ -257,8 +256,8 @@ approval workflow or aesthetic restrictions.
   product experiments. A release issue identifies which experiments are
   required for that release or compatibility change.
 - Use only published packages and images from one exact artifact tuple.
-- Run ordinary cells in GitHub Actions. Run Docker failure-mode or private Cloud
-  experiments locally when hosted Actions are unsuitable.
+- Run ordinary cells in GitHub Actions. Run Docker failure-mode experiments
+  locally when hosted Actions are unsuitable.
 - Local execution creates no private authority. Report every run to GitHub with
   the experiment, exact tuple, runner commit, timestamps, outcome, and sanitized
   scenario outcomes and findings. Do not commit generated per-run payloads;
@@ -277,8 +276,8 @@ approval workflow or aesthetic restrictions.
   approved maintenance of the legacy 1.x line.
 - Server, CLI, AI, PHP SDK, Python SDK, and Rust SDK develop on `main`.
 - Each package repository owns ordinary semantic-version releases and
-  publication through a small repository-local workflow. Sample App, Cloud,
-  and the documentation site do not publish versioned packages.
+  publication through a small repository-local workflow. Sample App and the
+  documentation site do not publish versioned packages.
 - A major release issue records the proposed versions, migration and rollback
   impact, required checks and conformance links, and the responsible maintainer's
   release decision. Honor any approval explicitly reserved for that release.
@@ -298,8 +297,7 @@ ceremonial tracking issue, new coordinator, or script-driven release pipeline.
    Distinguish runtime dependencies from development-only test dependencies.
 2. Record which consumers need an update, rebuild, release or deployment, and
    why the others do not. Do not assume a new library tag updates a pinned Server
-   image, or release unchanged SDKs merely to align version numbers. Keep Cloud
-   deployment decisions and evidence in its private repository.
+   image, or release unchanged SDKs merely to align version numbers.
 3. Select the affected experiments from the conformance runbook before calling
    the change complete. Cover the actual changed behavior and its consumers,
    including PHP, Python, Rust and Go when the portable contract is affected.
