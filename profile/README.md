@@ -2,10 +2,11 @@
 
 **Durable execution for PHP, Python, Rust, and Go.**
 
-Durable Workflow gives you Temporal-style workflow semantics without a Temporal
-cluster, a gRPC/Protobuf toolchain, or FFI-wrapped SDKs. You can self-host the
-Server in minutes and write a protocol-compliant worker in any language over
-plain HTTP. [Server quickstart](https://github.com/durable-workflow/server#run-server) ·
+Durable Workflow gives you workflow semantics without a  cluster, a gRPC/Protobuf
+toolchain, or FFI-wrapped SDKs. You can self-host the Server in minutes and
+write a protocol-compliant worker in any language over plain HTTP.
+
+[Server quickstart](https://github.com/durable-workflow/server#run-server) ·
 [HTTP worker protocol](https://github.com/durable-workflow/server/blob/main/resources/platform-protocol-specs/worker-protocol-api.openapi.yaml)
 
 Durable Workflow keeps long-running application code moving through process
