@@ -206,6 +206,59 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
                 self.assertEqual(events[-1]["type"], "WorkflowCompleted")
                 self.assertEqual(bundle["payloads"]["output"]["data"], case["expected"]["output"]["blob"])
 
+    def test_go_behavior_flag_observations_match_published_exports(self):
+        root = CORPUS / "families/go/v0.18.0/sqlite/behavior-flags"
+        receipt = read_json(root / "observations.json")
+        self.assertEqual(receipt["fixture_schema"], "durable-workflow.go-behavior-flag-reader.v1")
+        self.assertEqual(receipt["source"]["server_version"], "3.46.0")
+        versions = {"v0.16.0", "v0.17.0", "v0.18.0"}
+        self.assertEqual(set(receipt["readers"]), versions)
+        for reader in receipt["readers"].values():
+            self.assertRegex(reader["source_revision"], r"^[0-9a-f]{40}$")
+            self.assertRegex(reader["module_sum"], r"^h1:[A-Za-z0-9+/]{43}=$")
+        expected = {
+            "ordinary": (None, []),
+            "known": ("go.timer-ceil-v1", [1, 2]),
+            "unknown": ("go.fixture-future-order", [1]),
+        }
+        cases = {case["state"]: case for case in receipt["cases"]}
+        self.assertEqual(len(receipt["cases"]), len(expected))
+        self.assertEqual(set(cases), set(expected))
+        for state, (flag, delays) in expected.items():
+            with self.subTest(state=state):
+                case = cases[state]
+                self.assertEqual(case["export"], f"behavior-flags@{state}.json")
+                path = root / case["export"]
+                check_file(path, case["sha256"])
+                bundle = read_json(path)
+                self.assertEqual(bundle["schema_version"], 3)
+                self.assertTrue(bundle["history_complete"])
+                self.assertEqual(bundle["workflow"]["status"], "completed")
+                self.assertEqual(bundle["workflow"]["source_runtime"], "standalone_server")
+                events = bundle["history_events"]
+                marker = [e for e in events if e["type"] == "SdkBehaviorFlagsActivated"]
+                if flag is None:
+                    self.assertEqual(marker, [])
+                    self.assertIsNone(case["marker_payload"])
+                else:
+                    event, = marker
+                    self.assertEqual(event["sequence"], 3)
+                    payload = event["payload"]
+                    self.assertEqual(payload, case["marker_payload"])
+                    self.assertEqual(payload["effective_history_sequence"], event["sequence"])
+                    self.assertEqual(payload["added_sdk_behavior_flags"], [flag])
+                recorded_delays = [
+                    e["payload"]["delay_seconds"] for e in events if e["type"] == "TimerScheduled"
+                ]
+                self.assertEqual(recorded_delays, delays)
+                self.assertEqual(case["timer_delays"], delays)
+                self.assertEqual(set(case["readers"]), versions)
+                for version, observation in case["readers"].items():
+                    unsupported = state == "unknown" or (state == "known" and version == "v0.16.0")
+                    mode = "offline-unsupported" if unsupported else f"offline-{state}"
+                    self.assertEqual(observation["mode"], mode)
+                    self.assertEqual(observation["workflow_callbacks"], 0 if unsupported else 1)
+
     def test_retained_go_release_goldens_match_the_portable_exports(self):
         root = CORPUS / "families/go/v0.7.0/sqlite"
         expected = {

@@ -76,6 +76,16 @@ families and the reordered-activity control on the same artifact tuple.
 Track the shared reader matrix in [Server #1476](https://github.com/durable-workflow/server/issues/1476)
 and Go release replay in [SDK Go #54](https://github.com/durable-workflow/sdk-go/issues/54).
 
+### Go SDK behavior flag reader fixtures
+
+The [Go v0.18.0 reader fixtures](families/go/v0.18.0/sqlite/behavior-flags/observations.json)
+retain the unmodified, completed Native 3.46.0 exports for the ordinary,
+known-flag, and unknown-flag cases. The receipt identifies the released reader
+versions and the exact image. The known flag preserves the recorded timer
+delays. Unsupported readers return before invoking workflow code. The
+qualification covers reading flags already in history. Production flag authoring
+remains gated in [Workflow #1378](https://github.com/durable-workflow/workflow/issues/1378).
+
 ## Decision record
 
 For each case, `checkpoint_history_sequence` identifies the persisted event

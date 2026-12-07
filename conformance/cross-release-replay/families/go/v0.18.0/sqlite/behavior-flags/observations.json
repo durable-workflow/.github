@@ -1,0 +1,109 @@
+{
+  "fixture_schema": "durable-workflow.go-behavior-flag-reader.v1",
+  "source": {
+    "server_version": "3.46.0",
+    "server_source_revision": "b21049d2afe8087a931b8ae56d94579a20c3d228",
+    "image_index": "sha256:74b2f95da8b3e6ab6a93e2d21dfe048f2d11382c80c4439f2274f61d8ffd2009",
+    "linux_amd64_image": "sha256:b73f2f439c6afb76337f046a338fcbe79993a3fff42c79a3bdff6fc468e75853",
+    "publication_run": "https://github.com/durable-workflow/server/actions/runs/47878504943",
+    "installed_evidence": "https://github.com/durable-workflow/workflow/issues/1378#issuecomment-7490787310"
+  },
+  "readers": {
+    "v0.16.0": {
+      "source_revision": "3f2efaae6aabdd44ecc8f8dc4351cd84d18f9d94",
+      "module_sum": "h1:OIMv0qPmqzwWM90lH72dDAeApZJLeSd/jrWMtn2BExg="
+    },
+    "v0.17.0": {
+      "source_revision": "5c1ba92774142261d2a7e13b5b6f0f86a310c177",
+      "module_sum": "h1:wSa4HvRi8F9cD01ytgrePmAYsF/dp6zHvP/KvBg4RuI="
+    },
+    "v0.18.0": {
+      "source_revision": "68d6570841da863ff8d28c6be44ccac01122d203",
+      "module_sum": "h1:0Xnvx1RkjZjQr/jB8InmfHf7ZxRqz/KfbXbUXQzLCy0="
+    }
+  },
+  "cases": [
+    {
+      "state": "ordinary",
+      "export": "behavior-flags@ordinary.json",
+      "sha256": "d1205756fc9662738ce2c9eb9f2fc2127f3d1daf30bbdf1b5f9a121690563ae4",
+      "marker_payload": null,
+      "timer_delays": [],
+      "readers": {
+        "v0.16.0": {
+          "mode": "offline-ordinary",
+          "workflow_callbacks": 1
+        },
+        "v0.17.0": {
+          "mode": "offline-ordinary",
+          "workflow_callbacks": 1
+        },
+        "v0.18.0": {
+          "mode": "offline-ordinary",
+          "workflow_callbacks": 1
+        }
+      }
+    },
+    {
+      "state": "known",
+      "export": "behavior-flags@known.json",
+      "sha256": "7b857153a5b46e584b7aa06f8605d9d5424004a8cfa42558a4ca5121e78042ba",
+      "marker_payload": {
+        "schema_version": 1,
+        "turn_sequence": 1,
+        "effective_history_sequence": 3,
+        "added_sdk_behavior_flags": [
+          "go.timer-ceil-v1"
+        ]
+      },
+      "timer_delays": [
+        1,
+        2
+      ],
+      "readers": {
+        "v0.16.0": {
+          "mode": "offline-unsupported",
+          "workflow_callbacks": 0
+        },
+        "v0.17.0": {
+          "mode": "offline-known",
+          "workflow_callbacks": 1
+        },
+        "v0.18.0": {
+          "mode": "offline-known",
+          "workflow_callbacks": 1
+        }
+      }
+    },
+    {
+      "state": "unknown",
+      "export": "behavior-flags@unknown.json",
+      "sha256": "a582fbe1546c823f4e1a6b62533a00cba0a26aa013621662158d0458dd3265e4",
+      "marker_payload": {
+        "schema_version": 1,
+        "turn_sequence": 1,
+        "effective_history_sequence": 3,
+        "added_sdk_behavior_flags": [
+          "go.fixture-future-order"
+        ]
+      },
+      "timer_delays": [
+        1
+      ],
+      "readers": {
+        "v0.16.0": {
+          "mode": "offline-unsupported",
+          "workflow_callbacks": 0
+        },
+        "v0.17.0": {
+          "mode": "offline-unsupported",
+          "workflow_callbacks": 0
+        },
+        "v0.18.0": {
+          "mode": "offline-unsupported",
+          "workflow_callbacks": 0
+        }
+      }
+    }
+  ]
+}
