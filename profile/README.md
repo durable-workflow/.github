@@ -19,13 +19,6 @@ without repeating completed steps.
 [Self-hosted Server](https://github.com/durable-workflow/server) |
 [GitHub Sponsors](https://github.com/sponsors/durable-workflow)
 
-## Choose how to run
-
-| Mode | Best fit | You operate |
-| --- | --- | --- |
-| [Self-hosted Server](https://github.com/durable-workflow/server) | Language-neutral orchestration in your own infrastructure | Server, persistence, Waterline, and SDK workers |
-| [Embedded Laravel](https://durable-workflow.com/docs/2.0/category/embedded/) | Laravel applications that want the runtime inside the application boundary | Your Laravel application, queues, and database |
-
 ## First-party SDKs
 
 | Language | Guide and API reference | Source | Package |
