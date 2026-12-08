@@ -36,6 +36,7 @@
       },
       "actions/setup-node": {
         "249970729cb0ef3589644e2896645e5dc5ba9c38": "v6",
+        "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": "v7.2.0",
         "949feb2413d6458794dcd2491c4babbbce0c15c1": "v7.1.0"
       },
       "actions/setup-python": {
@@ -93,6 +94,7 @@
         "699d09d602fc0353160bdecaa2b23f07ef4c7c21": "clean-trust",
         "75587fc33ff40c34f32ef777293dad56bb6f48c7": "clean-trust",
         "76f333804e68725059039fd54df241d40d855cd3": "clean-trust",
+        "a356fa8795c45c8d6ea1deea699f61e603145ba2": "clean-trust",
         "cba1285ddd43696ac9f445d7d04e8aff8fcad545": "bound-linux-php",
         "ff93e15dd3d3aa0b5ba8991fe5101a9e1be49c10": "patched-pip"
       },
@@ -118,7 +120,8 @@
         "d209202bc7d53ff1cc128f7f907dac145c9d6ae9": "v8.3.0",
         "4d1dc0c91ee400dcf8a6dddf2f705ac36542e304": "v8.4.0",
         "e805d875275f728fac1885b413934be6d7c63f65": "v8.4.1",
-        "59202af334b4ba7b5db01b701b8e79f8b3bef0f4": "v8.5.0"
+        "59202af334b4ba7b5db01b701b8e79f8b3bef0f4": "v8.5.0",
+        "70bad232163b09d998ea0707ee80c0ec80798c16": "v8.5.1"
       }
     },
     "supported_javascript_runtimes": [
