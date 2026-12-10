@@ -36,7 +36,7 @@ Codec fixes add the same `durable-workflow.codec-regression/v1` wire fixture to
 every applicable official binding. The fixture records the tagged value, Avro
 schema version and fingerprint, exact framing, stable accept/reject policy, and
 the bindings to which it applies. The supported binding identifiers are
-`php`, `python`, `rust`, and `go`.
+`go`, `php`, `python`, and `rust`.
 
 In a participating implementation repository, run its normal focused runtime
 test and:
