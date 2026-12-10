@@ -187,10 +187,11 @@ recover_cancellation() {
   "${compose[@]}" up -d --wait --no-build --force-recreate cancellation-waterline
   local waterline_port
   waterline_port="$("${compose[@]}" port cancellation-waterline 8080)"
+  waterline_port="${waterline_port##*:}"
   docker image inspect "durableworkflow/waterline:$DURABLE_WORKFLOW_WATERLINE_VERSION" \
     --format '{{json .}}' | jq '{Id,RepoDigests,Labels:.Config.Labels}' > "$proof/waterline-image.json"
   CHILD_PROOF_DIR="$proof" DURABLE_WORKFLOW_CANCELLATION_MODE="${CHILD_BATCH_MODE:-legacy}" \
-    DURABLE_WORKFLOW_WATERLINE_URL="http://$waterline_port/waterline" \
+    DURABLE_WORKFLOW_WATERLINE_URL="http://127.0.0.1:$waterline_port/waterline" \
     node "$repo_root/scripts/cancellation-cascade-browser.mjs"
 }
 recover_cancellation

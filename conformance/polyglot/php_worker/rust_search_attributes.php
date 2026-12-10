@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use DurableWorkflow\Client;
 
-require __DIR__.'/vendor/autoload.php';
+require_once __DIR__.'/vendor/autoload.php';
 
 $phase = $argv[1] ?? '';
 if (! in_array($phase, ['park', 'verify'], true)) {

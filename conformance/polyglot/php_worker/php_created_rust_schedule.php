@@ -6,7 +6,7 @@ use DurableWorkflow\Client;
 use DurableWorkflow\Model\ScheduleAction;
 use DurableWorkflow\Model\ScheduleSpec;
 
-require __DIR__.'/vendor/autoload.php';
+require_once __DIR__.'/vendor/autoload.php';
 
 function requiredScheduleEnv(string $name): string
 {

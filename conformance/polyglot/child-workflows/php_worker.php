@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-require __DIR__.'/../../vendor/autoload.php';
+require_once __DIR__.'/../../vendor/autoload.php';
 
 use DurableWorkflow\Client;
 use DurableWorkflow\Worker;
 
-require __DIR__.'/../php_worker/child_workflows.php';
+require_once __DIR__.'/../php_worker/child_workflows.php';
 
 function required(string $name): string
 {

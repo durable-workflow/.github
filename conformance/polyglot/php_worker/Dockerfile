@@ -1,10 +1,7 @@
 # Framework-neutral PHP worker for the standalone Durable Workflow server.
 # The build context is php_worker, so no Laravel application source
 # or embedded Workflow engine package is available to this image.
-FROM php:8.4-cli AS worker
-
-ARG DURABLE_WORKFLOW_PHP_SDK_PIN=
-ARG DURABLE_WORKFLOW_PHP_SDK_VERSION
+FROM php:8.4-cli AS base
 
 # No APT download retries before the first networked apt-get: CVE-2026-109518
 # (durable-workflow/.github#295).
@@ -18,13 +15,25 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app
 
-COPY composer.json ./
+FROM base AS worker
+
+ARG DURABLE_WORKFLOW_PHP_SDK_PIN=
+ARG DURABLE_WORKFLOW_PHP_SDK_VERSION
+
+# The lock matches the qualified tuple. An experiment that selects another
+# SDK version resolves only that package on this image's PHP.
+COPY composer.json composer.lock ./
 RUN test -n "$DURABLE_WORKFLOW_PHP_SDK_VERSION" \
     && constraint="${DURABLE_WORKFLOW_PHP_SDK_PIN#durable-workflow/sdk:}" \
     && constraint="${constraint%@*}" \
     && if [ -z "$constraint" ]; then constraint="$DURABLE_WORKFLOW_PHP_SDK_VERSION"; fi \
-    && composer require --no-interaction --prefer-dist --optimize-autoloader \
-        "durable-workflow/sdk:${constraint}" \
+    && locked="$(php -r '$l = json_decode(file_get_contents("composer.lock"), true); foreach ($l["packages"] as $p) { if ($p["name"] === "durable-workflow/sdk") { echo $p["version"]; } }')" \
+    && if [ "$locked" = "$constraint" ]; then \
+        composer install --no-interaction --prefer-dist --optimize-autoloader; \
+    else \
+        composer require --no-interaction --prefer-dist --optimize-autoloader --update-with-all-dependencies \
+            "durable-workflow/sdk:${constraint}"; \
+    fi \
     && composer show durable-workflow/sdk \
     && composer show apache/avro \
     && ! composer show durable-workflow/workflow \
@@ -45,11 +54,13 @@ COPY replay_fixtures ./replay_fixtures
 
 RUN php worker.php --mode=replay-fixtures
 
+USER 65532:65532
 CMD ["php", "/app/worker.php"]
 
 # Contract tests run only when this stage is selected. The named
 # `polyglot` build context supplies the Python and Rust replay fixtures.
 FROM worker AS contracts
+USER root
 RUN composer require --dev --no-interaction --prefer-dist "phpunit/phpunit:^12.0"
 COPY --from=polyglot python_workflow/replay_fixtures /polyglot/python_workflow/replay_fixtures
 COPY --from=polyglot rust_worker/replay_fixtures /polyglot/rust_worker/replay_fixtures

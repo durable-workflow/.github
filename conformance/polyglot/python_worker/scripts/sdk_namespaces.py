@@ -405,7 +405,11 @@ async def inspect_operations(phase, *, anonymous=False):
                     raise RuntimeError("Cancellation probe never reached its declared wait.")
                 continue
             query = json.loads((proof / f"{namespace}-query.json").read_text())
-            before = json.loads((proof / f"verify-{query['workflow_id']}.json").read_text())["history"]
+            # Name the evidence file from the declared identities, never from file content.
+            known = [identity for _, identity in IDENTITIES if identity == query["workflow_id"]]
+            if len(known) != 1:
+                raise RuntimeError("Query evidence names an undeclared workflow.")
+            before = json.loads((proof / f"verify-{known[0]}.json").read_text())["history"]
             _, after = await observe(client, query["workflow_id"])
             path = f"/api/workflows/{query['workflow_id']}/runs/{query['run_id']}/query/namespace-principal"
             matches = [row for row in receipts if row["kind"] == "query" and row["path"] == path and row["namespace"] == namespace]

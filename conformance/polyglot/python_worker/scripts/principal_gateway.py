@@ -7,6 +7,7 @@ import http.client
 import io
 import json
 import os
+import re
 import threading
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,6 +33,8 @@ HOP_HEADERS = {"connection", "content-length", "host", "transfer-encoding", "kee
                "proxy-authenticate", "proxy-authorization", "te", "trailer", "upgrade"}
 RECEIPT_LOCK = threading.Lock()
 MAX_BODY_BYTES = 2 * 1024 * 1024
+# Only Server API paths with plain URL characters are forwarded to the fixed upstream.
+API_TARGET = re.compile(r"/api/[A-Za-z0-9._~:@!$&'()*+,;=%/-]*(?:\?[A-Za-z0-9._~:@!$&'()*+,;=%/?-]*)?")
 
 
 def response_json(response, body):
@@ -89,10 +92,12 @@ class Gateway(BaseHTTPRequestHandler):
         self.forward()
 
     def forward(self):
-        path = urlsplit(self.path).path
-        if not path.startswith("/api/"):
+        target = API_TARGET.fullmatch(self.path)
+        if target is None or "/../" in self.path:
             self.send_error(404)
             return
+        target = target.group(0)
+        path = urlsplit(target).path
         size = int(self.headers.get("Content-Length", "0"))
         if size < 0 or size > MAX_BODY_BYTES:
             self.send_error(413)
@@ -110,7 +115,7 @@ class Gateway(BaseHTTPRequestHandler):
             body = json.dumps({**payload, **BODY_FIELDS}).encode()
         connection = http.client.HTTPConnection(*self.upstream, timeout=35)
         try:
-            connection.request(self.command, self.path, body=body or None, headers=headers)
+            connection.request(self.command, target, body=body or None, headers=headers)
             response = connection.getresponse()
             result = response.read()
             if self.receipt_path and (kind or (self.command == "GET" and path == "/api/cluster/info" and response.status == 401)):

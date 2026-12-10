@@ -5,7 +5,7 @@ declare(strict_types=1);
 use DurableWorkflow\Client;
 use DurableWorkflow\Exception\ServerException;
 
-require __DIR__.'/vendor/autoload.php';
+require_once __DIR__.'/vendor/autoload.php';
 
 $phase = getenv('DURABLE_WORKFLOW_CANCELLATION_PHASE');
 $client = new Client(

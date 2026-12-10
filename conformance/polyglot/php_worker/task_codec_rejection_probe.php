@@ -17,7 +17,7 @@ $autoload = is_string($sourceAutoload) && $sourceAutoload !== ''
     : (file_exists(__DIR__.'/vendor/autoload.php')
         ? __DIR__.'/vendor/autoload.php'
         : dirname(__DIR__, 2).'/vendor/autoload.php');
-require $autoload;
+require_once $autoload;
 require_once __DIR__.'/worker.php';
 
 /** @return list<array{name: string, present: bool, value?: mixed}> */
@@ -165,7 +165,7 @@ function probeTransport(string $path, array $task): Transport
 function sdkProbeWorker(array $task, Transport $transport, int &$handlerCalls): Worker
 {
     $worker = new Worker(
-        new Client('http://probe.invalid', transport: $transport),
+        new Client('https://probe.invalid', transport: $transport),
         'probe-queue',
         workerId: 'probe-worker',
     );
@@ -305,7 +305,7 @@ function manualProbeTransport(): Transport
 function runManualProbe(string $path, array $codecCase, bool $valid): array
 {
     $transport = manualProbeTransport();
-    $client = new Client('http://probe.invalid', transport: $transport);
+    $client = new Client('https://probe.invalid', transport: $transport);
     $arguments = $valid
         ? $client->payloadCodec()->envelope([['codec' => 'customer-owned', 'payload_codec' => 'metadata']])
         : ['codec' => 'avro', 'blob' => 'decode-must-not-run'];

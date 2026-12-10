@@ -2,7 +2,7 @@
 use durable_workflow::{
     json, ActivityOptions, ActivityRetryPolicy, Client, Error, Result, Value, Worker, SDK_VERSION,
 };
-use std::{env, fs, io::Write, path::PathBuf, time::Duration};
+use std::{env, io::Write, path::PathBuf, time::Duration};
 
 fn emit(value: Value) {
     println!("{value}");
@@ -168,8 +168,8 @@ async fn main() -> Result<()> {
             let path = PathBuf::from(env::var("ACTIVITY_RECOVERY_PROOF").expect("proof"))
                 .join(format!("{case_id}.attempt-{}.json", ctx.attempt_number));
             let temporary = path.with_extension("pending");
-            fs::write(&temporary, receipt.to_string()).expect("write claim");
-            fs::rename(temporary, path).expect("publish claim");
+            tokio::fs::write(&temporary, receipt.to_string()).await.expect("write claim");
+            tokio::fs::rename(temporary, path).await.expect("publish claim");
             if request["scenario"] == "progress-heartbeat" {
                 if ctx.attempt_number == 1 {
                     gate(case_id, ".first-release").await?;
@@ -185,9 +185,10 @@ async fn main() -> Result<()> {
                     }
                     let root = PathBuf::from(env::var("ACTIVITY_RECOVERY_PROOF").expect("proof"));
                     if ctx.attempt_number == 1 && step == 5 {
-                        fs::write(root.join(format!("{case_id}.progress-ready")), "ready").expect("publish progress");
+                        tokio::fs::write(root.join(format!("{case_id}.progress-ready")), "ready").await.expect("publish progress");
                         gate(case_id, ".release").await?;
-                        fs::write(root.join(format!("{case_id}.expired-resumed")), "expired callback resumed").expect("publish forbidden resumption");
+                        tokio::fs::write(root.join(format!("{case_id}.expired-resumed")), "expired callback resumed")
+                            .await.expect("publish forbidden resumption");
                         return Err(Error::WorkerLoop("expired first attempt returned to application code".into()));
                     }
                     if root.join(format!("{case_id}.release")).exists() {

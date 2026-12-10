@@ -54,7 +54,7 @@ x-server-env: &server-env
   DB_PORT: 3306
   DB_DATABASE: durable_workflow
   DB_USERNAME: workflow
-  DB_PASSWORD: workflow
+  DB_PASSWORD: ${POLYGLOT_DB_PASSWORD:-workflow}
   # Keep server-held worker polls below the Python SDK's CI poll HTTP timeout
   # so abandoned client-side requests cannot lease tasks after the client has
   # already timed out.
@@ -100,8 +100,8 @@ services:
     environment:
       MYSQL_DATABASE: durable_workflow
       MYSQL_USER: workflow
-      MYSQL_PASSWORD: workflow
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_PASSWORD: ${POLYGLOT_DB_PASSWORD:-workflow}
+      MYSQL_ROOT_PASSWORD: ${POLYGLOT_DB_ROOT_PASSWORD:-root}
     tmpfs:
       - /var/lib/mysql
     healthcheck:
@@ -344,7 +344,7 @@ services:
       DB_PORT: 3306
       DB_DATABASE: durable_workflow
       DB_USERNAME: workflow
-      DB_PASSWORD: workflow
+      DB_PASSWORD: ${POLYGLOT_DB_PASSWORD:-workflow}
       # The host keeps no state of its own: Waterline reads runs through the
       # Server API, so sessions and cache stay on local files.
       SESSION_DRIVER: file

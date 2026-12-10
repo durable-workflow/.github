@@ -58,4 +58,5 @@ COPY python_worker/scripts ./scripts
 # runtime diagnostics rely on their codec-rejection evidence.
 RUN --network=none python scripts/task_codec_rejection_probe.py
 
+USER 65532:65532
 CMD ["python", "activities.py"]

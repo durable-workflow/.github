@@ -18,10 +18,10 @@ use DurableWorkflow\Worker\WorkflowCommand;
 use DurableWorkflow\Worker\WorkflowContext;
 
 if (! class_exists(Client::class)) {
-    require __DIR__.'/vendor/autoload.php';
+    require_once __DIR__.'/vendor/autoload.php';
 }
 
-require __DIR__.'/child_workflows.php';
+require_once __DIR__.'/child_workflows.php';
 require_once __DIR__.'/timer_upgrades.php';
 
 const WORKFLOW_TYPES = [
@@ -844,7 +844,7 @@ function verifyReplayFixtures(): void
         true,
         flags: JSON_THROW_ON_ERROR,
     );
-    $client = new Client('http://replay.invalid');
+    $client = new Client('https://replay.invalid');
     $codec = $client->payloadCodec();
     $replayer = new Replayer($codec);
 

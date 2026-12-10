@@ -6,7 +6,7 @@ use DurableWorkflow\Client;
 use DurableWorkflow\Exception\ServerException;
 use DurableWorkflow\Exception\UpdateFailed;
 
-require __DIR__.'/vendor/autoload.php';
+require_once __DIR__.'/vendor/autoload.php';
 
 if ($argc !== 4 && $argc !== 5) {
     throw new InvalidArgumentException('Expected workflow ID, request ID, update name and optional increment delta.');

@@ -23,4 +23,5 @@ COPY replay_fixtures ./replay_fixtures
 
 RUN python workflow.py --replay-fixtures
 
+USER 65532:65532
 CMD ["python", "workflow.py"]

@@ -29,10 +29,17 @@ ARG DURABLE_WORKFLOW_WATERLINE_VERSION
 COPY composer.json composer.lock install-composer-artifacts.sh ./
 RUN bash install-composer-artifacts.sh
 
-COPY . .
+COPY artisan ./
+COPY app ./app
+COPY bootstrap ./bootstrap
+COPY config ./config
+COPY public ./public
+COPY routes ./routes
 RUN mkdir -p storage/framework/cache/data storage/framework/sessions \
         storage/framework/views storage/logs bootstrap/cache \
     && composer dump-autoload --optimize --no-dev \
-    && php artisan vendor:publish --tag=waterline-assets --force
+    && php artisan vendor:publish --tag=waterline-assets --force \
+    && chown -R 65532:65532 storage bootstrap/cache
 
+USER 65532:65532
 CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8081"]
