@@ -1236,6 +1236,9 @@
     "sample-app-php84-ci": {
       "target": "sample-app",
       "workflows": {
+        "app-php-laravel.yml": [
+          "e2e"
+        ],
         "composer-lock-audit.yml": [
           "audit"
         ],
