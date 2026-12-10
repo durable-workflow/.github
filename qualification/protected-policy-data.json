@@ -41,6 +41,66 @@
         "sha256": "9ce25bd480c899e52a7e805fd6e5e6d45fcaa687c8c25b092d1f2163baf0b0b5"
       },
       {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/polyglot-validation.yml",
+        "sha256": "e23ced805a1ea22f13843fbe440fef02371a4d654871374f2e8bf566dee9fd0c"
+      },
+      {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/sdk-activity-recovery.yml",
+        "sha256": "06286cf2415115ec64c5fb000224cafb2224d0b27ab3c3672fdd605805bd2e45"
+      },
+      {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/sdk-activity-upgrades.yml",
+        "sha256": "1f997b1daac4bb415527cc0c3b6c4a9a9ff2ff9424c90fa7701bf2428a00558b"
+      },
+      {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/sdk-application-package-timers.yml",
+        "sha256": "68ef25e9a94ffba21bab248fc49d54a181c5dc0b9bff23d27b7af532200d5482"
+      },
+      {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/sdk-children.yml",
+        "sha256": "716eaf8686bb05b6acb3f16b28fda778f75b8b69b3394f4ddb9f1b9dd1c7d269"
+      },
+      {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/sdk-external-effects.yml",
+        "sha256": "5341e2231bd89947749613afc4e07183bbd71cdb104bcf9d9901b5013d9338fd"
+      },
+      {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/sdk-namespaces.yml",
+        "sha256": "5cfba4a68a7efc905b298aba36ff7586774ecafd49704574c0f27aa83bfd1cb0"
+      },
+      {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/sdk-package-timers.yml",
+        "sha256": "ae073c5242007fe47da3a58cfab647d25138c0d46ce2c082589b79821e6e3a9c"
+      },
+      {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/sdk-search-attributes.yml",
+        "sha256": "c86a76dde18cb9f3fe5eeb83874d6d03526ece86d1da52917c7b82f7364003a7"
+      },
+      {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/sdk-timers.yml",
+        "sha256": "13b7863aaf2d226b609b19a0f3086dd3a8d36af4588dea4162963c3e12f9f377"
+      },
+      {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/sdk-unversioned-timers.yml",
+        "sha256": "a8b6e82d74678192e4880b9b8bad7ba1abe24deb7a9cabd5e95209845dc6aa01"
+      },
+      {
+        "registry": "complex_workflows",
+        "path": ".github/workflows/sdk-updates.yml",
+        "sha256": "9badd0c279739d194a6bd3a06e12f3af1fd0d809e1da5a1cf30b1081a97751fa"
+      },
+      {
         "registry": "source_ci_successors",
         "path": ".github/workflows/ci.yml",
         "sha256": "f0546eeeeec386042088cb5eb2ff36caedf9517726c06d030a0b1e275b94fb55",

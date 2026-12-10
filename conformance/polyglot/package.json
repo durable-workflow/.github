@@ -1,0 +1,8 @@
+{
+  "name": "durable-workflow-polyglot-conformance",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}

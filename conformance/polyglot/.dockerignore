@@ -1,0 +1,5 @@
+.central-apt-source/.git
+node_modules
+rust_worker/target
+waterline/vendor
+**/__pycache__

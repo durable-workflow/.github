@@ -278,11 +278,6 @@
         },
         {
           "matrix_independent": false,
-          "path": "polyglot-validation.yml",
-          "required_check": "polyglot smoke (PHP/Python/Rust)"
-        },
-        {
-          "matrix_independent": false,
           "path": "smoke.yml",
           "required_check": "docker compose sample workflows"
         }
