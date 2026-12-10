@@ -40,7 +40,7 @@ profile results onto a newer native image or SDK tuple.
   separate five-direction fixture and installed-release acceptance. Keep those
   runners and artifact tuples distinct. A raw HTTP call from a Rust test
   process would not prove authored SDK execution.
-- Python, PHP SDK 3.32.0 and later, and Rust SDK 4.25.0 and later support
+- PHP SDK 3.32.0 and later, Python, and Rust SDK 4.25.0 and later support
   authored pre-accept update validators on a Server that advertises the
   matching validation-task capability. Embedded Laravel supports them from
   Workflow 2.42.0. Check ordinary handlers, successful validation, typed

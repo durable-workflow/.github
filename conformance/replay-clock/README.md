@@ -7,9 +7,9 @@ must give the same replay-safe clock values in every binding:
 
 | Binding | Clock | Replayed through |
 | --- | --- | --- |
+| `php` | `WorkflowContext::replayNow()` | `WorkerTestHarness::runWorkflow(..., task: ['replay_clock' => ...])` |
 | `python` | `ctx.replay_now()` | `durable_workflow.testing.replay_history(..., replay_clock_entry=...)` |
 | `rust` | `WorkflowContext::replay_now()` | `WorkflowHistory::replay_clock(...)` and `WorkflowEnvironment::replay` |
-| `php` | `WorkflowContext::replayNow()` | `WorkerTestHarness::runWorkflow(..., task: ['replay_clock' => ...])` |
 | `embedded-worker-protocol` | `Workflow::now()` for entry and scalar reads, `WorkflowFiberContext::replayClockV1()` for grouped reads | `WorkflowFiberRunner::forClass(..., replayClock: ...)` |
 
 [`vectors-v1.json`](vectors-v1.json) holds:
@@ -31,7 +31,7 @@ portable clock returns the first authored member's full instant
 also reports the legacy `Workflow::now()` value (`2026-01-01T00:00:05.123400Z`).
 
 [`vectors-selection-v1.json`](vectors-selection-v1.json) (`--case selection`)
-uses the selection history shared by the Python, Rust, PHP SDK and Workflow
+uses the selection history shared by the PHP SDK, Python, Rust and Workflow
 replay corpora. Two activities race in a durable selection. The first one
 completes, its `SelectionResolved` decision is recorded at
 `2026-11-01T00:00:04.123456Z`, and the losing activity completes later at

@@ -22,7 +22,7 @@ and [embedded PHP golden histories](https://github.com/durable-workflow/workflow
 | `saga-compensation` | `saga-compensation` | Python `golden.saga-compensation`, PHP `saga-compensation`. Compensate after child failure. |
 
 Each set lives at `sets/<sdk>/<package-key>/<version>/<backend>/`. SDK names
-are `rust`, `php`, `python`, `embedded-php` and `go`. The package key is a
+are `go`, `php`, `python`, `rust` and `embedded-php`. The package key is a
 stable local directory name, such as `durable-workflow` or
 `durable-workflow-laravel` for Rust. The [set manifest](set-manifest.schema.json)
 identifies the exact registry name and package. Use the registry's exact
