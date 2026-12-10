@@ -38,8 +38,8 @@ jobs:
           path: conformance/polyglot/.central-apt-source
           persist-credentials: false
       - name: Resolve the exact published tuple
-        run: conformance/polyglot/scripts/resolve-current-artifacts.sh >> "$GITHUB_ENV"
+        run: python3 -I conformance/polyglot/scripts/ci.py resolve
       - name: Test original-activity and package evidence
         run: python3 -m unittest discover -s conformance/polyglot/python_worker/tests -p test_sdk_activity_upgrades.py -v
       - name: Replay pending activities across SDK and application replacements
-        run: conformance/polyglot/scripts/sdk-activity-upgrades.sh
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment sdk-activity-upgrades

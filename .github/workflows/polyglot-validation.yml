@@ -30,13 +30,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Resolve the exact published tuple
-        run: conformance/polyglot/scripts/resolve-current-artifacts.sh >> "$GITHUB_ENV"
       - name: Test the framework-neutral PHP worker against the published SDK
-        run: >-
-          docker build --target contracts --build-context polyglot=conformance/polyglot
-          --build-arg DURABLE_WORKFLOW_PHP_SDK_PIN --build-arg DURABLE_WORKFLOW_PHP_SDK_VERSION
-          conformance/polyglot/php_worker
+        run: python3 -I conformance/polyglot/scripts/ci.py php-contracts
 
   smoke:
     name: polyglot smoke (PHP/Python/Rust)
@@ -57,10 +52,9 @@ jobs:
       - name: Test smoke metadata
         run: python3 -m unittest discover -s conformance/polyglot/python_worker/tests -v
       - name: Run the documented service-mode example
-        run: conformance/polyglot/scripts/polyglot.sh
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment polyglot
       - name: Verify the installed Python workflow lifecycle
-        shell: bash
-        run: conformance/polyglot/scripts/polyglot.sh python-lifecycle | tee "$RUNNER_TEMP/python-lifecycle.jsonl"
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment --tee python-lifecycle.jsonl polyglot python-lifecycle
       - name: Retain original Python run histories and activity receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -78,48 +72,10 @@ jobs:
           POLYGLOT_QUALIFICATION_RUN_ATTEMPT: ${{ github.run_attempt }}
           POLYGLOT_QUALIFICATION_WORKFLOW: ${{ github.workflow }}
           POLYGLOT_QUALIFICATION_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          while IFS= read -r assignment; do export "$assignment"; done \
-            < <(conformance/polyglot/scripts/resolve-current-artifacts.sh)
-          compose=(docker compose -f conformance/polyglot/docker-compose.yml)
-          "${compose[@]}" build smoke
-          "${compose[@]}" up --detach --build --wait --wait-timeout 180 \
-            server python-workflow-worker python-activity-worker \
-            rust-workflow-worker rust-activity-worker \
-            php-same-workflow-worker php-same-activity-worker php-workflow-worker \
-            polyglot-workflow-worker php-to-rust-workflow-worker php-query-worker \
-            php-activity-worker waterline
-          if ! POLYGLOT_PHP_TASK_CODEC_REJECTION_EVIDENCE="$(
-            "${compose[@]}" run --rm --no-deps -T php-same-activity-worker \
-              php /app/task_codec_rejection_probe.php
-          )"; then
-            printf '%s\n' "$POLYGLOT_PHP_TASK_CODEC_REJECTION_EVIDENCE"
-            exit 1
-          fi
-          if ! POLYGLOT_PYTHON_TASK_CODEC_REJECTION_EVIDENCE="$(
-            "${compose[@]}" run --rm --no-deps -T smoke \
-              python /app/scripts/task_codec_rejection_probe.py
-          )"; then
-            printf '%s\n' "$POLYGLOT_PYTHON_TASK_CODEC_REJECTION_EVIDENCE"
-            exit 1
-          fi
-          if ! POLYGLOT_RUST_TASK_CODEC_REJECTION_EVIDENCE="$(
-            "${compose[@]}" run --rm --no-deps -T --entrypoint task-codec-rejection-probe \
-              rust-workflow-worker
-          )"; then
-            printf '%s\n' "$POLYGLOT_RUST_TASK_CODEC_REJECTION_EVIDENCE"
-            exit 1
-          fi
-          export POLYGLOT_PHP_TASK_CODEC_REJECTION_EVIDENCE \
-            POLYGLOT_PYTHON_TASK_CODEC_REJECTION_EVIDENCE \
-            POLYGLOT_RUST_TASK_CODEC_REJECTION_EVIDENCE
-          "${compose[@]}" run --rm --no-deps \
-            -e POLYGLOT_PHP_TASK_CODEC_REJECTION_EVIDENCE \
-            -e POLYGLOT_PYTHON_TASK_CODEC_REJECTION_EVIDENCE \
-            -e POLYGLOT_RUST_TASK_CODEC_REJECTION_EVIDENCE smoke
+        run: python3 -I conformance/polyglot/scripts/ci.py full-matrix
       - name: Dump logs
         if: failure()
-        run: conformance/polyglot/scripts/polyglot.sh logs
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment polyglot logs
       - name: Tear down stack
         if: always()
-        run: conformance/polyglot/scripts/polyglot.sh down
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment polyglot down

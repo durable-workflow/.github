@@ -45,26 +45,19 @@ jobs:
           path: conformance/polyglot/.central-apt-source
           persist-credentials: false
       - name: Resolve the exact published tuple
-        run: conformance/polyglot/scripts/resolve-current-artifacts.sh >> "$GITHUB_ENV"
+        run: python3 -I conformance/polyglot/scripts/ci.py resolve
       - name: Execute documented activity retry and recovery
-        env:
-          RECOVERY_SUITE: ${{ matrix.suite }}
-        run: |
-          options=()
-          if [[ "$RECOVERY_SUITE" == go-preview ]]; then options+=(--go-preview); fi
-          conformance/polyglot/scripts/sdk-activity-recovery.sh "${options[@]}" --result-dir "$RUNNER_TEMP/activity-recovery"
+        if: matrix.suite == 'activity-recovery'
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment --temp-result-dir activity-recovery sdk-activity-recovery
+      - name: Execute the Go preview activity retry and recovery
+        if: matrix.suite == 'go-preview'
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment --temp-result-dir activity-recovery sdk-activity-recovery --go-preview
       - name: Remove remaining task resources
         if: always()
         env:
           ACTIVITY_RECOVERY_PROOF_DIR: ${{ runner.temp }}/activity-recovery/proof
           COMPOSE_PROJECT_NAME: ${{ env.SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME }}
-        run: |
-          export ACTIVITY_RECOVERY_UID="$(id -u)" ACTIVITY_RECOVERY_GID="$(id -g)"
-          docker compose -f conformance/polyglot/docker-compose.yml \
-            -f conformance/polyglot/docker-compose.activity-recovery.yml --profile go-preview down --volumes --remove-orphans
-          docker image rm --no-prune "${COMPOSE_PROJECT_NAME}-php-sdk-worker:latest" \
-            "${COMPOSE_PROJECT_NAME}-rust-workflow-worker:latest" "${COMPOSE_PROJECT_NAME}-smoke:latest" \
-            "${COMPOSE_PROJECT_NAME}-go-recovery-worker:latest" || true
+        run: python3 -I conformance/polyglot/scripts/ci.py cleanup-activity-recovery go-preview
       - name: Retain observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

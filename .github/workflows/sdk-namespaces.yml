@@ -38,9 +38,11 @@ jobs:
           path: conformance/polyglot/.central-apt-source
           persist-credentials: false
       - name: Resolve the exact published tuple
-        run: conformance/polyglot/scripts/resolve-current-artifacts.sh >> "$GITHUB_ENV"
+        run: python3 -I conformance/polyglot/scripts/ci.py resolve
       - name: Run the documented namespace experiment
-        run: SDK_NAMESPACES_RESULT_DIR="$RUNNER_TEMP/sdk-namespaces-proof" conformance/polyglot/scripts/sdk-namespaces.sh
+        run: >-
+          python3 -I conformance/polyglot/scripts/ci.py experiment
+          --temp-env SDK_NAMESPACES_RESULT_DIR=sdk-namespaces-proof sdk-namespaces
       - name: Retain histories, injected requests and physical worker loss
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -38,6 +38,6 @@ jobs:
           path: conformance/polyglot/.central-apt-source
           persist-credentials: false
       - name: Resolve the exact published tuple
-        run: conformance/polyglot/scripts/resolve-current-artifacts.sh >> "$GITHUB_ENV"
+        run: python3 -I conformance/polyglot/scripts/ci.py resolve
       - name: Replay original timers across SDK and application replacements
-        run: conformance/polyglot/scripts/sdk-timers.sh --sdk-application-upgrades
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment sdk-timers --sdk-application-upgrades

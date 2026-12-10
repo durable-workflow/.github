@@ -38,20 +38,18 @@ jobs:
           path: conformance/polyglot/.central-apt-source
           persist-credentials: false
       - name: Resolve the exact published tuple
-        run: conformance/polyglot/scripts/resolve-current-artifacts.sh >> "$GITHUB_ENV"
+        run: python3 -I conformance/polyglot/scripts/ci.py resolve
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Test browser evidence selection
-        run: node --test conformance/polyglot/scripts/cancellation-cascade-browser.test.mjs
+        run: node conformance/polyglot/scripts/cancellation-cascade-browser.test.mjs
       - name: Disable APT download retries (CVE-2026-109518)
-        run: echo 'Acquire::Retries "0";' | sudo tee /etc/apt/apt.conf.d/99-no-retries >/dev/null
+        run: python3 -I conformance/polyglot/scripts/ci.py apt-no-retries
       - name: Install locked browser tooling
-        run: |
-          npm ci --ignore-scripts --prefix conformance/polyglot
-          conformance/polyglot/node_modules/.bin/playwright install --with-deps chromium
+        run: python3 -I conformance/polyglot/scripts/ci.py browser-setup
       - name: Run the documented child experiment
-        run: SDK_CHILDREN_RESULT_DIR="$RUNNER_TEMP/sdk-children-proof" conformance/polyglot/scripts/sdk-children.sh
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment --temp-env SDK_CHILDREN_RESULT_DIR=sdk-children-proof sdk-children
       - name: Retain original histories, cancellation actors and request receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

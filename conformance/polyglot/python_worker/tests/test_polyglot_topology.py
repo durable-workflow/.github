@@ -87,8 +87,8 @@ class PolyglotTopologyTest(unittest.TestCase):
                          "down --volumes --remove-orphans"):
             self.assertIn(expected, script)
         workflow = WORKFLOW.read_text()
-        self.assertIn("run: conformance/polyglot/scripts/polyglot.sh\n", workflow)
-        self.assertIn("run: conformance/polyglot/scripts/polyglot.sh down\n", workflow)
+        self.assertIn("run: python3 -I conformance/polyglot/scripts/ci.py experiment polyglot\n", workflow)
+        self.assertIn("run: python3 -I conformance/polyglot/scripts/ci.py experiment polyglot down\n", workflow)
 
 
 if __name__ == "__main__":

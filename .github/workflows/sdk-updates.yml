@@ -39,4 +39,4 @@ jobs:
           path: conformance/polyglot/.central-apt-source
           persist-credentials: false
       - name: Run the documented update experiment
-        run: conformance/polyglot/scripts/sdk-updates.sh --validators
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment sdk-updates --validators

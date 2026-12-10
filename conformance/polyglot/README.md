@@ -70,7 +70,11 @@ different isolated project name.
 | `qualified-artifact-tuple.json` | Stable package and image versions used by the experiments |
 
 The workflows that run these experiments are `polyglot-validation.yml` and
-`sdk-*.yml` in this repository's `.github/workflows`.
+`sdk-*.yml` in this repository's `.github/workflows`. Control-plane workflows
+here may run only closed literal commands (see
+[`qualification/README.md`](../../qualification/README.md)), so each workflow
+step calls one fixed entry point in `scripts/ci.py`. That entry point runs the
+same scripts documented below.
 
 ## PHP worker contracts
 

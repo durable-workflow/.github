@@ -54,6 +54,6 @@ jobs:
           path: conformance/polyglot/.central-apt-source
           persist-credentials: false
       - name: Resolve the exact published tuple
-        run: conformance/polyglot/scripts/resolve-current-artifacts.sh >> "$GITHUB_ENV"
+        run: python3 -I conformance/polyglot/scripts/ci.py resolve
       - name: Introduce versioning into pending timer workflows
-        run: conformance/polyglot/scripts/sdk-timers.sh --unversioned-upgrades
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment sdk-timers --unversioned-upgrades
