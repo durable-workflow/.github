@@ -10,7 +10,7 @@ as a concise update on the active release issue so the tuple, outcome, and next
 action remain visible without creating a second backlog.
 
 The [replay-safe clock v1 case](replay-clock/README.md) replays one history
-and `WorkerReplayClock` carrier through the published Python, Rust and PHP
+and `WorkerReplayClock` carrier through the published PHP, Python and Rust
 SDKs and the embedded worker-protocol runner, and requires identical clock
 values at entry and after each durable step.
 
