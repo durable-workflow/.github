@@ -1,0 +1,65 @@
+name: published SDK external effect recovery
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/sdk-external-effects.yml
+      - conformance/polyglot/scripts/sdk-activity-recovery.sh
+      - conformance/polyglot/docker-compose.activity-recovery.yml
+      - conformance/polyglot/qualified-artifact-tuple.json
+      - conformance/polyglot/php_worker/activity_recovery_worker.php
+      - conformance/polyglot/python_worker/scripts/*activity_recovery*.py
+      - conformance/polyglot/python_worker/scripts/*activity_effects*.py
+      - conformance/polyglot/rust_worker/src/bin/activity_recovery_worker.rs
+      - conformance/polyglot/rust_worker/Cargo.toml
+      - conformance/polyglot/rust_worker/Cargo.lock
+      - conformance/polyglot/*_worker/Dockerfile
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  external-effects:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME: conformance-external-effects-${{ github.run_id }}-${{ github.run_attempt }}
+      ACTIVITY_RECOVERY_RUNNER_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the accepted central build source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/.github
+          ref: 18783be6bef737cc778e4c7282a8797e39daa61a
+          path: conformance/polyglot/.central-apt-source
+          persist-credentials: false
+      - name: Resolve the exact published tuple
+        run: python3 -I conformance/polyglot/scripts/ci.py resolve
+      - name: Prove the downstream idempotency contract
+        run: python3 -I conformance/polyglot/scripts/ci.py effects-service-tests
+      - name: Recover committed external effects after activity worker SIGKILL
+        run: >-
+          python3 -I conformance/polyglot/scripts/ci.py experiment
+          --temp-result-dir activity-recovery sdk-activity-recovery --external-effects
+      - name: Remove remaining task resources
+        if: always()
+        env:
+          ACTIVITY_RECOVERY_PROOF_DIR: ${{ runner.temp }}/activity-recovery/proof
+          COMPOSE_PROJECT_NAME: ${{ env.SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME }}
+        run: python3 -I conformance/polyglot/scripts/ci.py cleanup-activity-recovery external-effects
+      - name: Retain observations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdk-external-effects-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/activity-recovery/*.json
+            ${{ runner.temp }}/activity-recovery/proof/*.json
+            ${{ runner.temp }}/activity-recovery/logs/*.log
+          if-no-files-found: error
+          retention-days: 30

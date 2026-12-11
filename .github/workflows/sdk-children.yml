@@ -1,0 +1,60 @@
+name: published SDK children
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/sdk-children.yml
+      - conformance/polyglot/**
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/sdk-children.yml
+      - conformance/polyglot/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-children-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  children:
+    name: SDK children (PHP/Python/Rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SDK_CHILDREN_COMPOSE_PROJECT_NAME: conformance-sdk-children-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check out the accepted central build source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/.github
+          ref: 18783be6bef737cc778e4c7282a8797e39daa61a
+          path: conformance/polyglot/.central-apt-source
+          persist-credentials: false
+      - name: Resolve the exact published tuple
+        run: python3 -I conformance/polyglot/scripts/ci.py resolve
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Test browser evidence selection
+        run: node conformance/polyglot/scripts/cancellation-cascade-browser.test.mjs
+      - name: Disable APT download retries (CVE-2026-109518)
+        run: python3 -I conformance/polyglot/scripts/ci.py apt-no-retries
+      - name: Install locked browser tooling
+        run: python3 -I conformance/polyglot/scripts/ci.py browser-setup
+      - name: Run the documented child experiment
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment --temp-env SDK_CHILDREN_RESULT_DIR=sdk-children-proof sdk-children
+      - name: Retain original histories, cancellation actors and request receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdk-children-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sdk-children-proof
+          if-no-files-found: warn
+          retention-days: 30

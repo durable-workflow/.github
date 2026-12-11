@@ -1,0 +1,81 @@
+name: polyglot validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/polyglot-validation.yml
+      - conformance/polyglot/**
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/polyglot-validation.yml
+      - conformance/polyglot/**
+  workflow_dispatch:
+    inputs:
+      full_runtime_matrix:
+        description: Run the broader workflow, activity, signal and query diagnostic
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  php-worker-contracts:
+    name: PHP worker contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the framework-neutral PHP worker against the published SDK
+        run: python3 -I conformance/polyglot/scripts/ci.py php-contracts
+
+  smoke:
+    name: polyglot smoke (PHP/Python/Rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      POLYGLOT_COMPOSE_PROJECT_NAME: conformance-polyglot-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check out the accepted central build source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/.github
+          ref: 18783be6bef737cc778e4c7282a8797e39daa61a
+          path: conformance/polyglot/.central-apt-source
+          persist-credentials: false
+      - name: Test smoke metadata
+        run: python3 -m unittest discover -s conformance/polyglot/python_worker/tests -v
+      - name: Run the documented service-mode example
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment polyglot
+      - name: Verify the installed Python workflow lifecycle
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment --tee python-lifecycle.jsonl polyglot python-lifecycle
+      - name: Retain original Python run histories and activity receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/python-lifecycle.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Run the full runtime matrix with published SDK defaults
+        if: github.event_name == 'workflow_dispatch' && inputs.full_runtime_matrix
+        env:
+          COMPOSE_PROJECT_NAME: ${{ env.POLYGLOT_COMPOSE_PROJECT_NAME }}
+          POLYGLOT_QUALIFICATION_HEAD_SHA: ${{ github.sha }}
+          POLYGLOT_QUALIFICATION_RUN_ID: ${{ github.run_id }}
+          POLYGLOT_QUALIFICATION_RUN_ATTEMPT: ${{ github.run_attempt }}
+          POLYGLOT_QUALIFICATION_WORKFLOW: ${{ github.workflow }}
+          POLYGLOT_QUALIFICATION_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 -I conformance/polyglot/scripts/ci.py full-matrix
+      - name: Dump logs
+        if: failure()
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment polyglot logs
+      - name: Tear down stack
+        if: always()
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment polyglot down
