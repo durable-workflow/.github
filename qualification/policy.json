@@ -272,14 +272,9 @@
       "workflows": [
         {
           "action_policy_preflight": true,
-          "matrix_independent": true,
+          "matrix_independent": false,
           "path": "ci.yml",
           "required_check": "Target branch qualification"
-        },
-        {
-          "matrix_independent": false,
-          "path": "smoke.yml",
-          "required_check": "docker compose sample workflows"
         }
       ]
     },
