@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b9dba1f4555048a19e139b3f2fec8a0c",
+    "content-hash": "545cf2c0e4b9f0f002d4ccd2e6011282",
     "packages": [
         {
             "name": "apache/avro",
@@ -515,16 +515,16 @@
         },
         {
             "name": "durable-workflow/sdk",
-            "version": "3.50.0",
+            "version": "3.51.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/durable-workflow/sdk-php.git",
-                "reference": "9672bfb0d8046341b6709510db8e44a9c50deec1"
+                "reference": "38aec1e5ebe46558be8679f7da961b94a12bca02"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/9672bfb0d8046341b6709510db8e44a9c50deec1",
-                "reference": "9672bfb0d8046341b6709510db8e44a9c50deec1",
+                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/38aec1e5ebe46558be8679f7da961b94a12bca02",
+                "reference": "38aec1e5ebe46558be8679f7da961b94a12bca02",
                 "shasum": ""
             },
             "require": {
@@ -557,7 +557,7 @@
             "suggest": {
                 "ext-pcntl": "Required by framework console workers for graceful SIGINT and SIGTERM handling.",
                 "ext-sodium": "Required to use opt-in ProtectedValue v1 payload protection.",
-                "laravel/framework": "Enables the auto-discovered service-mode bridge on Laravel 12.74.0 or 13.44.1 and later releases of each major (the patched security minimums).",
+                "laravel/framework": "Enables the auto-discovered service-mode bridge on Laravel 12.77.0 or 13.46.0 and later releases of each major (the patched security minimums).",
                 "open-telemetry/api": "Optional worker tracing with the application's provider; supports API 1.10.1 and later in the 1.x line.",
                 "symfony/console": "Required with symfony/framework-bundle to run the Symfony 6.4, 7, and 8 worker command.",
                 "symfony/framework-bundle": "Enables the Symfony 6.4, 7, and 8 service-mode bundle."
@@ -574,10 +574,10 @@
                 },
                 "durable-workflow": {
                     "frameworks": {
-                        "laravel": "^12.74.0|^13.44.1",
+                        "laravel": "^12.77.0|^13.46.0",
                         "symfony": "^6.4|^7.0|^8.0"
                     },
-                    "product-train": "3.50.0",
+                    "product-train": "3.51.0",
                     "payload-codecs": [
                         "avro"
                     ],
@@ -647,8 +647,8 @@
                 "issues": "https://github.com/durable-workflow/sdk-php/issues",
                 "source": "https://github.com/durable-workflow/sdk-php"
             },
-            "time": "2026-12-09T12:32:36+00:00",
-            "published-time": "2026-12-09T12:34:56+00:00"
+            "time": "2026-12-11T04:10:32+00:00",
+            "published-time": "2026-12-11T04:45:03+00:00"
         },
         {
             "name": "durable-workflow/waterline",
@@ -735,21 +735,21 @@
         },
         {
             "name": "durable-workflow/workflow",
-            "version": "2.51.0",
+            "version": "2.51.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/durable-workflow/workflow.git",
-                "reference": "21873d0d36535f33db5ce388ad7f605f852ece8e"
+                "reference": "33f82b682e9e1af32267e82738607bb16a78bc52"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/durable-workflow/workflow/zipball/21873d0d36535f33db5ce388ad7f605f852ece8e",
-                "reference": "21873d0d36535f33db5ce388ad7f605f852ece8e",
+                "url": "https://api.github.com/repos/durable-workflow/workflow/zipball/33f82b682e9e1af32267e82738607bb16a78bc52",
+                "reference": "33f82b682e9e1af32267e82738607bb16a78bc52",
                 "shasum": ""
             },
             "require": {
                 "apache/avro": "^1.12",
-                "laravel/framework": "^12.74.0|^13.44.1",
+                "laravel/framework": "^12.77.0|^13.46.0",
                 "php": "^8.2",
                 "react/promise": "^2.9|^3.0",
                 "symfony/yaml": "^6.0|^7.0|^8.0"
@@ -785,7 +785,7 @@
                     "dev-main": "2.0.x-dev"
                 },
                 "durable-workflow": {
-                    "product-train": "2.51.0",
+                    "product-train": "2.51.1",
                     "laravel-embedded-upgrade-contract": "resources/laravel-embedded-upgrade-contract.json",
                     "laravel-dependency-security-policy": "resources/laravel-dependency-security-policy.json"
                 }
@@ -812,10 +812,10 @@
             "description": "Embedded durable workflow runtime and orchestration engine for Laravel applications.",
             "support": {
                 "issues": "https://github.com/durable-workflow/workflow/issues",
-                "source": "https://github.com/durable-workflow/workflow/tree/2.51.0"
+                "source": "https://github.com/durable-workflow/workflow/tree/2.51.1"
             },
-            "time": "2026-12-09T00:12:14+00:00",
-            "published-time": "2026-12-09T00:40:24+00:00"
+            "time": "2026-12-11T01:43:23+00:00",
+            "published-time": "2026-12-11T02:44:44+00:00"
         },
         {
             "name": "egulias/email-validator",

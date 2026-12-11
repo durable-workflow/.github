@@ -5,7 +5,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.4",
-        "durable-workflow/sdk": "3.50.0"
+        "durable-workflow/sdk": "3.51.0"
     },
     "config": {
         "allow-plugins": {},
