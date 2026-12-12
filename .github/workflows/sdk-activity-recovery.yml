@@ -22,12 +22,12 @@ permissions:
 
 jobs:
   activity-recovery:
-    name: ${{ matrix.suite == 'go-preview' && 'Go activity recovery' || 'activity-recovery' }}
+    name: ${{ matrix.suite == 'go' && 'Go activity recovery' || 'activity-recovery' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        suite: [activity-recovery, go-preview]
+        suite: [activity-recovery, go]
     timeout-minutes: 35
     env:
       SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME: conformance-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -50,14 +50,14 @@ jobs:
         if: matrix.suite == 'activity-recovery'
         run: python3 -I conformance/polyglot/scripts/ci.py experiment --temp-result-dir activity-recovery sdk-activity-recovery
       - name: Execute the Go activity retry and recovery
-        if: matrix.suite == 'go-preview'
-        run: python3 -I conformance/polyglot/scripts/ci.py experiment --temp-result-dir activity-recovery sdk-activity-recovery --go-preview
+        if: matrix.suite == 'go'
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment --temp-result-dir activity-recovery sdk-activity-recovery --go
       - name: Remove remaining task resources
         if: always()
         env:
           ACTIVITY_RECOVERY_PROOF_DIR: ${{ runner.temp }}/activity-recovery/proof
           COMPOSE_PROJECT_NAME: ${{ env.SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME }}
-        run: python3 -I conformance/polyglot/scripts/ci.py cleanup-activity-recovery go-preview
+        run: python3 -I conformance/polyglot/scripts/ci.py cleanup-activity-recovery go
       - name: Retain observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

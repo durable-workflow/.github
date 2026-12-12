@@ -14,13 +14,13 @@ from durable_workflow import Client, serializer
 
 DIRECTIONS = {(workflow, activity) for workflow in ("php", "python", "rust") for activity in ("php", "python", "rust")}
 SCENARIOS = {"retry", "worker-loss", "total-deadline", "retry-exhaustion", "progress-heartbeat"}
-GO_PREVIEW_SCENARIOS = {"retry", "worker-loss", "total-deadline", "retry-exhaustion"}
-GO_PREVIEW_DIRECTIONS = {(w, a) for peer in ("php", "python", "rust")
+GO_SCENARIOS = {"retry", "worker-loss", "total-deadline", "retry-exhaustion"}
+GO_DIRECTIONS = {(w, a) for peer in ("php", "python", "rust")
                          for w, a in (("go", peer), (peer, "go"))}
 SUITES = {
     "activity-recovery": (DIRECTIONS, SCENARIOS),
     "external-effects": (DIRECTIONS, {"external-effects"}),
-    "go-preview": (GO_PREVIEW_DIRECTIONS, GO_PREVIEW_SCENARIOS),
+    "go": (GO_DIRECTIONS, GO_SCENARIOS),
 }
 FAILURE_SCENARIOS = {"total-deadline", "retry-exhaustion"}
 TERMINAL = {"WorkflowCompleted", "WorkflowFailed", "WorkflowCancelled", "WorkflowTerminated", "WorkflowTimedOut"}
@@ -383,7 +383,7 @@ async def main(phase):
                       "first_claim": first["claim"], "second_claim": second["claim"], "history": history}
             if phase == "terminal":
                 save(".terminal.json", {"history": history})
-                if suite == "go-preview":
+                if suite == "go":
                     save(".result.json", report)
                 emit({**record, "checkpoint": "terminal", "run_status": run.status})
                 return
@@ -449,7 +449,7 @@ async def main(phase):
                   "original_total_deadline": first["status"]["deadlines"]["schedule_to_close"],
                   "first_claim": first["claim"], "second_claim": second["claim"], "result": result,
                   "history": history}
-        if suite != "go-preview":
+        if suite != "go":
             report["stale_rejection"] = read(".stale-check.json")["rejection"]
         if record["scenario"] in {"worker-loss", "external-effects"}:
             before, killed, replacement = (read(f".container-{stage}.json") for stage in ("before", "killed", "replacement"))
