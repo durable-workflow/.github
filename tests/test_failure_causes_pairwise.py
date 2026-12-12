@@ -102,7 +102,8 @@ class FailureCausesPairwiseTest(unittest.TestCase):
                     runner.load_adapters(path)
 
     def test_checked_in_receipts_cover_all_sixteen_directions(self):
-        for name in ("receipt-server-1fe9cad81.json", "receipt-installed-native-3.54.0.json"):
+        for name in ("receipt-server-1fe9cad81.json", "receipt-installed-native-3.54.0.json",
+                     "receipt-installed-native-3.54.0-go-1.0.0.json"):
             with self.subTest(receipt=name):
                 receipt = json.loads((ROOT / "conformance/failures/causes" / name).read_text())
                 runner.validate_receipt(receipt, FIXTURE)
