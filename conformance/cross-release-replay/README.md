@@ -70,6 +70,25 @@ reorder-after-restart control. For saga compensation, Go v0.8.0 authored
 the terminal child failure and Go v0.7.0 completed the original parent
 after restart. [Saga golden fixture](families/go/v0.8.0/sqlite/saga-compensation/golden.json) · [Published saga evidence](https://github.com/durable-workflow/sdk-go/releases/download/v0.8.0/go-saga-v0.7.0-v0.8.0.tar.gz)
 
+### Go v1.0.0 rebaseline set
+
+Go v0.8.1 to v0.35.0 have no retained sets. Their release archives record
+activity, signal wait, condition timeout and update wait on Native 3.35.1,
+and from v0.21.0 version marker and saga compensation on Native 3.46.0. No
+archive holds all six cases on one runtime, so the gap cannot be retained.
+The [Go v1.0.0 set](sets/go/durable-workflow-sdk/v1.0.0/sqlite/manifest.json)
+records a rebaseline after v0.8.0. Published Go v1.0.0 recorded all six cases
+and the reorder-after-restart control on Native Server 3.46.0 SQLite with
+turn enrollment, and Go v0.35.0 replayed them offline and resumed them live.
+For saga compensation the manifest takes the child's arguments from the
+child export.
+
+Evidence: [release replay run](https://github.com/durable-workflow/sdk-go/actions/runs/49037380647) on SDK Go main `f08307e` · [published archive](https://github.com/durable-workflow/sdk-go/releases/download/v1.0.0/go-replay-set-v0.35.0-v1.0.0.tar.gz) (SHA-256 `3c3c2148…85cc`).
+
+From v1.0.0 the Go release replay downloads the predecessor's retained set
+at its pinned corpus revision and fails when the set is missing or differs.
+[SDK Go #272](https://github.com/durable-workflow/sdk-go/issues/272)
+
 The `families/` directory holds individually verified golden histories
 for reader development. A Go release set under `sets/` requires all six
 families and the reordered-activity control on the same artifact tuple.
@@ -130,6 +149,15 @@ order and that no newer stable retained set lies between the two.
 Bootstrap once per package and backend by installing an existing release and
 recording its histories. Its set uses null for the predecessor. Go starts
 successive-release qualification once two eligible versions exist.
+
+A package whose chain has a gap starts a new chain with a rebaseline set. Its
+predecessor is null, and its `rebaseline` names the newest retained set below
+it and explains in at least 40 characters why the versions between have no
+sets. Validation requires that named set to be retained in the same package
+and backend, lower than the new set, and that no other retained set lies
+between them. Use a rebaseline only when no release archive in the gap
+supports a complete set. The next release compares against the rebaseline set
+as usual.
 
 Use one fixed application definition and runtime pin for the release pair.
 Run the credential-free gate against the approved candidate archive and an

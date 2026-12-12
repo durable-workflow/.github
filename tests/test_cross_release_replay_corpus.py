@@ -80,9 +80,37 @@ def version_order(artifact):
     return (int(major), int(minor), int(patch), stable, identifiers), stable
 
 
+def check_rebaseline(directory, document):
+    """A re-baselined set restarts a chain after the newest retained set."""
+    artifact = document["artifact"]
+    candidate_order, stable = version_order(artifact)
+    if not stable:
+        raise ValueError("a re-baseline must be a stable registry version")
+    previous = document["rebaseline"]["previous_set"]
+    package = directory.parent.parent
+    previous_path = package / previous / directory.name / "manifest.json"
+    if not previous_path.is_file():
+        raise ValueError("a re-baseline must name a retained earlier set")
+    identity = ("registry", "package")
+    previous_artifact = read_json(previous_path)["artifact"]
+    if any(previous_artifact[field] != artifact[field] for field in identity) or previous_artifact["version"] != previous:
+        raise ValueError("a re-baseline must name a set of the same registry package")
+    previous_order, _ = version_order(previous_artifact)
+    if previous_order >= candidate_order:
+        raise ValueError("a re-baseline must follow the set it names")
+    for path in package.glob(f"*/{directory.name}/manifest.json"):
+        retained = read_json(path)["artifact"]
+        if all(retained[field] == artifact[field] for field in identity):
+            retained_order, _ = version_order(retained)
+            if previous_order < retained_order < candidate_order:
+                raise ValueError("a re-baseline must follow the newest retained set")
+
+
 def check_predecessor(directory, document):
     predecessor = document["predecessor"]
     if predecessor is None:
+        if "rebaseline" in document:
+            check_rebaseline(directory, document)
         return
     artifact = document["artifact"]
     candidate_order, _ = version_order(artifact)
@@ -178,7 +206,7 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
         for path in retained:
             document = read_json(path)
             check_set(path.parent, document, self.policy, self.set_schema)
-            if document["predecessor"] is None:
+            if document["predecessor"] is None and "rebaseline" not in document:
                 key = (document["sdk"], document["package_key"], document["runtime"]["backend"])
                 self.assertNotIn(key, bootstraps, f"duplicate first set for {key}")
                 bootstraps.add(key)
@@ -479,6 +507,42 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
             document["predecessor"] = prior
             with self.assertRaisesRegex(ValueError, "newer eligible predecessor"):
                 check_set(directory, document, self.policy, self.set_schema)
+
+    def test_rebaseline_restarts_a_chain_after_the_newest_retained_set(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            package = Path(temporary) / "rust" / "durable-workflow"
+            directory = package / "5.4.0" / "sqlite"
+            document = self.sample(directory)
+            reason = "The intermediate releases have no retained sets on one runtime."
+            document["rebaseline"] = {"previous_set": "5.1.0", "reason": reason}
+            with self.assertRaisesRegex(ValueError, "retained earlier set"):
+                check_set(directory, document, self.policy, self.set_schema)
+            previous = {**document["artifact"], "version": "5.1.0"}
+            previous_path = package / "5.1.0" / "sqlite" / "manifest.json"
+            previous_path.parent.mkdir(parents=True)
+            previous_path.write_text(json.dumps({"artifact": previous}))
+            check_set(directory, document, self.policy, self.set_schema)
+
+            with self.assertRaises(ValidationError):
+                check_set(directory, {**document, "predecessor": previous}, self.policy, self.set_schema)
+            with self.assertRaises(ValidationError):
+                check_set(directory, {**document, "rebaseline": {"previous_set": "5.1.0"}},
+                          self.policy, self.set_schema)
+            previous_path.write_text(json.dumps({"artifact": {**previous, "package": "other"}}))
+            with self.assertRaisesRegex(ValueError, "same registry package"):
+                check_set(directory, document, self.policy, self.set_schema)
+            previous_path.write_text(json.dumps({"artifact": previous}))
+            newer = {**previous, "version": "5.2.0"}
+            newer_path = package / "5.2.0" / "sqlite" / "manifest.json"
+            newer_path.parent.mkdir(parents=True)
+            newer_path.write_text(json.dumps({"artifact": newer}))
+            with self.assertRaisesRegex(ValueError, "newest retained set"):
+                check_set(directory, document, self.policy, self.set_schema)
+            later = package / "5.0.0" / "sqlite"
+            with self.assertRaisesRegex(ValueError, "follow the set it names"):
+                check_set(later, {**self.sample(later), "artifact": {**document["artifact"], "version": "5.0.0"},
+                                  "rebaseline": {"previous_set": "5.1.0", "reason": reason}},
+                          self.policy, self.set_schema)
 
     def test_unknown_cases_and_missing_identity_are_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
