@@ -28,6 +28,7 @@ const stableV2 = ['2', '2.x'];
 const versionPolicy = {
   server: ['3', 'native 3.x'],
   cli: stableV2,
+  'sdk-go': ['1', '1.x'],
   'sdk-php': ['[23]', '2.x or 3.x'],
   'sdk-python': stableV2,
   'sdk-rust': ['[2345]', '2.x, 3.x, 4.x or 5.x'],

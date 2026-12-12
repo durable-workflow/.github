@@ -27,9 +27,9 @@ but they must not replace these project-wide rules.
   either embed the Laravel runtime or connect SDK clients and workers to a
   self-hosted Server.
 - Go, PHP, Python, and Rust are first-party service-mode SDKs with one
-  portable protocol and one capability model. Go is in preview until its
-  qualification gates close (sdk-go#1). Portable service behavior should converge
-  across SDKs; language-specific ergonomics must not change durable semantics.
+  portable protocol and one capability model. Go has been stable since v1.0.0.
+  Portable service behavior should converge across SDKs; language-specific
+  ergonomics must not change durable semantics.
 - The existing Laravel audience is the primary adoption path into 2.0. Moving
   from embedded Laravel to PHP service mode must preserve dependency injection,
   configuration, logging, testing, and straight-line workflow authoring while

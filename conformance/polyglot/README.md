@@ -62,7 +62,7 @@ different isolated project name.
 | [`namespaces/`](namespaces/README.md) | Published Rust namespace-bound clients/workers, role credentials, denied cross-namespace operations and cold recovery |
 | [`activities/`](activities/README.md) | All nine PHP/Python/Rust SDK directions with retry, activity worker SIGKILL, original deadlines, application progress heartbeats, stale claim refusal and downstream idempotency |
 | `python_workflow/` | Python-authored workflow examples |
-| `go_worker/` | Go SDK workers: `activity_recovery.go` for the activity-recovery case and `matrix/` for the child, saga, timer and update matrices. `go.mod` is the single pin of the released Go SDK |
+| `go_worker/` | Go SDK workers: `activity_recovery.go` for the activity-recovery case and `matrix/` for the child, saga, timer and update matrices. `go.mod` pins the released Go SDK, and the tuple's `sdk-go` names the same version |
 | `waterline/` | Minimal Laravel host with its own Composer lock. It serves Waterline through the Server API and reports installed PHP artifact versions |
 | `scripts/` | Experiment entry points, the tuple resolver and the pinned APT/pip build-source preparation |
 | `docker/` | Python bootstrap trust files copied into the Python worker image |
@@ -76,8 +76,9 @@ The workflows that run these experiments are `polyglot-validation.yml` and
 
 The child, saga, timer and update matrices include Go with the published
 module pinned in `go_worker/go.mod` (`go.durable-workflow.com/sdk`). To move
-the pin, change that `require` line and run `go mod tidy` in `go_worker`; the
-runners print the pinned version. Each matrix README lists its Go cells and
+the pin, change that `require` line, run `go mod tidy` in `go_worker` and set
+`sdk-go` in `qualified-artifact-tuple.json` to the same version; the runners
+print the pinned version. Each matrix README lists its Go cells and
 the cells that are not applicable to Go, with the reason. Two Go SDK rules
 apply to all of them:
 

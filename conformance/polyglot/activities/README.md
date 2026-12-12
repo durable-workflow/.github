@@ -94,9 +94,9 @@ activity has one 120-second budget and two attempts with a two-second backoff.
 The four retry, worker loss, total deadline and exhaustion cases send no
 application heartbeats.
 
-## Go preview activity recovery
+## Go activity recovery
 
-Run the Go preview cases against the same published Server and PHP, Python
+Run the Go cases against the same published Server and PHP, Python
 and Rust versions. Each peer runs as both workflow and activity worker.
 
 ```bash
