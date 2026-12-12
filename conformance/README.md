@@ -60,9 +60,13 @@ its runner uses. Keep the tuple fixed across the directions you compare.
 Report results on different tuples separately, including the frozen Server
 reference and Native Server.
 
-Select the runner for the deployment mode being qualified. Server's PHP-hosted
-probes below retain their frozen-reference and embedded scope; use the native
-qualification path above and applicable SDK profiles for native Server.
+[Server #1727](https://github.com/durable-workflow/server/issues/1727) retired
+the PHP 2.x Server together with the Server runners that started it:
+activities, child workflows, heartbeats, migration, namespaces, Nexus (and its
+published SDK caller workflow), principal attribution, Python SDK parity,
+sagas, schedules, signals and queries, timers, the workflow lifecycle host,
+workflow updates and the PHP-stack worker versioning runner. The Server runners
+that remain run against a native Server.
 
 The [SDK coverage inventory](sdk-coverage.md) identifies actual runtime
 directions, language-specific boundaries and remaining executable gaps for
@@ -70,26 +74,24 @@ each public experiment.
 
 | Experiment | Published-artifact runner |
 | --- | --- |
-| Activities | `durable-workflow/server`: `scripts/conformance/activities-published-artifacts.sh`; `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-activity-recovery.sh`](polyglot/activities/README.md) (all nine PHP/Python/Rust SDK directions with retry, worker loss, total deadline expiry, retry exhaustion, application progress heartbeat expiry and stale claim refusal); its separate `--external-effects` mode checks idempotent downstream recovery after activity-worker SIGKILL in all nine directions |
+| Activities | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-activity-recovery.sh`](polyglot/activities/README.md) (all nine PHP/Python/Rust SDK directions with retry, worker loss, total deadline expiry, retry exhaustion, application progress heartbeat expiry and stale claim refusal); its separate `--external-effects` mode checks idempotent downstream recovery after activity-worker SIGKILL in all nine directions |
 | Agent operability | `durable-workflow/server`: `scripts/conformance/agent-operability-published-artifacts.sh` ([recorded metadata or isolated MCP loop](sdk-coverage.md#run-the-mcp-operator-loop)) |
-| Child workflows | `durable-workflow/server`: image-bundled `scripts/conformance/child-workflows-published-artifacts.sh` ([execution context](#run-the-server-child-workflow-probe)); `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-children.sh`](#run-the-child-workflow-and-browser-cases) (all nine SDK directions for completion, typed failure, cold recovery, cooperative and direct cancellation, and all four normal parent-close policies) |
-| Heartbeats | `durable-workflow/server`: the PHP, Python, and Rust `heartbeats-*-published-artifacts.sh` runners |
-| Migration | `durable-workflow/server`: `scripts/conformance/migration-published-artifacts.sh` composes host-run evidence or executes a supplied foundation command plan; [interpret its required evidence](sdk-coverage.md#interpret-replay-skew-and-migration-evidence) |
-| Namespaces | `durable-workflow/server`: `scripts/conformance/namespaces-published-artifacts.sh`; `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-namespaces.sh`](polyglot/namespaces/README.md) (Rust namespace-bound clients/workers, denied cross-namespace operations and cold recovery) |
-| Nexus | `durable-workflow/server`: `scripts/conformance/nexus-published-artifacts.sh`; [published caller workflow](sdk-coverage.md#run-the-published-nexus-caller-cases) (PHP/Python terminal results, handled and uncaught typed failure, target/caller cancellation, cold/backend recovery, external payloads and authored authorization refusals); [Rust SDK profiles and installed-release evidence](sdk-coverage.md#run-and-interpret-rust-nexus-cases) with a separate tuple; separate embedded and API/browser/CLI consumers |
+| Child workflows | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-children.sh`](#run-the-child-workflow-and-browser-cases) (all nine SDK directions for completion, typed failure, cold recovery, cooperative and direct cancellation, and all four normal parent-close policies) |
+| Heartbeats | `durable-workflow/.github`: `conformance/polyglot/scripts/sdk-worker-presence.sh`; `durable-workflow/sdk-php`: [managed worker presence check](https://github.com/durable-workflow/sdk-php/blob/main/CONTRIBUTING.md#managed-worker-presence-against-published-artifacts) |
+| Namespaces | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-namespaces.sh`](polyglot/namespaces/README.md) (Rust namespace-bound clients/workers, denied cross-namespace operations and cold recovery) |
+| Nexus | [Rust SDK profiles and installed-release evidence](sdk-coverage.md#run-and-interpret-rust-nexus-cases) with a separate tuple; separate embedded and API/browser/CLI consumers |
 | Polyglot | `durable-workflow/.github`: [`conformance/polyglot/scripts/polyglot.sh`](polyglot/README.md) |
-| Principal attribution | `durable-workflow/server`: `scripts/conformance/principal-attribution-published-artifacts.sh`; `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-namespaces.sh`](polyglot/namespaces/README.md) (Rust namespace-bound actors, runtime credential rotation, start/signal/completion/query/failure/terminal-cancellation attribution, unauthenticated refusal, cold recovery, CLI JSON/human history and Waterline remote selected-run API); [`conformance/polyglot/scripts/sdk-children.sh`](polyglot/child-workflows/README.md) (legacy- and runtime-token cooperative requests through PHP/Python/Rust clients, duplicate identity and actor preservation, access refusals and cold cleanup replay) |
+| Principal attribution | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-namespaces.sh`](polyglot/namespaces/README.md) (Rust namespace-bound actors, runtime credential rotation, start/signal/completion/query/failure/terminal-cancellation attribution, unauthenticated refusal, cold recovery, CLI JSON/human history and Waterline remote selected-run API); [`conformance/polyglot/scripts/sdk-children.sh`](polyglot/child-workflows/README.md) (legacy- and runtime-token cooperative requests through PHP/Python/Rust clients, duplicate identity and actor preservation, access refusals and cold cleanup replay) |
 | Replay | `durable-workflow/server`: `scripts/conformance/replay-published-artifacts.sh`; [distinguish fixture replay from worker replacement](sdk-coverage.md#interpret-replay-skew-and-migration-evidence) |
-| Sagas | `durable-workflow/server`: `scripts/conformance/sagas-published-artifacts.sh` (PHP/Python matrix); `durable-workflow/.github`: [`conformance/polyglot/sagas/`](polyglot/sagas/README.md) (nine workflow/compensation directions with failure and cold replay) |
-| Schedules | `durable-workflow/server`: `scripts/conformance/schedules-published-artifacts.sh` (includes PHP/Python protocol-client matrix); `durable-workflow/.github`: [`conformance/polyglot/schedules/`](polyglot/schedules/README.md) (PHP and Python creators with authored workers in all three SDKs) |
-| SDK matrix | `durable-workflow/server`: `scripts/conformance/php-sdk-published-artifacts.sh` and `scripts/conformance/python-published-artifacts.sh` ([prerequisites and result contracts](sdk-coverage.md#run-the-sdk-parity-entry-points)); `durable-workflow/sample-app`: `scripts/playground rust` (one caller-owned workflow/activity journey) |
+| Sagas | `durable-workflow/.github`: [`conformance/polyglot/sagas/`](polyglot/sagas/README.md) (nine workflow/compensation directions with failure and cold replay) |
+| Schedules | `durable-workflow/.github`: [`conformance/polyglot/schedules/`](polyglot/schedules/README.md) (PHP and Python creators with authored workers in all three SDKs) |
+| SDK matrix | `durable-workflow/server`: `scripts/conformance/php-sdk-published-artifacts.sh` ([prerequisites and result contracts](sdk-coverage.md#run-the-sdk-parity-entry-points)); `durable-workflow/sample-app`: `scripts/playground rust` (one caller-owned workflow/activity journey) |
 | Search attributes | `durable-workflow/server`: `scripts/conformance/search-attributes-published-artifacts.sh`; `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-search-attributes.sh`](polyglot/search-attributes/README.md) (Rust typed authoring, PHP/Python visibility observers and cold worker replay) |
-| Signals and queries | `durable-workflow/server`: `scripts/conformance/signals-queries-published-artifacts.sh`; [read its full and focused result records](sdk-coverage.md#read-signals-and-queries-outcomes) before claiming a passing matrix |
 | Single-region failover | `durable-workflow/server`: `scripts/conformance/single-region-failover-published-artifacts.sh` ([Docker host prerequisites and HTTP-driver scope](sdk-coverage.md#run-the-backend-failover-rehearsal)) |
-| Timers | `durable-workflow/server`: `scripts/conformance/timers-published-artifacts.sh` (embedded PHP); `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-timers.sh`](polyglot/timers/README.md) (PHP/Python/Rust SDK workers) |
-| Worker versioning | `durable-workflow/server`: `scripts/conformance/worker-versioning-published-artifacts.sh` with `DW_RUST_SDK_VERSION` for the managed Rust shard, or [`worker-versioning-rust-host-published-artifacts.sh`](https://github.com/durable-workflow/server/blob/main/scripts/conformance/worker-versioning.md) for its focused isolated stack and four Rust/PHP and Rust/Python build-cohort directions |
-| Workflow lifecycle | `durable-workflow/server`: `scripts/conformance/workflow-lifecycle-host-published-artifacts.sh` (Docker host wrapper for the published-image result runner); `durable-workflow/.github`: [`conformance/polyglot/scripts/polyglot.sh python-lifecycle`](polyglot/README.md#python-workflow-lifecycle) (installed Python worker and cold replay) |
-| Workflow updates | `durable-workflow/server`: `scripts/conformance/workflow-updates-published-artifacts.sh`; `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-updates.sh --validators`](polyglot/updates/README.md) (nine SDK client/handler directions with ordinary updates, authored validator approval and typed pre-acceptance rejection) |
+| Timers | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-timers.sh`](polyglot/timers/README.md) (PHP/Python/Rust SDK workers) |
+| Worker versioning | `durable-workflow/server`: [`worker-versioning-rust-host-published-artifacts.sh`](https://github.com/durable-workflow/server/blob/main/scripts/conformance/worker-versioning.md) (the Published Rust worker versioning workflow) on a native Server: managed Rust cases and four Rust/PHP and Rust/Python build-cohort directions |
+| Workflow lifecycle | `durable-workflow/.github`: [`conformance/polyglot/scripts/polyglot.sh python-lifecycle`](polyglot/README.md#python-workflow-lifecycle) (installed Python worker and cold replay) |
+| Workflow updates | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-updates.sh --validators`](polyglot/updates/README.md) (nine SDK client/handler directions with ordinary updates, authored validator approval and typed pre-acceptance rejection) |
 
 Review each runner's exact-version environment variables and result filename
 in `--help`, together with its execution context below or in the owning
@@ -99,28 +101,6 @@ each stack.
 The [polyglot experiments](polyglot/README.md) resolve their exact tuple with
 `conformance/polyglot/scripts/resolve-current-artifacts.sh`. That resolver requires Node.js in
 addition to the Docker Compose and command-specific tools listed in each example.
-
-For workflow lifecycle, run the host wrapper from the Server checkout with
-Bash, Docker and Node.js. Set `DW_SERVER_VERSION`, `DW_RUST_SDK_VERSION`,
-`DW_CLI_VERSION`, `DW_PYTHON_SDK_VERSION`, `DW_PHP_SDK_VERSION`,
-`DW_WORKFLOW_PHP_VERSION` and `DW_WATERLINE_VERSION` from the selected exact
-tuple. Set `DW_SERVER_IMAGE` to its immutable image digest. The wrapper starts
-the isolated backend, HTTP and scheduler processes, builds the registry Rust
-probe, and invokes `workflow-lifecycle-published-artifacts.sh` inside the
-published Server image. Calling that inner script from a source checkout does
-not execute its focused published-image runtime probes.
-
-```sh
-result_dir="$(mktemp -d "${TMPDIR:-/tmp}/dw-lifecycle.XXXXXX")"
-bash scripts/conformance/workflow-lifecycle-host-published-artifacts.sh \
-  --result-dir "$result_dir"
-```
-
-The current wrapper removes its owned containers, anonymous volumes and
-network on normal exit or a handled interrupt. The cleanup preserves unrelated
-containers and shared named volumes. Retain the result directory until you
-record the sanitized outcome on the owning issue.
-[Lifecycle cleanup qualification](https://github.com/durable-workflow/server/pull/1318)
 
 The polyglot lifecycle case runs in the published service-mode stack.
 From this repository, run `conformance/polyglot/scripts/polyglot.sh`, then
@@ -447,31 +427,6 @@ older SDK client reads the original result. History prefixes, both signal
 deliveries, one recorded effect and one completion must survive. Qualification
 applies to the selected SDK pair and these durable operations. Application changes
 and adding build IDs to existing histories need separate cases.
-
-## Run the Server child workflow probe
-
-The Server child runner is an image-bundled probe. Its
-[execution guard](https://github.com/durable-workflow/server/blob/c36710e860a44c5d51f016eadabd49f5b85c451e/scripts/conformance/child-workflows-published-artifacts.sh#L137-L146)
-requires source-free `/app` with PHP, `vendor/autoload.php` and `artisan`.
-Running the script from a Server checkout skips the full runtime matrix.
-
-Use the selected published image's bundled script and probes. Record the
-immutable image digest and the actual bundled probe identity, since a current
-checkout does not establish which implementation an older image contains.
-Select the exact artifact versions listed in its `--help`.
-`DW_WORKFLOW_PHP_VERSION` must match the image's installed Workflow package.
-The artifact probe checks that version in `vendor/composer/installed.json`;
-it does not replace the bundled package. It installs the selected Python SDK
-and CLI, and checks the remaining artifact references. The runtime probe creates
-its own SQLite scratch database and drives the bundled Server through PHP
-Workflow-package and Python SDK adapters. This does not qualify external
-backend recovery or PHP service-SDK Worker execution.
-
-Inspect `child-workflows-result.json` and its `outcome`, `runtime_matrix`,
-`scenario_results`, artifact-install and full-matrix evidence. A passing result
-requires the artifact checks and every required scenario. A skipped probe or
-successful shell exit is insufficient. The separate polyglot host command
-below exercises service SDK workers and browser views.
 
 ## Run the child workflow and browser cases
 
