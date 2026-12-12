@@ -263,7 +263,8 @@ successful evidence-composer invocation cannot replace them.
 
 Use a Server checkout with the reviewed runner and a host with Linux Docker,
 Node.js, Python with `venv`, curl and OpenSSL. The Server and PHP recording proxy
-bind to loopback on the host. [Runner and verification](https://github.com/durable-workflow/server/pull/1414)
+bind to loopback on the host. [Runner and verification](https://github.com/durable-workflow/server/pull/1414);
+[lease credential fix](https://github.com/durable-workflow/server/pull/1743)
 
 ```bash
 (
@@ -279,16 +280,16 @@ bind to loopback on the host. [Runner and verification](https://github.com/durab
     --tmpfs /fixture:rw,size=100m,uid=1000,gid=1000,mode=0700 \
     -e DW_AUTH_TOKEN -e DW_BIND_ADDRESS=0.0.0.0:8080 -e DB_CONNECTION=sqlite \
     -e DB_DATABASE=/fixture/server.sqlite \
-    ghcr.io/durable-workflow/server@sha256:d7b6cebbbc037a04acc018b77d37b25318269f8b5ac283c0a702ff8cbc4122f5
+    ghcr.io/durable-workflow/server@sha256:99ade010fea78b0d7110270597c0546fd6b257d8e315f0aa684114c27c1925c8
   trap 'docker stop "$container" >/dev/null' EXIT
   endpoint="http://$(docker port "$container" 8080/tcp)"
   curl --fail --silent --show-error --retry 20 --retry-all-errors \
     --retry-delay 1 --max-time 2 "$endpoint/api/ready" >/dev/null
 
   printf 'Results: %s\n' "$result_dir"
-  DW_SKEW_SERVER_URL="$endpoint" DW_SERVER_VERSION=3.32.0 \
-    DW_CLI_VERSION=2.13.0 DW_PYTHON_SDK_VERSION=2.24.0 DW_PHP_SDK_VERSION=3.34.0 \
-    DW_WORKFLOW_PHP_VERSION=2.45.0 DW_WATERLINE_VERSION=2.24.0 \
+  DW_SKEW_SERVER_URL="$endpoint" DW_SERVER_VERSION=3.53.0 \
+    DW_CLI_VERSION=2.16.1 DW_PYTHON_SDK_VERSION=2.44.1 DW_PHP_SDK_VERSION=3.52.1 \
+    DW_WORKFLOW_PHP_VERSION=2.51.1 DW_WATERLINE_VERSION=2.25.8 \
     DW_SKEW_PHP_LOOPBACK_ONLY=1 bash scripts/conformance/skew-published-artifacts.sh \
     --result-dir "$result_dir"
 )
@@ -296,8 +297,11 @@ bind to loopback on the host. [Runner and verification](https://github.com/durab
 
 The runner reads `worker_protocol.negotiation` from `GET /api/cluster/info`.
 Its installed Python fixture worker serves the compatible query and update
-requests. CLI discovery refusals require the structured versions from the
-artifact and the actual discovery response. Mutation-bearing refusals include
+requests. Native Server requires a worker's registration token on heartbeat and
+lease requests, so the runner gives each SDK probe the token from that worker's
+registration and the SDK client attaches it, as its Worker does. CLI discovery
+refusals require the structured versions from the artifact and the actual
+discovery response. Mutation-bearing refusals include
 before-and-after evidence. Check `skew-result.json` for the overall outcome,
 operation evidence and the exact artifact tuple. The subshell stops the
 disposable Native Server after the run.
