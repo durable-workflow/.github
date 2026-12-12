@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   activity-recovery:
-    name: ${{ matrix.suite == 'go-preview' && 'Go preview activity recovery' || 'activity-recovery' }}
+    name: ${{ matrix.suite == 'go-preview' && 'Go activity recovery' || 'activity-recovery' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -49,7 +49,7 @@ jobs:
       - name: Execute documented activity retry and recovery
         if: matrix.suite == 'activity-recovery'
         run: python3 -I conformance/polyglot/scripts/ci.py experiment --temp-result-dir activity-recovery sdk-activity-recovery
-      - name: Execute the Go preview activity retry and recovery
+      - name: Execute the Go activity retry and recovery
         if: matrix.suite == 'go-preview'
         run: python3 -I conformance/polyglot/scripts/ci.py experiment --temp-result-dir activity-recovery sdk-activity-recovery --go-preview
       - name: Remove remaining task resources
