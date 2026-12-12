@@ -825,48 +825,55 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
         with self.assertRaisesRegex(PolicyError, "ambiguous"):
             self.check()
 
-    def test_sdk_unit_matrix_cannot_borrow_the_fixed_carbon_runtime_command(self):
+    def test_sdk_unit_matrix_keeps_its_reviewed_php_minors(self):
         repository = Path(__file__).resolve().parents[1]
         catalog = json.loads((repository / "qualification/composer-container-trust.json").read_text())
-        # This fixture is the two actual proposed SDK runtime jobs. File identity
+        # This fixture is the actual proposed SDK runtime jobs. File identity
         # has separate controls; this regression exercises only job/command scope.
+        catalog["requests"] = {}
+        catalog.pop("required_runtime_scopes", None)
+        document = yaml.safe_load((repository / "tests/fixtures/sdk-php-unit-runtime.yml").read_text())
+        document["jobs"].pop("carbon-2")
+        policy = json.loads((repository / "qualification/policy.json").read_text())
+
+        def validate(candidate):
+            with (mock.patch("scripts.qualification_policy._composer_container_catalog", return_value=catalog),
+                  mock.patch("scripts.qualification_policy._require_composer_runtime_sources")):
+                return verify_composer_network_sinks(policy, "sdk-php", {"ci.yml": yaml.safe_dump(candidate)}, self.root)
+
+        self.assertTrue(validate(document))
+        changed = deepcopy(document)
+        changed["jobs"]["test"]["strategy"]["matrix"]["php"] = ["8.2", "8.4"]
+        with self.assertRaises(PolicyError):
+            validate(changed)
+
+    def test_sdk_retired_carbon_2_caller_is_refused(self):
+        # durable-workflow/sdk-php#665 retired the Carbon 2 cell and its
+        # writable-manifest launcher mode. Its recorded caller and command
+        # forms authorized Composer requests before; now none does.
+        repository = Path(__file__).resolve().parents[1]
+        catalog = json.loads((repository / "qualification/composer-container-trust.json").read_text())
         catalog["requests"] = {}
         catalog.pop("required_runtime_scopes", None)
         document = yaml.safe_load((repository / "tests/fixtures/sdk-php-unit-runtime.yml").read_text())
         policy = json.loads((repository / "qualification/policy.json").read_text())
 
-        def validate(candidate, recipes):
-            with (mock.patch("scripts.qualification_policy._composer_container_catalog", return_value=recipes),
+        def validate(candidate):
+            with (mock.patch("scripts.qualification_policy._composer_container_catalog", return_value=catalog),
                   mock.patch("scripts.qualification_policy._require_composer_runtime_sources")):
                 return verify_composer_network_sinks(policy, "sdk-php", {"ci.yml": yaml.safe_dump(candidate)}, self.root)
 
-        self.assertTrue(validate(document, catalog))
-        changed = deepcopy(document)
-        setup = next(step for step in changed["jobs"]["test"]["steps"]
+        with self.assertRaises(PolicyError):
+            validate(document)
+        setup = next(step for step in document["jobs"]["carbon-2"]["steps"]
                      if "setup-php-container.sh" in step.get("run", ""))
-        setup["run"] = catalog["runtime_setups"]["sdk-php-carbon-ci"]["commands"][0]
-        predecessor = deepcopy(catalog)
-        unit = predecessor["runtime_setups"]["sdk-php-unit-ci"]
-        carbon = predecessor["runtime_setups"].pop("sdk-php-carbon-ci")
-        unit["workflows"]["ci.yml"].append("carbon-2")
-        unit["commands"].extend(carbon["commands"])
-        self.assertTrue(validate(changed, predecessor), "The predecessor accepted the wrong runtime in the unit job.")
-        with self.assertRaises(PolicyError):
-            validate(changed, catalog)
-        changed["jobs"]["test"]["strategy"]["matrix"]["php"] = ["8.2", "8.4"]
-        self.assertTrue(validate(changed, predecessor), "The predecessor also lost the represented PHP8.1 cell.")
-        with self.assertRaises(PolicyError):
-            validate(changed, catalog)
-        changed = deepcopy(document)
-        changed["jobs"]["test"]["strategy"]["matrix"]["php"] = ["8.2", "8.4"]
-        with self.assertRaises(PolicyError):
-            validate(changed, catalog)
-        changed = deepcopy(document)
-        setup = next(step for step in changed["jobs"]["carbon-2"]["steps"]
-                     if "setup-php-container.sh" in step.get("run", ""))
-        setup["run"] = setup["run"].removesuffix(" carbon2")
-        with self.assertRaises(PolicyError):
-            validate(changed, catalog)
+        launcher = 'bash "$GITHUB_WORKSPACE/scripts/ci/setup-php-container.sh"'
+        for form in ("prepare", "prepare --cache-downloads", "--cache-downloads"):
+            setup["run"] = f'{launcher} {form} "8.1" carbon2'
+            with self.subTest(form=form), self.assertRaises(PolicyError):
+                validate(document)
+        self.assertFalse([name for name, recipe in catalog["runtime_setups"].items()
+                          if recipe["target"] == "sdk-php" and "carbon-2" in recipe["workflows"].get("ci.yml", [])])
 
     def test_sdk_framework_jobs_cannot_borrow_another_jobs_runtime(self):
         repository = Path(__file__).resolve().parents[1]
@@ -874,6 +881,7 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
         catalog["requests"] = {}
         catalog.pop("required_runtime_scopes", None)
         document = yaml.safe_load((repository / "tests/fixtures/sdk-php-framework-runtime.yml").read_text())
+        document["jobs"].pop("carbon-2")
         policy = json.loads((repository / "qualification/policy.json").read_text())
 
         def validate(candidate):
@@ -883,8 +891,8 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
 
         self.assertTrue(validate(document))
         for job in ("framework-compat81", "framework-compat", "framework-compat84"):
-            for command in (catalog["runtime_setups"]["sdk-php-carbon-ci"]["commands"][0],
-                            catalog["runtime_setups"]["sdk-php-unit-ci"]["commands"][0]):
+            for command in (catalog["runtime_setups"]["sdk-php-unit-ci"]["commands"][0],
+                            catalog["runtime_setups"]["sdk-php-83-ci"]["commands"][0]):
                 changed = deepcopy(document)
                 setup = next(step for step in changed["jobs"][job]["steps"]
                              if "setup-php-container.sh" in step.get("run", ""))
@@ -917,7 +925,7 @@ class ComposerRuntimeSetupContractTest(unittest.TestCase):
                 return verify_composer_network_sinks(policy, "sdk-php", {"ci.yml": yaml.safe_dump(candidate)}, self.root)
 
         self.assertTrue(validate(document))
-        for recipe in ("sdk-php-unit-ci", "sdk-php-carbon-ci", "sdk-php-framework-81-ci", "sdk-php-framework-84-ci"):
+        for recipe in ("sdk-php-unit-ci", "sdk-php-83-ci", "sdk-php-framework-81-ci", "sdk-php-framework-84-ci"):
             changed = deepcopy(document)
             setup = next(step for step in changed["jobs"]["laravel-transition-compat"]["steps"]
                          if "setup-php-container.sh" in step.get("run", ""))
