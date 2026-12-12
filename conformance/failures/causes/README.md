@@ -74,5 +74,15 @@ The [server main receipt](receipt-server-1fe9cad81.json) is the first full run.
 It used Native built from server `1fe9cad81` and the SDK mains that carry the
 causes: Go `24fbbd3`, PHP `e889a2b`, Python `ae80b6c` and Rust `c81ea04`. All 16
 producer and reader directions passed, and so did all 256 export and replay
-combinations. After the SDK releases, rerun the matrix with the published
-packages to qualify the installed releases.
+combinations.
+
+The [installed-release receipt](receipt-installed-native-3.54.0.json) reruns
+the matrix with the published releases: the
+[Native 3.54.0](https://github.com/durable-workflow/server/releases/tag/3.54.0)
+image `durableworkflow/server:3.54.0@sha256:f491ceeb00ef6731c24e8f7d365377fcf8e93de646a8dc6d35054cfe40a3ef8e`
+(server `ecb38bea7`), PHP SDK 3.53.0 from Packagist, Python SDK 2.45.0 from
+PyPI and Rust SDK 5.13.0 from crates.io. Go v1.0.0 was not tagged yet, so Go
+is sdk-go main `6596b98` resolved through the module proxy. Each adapter is
+the one in its SDK at that release tag (Go: that commit), built or installed
+against the published package instead of the checkout. All 16 directions and
+all 256 export and replay combinations passed.
