@@ -21,7 +21,7 @@ NATIVE_VERSION = "3.53.0"
 NATIVE_DIGEST = "99ade010fea78b0d7110270597c0546fd6b257d8e315f0aa684114c27c1925c8"
 NATIVE_IMAGE = f"ghcr.io/durable-workflow/server@sha256:{NATIVE_DIGEST}"
 PACKAGES = {
-    "go": ("v0.33.1", "2b386c00ba3260a07c421cb084e87a31dc101e0377ff3138d94b68bdf3ede562"),
+    "go": ("v0.35.0", "c9c0ad6f735b98f0c51de15c98243a425d5fec7dc57a03303b53fd423425fd35"),
     "php": ("3.52.0", "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06"),
     "python": ("2.44.0", "d9a12a5ad6d5db0d62a1d4ad8da8d1cd42f2a244c6f0df52ce81c7200a6df1a4"),
     "rust": ("5.12.1", "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a"),
@@ -33,7 +33,7 @@ SOURCES = {
     "python": "909d8bae543388604f2f62e7176d0cf8c106da7f45361f8bcb0d042ec3691452",
 }
 IDENTITIES = {
-    "go": {"module": GO_MODULE, "version": "v0.33.1", "sum": "h1:2GEcKY27KBCyEiRTg3d+H1vU+Th4l2m9mIcDliHp16M="},
+    "go": {"module": GO_MODULE, "version": "v0.35.0", "sum": "h1:lYDjjGHZMIQxMWdg9Zs2hfJPpbJn/7km1ktE/0PCOZA="},
     "php": {"version": "3.52.0", "reference": PHP_REFERENCE, "dist_reference": PHP_REFERENCE,
             "dist_type": "zip", "installation_source": "dist", "archive_sha256": PACKAGES["php"][1],
             "sources_sha256": SOURCES["php"]},
