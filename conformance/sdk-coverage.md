@@ -264,7 +264,8 @@ successful evidence-composer invocation cannot replace them.
 Use a Server checkout with the reviewed runner and a host with Linux Docker,
 Node.js, Python with `venv`, curl and OpenSSL. The Server and PHP recording proxy
 bind to loopback on the host. [Runner and verification](https://github.com/durable-workflow/server/pull/1414);
-[lease credential fix](https://github.com/durable-workflow/server/pull/1743)
+[lease credential fix](https://github.com/durable-workflow/server/pull/1743);
+[refusal snapshot fix](https://github.com/durable-workflow/server/pull/1747)
 
 ```bash
 (
