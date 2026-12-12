@@ -306,6 +306,25 @@ services:
       server:
         condition: service_healthy
 
+  # The published Go SDK pinned in go_worker/go.mod. It serves Go child,
+  # timer and update workflows on `polyglot-go`. Go children run on their
+  # parent's task queue, so this process also polls polyglot-php,
+  # polyglot-python and polyglot-rust with only the Go parent of that
+  # runtime's child registered.
+  go-workflow-worker:
+    init: true
+    build:
+      context: ./go_worker
+    entrypoint: ["/polyglot-go-worker"]
+    environment:
+      DURABLE_WORKFLOW_SERVER_URL: "http://server:8080"
+      DURABLE_WORKFLOW_AUTH_TOKEN: "test-token"
+      DURABLE_WORKFLOW_NAMESPACE: default
+      POLYGLOT_GO_MODE: workflow
+    depends_on:
+      server:
+        condition: service_healthy
+
   rust-activity-worker:
     build:
       context: ./rust_worker

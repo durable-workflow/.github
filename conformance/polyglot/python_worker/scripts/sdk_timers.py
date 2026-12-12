@@ -56,6 +56,13 @@ UPGRADE_SCENARIOS = {
     **SDK_APPLICATION_UPGRADE_SCENARIOS,
 }
 APPLICATION_CHANGE_ID = "sample-timer-application"
+# Go runs the completion, worker-loss, Server-restart and single-timer
+# cancellation cases. A Go timer group cannot receive cooperative cancellation,
+# and Go's Patched marker has no numbered version range for the upgrade cases.
+GO_SCENARIOS = {
+    "completion", "concurrent", "worker-restart", "server-restart", "cancellation",
+    "concurrent-worker-restart", "concurrent-server-restart",
+}
 
 
 def is_concurrent(scenario: str) -> bool:
@@ -314,7 +321,8 @@ async def pending(client: Client, runtime: str, scenario: str) -> None:
     package = package_worker(runtime) if scenario in SDK_UPGRADE_SCENARIOS else None
     # The replacement class requires a new entry argument. Old runs retain
     # their original input; only a fresh v2 run supplies the new shape.
-    workflow_input = [workflow_id]
+    # Go workflow handlers take one input record.
+    workflow_input = [{"request": workflow_id}] if runtime == "go" else [workflow_id]
     if scenario in CLASS_UPGRADE_SCENARIOS and scenario.endswith("-fresh"):
         workflow_input.append("v2")
     await client.start_workflow(
@@ -813,6 +821,8 @@ async def main(phase: str, scenario: str) -> None:
             await worker_actions[phase](client, scenario)
             return
         runtimes = ("python",) if scenario in CLASS_UPGRADE_SCENARIOS else RUNTIMES
+        if scenario in GO_SCENARIOS:
+            runtimes += ("go",)
         if phase == "diagnose":
             workers = []
             for suffix in ("", "?status=stale"):

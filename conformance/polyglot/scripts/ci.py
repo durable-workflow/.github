@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 EXPERIMENTS = {
     "polyglot", "sdk-activity-recovery", "sdk-activity-upgrades", "sdk-children", "sdk-namespaces",
-    "sdk-search-attributes", "sdk-timers", "sdk-updates",
+    "sdk-sagas", "sdk-search-attributes", "sdk-timers", "sdk-updates",
 }
 FULL_MATRIX_SERVICES = (
     "server", "python-workflow-worker", "python-activity-worker", "rust-workflow-worker", "rust-activity-worker",

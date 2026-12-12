@@ -8,7 +8,7 @@ import uuid
 
 from durable_workflow import Client
 
-from client import RUNTIMES, required, verify_compensation_outputs
+from client import RUNTIMES, required, verify_compensation_outputs, workflow_input
 
 
 SIGNAL = "sample-app.saga.restart-continue"
@@ -68,7 +68,7 @@ async def main() -> None:
                 task_queue=queue,
                 input=[workflow_id, "restart-check"]
                 if args.workflow_runtime == "rust"
-                else [workflow_id],
+                else workflow_input(args.workflow_runtime, workflow_id),
             )
             await wait_for_restart_boundary(handle, args.workflow_runtime)
             print(json.dumps({"phase": "restart_boundary", "workflow_id": workflow_id,

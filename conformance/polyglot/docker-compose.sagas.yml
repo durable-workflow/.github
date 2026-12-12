@@ -58,6 +58,17 @@ services:
         CARGO_BUILD_JOBS: "2"
     entrypoint: ["/usr/local/bin/saga-compensation-worker"]
 
+  # The published Go SDK pinned in go_worker/go.mod.
+  saga-go:
+    <<: *saga-worker
+    build:
+      context: ./go_worker
+    image: "${COMPOSE_PROJECT_NAME}-go-workflow-worker:latest"
+    entrypoint: ["/polyglot-go-worker"]
+    environment:
+      <<: *saga-env
+      POLYGLOT_GO_MODE: saga
+
   smoke:
     init: true
     cpus: 0.5

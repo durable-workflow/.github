@@ -15,6 +15,13 @@ from principal_gateway import BODY_FIELDS, HEADERS
 
 RUNTIMES = ("php", "python", "rust")
 DIRECTIONS = tuple((parent, child) for parent in RUNTIMES for child in RUNTIMES)
+# Go completes, fails and recovers children with every runtime in both directions.
+# The Go SDK exposes no committed cancellation context, cancellation shield,
+# parent-close policy or child/signal selection, so the cancellation and
+# parent-close phases keep the nine PHP/Python/Rust directions.
+GO_DIRECTIONS = (("go", "go"), *(("go", runtime) for runtime in RUNTIMES),
+                 *((runtime, "go") for runtime in RUNTIMES))
+COMPLETION_DIRECTIONS = DIRECTIONS + GO_DIRECTIONS
 PARENT_EVENTS = {"WorkflowStarted", "ChildWorkflowScheduled", "ChildRunStarted",
                  "ChildRunCompleted", "ChildRunFailed", "ChildRunCancelled", "ChildRunTerminated",
                  "WorkflowCompleted", "WorkflowFailed", "WorkflowCancelled", "WorkflowTerminated"}
@@ -38,10 +45,10 @@ def emit(**record):
         path.write_text(json.dumps(record, sort_keys=True, indent=2) + "\n")
 
 
-def records():
+def records(directions=DIRECTIONS):
     pending = [json.loads(line) for line in required("DURABLE_WORKFLOW_CHILD_RUNS").splitlines()]
-    if (len(pending) != len(DIRECTIONS)
-            or {(record["parent"], record["child"]) for record in pending} != set(DIRECTIONS)):
+    if (len(pending) != len(directions)
+            or {(record["parent"], record["child"]) for record in pending} != set(directions)):
         raise RuntimeError("Missing or repeated child workflow directions.")
     for record in pending:
         record.pop("scenario", None)
@@ -164,9 +171,12 @@ async def observe(client, workflow_id, run_id):
 
 async def start(client, parent, child, behavior):
     value = f"{required('DURABLE_WORKFLOW_CHILD_ID')}-{behavior}-{parent}-{child}"
+    # A Go handler takes one input record, and a Go child runs on its parent's
+    # queue, so a Go parent starts on the queue its child's runtime polls.
     handle = await client.start_workflow(
         workflow_type=f"sample-app.child-matrix.{parent}.parent-{child}",
-        workflow_id=value, task_queue=f"polyglot-{parent}", input=[value, behavior],
+        workflow_id=value, task_queue=f"polyglot-{child if parent == 'go' else parent}",
+        input=[{"value": value, "behavior": behavior}] if parent == "go" else [value, behavior],
     )
     if not handle.run_id:
         raise RuntimeError("Parent start returned no original run identity.")
@@ -193,19 +203,19 @@ async def verify(client, handle, record, failed=False, recovered=False):
 
 
 async def matrix(client):
-    for parent, child in DIRECTIONS:
+    for parent, child in COMPLETION_DIRECTIONS:
         handle, record = await start(client, parent, child, "complete")
         await verify(client, handle, record)
 
 
 async def failure(client):
-    for parent, child in DIRECTIONS:
+    for parent, child in COMPLETION_DIRECTIONS:
         handle, record = await start(client, parent, child, "fail")
         await verify(client, handle, record, failed=True)
 
 
-async def park(client, behavior="wait"):
-    for parent, child in DIRECTIONS:
+async def park(client, behavior="wait", directions=COMPLETION_DIRECTIONS):
+    for parent, child in directions:
         emit(scenario="child-parked", **await park_pair(client, parent, child, behavior))
 
 
@@ -233,7 +243,7 @@ async def park_pair(client, parent, child, behavior):
 
 
 async def release(client):
-    for record in records():
+    for record in records(COMPLETION_DIRECTIONS):
         handle = client.get_workflow_handle(record["child_workflow_instance_id"], run_id=record["child_workflow_run_id"])
         await handle.signal("child-finish")
         _, parent_history = await observe(client, record["parent_workflow_id"], record["parent_run_id"])
@@ -249,7 +259,7 @@ async def release(client):
 
 
 async def recovery(client):
-    for record in records():
+    for record in records(COMPLETION_DIRECTIONS):
         handle = client.get_workflow_handle(record["parent_workflow_id"], run_id=record["parent_run_id"])
         await verify(client, handle, record, recovered=True)
 
@@ -306,7 +316,7 @@ def cancellation_context(history, record, role):
 
 
 async def cancellation_start(client):
-    await park(client, "cancel")
+    await park(client, "cancel", DIRECTIONS)
 
 
 async def cancellation_credentials(client):

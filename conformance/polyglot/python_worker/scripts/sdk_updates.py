@@ -11,10 +11,18 @@ from urllib.parse import quote
 
 from durable_workflow import Client, UpdateFailed, UpdateRejected, serializer
 
-RUNTIMES = ("php", "python", "rust")
+RUNTIMES = ("php", "python", "rust", "go")
 DIRECTIONS = tuple((caller, runtime) for caller in RUNTIMES for runtime in RUNTIMES)
-STATE_DELTAS = {"php": 1, "python": 2, "rust": 3}
-VALIDATOR_NAMES = {"php": "PHP", "python": "Python", "rust": "Rust"}
+STATE_DELTAS = {"php": 1, "python": 2, "rust": 3, "go": 4}
+VALIDATOR_NAMES = {"php": "PHP", "python": "Python", "rust": "Rust", "go": "Go"}
+# The Go client's refusal error carries the reason code and HTTP status, but not
+# the validator message or the refused update identity this check compares.
+REJECTION_CALLERS = ("php", "python", "rust")
+# Go SDK v0.35.0 sends query contracts only for protected queries. Native then
+# treats the contract of a Go workflow that declares a query as not durable and
+# admits its updates without calling the Go validator.
+VALIDATOR_TARGETS = ("php", "python", "rust")
+VALIDATOR_APPROVALS = tuple((caller, runtime) for caller in RUNTIMES for runtime in VALIDATOR_TARGETS)
 
 
 def required(name):
@@ -144,9 +152,11 @@ async def history_for(client, workflow, run):
 
 async def start(client):
     for runtime in RUNTIMES:
+        # Go workflow handlers take one input record.
         handle = await client.start_workflow(workflow_type=f"polyglot.{runtime}.updates",
-                                           workflow_id=workflow_id(runtime),
-                                           task_queue=f"polyglot-{runtime}", input=[workflow_id(runtime)])
+                                           workflow_id=workflow_id(runtime), task_queue=f"polyglot-{runtime}",
+                                           input=[{"request": workflow_id(runtime)}] if runtime == "go"
+                                           else [workflow_id(runtime)])
         deadline = asyncio.get_running_loop().time() + 30
         while True:
             execution = await handle.describe()
@@ -187,9 +197,10 @@ async def call(client, target, request_id, name, extra=None):
 
 async def matrix(client, *, validated=False):
     results = records("DURABLE_WORKFLOW_VALIDATOR_APPROVALS" if validated else "DURABLE_WORKFLOW_UPDATE_RESULTS")
-    if len(results) != len(DIRECTIONS):
-        raise RuntimeError("Not all nine client/handler directions executed.")
-    for caller, runtime in DIRECTIONS:
+    directions = VALIDATOR_APPROVALS if validated else DIRECTIONS
+    if len(results) != len(directions):
+        raise RuntimeError(f"Not all {len(directions)} client/handler directions executed.")
+    for caller, runtime in directions:
         marker = "approve-" if validated else ""
         request_id = f"{required('DURABLE_WORKFLOW_UPDATE_ID')}-{marker}{caller}-{runtime}"
         matches = [result for result in results if result.get("request_id") == request_id]
@@ -244,11 +255,11 @@ def verify_validator_rejection(history, observation, caller, runtime, workflow, 
 
 async def validator_rejections(client):
     observations = records("DURABLE_WORKFLOW_VALIDATOR_REJECTIONS")
-    if len(observations) != len(DIRECTIONS):
-        raise RuntimeError("Not all nine validator rejection directions executed.")
-    for runtime in RUNTIMES:
+    if len(observations) != len(REJECTION_CALLERS) * len(VALIDATOR_TARGETS):
+        raise RuntimeError("Not every validator rejection direction executed.")
+    for runtime in VALIDATOR_TARGETS:
         execution, history = await observe(client, runtime)
-        for caller in RUNTIMES:
+        for caller in REJECTION_CALLERS:
             request_id = f"{required('DURABLE_WORKFLOW_UPDATE_ID')}-reject-{caller}-{runtime}"
             matches = [row for row in observations if row.get("request_id") == request_id]
             if len(matches) != 1:
@@ -276,7 +287,7 @@ async def check_counter(client, runtime, state, stage):
 async def state_matrix(client):
     results = records("DURABLE_WORKFLOW_STATE_RESULTS")
     if len(results) != len(DIRECTIONS):
-        raise RuntimeError("Not all nine state mutation directions executed.")
+        raise RuntimeError(f"Not all {len(DIRECTIONS)} state mutation directions executed.")
     emit(scenario="stateful-sdk-client-observations", results=results)
     for caller, runtime in DIRECTIONS:
         request_id = increment_id(runtime, caller)
@@ -366,7 +377,7 @@ async def state_replacement(client):
 async def state_duplicates(client):
     results = records("DURABLE_WORKFLOW_STATE_DUPLICATES")
     if len(results) != len(DIRECTIONS):
-        raise RuntimeError("Not all nine completed mutation duplicate directions executed.")
+        raise RuntimeError(f"Not all {len(DIRECTIONS)} completed mutation duplicate directions executed.")
     for caller, runtime in DIRECTIONS:
         request_id = increment_id(runtime, caller)
         matches = [record for record in results if record.get("request_id") == request_id and record.get("caller") == caller]

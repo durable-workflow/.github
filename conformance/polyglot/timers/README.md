@@ -1,6 +1,6 @@
 # Published SDK durable timers
 
-Run PHP, Python and Rust timer workflows against the published Server with:
+Run Go, PHP, Python and Rust timer workflows against the published Server with:
 
 ```bash
 while IFS= read -r assignment; do export "$assignment"; done \
@@ -11,8 +11,8 @@ SDK_TIMERS_COMPOSE_PROJECT_NAME=conformance-sdk-timers scripts/sdk-timers.sh
 Run it from `conformance/polyglot` with Docker Compose and Node.js. The
 checked-in artifact tuple selects exact published packages and images. The
 experiment builds workers from those packages, starts a disposable MySQL and native
-Server stack, and checks forty originals: twelve each for PHP/Rust and sixteen
-for Python. The shared cases cover:
+Server stack, and checks forty-seven originals: seven for Go, twelve each for
+PHP/Rust and sixteen for Python. The shared cases cover:
 
 - Normal completion after the original 30-second deadline, with exactly one
   scheduled timer, matching fire and completed result.
@@ -86,8 +86,29 @@ window for absent-worker firing and cancelled-history checks, and the existing
 120-second result timeout. The single-timer cases keep their original windows.
 Observation does not renew timer deadlines or the cancellation cleanup deadline.
 
+### Go cases
+
+Go runs seven of the shared cases with the SDK pinned in `go_worker/go.mod`:
+completion, the concurrent group, worker SIGKILL and Server restart for both
+the single timer and the concurrent group, and single-timer cooperative
+cancellation. `polyglot.go.timer` calls `workflow.Sleep`, and
+`polyglot.go.concurrent-timers` waits on three `workflow.PrepareTimer` futures
+with `workflow.All`, authored in the order 60, 30 and 45 seconds. A Go workflow
+handler takes one input struct, so the runner starts both with one
+`{"request": <workflow ID>}` record. A cancelled `workflow.Sleep` returns
+`*workflow.CancellationError`, and returning it closes the run as cancelled.
+
+The remaining cases are not applicable to Go:
+
+| Case | Why Go is not applicable |
+| --- | --- |
+| Concurrent-group cancellation | A Go parallel group cannot receive cooperative cancellation delivery (`workflow.Parallel` and `workflow.All`). |
+| Application upgrade, version introduction and SDK/application upgrade | Go's `workflow.Patched` records a patched-or-legacy decision. It has no numbered version or supported range for `sample-timer-application` versions 1 and 2. |
+| Class replacement | This is a Python definition-fingerprint case. |
+| SDK package upgrades | `sdk-upgrade-baselines.json` selects PHP, Python and Rust packages only. Go's cross-release replay runs in sdk-go's own release assets. |
+
 Every start also checks the public API's `waiting` status. The Python SDK is the
-observer and control client. PHP, Python and Rust author and execute their own
+observer and control client. Go, PHP, Python and Rust author and execute their own
 timer workflows. Timers have no remote activity or cross-language timer-worker
 direction to multiply into a workflow/activity matrix.
 

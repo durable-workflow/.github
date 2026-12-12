@@ -54,15 +54,15 @@ different isolated project name.
 | `php_worker/` | PHP SDK workflow and activity worker |
 | `python_worker/` | Python SDK workers and runtime checks |
 | `rust_worker/` | Rust SDK workflow and activity worker |
-| [`child-workflows/`](child-workflows/README.md) | Runnable PHP/Python/Rust parent-child matrix using the local playground runtime |
-| [`sagas/`](sagas/README.md) | Five Rust-involving workflow/compensation directions across PHP, Python, and Rust |
+| [`child-workflows/`](child-workflows/README.md) | Sixteen Go/PHP/Python/Rust parent-child directions for completion, typed failure and cold recovery; cancellation and parent-close policies in the nine PHP/Python/Rust directions |
+| [`sagas/`](sagas/README.md) | Sixteen Go/PHP/Python/Rust workflow/compensation directions: completion, compensation failure, restart and committed-effect recovery |
 | [`schedules/`](schedules/README.md) | PHP- and Python-created automatic schedules dispatched to a Rust workflow worker |
-| [`timers/`](timers/README.md) | PHP/Python/Rust timer completion, worker SIGKILL and cold replay, Server restart and cooperative cancellation |
-| [`updates/`](updates/README.md) | Nine PHP/Python/Rust SDK client/update-handler directions, Rust replacement and duplicate requests |
+| [`timers/`](timers/README.md) | Go/PHP/Python/Rust timer completion, worker SIGKILL and cold replay, Server restart and cooperative cancellation |
+| [`updates/`](updates/README.md) | Sixteen Go/PHP/Python/Rust SDK client/update-handler directions, Rust replacement and duplicate requests |
 | [`namespaces/`](namespaces/README.md) | Published Rust namespace-bound clients/workers, role credentials, denied cross-namespace operations and cold recovery |
 | [`activities/`](activities/README.md) | All nine PHP/Python/Rust SDK directions with retry, activity worker SIGKILL, original deadlines, application progress heartbeats, stale claim refusal and downstream idempotency |
 | `python_workflow/` | Python-authored workflow examples |
-| `go_worker/` | Go SDK preview activity-recovery worker; `go.mod` pins the released Go SDK |
+| `go_worker/` | Go SDK workers: `activity_recovery.go` for the activity-recovery case and `matrix/` for the child, saga, timer and update matrices. `go.mod` is the single pin of the released Go SDK |
 | `waterline/` | Minimal Laravel host with its own Composer lock. It serves Waterline through the Server API and reports installed PHP artifact versions |
 | `scripts/` | Experiment entry points, the tuple resolver and the pinned APT/pip build-source preparation |
 | `docker/` | Python bootstrap trust files copied into the Python worker image |
@@ -70,7 +70,21 @@ different isolated project name.
 | `qualified-artifact-tuple.json` | Stable package and image versions used by the experiments |
 
 The workflows that run these experiments are `polyglot-validation.yml` and
-`sdk-*.yml` in this repository's `.github/workflows`. Control-plane workflows
+`sdk-*.yml` in this repository's `.github/workflows`.
+
+## Go cells
+
+The child, saga, timer and update matrices include Go with the published
+module pinned in `go_worker/go.mod` (`go.durable-workflow.com/sdk`). To move
+the pin, change that `require` line and run `go mod tidy` in `go_worker`; the
+runners print the pinned version. Each matrix README lists its Go cells and
+the cells that are not applicable to Go, with the reason. Two Go SDK rules
+apply to all of them:
+
+- A Go workflow, signal, update, query or activity handler takes exactly one
+  input struct. Calls into Go pass one record, and Go calls into another
+  runtime send one record that the peer fixture unwraps.
+- A Go child workflow runs on its parent's task queue. Control-plane workflows
 here may run only closed literal commands (see
 [`qualification/README.md`](../../qualification/README.md)), so each workflow
 step calls one fixed entry point in `scripts/ci.py`. That entry point runs the

@@ -24,14 +24,21 @@ function required(string $name): string
 final class PhpSagaCompensations
 {
     #[Activity('sample-app.saga.php.undo-first')]
-    public function undoFirst(ActivityContext $context, string $marker): array
+    public function undoFirst(ActivityContext $context, string|array $marker): array
     {
+        if (is_array($marker)) { // A Go workflow sends one record.
+            $marker = $marker['marker'];
+        }
+
         return ['step' => 'first', 'marker' => $marker, 'runtime' => 'php'];
     }
 
     #[Activity('sample-app.saga.php.undo-second')]
-    public function undoSecond(ActivityContext $context, string $marker, bool $recoverEffect = false): array
+    public function undoSecond(ActivityContext $context, string|array $marker, bool $recoverEffect = false): array
     {
+        if (is_array($marker)) { // A Go workflow sends one record.
+            [$marker, $recoverEffect] = [$marker['marker'], $marker['recover_effect'] ?? false];
+        }
         if (str_starts_with($marker, 'saga-fail-compensation-')) {
             throw new RuntimeException('planned undo-second compensation failure');
         }
@@ -58,6 +65,16 @@ final class PhpSagaCompensations
     }
 }
 
+/** Go activity handlers take one input record. */
+function phpCompensationArguments(string $runtime, string $marker, bool $recoverEffect): array
+{
+    if ($runtime === 'go') {
+        return [$recoverEffect ? ['marker' => $marker, 'recover_effect' => true] : ['marker' => $marker]];
+    }
+
+    return $recoverEffect ? [$marker, true] : [$marker];
+}
+
 function runSaga(
     WorkflowContext $context,
     string $marker,
@@ -73,7 +90,7 @@ function runSaga(
             $recoverStep = $recoverEffect && $step === 'second';
             $saga->addCompensation(
                 "sample-app.saga.{$compensationRuntime}.undo-{$step}",
-                $recoverStep ? [$marker, true] : [$marker],
+                phpCompensationArguments($compensationRuntime, $marker, $recoverStep),
                 $recoverStep
                     ? ['start_to_close_timeout' => 20, 'retry_policy' => ['max_attempts' => 2, 'backoff_seconds' => [1]]]
                     : ['retry_policy' => ['max_attempts' => 1]],
@@ -110,7 +127,7 @@ $client = new Client(
 
 $worker = Worker::create($client, required('DURABLE_WORKFLOW_TASK_QUEUE'))
     ->register(PhpSagaCompensations::class);
-foreach (['php', 'python', 'rust'] as $runtime) {
+foreach (['php', 'python', 'rust', 'go'] as $runtime) {
     $worker->registerWorkflow(
         "sample-app.saga.php.compensate-{$runtime}",
         static fn (WorkflowContext $context, string $marker, string $scenario = ''): array => runSaga(
