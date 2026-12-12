@@ -1,0 +1,712 @@
+{
+  "fixture": "activity-failure-causes-v1.json",
+  "pairs": {
+    "go->go": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NQYDPQMWYFS996VS1QQWY0"
+    },
+    "go->php": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NQYMBAZAZCTJZY93CFGSJ7"
+    },
+    "go->python": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NQYTQ59V2JQ1EPSDET920Y"
+    },
+    "go->rust": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NQZ05S11EKYSXQH81K0K4N"
+    },
+    "php->go": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NQZ6CYKXSMV6YHAVQVC2FT"
+    },
+    "php->php": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NQZX2FQKV1V2B8TB38TYG6"
+    },
+    "php->python": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NR05MG38YHZS6020ART7DJ"
+    },
+    "php->rust": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NR0DQKPDW91MNZV3QTF60X"
+    },
+    "python->go": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NR0P6ZS4XRX3CMCQ1HR642"
+    },
+    "python->php": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NR0VM0MKX9WA2JSH4A5NH4"
+    },
+    "python->python": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NR12QDDX5Y40HWQDHZAM78"
+    },
+    "python->rust": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NR186HDM6Y1M8P4D6XAVWZ"
+    },
+    "rust->go": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NR1E2W0VQNYCK85A89CP75"
+    },
+    "rust->php": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NR1KYZXHZM2K3CY3VWSDM3"
+    },
+    "rust->python": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NR1TP9KAWSBCS9WSJ0SSZ4"
+    },
+    "rust->rust": {
+      "attempts": 2,
+      "caught": {
+        "causes": [
+          {
+            "message": "Storage busy at \"café/账本\".",
+            "type": "ledger.storage_busy"
+          },
+          {
+            "message": "Connection reset at worker\\pool.\nRetry later.",
+            "type": "ledger.connection_reset"
+          }
+        ],
+        "details_value": 7,
+        "exception_type": "ledger.limit_exceeded",
+        "message": "The ledger limit was exceeded",
+        "non_retryable": true
+      },
+      "export_replay": [
+        "php->php",
+        "php->python",
+        "php->rust",
+        "php->go",
+        "python->php",
+        "python->python",
+        "python->rust",
+        "python->go",
+        "rust->php",
+        "rust->python",
+        "rust->rust",
+        "rust->go",
+        "go->php",
+        "go->python",
+        "go->rust",
+        "go->go"
+      ],
+      "retained_events": [
+        "ActivityRetryScheduled",
+        "ActivityFailed"
+      ],
+      "run_id": "01M9NR204TW7RC6AQFTY03W9GA"
+    }
+  },
+  "runtime": {
+    "image": "general-causes-native:1fe9cad81",
+    "image_id": "sha256:788f1ed500b473e73ce3ff6548c72a40961cdd3dfaa21af029da6c18bad46192",
+    "server_commit": "1fe9cad81",
+    "settings": {
+      "DW_ACTIVITY_FAILURE_CAUSES_ENABLED": "true",
+      "DW_ENV_AUDIT_STRICT": "1",
+      "DW_RUST_EXPERIMENTAL": "1"
+    }
+  },
+  "schema": "durable-workflow.activity-failure-causes-pairwise/v1",
+  "sdks": {
+    "go": "sdk-go main 24fbbd3",
+    "php": "sdk-php main e889a2b",
+    "python": "sdk-python main ae80b6c",
+    "rust": "sdk-rust main c81ea04"
+  },
+  "selected_pairs": [
+    "go->go",
+    "go->php",
+    "go->python",
+    "go->rust",
+    "php->go",
+    "php->php",
+    "php->python",
+    "php->rust",
+    "python->go",
+    "python->php",
+    "python->python",
+    "python->rust",
+    "rust->go",
+    "rust->php",
+    "rust->python",
+    "rust->rust"
+  ]
+}

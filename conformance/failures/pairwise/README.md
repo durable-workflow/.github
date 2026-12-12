@@ -28,7 +28,7 @@ loads the SDK from those directories. Generated Python bytecode is omitted.
 
 | Adapter | Package and artifact | Command |
 | --- | --- | --- |
-| Go | `go.durable-workflow.com/sdk@v0.33.1`, public Go proxy ZIP | Build the [Go fixture](https://github.com/durable-workflow/sdk-go/tree/5c9d450a3422dffafc50bc4ed541977ecbe80abc/scripts/conformance/failure_envelope) with `GOWORK=off go build`. Use the resulting executable. |
+| Go | `go.durable-workflow.com/sdk@v0.35.0`, public Go proxy ZIP | Build the [Go fixture](https://github.com/durable-workflow/sdk-go/tree/d3d83a64cde1bd02e6e43c24aa41c60e68a2515a/scripts/conformance/failure_envelope) with `GOWORK=off go build`. Use the resulting executable. |
 | PHP | `durable-workflow/sdk:3.52.0`, Composer dist ZIP from commit `bf3525f62559ba598afe6f486a6e450c543e80d1` | `php php.php <vendor/autoload.php>` with PHP CLI and pcntl. |
 | Python | `durable-workflow==2.44.0`, PyPI wheel | Install with `pip install --index-url https://pypi.org/simple durable-workflow==2.44.0`. Use the virtualenv's Python with `-I` and the reviewed [Python adapter](https://github.com/durable-workflow/sdk-python/blob/fe3227d1781f2df6cd78e4372f10821573461a02/scripts/conformance/activity_failure/adapter.py). |
 | Rust | `durable-workflow = "=5.12.1"`, crates.io archive | `cargo build --locked -j 2 --manifest-path rust/Cargo.toml`. Match the archive hash to `durable-workflow` in the lock before using the executable. |
