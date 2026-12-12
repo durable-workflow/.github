@@ -2,8 +2,8 @@
   "case": "retryable_outer_classification_keeps_inner_stop",
   "packages": {
     "go": {
-      "artifact_sha256": "c9c0ad6f735b98f0c51de15c98243a425d5fec7dc57a03303b53fd423425fd35",
-      "version": "v0.35.0"
+      "artifact_sha256": "0b575b3d7c788c6b6b0bfd77bf1beade9f4004df0bef59d73f2d7e830f067f82",
+      "version": "v1.0.0"
     },
     "php": {
       "artifact_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
@@ -48,11 +48,11 @@
         },
         "producer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:lYDjjGHZMIQxMWdg9Zs2hfJPpbJn/7km1ktE/0PCOZA=",
-          "version": "v0.35.0"
+          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
+          "version": "v1.0.0"
         }
       },
-      "run_id": "01M9NNJES4EJ7MKE543SX7AG1N"
+      "run_id": "01M9P2CBQZ0GGZM7MRRAKPS59Z"
     },
     "go->python": {
       "attempts": 1,
@@ -79,11 +79,11 @@
         },
         "producer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:lYDjjGHZMIQxMWdg9Zs2hfJPpbJn/7km1ktE/0PCOZA=",
-          "version": "v0.35.0"
+          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
+          "version": "v1.0.0"
         }
       },
-      "run_id": "01M9NNJHGJ65AVQAQEXXM0MD8J"
+      "run_id": "01M9P2CDE46W5AN5DZ2GSBSF3W"
     },
     "go->rust": {
       "attempts": 1,
@@ -109,11 +109,11 @@
         },
         "producer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:lYDjjGHZMIQxMWdg9Zs2hfJPpbJn/7km1ktE/0PCOZA=",
-          "version": "v0.35.0"
+          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
+          "version": "v1.0.0"
         }
       },
-      "run_id": "01M9NNJHWPDSFSDAF5JZG0E0KY"
+      "run_id": "01M9P2CDST7NPD3FBTP72QE3AF"
     },
     "php->go": {
       "attempts": 1,
@@ -135,8 +135,8 @@
       "installed": {
         "consumer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:lYDjjGHZMIQxMWdg9Zs2hfJPpbJn/7km1ktE/0PCOZA=",
-          "version": "v0.35.0"
+          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
+          "version": "v1.0.0"
         },
         "producer": {
           "archive_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
@@ -148,7 +148,7 @@
           "version": "3.52.0"
         }
       },
-      "run_id": "01M9NNJK8B27K2WVRVZCK242J6"
+      "run_id": "01M9P2CF9P9SB58JN47HFMVVDY"
     },
     "php->python": {
       "attempts": 1,
@@ -183,7 +183,7 @@
           "version": "3.52.0"
         }
       },
-      "run_id": "01M9NNJQ0NE22W8680S5XJSQF0"
+      "run_id": "01M9P2CKCYNTNY8HDH4J8Q0FGZ"
     },
     "php->rust": {
       "attempts": 1,
@@ -217,7 +217,7 @@
           "version": "3.52.0"
         }
       },
-      "run_id": "01M9NNJTDA559V517F8DVJ434S"
+      "run_id": "01M9P2CPTH62C0P5H22YBXYBQ6"
     },
     "python->go": {
       "attempts": 1,
@@ -239,8 +239,8 @@
       "installed": {
         "consumer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:lYDjjGHZMIQxMWdg9Zs2hfJPpbJn/7km1ktE/0PCOZA=",
-          "version": "v0.35.0"
+          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
+          "version": "v1.0.0"
         },
         "producer": {
           "index_install": true,
@@ -248,7 +248,7 @@
           "version": "2.44.0"
         }
       },
-      "run_id": "01M9NNJX9MNC5KV0QQY5VKATRT"
+      "run_id": "01M9P2CSQ2FJ0SCG73HWB3TNCS"
     },
     "python->php": {
       "attempts": 1,
@@ -283,7 +283,7 @@
           "version": "2.44.0"
         }
       },
-      "run_id": "01M9NNJZ0RFXDYXESYYMBABW6R"
+      "run_id": "01M9P2CVD3E7HPVSHK9QFM2KP9"
     },
     "python->rust": {
       "attempts": 1,
@@ -313,7 +313,7 @@
           "version": "2.44.0"
         }
       },
-      "run_id": "01M9NNK0JEX1CF12QH8JZ76M9M"
+      "run_id": "01M9P2CX6BPJNJ1XN0GA1EG6R6"
     },
     "rust->go": {
       "attempts": 1,
@@ -335,15 +335,15 @@
       "installed": {
         "consumer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:lYDjjGHZMIQxMWdg9Zs2hfJPpbJn/7km1ktE/0PCOZA=",
-          "version": "v0.35.0"
+          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
+          "version": "v1.0.0"
         },
         "producer": {
           "checksum": "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a",
           "version": "5.12.1"
         }
       },
-      "run_id": "01M9NNK1AJQT2FAZRD590390E6"
+      "run_id": "01M9P2CXTVEXSMHZ27XPYH5BAM"
     },
     "rust->php": {
       "attempts": 1,
@@ -377,7 +377,7 @@
           "version": "5.12.1"
         }
       },
-      "run_id": "01M9NNK345S1H676BJ5NJKK8CJ"
+      "run_id": "01M9P2D2H4B74QMZ3H4TT5RXG1"
     },
     "rust->python": {
       "attempts": 1,
@@ -407,7 +407,7 @@
           "version": "5.12.1"
         }
       },
-      "run_id": "01M9NNK4X5VGXWZC6DCZGASW17"
+      "run_id": "01M9P2D48PVSFCCJ4BH2BGNYGJ"
     }
   },
   "runtime": {
