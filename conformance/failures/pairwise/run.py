@@ -17,28 +17,28 @@ from urllib.request import urlopen
 from uuid import uuid4
 from zipfile import ZipFile
 
-NATIVE_VERSION = "3.35.0"
-NATIVE_DIGEST = "c23dd7b7e288fab2c69d04e6e837998d3f4684e4140a02247d8db16aa5097ec0"
+NATIVE_VERSION = "3.53.0"
+NATIVE_DIGEST = "99ade010fea78b0d7110270597c0546fd6b257d8e315f0aa684114c27c1925c8"
 NATIVE_IMAGE = f"ghcr.io/durable-workflow/server@sha256:{NATIVE_DIGEST}"
 PACKAGES = {
-    "go": ("v0.2.0", "07d517620b311bcc50e2c38b29d858aa194be80fe6a2679a8c59111b5fcf597f"),
-    "php": ("3.46.0", "86de7495ef2e2d6bdefe315fdb2fa2e45078b7b1c0e3d4a8ea3d2e296a5da984"),
-    "python": ("2.39.0", "acbe89fdb3d9ae142e1602b70544261bc7648f8fbe8529f2014db6ca7f2d6a90"),
-    "rust": ("5.5.2", "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7"),
+    "go": ("v0.33.1", "2b386c00ba3260a07c421cb084e87a31dc101e0377ff3138d94b68bdf3ede562"),
+    "php": ("3.52.0", "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06"),
+    "python": ("2.44.0", "d9a12a5ad6d5db0d62a1d4ad8da8d1cd42f2a244c6f0df52ce81c7200a6df1a4"),
+    "rust": ("5.12.1", "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a"),
 }
 GO_MODULE = "go.durable-workflow.com/sdk"
-PHP_REFERENCE = "bbb47d6a6fdb7f3a27e301584db8a7a1949ed253"
+PHP_REFERENCE = "bf3525f62559ba598afe6f486a6e450c543e80d1"
 SOURCES = {
-    "php": "26e135ca1b684f21c42a4f6b99509001b349ea89e57dc3bd6063fa0e0d2e9c85",
-    "python": "9e7eb1016cbf8bfda719df39ce6539350baea8f7db84462f8a6729dc7265f608",
+    "php": "e4962e1eacc867e8872151b78758702d75a56f9ddc7867b01b7857e4d892c1c8",
+    "python": "909d8bae543388604f2f62e7176d0cf8c106da7f45361f8bcb0d042ec3691452",
 }
 IDENTITIES = {
-    "go": {"module": GO_MODULE, "version": "v0.2.0", "sum": "h1:SGq4B6GhbvR0d0F1T5nqktm5+/HQlgxI7GkfeT2/b4o="},
-    "php": {"version": "3.46.0", "reference": PHP_REFERENCE, "dist_reference": PHP_REFERENCE,
+    "go": {"module": GO_MODULE, "version": "v0.33.1", "sum": "h1:2GEcKY27KBCyEiRTg3d+H1vU+Th4l2m9mIcDliHp16M="},
+    "php": {"version": "3.52.0", "reference": PHP_REFERENCE, "dist_reference": PHP_REFERENCE,
             "dist_type": "zip", "installation_source": "dist", "archive_sha256": PACKAGES["php"][1],
             "sources_sha256": SOURCES["php"]},
-    "python": {"version": "2.39.0", "index_install": True, "sources_sha256": SOURCES["python"]},
-    "rust": {"version": "5.5.2", "checksum": PACKAGES["rust"][1]},
+    "python": {"version": "2.44.0", "index_install": True, "sources_sha256": SOURCES["python"]},
+    "rust": {"version": "5.12.1", "checksum": PACKAGES["rust"][1]},
 }
 CASE = "retryable_outer_classification_keeps_inner_stop"
 CAUSE_GAP = "The portable cause carrier is tracked in durable-workflow/server#1477."

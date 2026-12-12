@@ -22,7 +22,7 @@ python_identity = importlib.util.module_from_spec(probe_spec)
 probe_spec.loader.exec_module(python_identity)
 FIXTURE = json.loads(matrix.FIXTURE.read_text())
 EXPECTED = next(case["expected"] for case in FIXTURE["application_cases"] if case["id"] == matrix.CASE)
-RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.35.0.json"
+RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.53.0.json"
 
 
 def example():
@@ -237,7 +237,7 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
             autoload = root / "autoload.php"
             autoload.write_text(
                 '<?php namespace Composer; final class InstalledVersions {'
-                'public static function getPrettyVersion($name) { return "3.46.0"; }'
+                f'public static function getPrettyVersion($name) {{ return "{matrix.PACKAGES["php"][0]}"; }}'
                 f'public static function getReference($name) {{ return "{matrix.PHP_REFERENCE}"; }}'
                 'public static function getInstallPath($name) { return __DIR__."/sdk"; }'
                 '} require __DIR__."/sdk/src/Client.php";',
