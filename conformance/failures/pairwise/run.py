@@ -97,7 +97,7 @@ def load_adapters(path):
 
 
 @contextmanager
-def native(work, prefix):
+def native(work, prefix, image=NATIVE_IMAGE, environment=()):
     name = f"{prefix}-failure-matrix-{uuid4().hex[:10]}"
     token = work / "runtime-token"
     token.write_text(secrets.token_hex(24))
@@ -111,7 +111,8 @@ def native(work, prefix):
         "--tmpfs", f"/fixture:rw,size=100m,uid={uid},gid={gid},mode=0700",
         "--mount", f"type=bind,src={token},dst=/fixture-token,readonly",
         "-e", "DB_CONNECTION=sqlite", "-e", "DB_DATABASE=/fixture/server.sqlite",
-        "--entrypoint", "/bin/sh", NATIVE_IMAGE, "-ec",
+        *(flag for setting in environment for flag in ("-e", setting)),
+        "--entrypoint", "/bin/sh", image, "-ec",
         'DW_AUTH_TOKEN=$(cat /fixture-token); export DW_AUTH_TOKEN; exec /usr/local/bin/durable-workflow-server',
     ]
     try:

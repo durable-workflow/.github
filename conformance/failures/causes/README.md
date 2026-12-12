@@ -36,7 +36,7 @@ Each SDK keeps its adapter next to its other conformance scripts:
 
 | SDK | Adapter |
 | --- | --- |
-| Go | Pending [sdk-go#245](https://github.com/durable-workflow/sdk-go/issues/245) |
+| Go | [`scripts/conformance/activity_failure_causes`](https://github.com/durable-workflow/sdk-go/tree/main/scripts/conformance/activity_failure_causes), built with `CGO_ENABLED=0 go build` in that directory |
 | PHP | [`scripts/conformance/activity_failure_causes/adapter.php`](https://github.com/durable-workflow/sdk-php/tree/main/scripts/conformance/activity_failure_causes) |
 | Python | [`scripts/conformance/activity_failure_causes/adapter.py`](https://github.com/durable-workflow/sdk-python/tree/main/scripts/conformance/activity_failure_causes) |
 | Rust | [`scripts/conformance/activity_failure_causes`](https://github.com/durable-workflow/sdk-rust/tree/main/scripts/conformance/activity_failure_causes), built with `cargo build --manifest-path` |
@@ -69,3 +69,10 @@ By default the runner checks every ordered producer and reader pair,
 including an SDK paired with itself. Use `--pair php:rust` to select cells.
 The receipt and worker logs stay in the work directory. The runner exits
 nonzero when any cell fails.
+
+The [server main receipt](receipt-server-1fe9cad81.json) is the first full run.
+It used Native built from server `1fe9cad81` and the SDK mains that carry the
+causes: Go `24fbbd3`, PHP `e889a2b`, Python `ae80b6c` and Rust `c81ea04`. All 16
+producer and reader directions passed, and so did all 256 export and replay
+combinations. After the SDK releases, rerun the matrix with the published
+packages to qualify the installed releases.

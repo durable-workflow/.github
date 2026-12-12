@@ -2,21 +2,26 @@
 
 import argparse
 from contextlib import contextmanager
+from copy import deepcopy
+import importlib.util
 from itertools import product
 import json
-import os
 from pathlib import Path
 import re
-import secrets
 import subprocess
 import tempfile
-import time
-from urllib.parse import urlunsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-FIXTURE = Path(__file__).resolve().parents[1] / "activity-failure-causes-v1.json"
+HERE = Path(__file__).resolve().parent
+_spec = importlib.util.spec_from_file_location("failure_matrix", HERE.parent / "pairwise" / "run.py")
+pairwise = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pairwise)
+
+FIXTURE = HERE.parent / "activity-failure-causes-v1.json"
 LANGUAGES = ("go", "php", "python", "rust")
+# Native settings for every run. The strict audit must accept the cause switch.
+NATIVE_SETTINGS = ("DW_ACTIVITY_FAILURE_CAUSES_ENABLED=true", "DW_ENV_AUDIT_STRICT=1", "DW_RUST_EXPERIMENTAL=1")
 ENVELOPE_SCHEMA = "durable-workflow.portable.history-export"
 ENVELOPE_QUERY = f"?schema={ENVELOPE_SCHEMA}&schema_version=1"
 ENVELOPE_MEMBERS = {"schema", "schema_version", "replay_body", "integrity"}
@@ -24,10 +29,7 @@ TOP_LEVEL = {"exception_type": "ledger.limit_exceeded", "message": "The ledger l
 # The shared Avro golden vector long_7, as in failure-envelope-v1.json.
 DETAILS = {"codec": "avro", "blob": "wwHioz3/VYAiNwQO"}
 IMAGE_REFERENCE = re.compile(r"[a-z0-9][a-z0-9._/-]*(:[A-Za-z0-9._-]+)?(@sha256:[0-9a-f]{64})?", re.ASCII)
-
-
-def execute(command, **kwargs):
-    return subprocess.run(command, check=True, timeout=60, **kwargs)
+assert_equal = pairwise.assert_equal
 
 
 def load_fixture():
@@ -43,7 +45,7 @@ def encoded_bytes(causes):
 
 
 def expected_catch(fixture):
-    return {**TOP_LEVEL, "non_retryable": True, "details_value": 7, "causes": fixture["causes"]}
+    return {**TOP_LEVEL, "non_retryable": True, "details_value": 7, "causes": deepcopy(fixture["causes"])}
 
 
 def load_adapters(path):
@@ -63,48 +65,11 @@ def load_adapters(path):
 
 @contextmanager
 def native(work, prefix, image):
-    name = f"{prefix}-failure-causes-{uuid4().hex[:10]}"
-    token = work / "runtime-token"
-    token.write_text(secrets.token_hex(24))
-    token.chmod(0o600)
-    uid, gid = os.getuid(), os.getgid()
-    args = [
-        "docker", "run", "-d", "--rm", "--init", "--name", name, "--user", f"{uid}:{gid}",
-        "--cpus", "2", "--memory", "1g", "--pids-limit", "256",
-        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-        "-p", "127.0.0.1::8080",
-        "--tmpfs", f"/fixture:rw,size=100m,uid={uid},gid={gid},mode=0700",
-        "--mount", f"type=bind,src={token},dst=/fixture-token,readonly",
-        "-e", "DB_CONNECTION=sqlite", "-e", "DB_DATABASE=/fixture/server.sqlite",
-        "-e", "DW_ACTIVITY_FAILURE_CAUSES_ENABLED=true", "-e", "DW_ENV_AUDIT_STRICT=1",
-        "-e", "DW_RUST_EXPERIMENTAL=1",
-        "--entrypoint", "/bin/sh", image, "-ec",
-        'DW_AUTH_TOKEN=$(cat /fixture-token); export DW_AUTH_TOKEN; exec /usr/local/bin/durable-workflow-server',
-    ]
-    try:
-        execute(args, stdout=subprocess.DEVNULL)
-        address = execute(["docker", "port", name, "8080/tcp"], capture_output=True, text=True).stdout.split()[0]
-        if not re.fullmatch(r"127\.0\.0\.1:\d+", address, re.ASCII):
-            raise RuntimeError("Native did not map to loopback")
-        endpoint = urlunsplit(("http", address, "", "", ""))
-        deadline = time.monotonic() + 60
-        while True:
-            try:
-                with urlopen(endpoint + "/api/ready", timeout=1):
-                    break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    raise RuntimeError("Native did not become ready") from None
-                time.sleep(0.2)
-        env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": os.environ.get("HOME", "/tmp"),
-               "DW_REPLAY_ENDPOINT": endpoint, "DW_REPLAY_TOKEN_FILE": str(token)}
-        descriptor = server_json(env, "/api/cluster/info")["worker_protocol"]["server_capabilities"]
-        if (descriptor.get("activity_failure_cause_chain") or {}).get("version") != 1:
+    with pairwise.native(work, prefix, image=image, environment=NATIVE_SETTINGS) as env:
+        capabilities = server_json(env, "/api/cluster/info")["worker_protocol"]["server_capabilities"]
+        if (capabilities.get("activity_failure_cause_chain") or {}).get("version") != 1:
             raise RuntimeError("Native does not advertise the v1 cause descriptor")
         yield env
-    finally:
-        subprocess.run(["docker", "stop", "-t", "4", name], stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, check=False, timeout=12)
 
 
 def server_json(env, path):
@@ -116,25 +81,6 @@ def server_json(env, path):
         return json.loads(response.read())
 
 
-@contextmanager
-def worker(adapter, role, queue, env, logs):
-    with logs.open("wb") as output:
-        process = subprocess.Popen([*adapter["argv"], "worker", role, queue], env=env,
-                                   stdin=subprocess.DEVNULL, stdout=output, stderr=output)
-        try:
-            yield
-            if process.poll() is not None:
-                raise RuntimeError(f"{logs.stem} exited while the cell was running")
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=30)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
-
-
 def invoke(adapter, env, *args):
     result = subprocess.run([*adapter["argv"], *args], env=env, capture_output=True,
                             check=False, text=True, timeout=90)
@@ -144,12 +90,6 @@ def invoke(adapter, env, *args):
     if not lines:
         raise RuntimeError(f"adapter {args[0]} printed no JSON")
     return json.loads(lines[-1])
-
-
-def assert_equal(actual, expected, label):
-    # JSON booleans must not compare equal to integer values.
-    if json.dumps(actual, sort_keys=True) != json.dumps(expected, sort_keys=True):
-        raise RuntimeError(f"{label} differs from the fixture")
 
 
 def check_envelope(envelope, run_id, fixture):
@@ -178,9 +118,8 @@ def check_envelope(envelope, run_id, fixture):
         # Some producers omit a false flag; absence means retryable.
         assert_equal(exception.get("non_retryable", False), stop, f"{label} flag")
         assert_equal(exception["details"], DETAILS, f"{label} Avro details")
-    for payload in (retry, failure):
         if "causes" in ((payload.get("activity") or {}).get("exception") or {}):
-            raise RuntimeError("the activity snapshot copied the cause list")
+            raise RuntimeError(f"the {label} activity snapshot copied the cause list")
     return body
 
 
@@ -192,8 +131,8 @@ def run_cell(producer, consumer, adapters, env, logs, fixture):
     unique = f"causes-{producer}-{consumer}-{uuid4().hex[:10]}"
     workflow_queue, activity_queue = f"{unique}-workflow", f"{unique}-activity"
     with (
-        worker(adapters[producer], "activity", activity_queue, env, logs / f"{unique}-producer.log"),
-        worker(adapters[consumer], "workflow", workflow_queue, env, logs / f"{unique}-consumer.log"),
+        pairwise.worker(adapters[producer], "activity", activity_queue, env, logs / f"{unique}-producer.log"),
+        pairwise.worker(adapters[consumer], "workflow", workflow_queue, env, logs / f"{unique}-consumer.log"),
     ):
         result = invoke(adapters[consumer], env, "run", workflow_queue, activity_queue, unique)
     assert_equal(result["workflow_id"], unique, "started workflow identity")
@@ -224,8 +163,7 @@ def receipt_identity(image, image_id, server_commit, adapters, pairs):
         "schema": "durable-workflow.activity-failure-causes-pairwise/v1",
         "fixture": FIXTURE.name,
         "runtime": {"image": image, "image_id": image_id, "server_commit": server_commit,
-                    "settings": {"DW_ACTIVITY_FAILURE_CAUSES_ENABLED": "true",
-                                 "DW_ENV_AUDIT_STRICT": "1"}},
+                    "settings": dict(setting.split("=", 1) for setting in NATIVE_SETTINGS)},
         "sdks": {name: adapter["version"] for name, adapter in sorted(adapters.items())},
         "selected_pairs": sorted(f"{a}->{b}" for a, b in pairs),
     }
@@ -244,6 +182,15 @@ def validate_receipt(receipt, fixture):
                      f"{pair} export and replay grid")
 
 
+def selected_pairs(requested, adapters):
+    if not requested:
+        return list(product(sorted(adapters), repeat=2))
+    pairs = list(dict.fromkeys(tuple(pair.split(":")) for pair in requested))
+    if any(len(pair) != 2 or not set(pair) <= set(adapters) for pair in pairs):
+        raise ValueError("pairs must name two supplied adapters as producer:reader")
+    return pairs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("adapters", type=Path)
@@ -259,12 +206,9 @@ def main():
         parser.error("expected a Docker image reference")
     fixture = load_fixture()
     adapters = load_adapters(args.adapters)
-    pairs = (list(dict.fromkeys(tuple(pair.split(":")) for pair in args.pair)) if args.pair
-             else list(product(sorted(adapters), repeat=2)))
-    if any(len(pair) != 2 or not set(pair) <= set(adapters) for pair in pairs):
-        parser.error("pairs must name two supplied adapters as producer:reader")
-    image_id = execute(["docker", "image", "inspect", args.image, "--format", "{{.Id}}"],
-                       capture_output=True, text=True).stdout.strip()
+    pairs = selected_pairs(args.pair, adapters)
+    image_id = pairwise.execute(["docker", "image", "inspect", args.image, "--format", "{{.Id}}"],
+                                capture_output=True, text=True).stdout.strip()
     receipt = {**receipt_identity(args.image, image_id, args.server_commit, adapters, pairs), "pairs": {}}
     args.work.mkdir(mode=0o700, parents=True, exist_ok=True)
     logs = Path(tempfile.mkdtemp(dir=args.work, prefix="causes-"))
