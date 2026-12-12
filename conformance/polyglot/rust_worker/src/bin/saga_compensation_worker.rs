@@ -33,6 +33,14 @@ async fn main() -> Result<()> {
             Ok(json!({"step": step, "marker": args.get(0)}))
         });
         worker.register_activity(format!("sample-app.saga.rust.undo-{step}"), move |ctx, args| async move {
+            // A Go workflow sends one record because Go handlers take one input struct.
+            let args = match args.get(0).and_then(|value| value.as_object()) {
+                Some(record) => json!([
+                    record.get("marker").cloned().unwrap_or(serde_json::Value::Null),
+                    record.get("recover_effect").cloned().unwrap_or(serde_json::Value::Bool(false)),
+                ]),
+                None => args,
+            };
             if step == "second"
                 && args.get(0).and_then(|value| value.as_str())
                     .is_some_and(|marker| marker.starts_with("saga-fail-compensation-"))
@@ -69,7 +77,7 @@ async fn main() -> Result<()> {
         Err(Error::WorkerLoop("planned saga failure".to_string()))
     });
 
-    for language in ["rust", "php", "python"] {
+    for language in ["rust", "php", "python", "go"] {
         let workflow_type = format!("sample-app.saga.rust.compensate-{language}");
         worker.register_workflow(
             workflow_type.clone(),
@@ -92,7 +100,12 @@ async fn main() -> Result<()> {
                         saga.add_compensation_with_options(
                             format!("sample-app.saga.{language}.undo-{step}"),
                             options,
-                            if recover_step { json!([marker, true]) } else { json!([marker]) },
+                            match (language, recover_step) {
+                                ("go", true) => json!([{"marker": marker, "recover_effect": true}]),
+                                ("go", false) => json!([{"marker": marker}]),
+                                (_, true) => json!([marker, true]),
+                                (_, false) => json!([marker]),
+                            },
                         )?;
                         if scenario == Some("restart-check") && step == "first" {
                             context.wait_signal(RESTART_SIGNAL).await?;

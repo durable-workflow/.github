@@ -12,18 +12,46 @@ while IFS= read -r assignment; do export "$assignment"; done \
 SDK_CHILDREN_COMPOSE_PROJECT_NAME=conformance-sdk-children scripts/sdk-children.sh
 ```
 
-It builds the existing PHP, Python and Rust workers from the frozen published
-tuple, starts an isolated native Server/MySQL stack and runs all nine
-parent/child directions through completion, typed child failure, and cold
-recovery. For recovery, every child waits for a declared signal. The runner
-records all three workers exiting after SIGKILL, then records the signal
-acknowledged for each child while the workers are absent. Three replacement
-containers must resolve those exact signals against the original child waits.
-Each pair keeps its original parent, child, and relationship identities with
-one schedule, start, and completion. Results and failures must match the
-persisted parent and child histories.
+It builds the existing Go, PHP, Python and Rust workers from the frozen
+published tuple and the Go SDK pinned in `go_worker/go.mod`, starts an isolated
+native Server/MySQL stack and runs all sixteen parent/child directions through
+completion, typed child failure, and cold recovery. For recovery, every child
+waits for a declared signal. The runner records all four workers exiting after
+SIGKILL, then records the signal acknowledged for each child while the workers
+are absent. Four replacement containers must resolve those exact signals
+against the original child waits. Each pair keeps its original parent, child,
+and relationship identities with one schedule, start, and completion. Results
+and failures must match the persisted parent and child histories.
 
-All nine directions also use cooperative cancellation with
+### Go directions
+
+The seven Go directions (Go to Go, Go to and from PHP, Python and Rust) run the
+completion, typed failure and cold recovery phases above. Two Go SDK rules
+shape them:
+
+- A Go workflow handler takes exactly one input struct. Starts of a Go parent
+  and calls into a Go child pass one `{"value", "behavior"}` record, and a Go
+  parent sends the same record to a PHP, Python or Rust child, which unwraps it.
+- `workflow.CallChildWorkflow` starts the child on the parent's task queue. The
+  Go parent of a PHP, Python or Rust child therefore starts on that runtime's
+  queue (`polyglot-php`, `polyglot-python` or `polyglot-rust`), where a second
+  Go worker in the same process registers only that parent. The Server routes
+  each task to the worker that registered its workflow type.
+
+The Go child waits for `child-finish` through `workflow.AwaitCondition`, so it
+records `ConditionWaitOpened` like the PHP and Python children.
+
+The later phases keep the nine PHP/Python/Rust directions. They are not
+applicable to Go, for these reasons:
+
+| Phase | Why Go is not applicable |
+| --- | --- |
+| Cooperative cancellation with `WAIT_CANCELLATION_COMPLETED`, worker loss during cleanup, and the CLI, API and Waterline cascade checks | `*workflow.CancellationError` carries the request ID, reason, request time and cleanup deadline only. The cleanup markers must carry the committed cancellation context (root request, lineage, requester and source), and the Go SDK has no cancellation shield. |
+| Direct `TRY_CANCEL` and `ABANDON` | These cases end in the same cooperative parent cleanup. |
+| Normal parent close with `abandon`, `request_cancel`, `request_cancellation` or `terminate` | `workflow.ChildWorkflowOptions` has no parent-close policy, and `workflow.Select` races one activity against one timer, so a Go parent cannot race a child against a signal. |
+| Operator and denied-credential cancellation clients | They request cancellation of the nine cooperative directions above. |
+
+All nine PHP/Python/Rust directions also use cooperative cancellation with
 `WAIT_CANCELLATION_COMPLETED` and `RequestCancellation`. Each request gets one
 30-second cleanup budget. The child records its cancellation context and starts
 a shielded cleanup timer. All workers are killed during that timer. Duplicate
@@ -116,7 +144,8 @@ Report the executed directions and exact tuple on the owning issue.
 ## Run the authoring examples manually
 
 This example runs a parent and child in every PHP, Python, and Rust direction
-against one isolated, published Server. It needs a Composer install of
+against one isolated, published Server. The Go directions run only in the
+automated command above. It needs a Composer install of
 `durable-workflow/sdk` two directories above the PHP worker, the Python SDK,
 and the Rust lockfile in `rust_worker`. It is a focused service-mode experiment, not
 an embedded Laravel example or a replacement for the Server's broader child

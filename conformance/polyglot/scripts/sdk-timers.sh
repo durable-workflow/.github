@@ -6,7 +6,8 @@ export DW_WORKER_LEASE_CREDENTIAL=declared
 
 if [[ "${1:-}" == --help ]]; then
   printf '%s\n' 'Usage: scripts/sdk-timers.sh [--unversioned-upgrades|--sdk-upgrades|--sdk-application-upgrades|--sdk-activity-upgrades]' \
-    'Runs completion, worker SIGKILL/cold replay, Server restart and cooperative cancellation for PHP/Python/Rust timers.' \
+    'Runs completion, worker SIGKILL/cold replay, Server restart and cooperative cancellation for Go/PHP/Python/Rust timers.' \
+    'Go runs every case except concurrent-timer cancellation and the application, class and package upgrades.' \
     'Runs each interruption/cancellation case for both one timer and three concurrent deadlines in one original per SDK.' \
     'Replaces compatible business helpers across all SDKs and checks pinned Python class refusal, restoration and fresh v2 runs.' \
     '--unversioned-upgrades instead runs twelve originals introducing versioning into already pending single/concurrent timers.' \
@@ -49,6 +50,10 @@ export POLYGLOT_WORKER_DIAGNOSTICS=1
 export DURABLE_WORKFLOW_TIMER_ID="${COMPOSE_PROJECT_NAME}"
 compose=(docker compose --project-directory "$repo_root" -f "$repo_root/docker-compose.yml")
 workers=(php-same-workflow-worker python-workflow-worker rust-workflow-worker)
+if (( !unversioned_only && !sdk_packages_only )); then
+  # The upgrade modes select PHP/Python/Rust baselines; Go joins the main command.
+  workers+=(go-workflow-worker)
+fi
 
 package_json() {
   python3 - "$@" <<'PY'
@@ -129,7 +134,7 @@ cleanup() {
   fi
   "${compose[@]}" down --volumes --remove-orphans || return 1
   local suffix image
-  local suffixes=(php-sdk-worker python-workflow-worker rust-workflow-worker smoke)
+  local suffixes=(php-sdk-worker python-workflow-worker rust-workflow-worker go-workflow-worker smoke)
   if (( sdk_packages_only )); then
     for suffix in php-sdk-worker python-workflow-worker rust-workflow-worker; do
       suffixes+=("$suffix-previous" "$suffix-current")
@@ -189,6 +194,7 @@ for name in DURABLE_SERVER_IMAGE DURABLE_WORKFLOW_PHP_SDK_VERSION DURABLE_WORKFL
   DURABLE_WORKFLOW_RUST_SDK_VERSION DURABLE_WORKFLOW_CLI_VERSION DURABLE_WORKFLOW_WORKFLOW_VERSION DURABLE_WORKFLOW_WATERLINE_VERSION; do
   printf '%s=%s\n' "$name" "${!name:?resolve exact published artifacts first}"
 done
+printf 'Go SDK (go_worker/go.mod): %s\n' "$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { print $3 }' "$repo_root/go_worker/go.mod")"
 if (( sdk_packages_only )); then
   package_generation current
   "${compose[@]}" build smoke "${workers[@]}"

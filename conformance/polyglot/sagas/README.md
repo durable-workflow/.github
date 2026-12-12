@@ -1,12 +1,59 @@
 # Cross-SDK saga compensation and restart
 
-This experiment runs PHP, Python and Rust workflows that reserve two steps,
+This experiment runs Go, PHP, Python and Rust workflows that reserve two steps,
 encounter an intentional activity failure, then compensate in reverse order.
-Each workflow runtime runs compensation in PHP, Python, and Rust. The nine
-directions check the completed result, persisted activity order, and outputs
-from both compensation activities. The planned reservations and compensation
-use fixture activities. The published Server saga runner has separate
-PHP/Python scenarios.
+Each workflow runtime runs compensation in Go, PHP, Python, and Rust. The
+sixteen directions check the completed result, persisted activity order, and
+outputs from both compensation activities. The planned reservations and
+compensation use fixture activities. The published Server saga runner has
+separate PHP/Python scenarios.
+
+## Run the published saga matrix
+
+Run this from `conformance/polyglot` with Docker Compose available:
+
+```sh
+scripts/sdk-sagas.sh
+```
+
+It uses the repository's pinned published Server and SDKs, with the Go SDK
+pinned in `go_worker/go.mod`, and creates its own isolated stack. All four
+workers share one task queue, and the Server routes each task to a worker that
+registered its workflow or activity type. In all sixteen workflow/compensation
+directions it runs, in order:
+
+1. `sagas/client.py`: completed reverse-order compensation.
+2. `sagas/client.py --compensation-failure`: the terminal compensation failure.
+3. `sagas/restart_client.py`: the workflow worker stops at the persisted
+   restart boundary, the signal is recorded while it is absent, and a new
+   container finishes the run and its compensation.
+4. `sagas/effect_recovery_client.py`: the committed-effect recovery described
+   in the last section. `scripts/sdk-saga-effect-recovery.sh` runs only this
+   step.
+
+This repository's `published SDK sagas` CI job runs the command. The runner
+removes its containers, network, images and disposable ledger on exit.
+
+### Go workflows and compensations
+
+The Go SDK has no `Saga` type. `sample-app.saga.go.compensate-*` records each
+compensation after its reservation succeeds. When an `*ActivityError` ends the
+workflow body, it calls the compensations by hand in reverse order and stops at
+the first one that fails. That failure closes the run with an
+`ApplicationError` of type `SagaCompensationFailed`. Its message and details
+name the initiating failure and the failed compensation activity. The
+completion, compensation-failure, restart and committed-effect checks are the
+same for the Go cells.
+
+A Go handler takes exactly one input struct. The runners start a Go workflow
+with one `{"marker", "scenario"}` record. Workflows in every runtime call a Go
+compensation with one `{"marker", "recover_effect"}` record. A Go workflow sends
+the same record to PHP, Python and Rust compensations, and those fixtures
+unwrap it. The Go restart workflows are `sample-app.saga.go.restart-compensate-*`
+and wait in `workflow.AwaitCondition`, so they record `ConditionWaitOpened`
+like PHP and Python.
+
+## Run the walkthrough manually
 
 This manual walkthrough uses the
 [Sample App](https://github.com/durable-workflow/sample-app) playground as the
@@ -48,19 +95,23 @@ php sagas/php_worker.php
 python sagas/python_worker.py
 ```
 
-Then run the client from a fourth terminal:
+```sh
+(cd go_worker && POLYGLOT_GO_MODE=saga go run ./matrix)
+```
+
+Then run the client from a fifth terminal:
 
 ```sh
 python sagas/client.py
 ```
 
 The client reports each completed direction and ends with
-`9/9 saga compensation directions completed`. A missing handler, mismatched
+`16/16 saga compensation directions completed`. A missing handler, mismatched
 activity result, absent planned failure, or out-of-order compensation fails the
 run.
 
 With the same disposable stack and workers, exercise a terminal compensation
-failure in all nine directions:
+failure in all sixteen directions:
 
 ```sh
 python sagas/client.py --compensation-failure
@@ -72,7 +123,7 @@ failures, and no scheduled `undo-first`. The ordinary client command above
 still checks that both compensations complete in reverse order.
 
 To check cold replay before compensation, leave the disposable stack and all
-three workers up. Choose each combination of `php`, `python`, and `rust`
+workers up. Choose each combination of `go`, `php`, `python`, and `rust`
 for the workflow and compensation flags. Restart the worker for the workflow
 language in each pair. The commands below show PHP with Python compensation.
 
@@ -108,9 +159,9 @@ records `SignalWaitOpened`. Match the run ID from `start` to the run ID from
 `verify`. Record both parent worker process identities and the signal/verify
 order for each run.
 
-Record the UTC time, exact published Server, PHP, Python and Rust versions,
-nine completed directions, nine terminal-compensation-failure directions, and
-nine restart outcomes on the
+Record the UTC time, exact published Server, Go, PHP, Python and Rust versions,
+sixteen completed directions, sixteen terminal-compensation-failure directions,
+and sixteen restart outcomes on the
 [conformance audit](https://github.com/durable-workflow/.github/issues/122).
 
 Stop the workers, then remove only this local stack and its volumes:
@@ -128,7 +179,7 @@ scripts/sdk-saga-effect-recovery.sh
 ```
 
 The command uses the repository's pinned published Server and SDKs and
-creates its own isolated stack. It runs all nine workflow and compensation
+creates its own isolated stack. It runs all sixteen workflow and compensation
 language pairs. In each pair, the second-step compensation commits a reversal
 in a separate SQLite service and waits before reporting completion. The runner
 observes the commit, kills the compensation worker, and starts a new container.

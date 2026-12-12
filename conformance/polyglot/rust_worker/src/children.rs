@@ -26,9 +26,20 @@ pub fn register(worker: &mut Worker, common_queue: Option<String>) {
     worker.register_workflow(
         "sample-app.child-matrix.rust.child",
         |context, input| async move {
-            let value = input.get(0).cloned().unwrap_or(Value::Null);
-            let behavior = input.get(1).and_then(Value::as_str).unwrap_or("complete");
-            match behavior {
+            // A Go parent sends one input record because Go workflow handlers
+            // accept exactly one input struct.
+            let record = input.get(0).filter(|value| value.is_object()).cloned();
+            let (value, behavior) = match &record {
+                Some(record) => (
+                    record.get("value").cloned().unwrap_or(Value::Null),
+                    record.get("behavior").and_then(Value::as_str).unwrap_or("complete").to_owned(),
+                ),
+                None => (
+                    input.get(0).cloned().unwrap_or(Value::Null),
+                    input.get(1).and_then(Value::as_str).unwrap_or("complete").to_owned(),
+                ),
+            };
+            match behavior.as_str() {
                 "fail" => {
                     return Err(Error::Codec(format!(
                         "child-probe-failure: {}",
@@ -56,7 +67,7 @@ pub fn register(worker: &mut Worker, common_queue: Option<String>) {
         .declare_workflow_signals("sample-app.child-matrix.rust.child", &["child-finish"])
         .expect("declare the child completion signal");
 
-    for child_runtime in ["php", "python", "rust"] {
+    for child_runtime in ["php", "python", "rust", "go"] {
         let workflow_type = format!("sample-app.child-matrix.rust.parent-{child_runtime}");
         let child_type = format!("sample-app.child-matrix.{child_runtime}.child");
         let child_queue = common_queue
@@ -96,8 +107,12 @@ pub fn register(worker: &mut Worker, common_queue: Option<String>) {
                         .parent_close_policy(ParentClosePolicy::Abandon),
                     _ => options,
                 };
-                match context.start_child_workflow(child_type, options,
-                                                  json!([value, behavior])).await {
+                let arguments = if child_runtime == "go" {
+                    json!([{"value": value, "behavior": behavior}])
+                } else {
+                    json!([value, behavior])
+                };
+                match context.start_child_workflow(child_type, options, arguments).await {
                     Ok(child) => Ok(json!({"parent_runtime": "rust", "child_result": child.result})),
                     Err(Error::CooperativeCancellationRequested(_)) => {
                         cleanup(&context, "parent").await?;

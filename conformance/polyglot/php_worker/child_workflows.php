@@ -39,6 +39,15 @@ function phpChildQueue(string $runtime): string
     return is_string($queue) && $queue !== '' ? $queue : 'polyglot-'.$runtime;
 }
 
+/**
+ * Go workflow handlers accept exactly one input struct, so a Go child receives
+ * one record and a Go parent sends one record instead of positional arguments.
+ */
+function phpChildArguments(string $runtime, string $value, string $behavior): array
+{
+    return $runtime === 'go' ? [['value' => $value, 'behavior' => $behavior]] : [$value, $behavior];
+}
+
 function phpChildResult(WorkflowContext $context, string $runtime, string $value, string $behavior): array
 {
     try {
@@ -60,7 +69,7 @@ function phpChildResult(WorkflowContext $context, string $runtime, string $value
             $options['cancellation_policy'] = CancellationPolicy::from($behavior);
             $options['parent_close_policy'] = ParentClosePolicy::Abandon;
         }
-        $result = $context->childWorkflow($type, [$value, $behavior], $options);
+        $result = $context->childWorkflow($type, phpChildArguments($runtime, $value, $behavior), $options);
 
         return ['parent_runtime' => 'php', 'child_result' => $result];
     } catch (WorkflowCancelled $cancelled) {
@@ -79,8 +88,12 @@ function phpChildResult(WorkflowContext $context, string $runtime, string $value
 final class PhpChildWorkflow
 {
     #[Workflow('sample-app.child-matrix.php.child')]
-    public function run(WorkflowContext $context, string $value, string $behavior = 'complete'): array
+    public function run(WorkflowContext $context, string|array $value, string $behavior = 'complete'): array
     {
+        if (is_array($value)) {
+            // A Go parent sends its one input record.
+            ['value' => $value, 'behavior' => $behavior] = $value;
+        }
         if ($behavior === 'fail') {
             throw new RuntimeException('child-probe-failure: '.$value);
         }
@@ -140,8 +153,19 @@ final class PhpParentRustWorkflow
     }
 }
 
+final class PhpParentGoWorkflow
+{
+    use PhpParentCloseSignal;
+
+    #[Workflow('sample-app.child-matrix.php.parent-go')]
+    public function run(WorkflowContext $context, string $value, string $behavior = 'complete'): array
+    {
+        return phpChildResult($context, 'go', $value, $behavior);
+    }
+}
+
 function configureChildWorkflows(Worker $worker): void
 {
     $worker->register(PhpChildWorkflow::class, PhpParentPhpWorkflow::class,
-        PhpParentPythonWorkflow::class, PhpParentRustWorkflow::class);
+        PhpParentPythonWorkflow::class, PhpParentRustWorkflow::class, PhpParentGoWorkflow::class);
 }

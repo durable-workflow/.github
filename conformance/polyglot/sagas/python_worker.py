@@ -16,13 +16,24 @@ def required(name: str) -> str:
     return value
 
 
+def compensation_arguments(runtime: str, marker: str, recover_effect: bool) -> list:
+    # Go activity handlers take one input record.
+    if runtime == "go":
+        return [{"marker": marker, **({"recover_effect": True} if recover_effect else {})}]
+    return [marker, True] if recover_effect else [marker]
+
+
 @activity.defn(name="sample-app.saga.python.undo-first")
-async def undo_first(marker: str) -> dict[str, str]:
+async def undo_first(marker: str | dict) -> dict[str, str]:
+    if isinstance(marker, dict):  # A Go workflow sends one record.
+        marker = marker["marker"]
     return {"step": "first", "marker": marker, "runtime": "python"}
 
 
 @activity.defn(name="sample-app.saga.python.undo-second")
-async def undo_second(marker: str, recover_effect: bool = False) -> dict[str, str]:
+async def undo_second(marker: str | dict, recover_effect: bool = False) -> dict[str, str]:
+    if isinstance(marker, dict):  # A Go workflow sends one record.
+        marker, recover_effect = marker["marker"], marker.get("recover_effect", False)
     if marker.startswith("saga-fail-compensation-"):
         raise RuntimeError("planned undo-second compensation failure")
     if recover_effect:
@@ -73,7 +84,7 @@ class SagaWorkflow:
                     }
                 saga.add_compensation(
                     f"sample-app.saga.{self.compensation_runtime}.undo-{step}",
-                    [marker, True] if recover_step else [marker],
+                    compensation_arguments(self.compensation_runtime, marker, recover_step),
                     **options,
                 )
                 if self.wait_for_restart and step == "first":
@@ -117,6 +128,11 @@ class RustCompensation(SagaWorkflow):
     compensation_runtime = "rust"
 
 
+@workflow.defn(name="sample-app.saga.python.compensate-go")
+class GoCompensation(SagaWorkflow):
+    compensation_runtime = "go"
+
+
 @workflow.defn(name="sample-app.saga.python.restart-compensate-php")
 class PhpCompensationAfterRestart(SagaRestartWorkflow):
     compensation_runtime = "php"
@@ -132,6 +148,11 @@ class RustCompensationAfterRestart(SagaRestartWorkflow):
     compensation_runtime = "rust"
 
 
+@workflow.defn(name="sample-app.saga.python.restart-compensate-go")
+class GoCompensationAfterRestart(SagaRestartWorkflow):
+    compensation_runtime = "go"
+
+
 async def main() -> None:
     async with Client(
         required("DURABLE_WORKFLOW_RUNTIME_URL"),
@@ -143,8 +164,9 @@ async def main() -> None:
             task_queue=required("DURABLE_WORKFLOW_TASK_QUEUE"),
             worker_id=f"sample-saga-python-{socket.gethostname()}-{os.getpid()}",
             workflows=[
-                PhpCompensation, PythonCompensation, RustCompensation,
+                PhpCompensation, PythonCompensation, RustCompensation, GoCompensation,
                 PhpCompensationAfterRestart, PythonCompensationAfterRestart, RustCompensationAfterRestart,
+                GoCompensationAfterRestart,
             ],
             activities=[undo_first, undo_second],
         )

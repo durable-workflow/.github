@@ -10,7 +10,14 @@ from itertools import product
 from durable_workflow import Client, WorkflowFailed, serializer
 
 
-RUNTIMES = ("php", "python", "rust")
+RUNTIMES = ("php", "python", "rust", "go")
+
+
+def workflow_input(workflow_runtime: str, marker: str, *scenario: str) -> list:
+    # Go workflow handlers take one input record.
+    if workflow_runtime == "go":
+        return [{"marker": marker, **({"scenario": scenario[0]} if scenario else {})}]
+    return [marker, *scenario]
 
 
 def required(name: str) -> str:
@@ -52,7 +59,7 @@ async def main() -> None:
                 workflow_type=f"sample-app.saga.{workflow_runtime}.compensate-{compensation_runtime}",
                 workflow_id=workflow_id,
                 task_queue=queue,
-                input=[marker],
+                input=workflow_input(workflow_runtime, marker),
             )
             try:
                 result = await handle.result(timeout=90.0, poll_interval=0.5)
@@ -134,7 +141,9 @@ async def main() -> None:
                     or ("planned saga failure" not in initiating_detail and expected[2] not in initiating_detail)
                     or expected[3] not in compensation_detail
                 ):
-                    raise RuntimeError(f"{workflow_runtime}/{compensation_runtime}: initiating or compensation failure was lost")
+                    raise RuntimeError(
+                        f"{workflow_runtime}/{compensation_runtime}: initiating or compensation failure was lost: {terminal!r}"
+                    )
             else:
                 verify_compensation_outputs(events, compensation_runtime, marker)
 

@@ -24,6 +24,11 @@ def child_queue(runtime):
     return os.environ.get("DURABLE_WORKFLOW_TASK_QUEUE") or f"polyglot-{runtime}"
 
 
+def child_arguments(runtime, value, behavior):
+    # Go workflow handlers accept exactly one input struct.
+    return [{"value": value, "behavior": behavior}] if runtime == "go" else [value, behavior]
+
+
 def child_result(context, runtime, value, behavior, should_close):
     try:
         workflow_type = f"sample-app.child-matrix.{runtime}.child"
@@ -44,7 +49,7 @@ def child_result(context, runtime, value, behavior, should_close):
                            parent_close_policy=ParentClosePolicy.REQUEST_CANCELLATION)
         elif behavior in ("try_cancel", "abandon"):
             options.update(cancellation_policy=CancellationPolicy(behavior), parent_close_policy=ParentClosePolicy.ABANDON)
-        result = yield context.start_child_workflow(workflow_type, [value, behavior], **options)
+        result = yield context.start_child_workflow(workflow_type, child_arguments(runtime, value, behavior), **options)
         return {"parent_runtime": "python", "child_result": result}
     except WorkflowCancelled as cancelled:
         yield from cleanup(context, cancelled, "parent")
@@ -66,6 +71,9 @@ class PythonChildWorkflow:
         self.finished = True
 
     def run(self, context, value, behavior="complete"):
+        if isinstance(value, dict):
+            # A Go parent sends its one input record.
+            value, behavior = value["value"], value["behavior"]
         if behavior == "fail":
             raise ValueError(f"child-probe-failure: {value}")
         if behavior in ("wait", "cancel", "try_cancel", "abandon"):
@@ -104,5 +112,11 @@ class PythonParentRustWorkflow(ParentCloseSignal):
         return (yield from child_result(context, "rust", value, behavior, lambda: self.finished))
 
 
+@workflow.defn(name="sample-app.child-matrix.python.parent-go")
+class PythonParentGoWorkflow(ParentCloseSignal):
+    def run(self, context, value, behavior="complete"):
+        return (yield from child_result(context, "go", value, behavior, lambda: self.finished))
+
+
 CHILD_WORKFLOWS = (PythonChildWorkflow, PythonParentPhpWorkflow,
-                   PythonParentPythonWorkflow, PythonParentRustWorkflow)
+                   PythonParentPythonWorkflow, PythonParentRustWorkflow, PythonParentGoWorkflow)

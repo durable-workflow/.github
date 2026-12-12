@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   children:
-    name: SDK children (PHP/Python/Rust)
+    name: SDK children (Go/PHP/Python/Rust)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

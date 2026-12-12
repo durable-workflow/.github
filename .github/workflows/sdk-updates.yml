@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   updates:
-    name: SDK updates (PHP/Python/Rust)
+    name: SDK updates (Go/PHP/Python/Rust)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

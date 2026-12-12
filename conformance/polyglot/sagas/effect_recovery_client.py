@@ -8,7 +8,7 @@ from urllib.request import urlopen
 
 from durable_workflow import Client
 
-from client import RUNTIMES, required, verify_compensation_outputs
+from client import RUNTIMES, required, verify_compensation_outputs, workflow_input
 
 
 def workflow_type(record: dict) -> str:
@@ -46,7 +46,8 @@ async def start(client: Client, workflow_runtime: str, compensation_runtime: str
     record = {"workflow_id": marker, "workflow_runtime": workflow_runtime, "compensation_runtime": compensation_runtime}
     handle = await client.start_workflow(
         workflow_type=workflow_type(record), workflow_id=marker,
-        task_queue=required("DURABLE_WORKFLOW_TASK_QUEUE"), input=[marker, "recover-effect"],
+        task_queue=required("DURABLE_WORKFLOW_TASK_QUEUE"),
+        input=workflow_input(workflow_runtime, marker, "recover-effect"),
     )
     if not handle.run_id:
         raise RuntimeError("The start response did not identify the original saga run.")
