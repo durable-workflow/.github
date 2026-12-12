@@ -176,10 +176,9 @@ func run(ctx context.Context) error {
 		return errors.New("unknown Go recovery worker mode")
 	}
 	queue := "activity-recovery-" + mode + "-go"
-	timeout := 2
-	return worker.New(&registry, worker.RegistrationConfig{
+	return worker.New(&registry, worker.Config{
 		Endpoint: os.Getenv("DURABLE_WORKFLOW_SERVER_URL"), Token: os.Getenv("DURABLE_WORKFLOW_AUTH_TOKEN"),
-		TaskQueue: queue, WorkerID: queue + "-" + os.Getenv("HOSTNAME"), PollTimeoutSeconds: &timeout,
+		TaskQueue: queue, WorkerID: queue + "-" + os.Getenv("HOSTNAME"), PollTimeout: 2 * time.Second,
 	}).Run(ctx)
 }
 
