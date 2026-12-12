@@ -11,6 +11,15 @@
     "source_revision": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
     "predecessor": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/artifact"}]},
     "fixture_version": {"type": "integer", "minimum": 1, "default": 1},
+    "rebaseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["previous_set", "reason"],
+      "properties": {
+        "previous_set": {"$ref": "#/$defs/version"},
+        "reason": {"type": "string", "minLength": 40}
+      }
+    },
     "runtime": {
       "type": "object",
       "additionalProperties": false,
@@ -49,6 +58,8 @@
       }
     }
   },
+  "if": {"required": ["rebaseline"]},
+  "then": {"properties": {"predecessor": {"type": "null"}}},
   "$defs": {
     "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "version": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9.!+_-]*$"},
