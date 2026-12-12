@@ -9,14 +9,10 @@ links the evidence used to establish this inventory.
 
 For native Server, start with the
 [native qualification path](README.md#native-server-qualification). Server's
-[published SDK profiles](https://github.com/durable-workflow/server/blob/main/scripts/conformance/server-parity/sdk-directions/README.md)
-compare installed PHP/Python/Rust workers against native and frozen PHP targets,
-with embedded PHP recorded separately. Their activity and child profiles cover
-all nine directions, and the timer profile covers each workflow language.
-The lane wrapper also selects signal, selected-run signal, namespace signal,
-query, update and update-failure variants. Each profile's actual actor,
-manifest, assertions and result determine its scope. Do not carry historical
-profile results onto a newer native image or SDK tuple.
+published SDK direction profiles, which compared installed PHP/Python/Rust
+workers against native and frozen PHP targets, were retired with the PHP
+comparison corpus (server#1721); their historical results do not carry onto a
+newer native image or SDK tuple.
 
 ## Choose the meaningful directions
 
