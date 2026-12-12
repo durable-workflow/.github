@@ -60,3 +60,7 @@ replay. Compare the original type, message and Avro detail at the same
 boundaries. Use the original v1 fixture for the legacy control. The fixture
 provides inputs and expected outcomes for the compatible-reader qualification
 in [Server #1477](https://github.com/durable-workflow/server/issues/1477).
+The [cause pairing runner](causes/README.md) runs every producer and reader
+pair, then cross-SDK export and cold replay, on a Native with cause admission
+on. Shared contract CI runs its offline checks in
+`tests.test_failure_causes_pairwise`.
