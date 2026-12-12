@@ -60,10 +60,10 @@ class CiEntryTest(unittest.TestCase):
                 mock.patch.object(ci.subprocess, "run") as run:
             run.return_value.returncode = 0
             code, _ = self.run_step("experiment", "--temp-env", "RESULT=proof", "--temp-result-dir", "recovery",
-                                    "sdk-activity-recovery", "--go-preview")
+                                    "sdk-activity-recovery", "--go")
         self.assertEqual(0, code)
         command, = run.call_args.args
-        self.assertEqual([str(ROOT / "scripts" / "sdk-activity-recovery.sh"), "--go-preview",
+        self.assertEqual([str(ROOT / "scripts" / "sdk-activity-recovery.sh"), "--go",
                           "--result-dir", str(Path(temp) / "recovery")], command)
         self.assertEqual(str(Path(temp) / "proof"), run.call_args.kwargs["env"]["RESULT"])
 

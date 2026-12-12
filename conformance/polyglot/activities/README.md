@@ -102,7 +102,7 @@ and Rust versions. Each peer runs as both workflow and activity worker.
 ```bash
 while IFS= read -r assignment; do export "$assignment"; done \
   < <(scripts/resolve-current-artifacts.sh)
-scripts/sdk-activity-recovery.sh --go-preview --result-dir /tmp/go-activity-recovery
+scripts/sdk-activity-recovery.sh --go --result-dir /tmp/go-activity-recovery
 ```
 
 The fixture builds the Go module pinned in `go_worker/go.mod`. The

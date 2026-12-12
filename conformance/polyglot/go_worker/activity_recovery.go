@@ -44,7 +44,7 @@ type workflowResult struct {
 
 func runWorkflow(ctx workflow.Context, input recoveryRequest) (workflowResult, error) {
 	if !supportedScenario(input.Scenario) {
-		return workflowResult{}, errors.New("unsupported Go preview recovery scenario")
+		return workflowResult{}, errors.New("unsupported Go recovery scenario")
 	}
 	switch input.ActivityRuntime {
 	case "php", "python", "rust":
