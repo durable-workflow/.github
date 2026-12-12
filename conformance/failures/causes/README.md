@@ -86,3 +86,10 @@ is sdk-go main `6596b98` resolved through the module proxy. Each adapter is
 the one in its SDK at that release tag (Go: that commit), built or installed
 against the published package instead of the checkout. All 16 directions and
 all 256 export and replay combinations passed.
+
+The [Go v1.0.0 receipt](receipt-installed-native-3.54.0-go-1.0.0.json) reruns
+the full matrix with every SDK installed from its release: the same Native
+3.54.0 image and the same PHP 3.53.0, Python 2.45.0 and Rust 5.13.0 adapters,
+with Go v1.0.0 (`go.durable-workflow.com/sdk v1.0.0`, commit `7ed2afa`) from
+the module proxy and the adapter from its v1.0.0 tag. All 16 directions and
+all 256 export and replay combinations passed.
