@@ -1,7 +1,7 @@
 # SDK client and worker metrics
 
 [`contract.json`](contract.json) is the shared list of SDK recorder names,
-instrument types, units and tag keys for PHP, Python and Rust. The original six
+instrument types, units and tag keys for Go, PHP, Python and Rust. The original six
 instruments capture the inspected Python recorder surface. Revision 2 adds the
 schedule-to-start histogram defined below. Implementation, installed acceptance
 and exporter-guide delivery remain separate from publishing this list.
@@ -15,6 +15,9 @@ and a published [metrics and exporter reference](https://python.durable-workflow
 PHP's client and worker recorder is shipped, with
 [normal registry-installed Worker acceptance](https://github.com/durable-workflow/sdk-php/actions/runs/43400585178)
 and a published [OpenTelemetry/exporter guide](https://php.durable-workflow.com/operate/metrics/).
+Go's `metrics.Recorder` and optional OpenTelemetry adapter compare their client
+and worker observations with a pinned copy of this list; see the
+[Go SDK guide](https://durable-workflow.com/docs/2.0/polyglot/go/#metrics).
 The original six-instrument feature in
 [#233](https://github.com/durable-workflow/.github/issues/233#issuecomment-6839951301)
 is complete. Later contract revisions and installed tuples retain their own
