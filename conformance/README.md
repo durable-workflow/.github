@@ -25,56 +25,33 @@ not a runtime qualification or key-provider grant.
 
 ## Native Server qualification
 
-Native Server is the continuing Server line. Use its
+Native Server is the only Server line. Use its
 [publication and promotion runbook](https://github.com/durable-workflow/server/blob/main/docs/native-release-promotion.md)
-for a native release. The PHP Server line is frozen; its published image remains
-a comparison reference. The PHP image commands in the experiment table below
-do not become native probes by changing `DW_SERVER_IMAGE`.
+for a native release. The PHP Server line is retired: Server no longer runs a
+PHP-comparison corpus (server#1721), and the PHP image commands in the
+experiment table below do not become native probes by changing
+`DW_SERVER_IMAGE`.
 
 Qualify the exact published native image index from its immutable release tag.
-The release runbook supplies the tag, image digest and dispatch inputs for two
-separate checks:
+The release runbook supplies the tag, image digest and dispatch inputs for the
+[Published Compose Smoke](https://github.com/durable-workflow/server/blob/main/.github/workflows/published-compose.yml),
+which runs local and production profiles on both `linux/amd64` and
+`linux/arm64`. All four cells must finish, including cleanup and their
+promotion receipts.
 
-- [Native image parity](https://github.com/durable-workflow/server/blob/main/.github/workflows/native-image-parity.yml)
-  records the shared fixture corpus on SQLite against the published native
-  image, frozen PHP reference and embedded PHP. A pull-request run builds its
-  own candidate image; that source result does not qualify a published index.
-- [Published Compose Smoke](https://github.com/durable-workflow/server/blob/main/.github/workflows/published-compose.yml)
-  runs local and production profiles on both `linux/amd64` and `linux/arm64`.
-  All four cells must finish, including cleanup and their promotion receipts.
+The publication run and Compose run are inputs to the promotion evidence
+manifest. A passing body without a finalized receipt is incomplete. Keep run
+attempts, image identities and cleanup results with the release evidence.
+These checks do not replace the SDK worker experiments for the behavior being
+shipped.
 
-The publication run, corpus run and Compose run are inputs to the existing
-promotion evidence manifest. A passing body without a finalized receipt is
-incomplete. Keep run attempts, image identities, cleanup results and any named
-PHP/native divergences with the release evidence. These checks do not replace
-the SDK worker experiments for the behavior being shipped.
-
-For authored PHP/Python/Rust execution, use Server's
-[published SDK direction profiles](https://github.com/durable-workflow/server/blob/main/scripts/conformance/server-parity/sdk-directions/README.md)
-and the owning
-[Shared Server fixtures workflow](https://github.com/durable-workflow/server/blob/main/.github/workflows/server-parity.yml).
-The activity and child profiles exercise all nine directions; timer profiles
-exercise each workflow language. Signal, selected-run signal, namespace signal,
-query, update and update-failure profiles have their own actors and assertions.
-Read the profile's pinned component manifest and actual scenario evidence before
-claiming a language or failure mode. Embedded PHP is a separate comparison
-surface, with SDK transport marked inapplicable.
-
-These profiles require prepared, isolated backend databases and native servers,
-installed SDK adapters, dedicated queues and the owning workflow's cleanup.
-The current lane wrapper takes two native URLs, each backed by its own database:
-
-```sh
-bash scripts/conformance/server-parity/sdk-direction-lanes.sh \
-  BACKEND NATIVE_URL SECOND_NATIVE_URL
-```
-
-This is a prepared-profile entry point, not a command that provisions the
-databases or servers. Follow the owning workflow for `RESOURCE_SCOPE`, backend
-images, adapter preparation, per-profile cleanup and final database/network
-removal. Record the runner revision and component identities separately from
-the native target. A source-built target or a profile's historical pinned tuple
-does not establish acceptance of a newer published release tuple.
+Server's source qualification for native storage and execution is the
+[Shared Server fixtures workflow](https://github.com/durable-workflow/server/blob/main/.github/workflows/shared-server-fixtures.yml):
+every Rust test target on SQLite, and the qualification and execution suites
+on MySQL 8.0, MySQL 8.4, MariaDB 10.11 and PostgreSQL 16, 17 and 18. Its
+published-SDK direction profiles were retired with the PHP comparison corpus;
+for installed SDK workers against a native target, use the experiment
+inventory below and each SDK's own conformance suite.
 
 ## Product experiment inventory
 
