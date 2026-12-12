@@ -1,0 +1,650 @@
+{
+  "schema": "durable-workflow.cross-release-replay-set.v1",
+  "sdk": "python",
+  "package_key": "durable-workflow",
+  "artifact": {
+    "registry": "pypi",
+    "package": "durable-workflow",
+    "version": "2.44.1",
+    "artifact_sha256": "b5bf6f59ba3450f88cd159510937736300ab391e5bd82d1cb3ef7cc37b92a02d"
+  },
+  "source_revision": "91cbc648b7ecbbcfc266ca6d7443a4107c3db31d",
+  "predecessor": {
+    "registry": "pypi",
+    "package": "durable-workflow",
+    "version": "2.44.0",
+    "artifact_sha256": "d9a12a5ad6d5db0d62a1d4ad8da8d1cd42f2a244c6f0df52ce81c7200a6df1a4"
+  },
+  "fixture_version": 2,
+  "runtime": {
+    "kind": "native",
+    "backend": "sqlite",
+    "version": "3.35.1",
+    "image_index": "sha256:3803f4807b3028b7d935a9155c0b1b516ada210affc09a416b2bb7f82df036b4"
+  },
+  "cases": {
+    "single-activity": {
+      "golden_family": "activity",
+      "variant": "default",
+      "sha256": "52dde20a7ff3978999a48efbad6e4c0c26d3bc4ace09f9ba515592b32f2b4c2b",
+      "checkpoint_history_sequence": 6,
+      "decisions": [
+        {
+          "commands": [
+            {
+              "authored": {
+                "activity_type": "golden.greet",
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwCCgZBZGEA",
+                  "codec": "avro"
+                },
+                "options": {
+                  "queue": "cross-release-replay"
+                }
+              },
+              "command_type": "schedule_activity",
+              "sequence": 1
+            }
+          ],
+          "history_sequence": 2,
+          "index": 1
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "name": "resume",
+                "options": {
+                  "condition_wait_occurrence_id": "python:condition-wait:0"
+                },
+                "predicate": "dwpy2:sha256:35f61786c118ad2ad52ef794b0da20287621ccfb066413002264f364311c27ea"
+              },
+              "command_type": "open_condition_wait",
+              "sequence": 2
+            }
+          ],
+          "history_sequence": 5,
+          "index": 2
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "activity_type": "release-replay.after-checkpoint",
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwCChJoZWxsbyBBZGEA",
+                  "codec": "avro"
+                },
+                "options": {
+                  "queue": "cross-release-replay"
+                }
+              },
+              "command_type": "schedule_activity",
+              "sequence": 3
+            }
+          ],
+          "history_sequence": 7,
+          "index": 3
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "result": {
+                  "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKEmhlbGxvIEFkYQphZnRlcg4CIGFmdGVyLWNoZWNrcG9pbnQKEmhlbGxvIEFkYQAA",
+                  "codec": "avro"
+                }
+              },
+              "command_type": "complete_workflow",
+              "sequence": null
+            }
+          ],
+          "history_sequence": 13,
+          "index": 4
+        }
+      ],
+      "terminal": {
+        "result": {
+          "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKEmhlbGxvIEFkYQphZnRlcg4CIGFmdGVyLWNoZWNrcG9pbnQKEmhlbGxvIEFkYQAA",
+          "codec": "avro"
+        },
+        "status": "completed"
+      }
+    },
+    "signal-wait": {
+      "golden_family": "signal-update",
+      "variant": "default",
+      "sha256": "831780b50b23d12277b2b23ac1e25161a3fce9dd1e45db5a3096a37468107100",
+      "checkpoint_history_sequence": 13,
+      "decisions": [
+        {
+          "commands": [
+            {
+              "authored": {
+                "name": "approval",
+                "options": {
+                  "condition_wait_occurrence_id": "python:condition-wait:0",
+                  "timeout_seconds": 300
+                },
+                "predicate": "dwpy2:sha256:9f82c34d8d95c146cd49a0693d6446bcd3be6258bb0e602f8e24b6f8cfd1ef71"
+              },
+              "command_type": "open_condition_wait",
+              "sequence": 1
+            }
+          ],
+          "history_sequence": 2,
+          "index": 1
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "activity_type": "golden.notify",
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwCCgpHcmFjZQA=",
+                  "codec": "avro"
+                },
+                "options": {
+                  "queue": "cross-release-replay"
+                }
+              },
+              "command_type": "schedule_activity",
+              "sequence": 2
+            }
+          ],
+          "history_sequence": 5,
+          "index": 2
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "name": "resume",
+                "options": {
+                  "condition_wait_occurrence_id": "python:condition-wait:1"
+                },
+                "predicate": "dwpy2:sha256:589eca31f8d05d181f95fa1fdc22ae65d8fa8c70c56bd15ef80491b5e109eb76"
+              },
+              "command_type": "open_condition_wait",
+              "sequence": 3
+            }
+          ],
+          "history_sequence": 12,
+          "index": 3
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "activity_type": "release-replay.after-checkpoint",
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwCChxub3RpZmllZCBHcmFjZQA=",
+                  "codec": "avro"
+                },
+                "options": {
+                  "queue": "cross-release-replay"
+                }
+              },
+              "command_type": "schedule_activity",
+              "sequence": 4
+            }
+          ],
+          "history_sequence": 14,
+          "index": 4
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "result": {
+                  "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKHG5vdGlmaWVkIEdyYWNlCmFmdGVyDgIgYWZ0ZXItY2hlY2twb2ludAocbm90aWZpZWQgR3JhY2UAAA==",
+                  "codec": "avro"
+                }
+              },
+              "command_type": "complete_workflow",
+              "sequence": null
+            }
+          ],
+          "history_sequence": 20,
+          "index": 5
+        }
+      ],
+      "terminal": {
+        "result": {
+          "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKHG5vdGlmaWVkIEdyYWNlCmFmdGVyDgIgYWZ0ZXItY2hlY2twb2ludAocbm90aWZpZWQgR3JhY2UAAA==",
+          "codec": "avro"
+        },
+        "status": "completed"
+      }
+    },
+    "condition-timeout": {
+      "golden_family": "wait-condition",
+      "variant": "default",
+      "sha256": "87a55cf068b6528a92cfb50bdfe5a8c4b1cb1b8676d655cedaf44e7d2590c30a",
+      "checkpoint_history_sequence": 6,
+      "decisions": [
+        {
+          "commands": [
+            {
+              "authored": {
+                "name": "approval",
+                "options": {
+                  "condition_wait_occurrence_id": "python:condition-wait:0",
+                  "timeout_seconds": 1
+                },
+                "predicate": "dwpy2:sha256:bdaf2d80e50a51faa8e53ffce9cb4d14b7f3dcc68061faa5b50d5ea011e90230"
+              },
+              "command_type": "open_condition_wait",
+              "sequence": 1
+            }
+          ],
+          "history_sequence": 2,
+          "index": 1
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "name": "resume",
+                "options": {
+                  "condition_wait_occurrence_id": "python:condition-wait:1"
+                },
+                "predicate": "dwpy2:sha256:9bc84a6b1927805016b01e9d5b6209ce5d69b3958c5160c8620f38257114ec66"
+              },
+              "command_type": "open_condition_wait",
+              "sequence": 2
+            }
+          ],
+          "history_sequence": 5,
+          "index": 2
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "activity_type": "release-replay.after-checkpoint",
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwCChJ0aW1lZC1vdXQA",
+                  "codec": "avro"
+                },
+                "options": {
+                  "queue": "cross-release-replay"
+                }
+              },
+              "command_type": "schedule_activity",
+              "sequence": 3
+            }
+          ],
+          "history_sequence": 7,
+          "index": 3
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "result": {
+                  "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKEnRpbWVkLW91dAphZnRlcg4CIGFmdGVyLWNoZWNrcG9pbnQKEnRpbWVkLW91dAAA",
+                  "codec": "avro"
+                }
+              },
+              "command_type": "complete_workflow",
+              "sequence": null
+            }
+          ],
+          "history_sequence": 13,
+          "index": 4
+        }
+      ],
+      "terminal": {
+        "result": {
+          "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKEnRpbWVkLW91dAphZnRlcg4CIGFmdGVyLWNoZWNrcG9pbnQKEnRpbWVkLW91dAAA",
+          "codec": "avro"
+        },
+        "status": "completed"
+      }
+    },
+    "update-wait": {
+      "golden_family": "wait-condition",
+      "variant": "default",
+      "sha256": "f07c2762f94c9d5d4fa79ae58161cb41bea5a77c93c1e0ded136b6641e494b26",
+      "checkpoint_history_sequence": 9,
+      "decisions": [
+        {
+          "commands": [
+            {
+              "authored": {
+                "name": "until-update",
+                "options": {
+                  "condition_wait_occurrence_id": "python:condition-wait:0"
+                },
+                "predicate": "dwpy2:sha256:2dd910d35f1694274825854ec51a3277a3f0849f863024e829136ec8c6846f29"
+              },
+              "command_type": "open_condition_wait",
+              "sequence": 1
+            }
+          ],
+          "history_sequence": 2,
+          "index": 1
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "name": "record",
+                "result": {
+                  "blob": "wwHioz3/VYAiNw4CEHJlY29yZGVkChp1cGRhdGUtcmVzdWx0AA==",
+                  "codec": "avro"
+                }
+              },
+              "command_type": "complete_update",
+              "sequence": 2
+            }
+          ],
+          "history_sequence": 4,
+          "index": 2
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "name": "resume",
+                "options": {
+                  "condition_wait_occurrence_id": "python:condition-wait:1"
+                },
+                "predicate": "dwpy2:sha256:86831cb6c0b1be142746fc036717e213cbe87017b71c71d6ac545bdf0aa5b65f"
+              },
+              "command_type": "open_condition_wait",
+              "sequence": 2
+            }
+          ],
+          "history_sequence": 7,
+          "index": 3
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "activity_type": "release-replay.after-checkpoint",
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwCChp1cGRhdGUtcmVzdWx0AA==",
+                  "codec": "avro"
+                },
+                "options": {
+                  "queue": "cross-release-replay"
+                }
+              },
+              "command_type": "schedule_activity",
+              "sequence": 3
+            }
+          ],
+          "history_sequence": 10,
+          "index": 4
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "result": {
+                  "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKGnVwZGF0ZS1yZXN1bHQKYWZ0ZXIOAiBhZnRlci1jaGVja3BvaW50Chp1cGRhdGUtcmVzdWx0AAA=",
+                  "codec": "avro"
+                }
+              },
+              "command_type": "complete_workflow",
+              "sequence": null
+            }
+          ],
+          "history_sequence": 16,
+          "index": 5
+        }
+      ],
+      "terminal": {
+        "result": {
+          "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKGnVwZGF0ZS1yZXN1bHQKYWZ0ZXIOAiBhZnRlci1jaGVja3BvaW50Chp1cGRhdGUtcmVzdWx0AAA=",
+          "codec": "avro"
+        },
+        "status": "completed"
+      }
+    },
+    "version-marker": {
+      "golden_family": "version-marker",
+      "variant": "default",
+      "sha256": "5d7f170e54575491a4637590d2141bcb36a5247838d8c137826decd4a369c5ae",
+      "checkpoint_history_sequence": 7,
+      "decisions": [
+        {
+          "commands": [
+            {
+              "authored": {
+                "marker_id": "golden-version",
+                "options": {
+                  "max_supported": 2,
+                  "min_supported": 1
+                },
+                "version": 2
+              },
+              "command_type": "record_version_marker",
+              "sequence": 1
+            },
+            {
+              "authored": {
+                "activity_type": "golden.version-new-path",
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwA",
+                  "codec": "avro"
+                },
+                "options": {
+                  "queue": "cross-release-replay"
+                }
+              },
+              "command_type": "schedule_activity",
+              "sequence": 2
+            }
+          ],
+          "history_sequence": 2,
+          "index": 1
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "name": "resume",
+                "options": {
+                  "condition_wait_occurrence_id": "python:condition-wait:0"
+                },
+                "predicate": "dwpy2:sha256:43fd8f4aa646968b4ce9b744e3bb6b561a26e99d5e6dcd0cb7095f0c189a1ad4"
+              },
+              "command_type": "open_condition_wait",
+              "sequence": 3
+            }
+          ],
+          "history_sequence": 6,
+          "index": 2
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "activity_type": "release-replay.after-checkpoint",
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwCChBuZXctcGF0aAA=",
+                  "codec": "avro"
+                },
+                "options": {
+                  "queue": "cross-release-replay"
+                }
+              },
+              "command_type": "schedule_activity",
+              "sequence": 4
+            }
+          ],
+          "history_sequence": 8,
+          "index": 3
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "result": {
+                  "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKEG5ldy1wYXRoCmFmdGVyDgIgYWZ0ZXItY2hlY2twb2ludAoQbmV3LXBhdGgAAA==",
+                  "codec": "avro"
+                }
+              },
+              "command_type": "complete_workflow",
+              "sequence": null
+            }
+          ],
+          "history_sequence": 14,
+          "index": 4
+        }
+      ],
+      "terminal": {
+        "result": {
+          "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKEG5ldy1wYXRoCmFmdGVyDgIgYWZ0ZXItY2hlY2twb2ludAoQbmV3LXBhdGgAAA==",
+          "codec": "avro"
+        },
+        "status": "completed"
+      }
+    },
+    "saga-compensation": {
+      "golden_family": "saga-compensation",
+      "variant": "default",
+      "sha256": "ccbc6c74bdc6f9679bd896fcd1f9c9ab2799bc1225da9f3636813a7705027234",
+      "checkpoint_history_sequence": 12,
+      "decisions": [
+        {
+          "commands": [
+            {
+              "authored": {
+                "activity_type": "golden.reserve-inventory",
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwCCg5vcmRlci03AA==",
+                  "codec": "avro"
+                },
+                "options": {
+                  "queue": "cross-release-replay"
+                }
+              },
+              "command_type": "schedule_activity",
+              "sequence": 1
+            }
+          ],
+          "history_sequence": 2,
+          "index": 1
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwECg5vcmRlci03CiZyZXNlcnZhdGlvbi1vcmRlci03AA==",
+                  "codec": "avro"
+                },
+                "options": {
+                  "cancellation_policy": "abandon",
+                  "parent_close_policy": "abandon",
+                  "queue": "cross-release-replay"
+                },
+                "workflow_type": "release-replay.charge-customer"
+              },
+              "command_type": "start_child_workflow",
+              "sequence": 2
+            }
+          ],
+          "history_sequence": 5,
+          "index": 2
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "activity_type": "golden.release-inventory",
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwGCg5vcmRlci03CiZyZXNlcnZhdGlvbi1vcmRlci03ChpjaGFyZ2UgZmFpbGVkAA==",
+                  "codec": "avro"
+                },
+                "options": {
+                  "queue": "cross-release-replay"
+                }
+              },
+              "command_type": "schedule_activity",
+              "sequence": 3
+            }
+          ],
+          "history_sequence": 8,
+          "index": 3
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "name": "resume",
+                "options": {
+                  "condition_wait_occurrence_id": "python:condition-wait:0"
+                },
+                "predicate": "dwpy2:sha256:e07e2bdd13c1b9fef41c5f58b785f79bedbdb7ff0c517673c1d50a58388f5fe1"
+              },
+              "command_type": "open_condition_wait",
+              "sequence": 4
+            }
+          ],
+          "history_sequence": 11,
+          "index": 4
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "activity_type": "release-replay.after-checkpoint",
+                "arguments": {
+                  "blob": "wwHioz3/VYAiNwwCCm5yZWxlYXNlZCByZXNlcnZhdGlvbi1vcmRlci03IGZvciBvcmRlci03OiBjaGFyZ2UgZmFpbGVkAA==",
+                  "codec": "avro"
+                },
+                "options": {
+                  "queue": "cross-release-replay"
+                }
+              },
+              "command_type": "schedule_activity",
+              "sequence": 5
+            }
+          ],
+          "history_sequence": 13,
+          "index": 5
+        },
+        {
+          "commands": [
+            {
+              "authored": {
+                "result": {
+                  "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKbnJlbGVhc2VkIHJlc2VydmF0aW9uLW9yZGVyLTcgZm9yIG9yZGVyLTc6IGNoYXJnZSBmYWlsZWQKYWZ0ZXIOAiBhZnRlci1jaGVja3BvaW50Cm5yZWxlYXNlZCByZXNlcnZhdGlvbi1vcmRlci03IGZvciBvcmRlci03OiBjaGFyZ2UgZmFpbGVkAAA=",
+                  "codec": "avro"
+                }
+              },
+              "command_type": "complete_workflow",
+              "sequence": null
+            }
+          ],
+          "history_sequence": 19,
+          "index": 6
+        }
+      ],
+      "terminal": {
+        "result": {
+          "blob": "wwHioz3/VYAiNw4EDm91dGNvbWUKbnJlbGVhc2VkIHJlc2VydmF0aW9uLW9yZGVyLTcgZm9yIG9yZGVyLTc6IGNoYXJnZSBmYWlsZWQKYWZ0ZXIOAiBhZnRlci1jaGVja3BvaW50Cm5yZWxlYXNlZCByZXNlcnZhdGlvbi1vcmRlci03IGZvciBvcmRlci03OiBjaGFyZ2UgZmFpbGVkAAA=",
+          "codec": "avro"
+        },
+        "status": "completed"
+      }
+    }
+  },
+  "controls": {
+    "reorder-after-restart": {
+      "sha256": "289e8ce6d4b24ecaed6a84276808a34e199d8501a3c476d18e92ec87d2b7efcd",
+      "expected": {
+        "history_sequence": 6,
+        "recorded": "schedule_activity",
+        "replayed": "start_timer",
+        "type": "workflow_history_shape_mismatch"
+      }
+    }
+  }
+}
