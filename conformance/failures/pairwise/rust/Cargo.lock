@@ -279,9 +279,9 @@ dependencies = [
 
 [[package]]
 name = "durable-workflow"
-version = "5.5.2"
+version = "5.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e1944c3a2a2bdb882108e0ee1f8cdbff3136e0cc0da13f295b759dda1b73bb7"
+checksum = "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a"
 dependencies = [
  "apache-avro",
  "base64 0.22.1",
@@ -294,6 +294,7 @@ dependencies = [
  "icu_provider",
  "jiff",
  "reqwest",
+ "ring",
  "rustls-webpki",
  "serde",
  "serde-value",

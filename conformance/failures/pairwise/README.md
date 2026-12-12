@@ -1,7 +1,7 @@
 # Installed activity failure matrix
 
 Run each producer and workflow reader in separate workers and task queues
-on a disposable [Native 3.35.0](https://github.com/durable-workflow/server/releases/tag/3.35.0)
+on a disposable [Native 3.53.0](https://github.com/durable-workflow/server/releases/tag/3.53.0)
 container. Each workflow schedules the foreign activity with one empty Avro
 map and two allowed attempts. The activity throws the shared
 `retryable_outer_classification_keeps_inner_stop` case. The runner checks
@@ -28,10 +28,10 @@ loads the SDK from those directories. Generated Python bytecode is omitted.
 
 | Adapter | Package and artifact | Command |
 | --- | --- | --- |
-| Go | `go.durable-workflow.com/sdk@v0.2.0`, public Go proxy ZIP | Build the [Go fixture](https://github.com/durable-workflow/sdk-go/tree/820b4126c7abe9ee3aec4842926d6e1f61baf45c/scripts/conformance/failure_envelope) with `GOWORK=off go build`. Use the resulting executable. |
-| PHP | `durable-workflow/sdk:3.46.0`, Composer dist ZIP from commit `bbb47d6a6fdb7f3a27e301584db8a7a1949ed253` | `php php.php <vendor/autoload.php>` with PHP CLI and pcntl. |
-| Python | `durable-workflow==2.39.0`, PyPI wheel | Install with `pip install --index-url https://pypi.org/simple durable-workflow==2.39.0`. Use the virtualenv's Python with `-I` and the reviewed [Python adapter](https://github.com/durable-workflow/sdk-python/blob/fe3227d1781f2df6cd78e4372f10821573461a02/scripts/conformance/activity_failure/adapter.py). |
-| Rust | `durable-workflow = "=5.5.2"`, crates.io archive | `cargo build --locked -j 2 --manifest-path rust/Cargo.toml`. Match the archive hash to `durable-workflow` in the lock before using the executable. |
+| Go | `go.durable-workflow.com/sdk@v0.33.1`, public Go proxy ZIP | Build the [Go fixture](https://github.com/durable-workflow/sdk-go/tree/5c9d450a3422dffafc50bc4ed541977ecbe80abc/scripts/conformance/failure_envelope) with `GOWORK=off go build`. Use the resulting executable. |
+| PHP | `durable-workflow/sdk:3.52.0`, Composer dist ZIP from commit `bf3525f62559ba598afe6f486a6e450c543e80d1` | `php php.php <vendor/autoload.php>` with PHP CLI and pcntl. |
+| Python | `durable-workflow==2.44.0`, PyPI wheel | Install with `pip install --index-url https://pypi.org/simple durable-workflow==2.44.0`. Use the virtualenv's Python with `-I` and the reviewed [Python adapter](https://github.com/durable-workflow/sdk-python/blob/fe3227d1781f2df6cd78e4372f10821573461a02/scripts/conformance/activity_failure/adapter.py). |
+| Rust | `durable-workflow = "=5.12.1"`, crates.io archive | `cargo build --locked -j 2 --manifest-path rust/Cargo.toml`. Match the archive hash to `durable-workflow` in the lock before using the executable. |
 
 Create a local JSON object keyed by `go`, `php`, `python` and `rust`. Each
 entry has `version`, the path to its `artifact`, and the command as an
@@ -55,6 +55,6 @@ python3 -I run.py adapters.json --work "$WORK_DIR" \
 Use `--pair rust:php` to repeat an individual direction. A selected run writes a
 partial receipt, which cannot qualify the full matrix. The runner keeps local
 worker logs separate from the portable receipt and prints the receipt path.
-The [checked-in installed receipt](installed-native-3.35.0.json) records all 12
+The [checked-in installed receipt](installed-native-3.53.0.json) records all 12
 passing directions and the open portable cause gap.
 Shared contract CI exercises the strict receipt validator.
