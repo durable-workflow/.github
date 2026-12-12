@@ -14,4 +14,4 @@ Richard McDaniel (@rmcdaniel) is the sole maintainer and security maintainer of 
 
 His security responsibilities include reviewing vulnerability reports, assessing security issues, developing and reviewing fixes, adding security regression tests, and coordinating security updates and disclosures.
 
-These responsibilities cover the Durable Workflow repositories he maintains, including the core workflow runtime, orchestration server, Waterline, PHP/Python/Rust SDKs, and command-line tooling.
+These responsibilities cover the Durable Workflow repositories he maintains, including the core workflow runtime, orchestration server, Waterline, Go/PHP/Python/Rust SDKs, and command-line tooling.
