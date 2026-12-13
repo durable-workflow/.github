@@ -210,3 +210,31 @@ golden output.
 
 Live and offline qualification for each SDK is tracked in
 [#534](https://github.com/durable-workflow/.github/issues/534).
+
+## Avro JSON Value vectors
+
+The [Avro JSON Value vectors](avro-json-value-v1.json) pair each `Value`
+branch's binary single-object frame with its
+[Avro JSON encoding](https://avro.apache.org/docs/current/specification/#json-encoding).
+They are a byte-for-byte copy of Server
+[`tests/Fixtures/Codec/avro-json-value-v1.json`](https://github.com/durable-workflow/server/blob/dadc8e016634b5acc52d6dfe80f44b8ab234a5e8/tests/Fixtures/Codec/avro-json-value-v1.json),
+SHA-256 `4e92cd40b63e946b6761ea5ca8fc85257ebe92df7af665e1e52f803b1e7e606f`.
+Native uses them to convert the `{"codec":"avro-json","value":…}`
+envelopes of [Server #1598](https://github.com/durable-workflow/server/issues/1598).
+
+- **Valid cases (26).** Every branch, `long` at the 64-bit bounds and around
+  2^53, `double` zero signs and spellings, bytes as code points
+  U+0000 to U+00FF, Unicode and escaped strings, and nested maps. Map entries
+  are written in UTF-8 key order in the binary frame, whatever their order in
+  the JSON text.
+- **Invalid cases (40).** Each is refused. `error` is the Server's
+  classification. An SDK must refuse every case, but it may classify a
+  refusal its own way.
+
+Each first-party SDK that sends or reads Avro JSON vendors the same bytes
+and checks both directions: the Avro JSON gives exactly `wire_base64`, and
+the frame renders to Avro JSON that gives the same frame back. The shared
+check in [`tests/test_avro_json_value_fixture.py`](../../tests/test_avro_json_value_fixture.py)
+does the same with an independent reader and the Apache Avro binary writer.
+It also refuses every invalid case and pins the file's SHA-256, so the copy
+cannot drift from the Server's.
