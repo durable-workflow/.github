@@ -29,6 +29,16 @@
       "exit_status": 0
     }
   },
+  "shutdown_provisional_expiry": {
+    "max_attempts": 1,
+    "expected": {
+      "original_callbacks": 0,
+      "replacement_attempt": 1,
+      "replacement_callbacks": 1,
+      "activity_starts": 1,
+      "scheduled_retries": 0
+    }
+  },
   "worker_lease_loss": {
     "max_attempts": 2,
     "expected": {

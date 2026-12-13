@@ -16,6 +16,11 @@ RECOVERY = {
 }
 CASES = {"sigterm_drain", "terminal_report", "cancellation_latency", *RECOVERY}
 PROVISIONAL = "shutdown_provisional_delivery"
+PROVISIONAL_EXPIRY = "shutdown_provisional_expiry"
+# A worker that negotiates activity delivery admission never starts an attempt
+# for a held delivery, so its two delivery-during-shutdown cells are the
+# provisional release and the expiry of an unadmitted reservation.
+PROVISIONAL_CASES = (CASES - {"shutdown_deregistration", "shutdown_expiry"}) | {PROVISIONAL, PROVISIONAL_EXPIRY}
 
 
 def require(condition, message):
@@ -127,9 +132,34 @@ def check_provisional_delivery(receipt, fixture):
             "SIGTERM drain exceeded its exit budget")
 
 
+def check_provisional_expiry(receipt, fixture):
+    expected = fixture["expected"]
+    original = receipt["original_attempt"]
+    replacement = receipt["replacement_attempt"]
+    check_outcomes(receipt, "completed", replacement["id"])
+    require(original["callbacks"] == expected["original_callbacks"], "unadmitted delivery entered the original callback")
+    require(
+        identity(replacement["id"]) and replacement["id"] != original["id"]
+        and identity(replacement["owner"]) and replacement["owner"] != original["owner"]
+        and count(replacement["number"]) and replacement["number"] == expected["replacement_attempt"]
+        and count(replacement["callbacks"]) and replacement["callbacks"] == expected["replacement_callbacks"],
+        "replacement must hold a distinct delivery and invoke one callback at attempt one",
+    )
+    require("release" not in receipt and "retry" not in receipt,
+            "an expired reservation is neither released nor retried")
+    require(count(receipt["max_attempts"]) and receipt["max_attempts"] == fixture["max_attempts"],
+            "the fixture needs a single application attempt")
+    for key in ("activity_starts", "scheduled_retries"):
+        require(count(receipt[key]) and receipt[key] == expected[key], f"wrong {key}")
+    ordered(receipt["timeline_ms"], "claim", "process_stopped", "replacement_started", "outcome_recorded")
+
+
 def check_receipt(case, receipt, fixture, failures):
     if case == PROVISIONAL:
         check_provisional_delivery(receipt, fixture[PROVISIONAL])
+        return
+    if case == PROVISIONAL_EXPIRY:
+        check_provisional_expiry(receipt, fixture[PROVISIONAL_EXPIRY])
         return
     if case in RECOVERY:
         check_recovery(case, receipt, fixture)
@@ -192,13 +222,17 @@ def validate(document, fixture, failures, selected=CASES):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receipt", type=Path)
-    parser.add_argument("--case", action="append", choices=sorted(CASES | {PROVISIONAL}), help="validate a focused subset")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--case", action="append", choices=sorted(CASES | PROVISIONAL_CASES),
+                           help="validate a focused subset")
+    selection.add_argument("--provisional-matrix", action="store_true",
+                           help="validate the seven cells of a worker that negotiates delivery admission")
     args = parser.parse_args()
     try:
         document = json.loads(args.receipt.read_text())
         fixture = json.loads((HERE / "worker-lifecycle-v1.json").read_text())
         failures = json.loads((HERE.parent / "failures" / "failure-envelope-v1.json").read_text())
-        validate(document, fixture, failures, args.case or CASES)
+        validate(document, fixture, failures, PROVISIONAL_CASES if args.provisional_matrix else args.case or CASES)
     except (KeyError, OSError, TypeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print(f"Passed {len(document['cases'])} worker lifecycle cases")

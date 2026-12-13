@@ -103,6 +103,68 @@ class WorkerLifecycleReceiptTest(unittest.TestCase):
             with self.subTest(key=key), patch.dict(target, {key: value}), self.assertRaisesRegex(ValueError, error):
                 receipts.validate(document, FIXTURE, FAILURES, {case})
 
+    def provisional_expiry(self):
+        document = example()
+        row = document["cases"]["shutdown_expiry"]
+        row.pop("retry")
+        row["replacement_attempt"]["number"] = 1
+        row["timeline_ms"] = dict(claim=1, process_stopped=10, replacement_started=11, outcome_recorded=10050)
+        row.update(max_attempts=1, activity_starts=1, scheduled_retries=0)
+        return document, row
+
+    def test_unadmitted_expiry_preserves_the_only_application_attempt(self):
+        case = receipts.PROVISIONAL_EXPIRY
+        document, row = self.provisional_expiry()
+        document["cases"] = {case: row}
+        receipts.validate(document, FIXTURE, FAILURES, {case})
+
+        for target, key, value, error in (
+            (row["original_attempt"], "callbacks", 1, "entered the original callback"),
+            (row["replacement_attempt"], "number", 2, "attempt one"),
+            (row["replacement_attempt"], "callbacks", 2, "attempt one"),
+            (row["replacement_attempt"], "owner", "original", "distinct delivery"),
+            (row["terminal_outcomes"][0], "attempt_id", "first", "outcome changed attempt"),
+            (row["terminal_outcomes"][0], "kind", "failed", "wrong durable terminal outcome"),
+            (row["timeline_ms"], "replacement_started", 5, "out of order"),
+            (row["timeline_ms"], "outcome_recorded", 2, "out of order"),
+            (row, "max_attempts", 2, "single application attempt"),
+            (row, "activity_starts", 2, "wrong activity_starts"),
+            (row, "scheduled_retries", 1, "wrong scheduled_retries"),
+            (row, "retry", {"attempt_id": "first", "activity_id": "synthetic", "reason": "lease_expired"},
+             "neither released nor retried"),
+            (row, "release", {"attempt_id": "first", "owner": "original", "outcome": "released"},
+             "neither released nor retried"),
+        ):
+            with self.subTest(key=key), patch.dict(target, {key: value}), self.assertRaisesRegex(ValueError, error):
+                receipts.validate(document, FIXTURE, FAILURES, {case})
+
+    def test_provisional_matrix_replaces_both_v1_delivery_cells(self):
+        self.assertEqual(len(receipts.PROVISIONAL_CASES), len(receipts.CASES))
+        self.assertEqual(receipts.CASES - receipts.PROVISIONAL_CASES, {"shutdown_deregistration", "shutdown_expiry"})
+        document, expiry = self.provisional_expiry()
+        cases = document["cases"]
+        release = cases.pop("shutdown_deregistration")
+        release.pop("retry")
+        release["replacement_attempt"]["number"] = 1
+        release["release"] = {"attempt_id": "first", "owner": "original", "outcome": "released"}
+        release["timeline_ms"] = dict(claim=1, sigterm=10, drain_started=11, reply_released=12,
+                                      release_acknowledged=20, exit=30, replacement_started=40, outcome_recorded=50)
+        release.update(max_attempts=1, activity_starts=1, scheduled_retries=0, exit_status=0)
+        cases[receipts.PROVISIONAL] = release
+        cases[receipts.PROVISIONAL_EXPIRY] = cases.pop("shutdown_expiry")
+        receipts.validate(document, FIXTURE, FAILURES, receipts.PROVISIONAL_CASES)
+        with self.assertRaisesRegex(ValueError, "missing or unexpected"):
+            receipts.validate(document, FIXTURE, FAILURES)
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "receipt.json"
+            path.write_text(json.dumps(document))
+            stdout = io.StringIO()
+            with patch("sys.argv", ["check_receipts.py", str(path), "--provisional-matrix"]), \
+                    contextlib.redirect_stdout(stdout):
+                receipts.main()
+            self.assertEqual(stdout.getvalue().strip(), "Passed 7 worker lifecycle cases")
+
     def test_wrong_observations_are_refused(self):
         changes = (
             ("sigterm_drain", lambda row: row.update(exit_status=1), "wrong exit_status"),
