@@ -233,7 +233,15 @@ envelopes of [Server #1598](https://github.com/durable-workflow/server/issues/15
 
 Each first-party SDK that sends or reads Avro JSON vendors the same bytes
 and checks both directions: the Avro JSON gives exactly `wire_base64`, and
-the frame renders to Avro JSON that gives the same frame back. The shared
+the frame renders to Avro JSON that gives the same frame back. Every copy is
+git blob `a23845724cddf6272b191ca15e2c878d2be419fc`.
+
+| SDK | First release | Vendored copy |
+| --- | --- | --- |
+| Go | v1.1.0 | [`internal/avrojson/testdata/avro-json-value-v1.json`](https://github.com/durable-workflow/sdk-go/blob/main/internal/avrojson/testdata/avro-json-value-v1.json) |
+| PHP | 3.55.0 | [`tests/fixtures/avro-json/avro-json-value-v1.json`](https://github.com/durable-workflow/sdk-php/blob/main/tests/fixtures/avro-json/avro-json-value-v1.json) |
+| Python | 2.47.0 | [`tests/fixtures/avro_json/avro-json-value-v1.json`](https://github.com/durable-workflow/sdk-python/blob/main/tests/fixtures/avro_json/avro-json-value-v1.json) |
+| Rust | 5.15.0 | [`tests/fixtures/avro-json/avro-json-value-v1.json`](https://github.com/durable-workflow/sdk-rust/blob/main/tests/fixtures/avro-json/avro-json-value-v1.json) | The shared
 check in [`tests/test_avro_json_value_fixture.py`](../../tests/test_avro_json_value_fixture.py)
 does the same with an independent reader and the Apache Avro binary writer.
 It also refuses every invalid case and pins the file's SHA-256, so the copy
