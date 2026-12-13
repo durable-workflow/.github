@@ -64,6 +64,7 @@ jobs:
           tests.test_failure_envelope_pairwise
           tests.test_failure_causes_pairwise
           tests.test_go_php_map_echo_fixture
+          tests.test_avro_json_value_fixture
           tests.test_php_rust_empty_collections_fixture
           tests.test_activity_result_decode_recovery_fixture
           tests.test_update_argument_decode_recovery_fixture
