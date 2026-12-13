@@ -63,6 +63,23 @@
         }
       }
     },
+    "shutdown_provisional_expiry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_attempts", "expected"],
+      "properties": {
+        "max_attempts": {"const": 1},
+        "expected": {
+          "const": {
+            "original_callbacks": 0,
+            "replacement_attempt": 1,
+            "replacement_callbacks": 1,
+            "activity_starts": 1,
+            "scheduled_retries": 0
+          }
+        }
+      }
+    },
     "worker_lease_loss": {
       "type": "object",
       "additionalProperties": false,

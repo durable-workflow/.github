@@ -25,8 +25,11 @@ lane, record the Laravel queue backend as the runtime and identify the backend
 artifact. Link the run's source revision, runtime configuration and test command
 with the CI artifact so the observations can be reproduced.
 
-The base matrix has seven cells. Select `shutdown_provisional_delivery` on
-runtimes and workers that negotiate activity delivery admission. Each cell has
+The base matrix has seven cells. A worker that negotiates activity delivery
+admission (`activity_delivery_release_v1`) never starts an attempt for a held
+delivery, so its matrix replaces `shutdown_deregistration` and `shutdown_expiry`
+with `shutdown_provisional_delivery` and `shutdown_provisional_expiry`. Validate
+that matrix with `--provisional-matrix`. Each cell has
 a fresh `run_id`, an `activity_id`, an `original_attempt` and a `terminal_outcomes`
 array derived from runtime records. An attempt has its fence `id`, worker
 `owner`, attempt `number`, and observed `callbacks` count. Each durable
@@ -42,6 +45,7 @@ identities and exclude credentials and payload content from the receipt.
 | `shutdown_deregistration` | `replacement_attempt`, `retry`, and `timeline_ms` with `claim`, `sigterm`, `reply_released`, `deregistered`, and `retry` |
 | `shutdown_expiry` | `replacement_attempt`, `retry`, and `timeline_ms` with `claim`, `process_stopped`, `lease_expired`, and `retry` |
 | `shutdown_provisional_delivery` | `replacement_attempt`, `release` with the acknowledged `attempt_id`, `owner` and `outcome`, `max_attempts`, `activity_starts`, `scheduled_retries`, `exit_status`, and `timeline_ms` with `claim`, `sigterm`, `drain_started`, `reply_released`, `release_acknowledged`, `exit`, `replacement_started` and `outcome_recorded` |
+| `shutdown_provisional_expiry` | `replacement_attempt`, `max_attempts`, `activity_starts`, `scheduled_retries`, and `timeline_ms` with `claim`, `process_stopped`, `replacement_started` and `outcome_recorded`. It has no `release` and no `retry`. |
 | `fenced_worker_release` | `replacement_attempt` and `retry` including `recorded: true` from the accepted SDK report |
 | `stale_report` | `replacement_attempt`, `retry`, and `stale_report` with the original `attempt_id` and `recorded: false` |
 | `terminal_report` | `retry_policy`, `scheduled_retries`, and `timeline_ms` with `outcome_selected`, `sigterm`, `report_released`, and `outcome_recorded`. The recorded failure includes `exception_type` and `non_retryable`. |
@@ -56,8 +60,8 @@ request timeout and callback cleanup budget in `budget_ms` before running
 the case. Their sum bounds the time from canonical delivery to callback
 stop. Report acceptance-to-delivery separately without applying that
 worker-side limit. `--case`
-validates a focused artifact. Run the base matrix without that option. Use
-`--case shutdown_provisional_delivery` for the negotiated delivery receipt.
+validates a focused artifact. Run the base matrix without that option, and
+the negotiated matrix with `--provisional-matrix`.
 
 ## Fixture steps
 
@@ -82,6 +86,14 @@ validates a focused artifact. Run the base matrix without that option. Use
   Verify one callback at attempt one, one `ActivityStarted`, and one successful
   outcome for the original activity on the same run. Count retries from that
   activity's history.
+- **Unadmitted delivery expiry.** Use an activity with one allowed application
+  attempt. Hold the poll response after the Server reserves the activity, then
+  kill the worker with the response still held, so it neither admits nor
+  releases the delivery. Start a replacement. When the reservation expires,
+  the Server returns the delivery to the queue without recording a retry.
+  Verify one callback at attempt one, one `ActivityStarted`, no
+  `ActivityRetryScheduled`, and one successful outcome for the original
+  activity on the same run.
 - **Worker lease loss.** In one control, let an SDK release its attempt as
   `worker_lost` while its report still has a valid fence. In a second run,
   lose the fence before an old report reaches the Server. Require refusal of
