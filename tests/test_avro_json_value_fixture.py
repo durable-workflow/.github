@@ -166,6 +166,11 @@ class AvroJsonValueFixtureTest(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual((len(self.fixture["valid"]), len(self.fixture["invalid"])), (26, 40))
 
+    def test_readme_names_the_git_blob_every_sdk_copy_must_have(self):
+        blob = hashlib.sha1(b"blob %d\0" % len(self.raw) + self.raw).hexdigest()
+        readme = (FIXTURE.parent / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"git blob `{blob}`", readme)
+
     def test_valid_vectors_match_the_apache_binary_writer_in_both_directions(self):
         for case in self.fixture["valid"]:
             with self.subTest(case["id"]):
