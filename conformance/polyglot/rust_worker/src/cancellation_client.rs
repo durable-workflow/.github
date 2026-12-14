@@ -19,17 +19,23 @@ pub async fn call(client: Client) -> Result<()> {
         let run_id = run["parent_run_id"]
             .as_str()
             .ok_or_else(|| Error::Codec("missing run id".into()))?;
+        // Default plus field assignment builds on every SDK major this worker
+        // runs: the options are #[non_exhaustive] from Rust SDK 6.0.0.
+        let mut options = CooperativeCancellationOptions::default();
+        options.reason = Some(
+            if phase == "duplicate" {
+                "duplicate must not replace original"
+            } else {
+                "SDK child cancellation conformance"
+            }
+            .into(),
+        );
+        options.cleanup_timeout_seconds = Some(if phase == "duplicate" { 60 } else { 30 });
         let result = client
             .request_workflow_run_cancellation(
                 workflow_id,
                 run_id,
-                CooperativeCancellationOptions::new()
-                    .reason(if phase == "duplicate" {
-                        "duplicate must not replace original"
-                    } else {
-                        "SDK child cancellation conformance"
-                    })
-                    .cleanup_timeout_seconds(if phase == "duplicate" { 60 } else { 30 }),
+                options,
             )
             .await;
         let mut record = json!({"caller": "rust", "phase": phase, "workflow_id": workflow_id, "run_id": run_id});
