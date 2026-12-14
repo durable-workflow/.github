@@ -23,17 +23,13 @@ pub async fn call(client: Client) -> Result<()> {
             .request_workflow_run_cancellation(
                 workflow_id,
                 run_id,
-                CooperativeCancellationOptions {
-                    reason: Some(
-                        if phase == "duplicate" {
-                            "duplicate must not replace original"
-                        } else {
-                            "SDK child cancellation conformance"
-                        }
-                        .into(),
-                    ),
-                    cleanup_timeout_seconds: Some(if phase == "duplicate" { 60 } else { 30 }),
-                },
+                CooperativeCancellationOptions::new()
+                    .reason(if phase == "duplicate" {
+                        "duplicate must not replace original"
+                    } else {
+                        "SDK child cancellation conformance"
+                    })
+                    .cleanup_timeout_seconds(if phase == "duplicate" { 60 } else { 30 }),
             )
             .await;
         let mut record = json!({"caller": "rust", "phase": phase, "workflow_id": workflow_id, "run_id": run_id});

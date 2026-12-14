@@ -123,10 +123,9 @@ pub async fn call(client: Client) -> Result<()> {
             record["result"] = result;
         }
         "cancel" => {
-            let result = client.cancel_workflow(&id, WorkflowCommandOptions {
-                reason: Some("principal-fixture-cancel".into()),
-                request_id: Some(format!("principal-cancel-{id}")),
-            }).await?;
+            let result = client.cancel_workflow(&id, WorkflowCommandOptions::new()
+                .reason("principal-fixture-cancel")
+                .request_id(format!("principal-cancel-{id}"))).await?;
             check(result.workflow_id == id, "terminal cancellation changed workflow identity")?;
             record["run_id"] = json!(result.run_id);
             record["acknowledgment"] = result.raw;
