@@ -241,8 +241,44 @@ git blob `a23845724cddf6272b191ca15e2c878d2be419fc`.
 | Go | v1.1.0 | [`internal/avrojson/testdata/avro-json-value-v1.json`](https://github.com/durable-workflow/sdk-go/blob/main/internal/avrojson/testdata/avro-json-value-v1.json) |
 | PHP | 3.55.0 | [`tests/fixtures/avro-json/avro-json-value-v1.json`](https://github.com/durable-workflow/sdk-php/blob/main/tests/fixtures/avro-json/avro-json-value-v1.json) |
 | Python | 2.47.0 | [`tests/fixtures/avro_json/avro-json-value-v1.json`](https://github.com/durable-workflow/sdk-python/blob/main/tests/fixtures/avro_json/avro-json-value-v1.json) |
-| Rust | 5.15.0 | [`tests/fixtures/avro-json/avro-json-value-v1.json`](https://github.com/durable-workflow/sdk-rust/blob/main/tests/fixtures/avro-json/avro-json-value-v1.json) | The shared
-check in [`tests/test_avro_json_value_fixture.py`](../../tests/test_avro_json_value_fixture.py)
+| Rust | 5.15.0 | [`tests/fixtures/avro-json/avro-json-value-v1.json`](https://github.com/durable-workflow/sdk-rust/blob/main/tests/fixtures/avro-json/avro-json-value-v1.json) |
+
+The shared check in [`tests/test_avro_json_value_fixture.py`](../../tests/test_avro_json_value_fixture.py)
 does the same with an independent reader and the Apache Avro binary writer.
 It also refuses every invalid case and pins the file's SHA-256, so the copy
 cannot drift from the Server's.
+
+### Version 2: map member order
+
+[Server #1794](https://github.com/durable-workflow/server/issues/1794)
+changed how Native stores an Avro JSON map: from Native 3.57.0 the binary
+frame keeps the JSON object's member order, at every depth, instead of UTF-8
+key order. The [version 2 vectors](avro-json-value-v2.json) are a
+byte-for-byte copy of Server
+[`tests/Fixtures/Codec/avro-json-value-v2.json`](https://github.com/durable-workflow/server/blob/e40083a24c2a14d204fa54ec99d879b805beec06/tests/Fixtures/Codec/avro-json-value-v2.json),
+SHA-256 `974c20d169f5c5927df2ef8f7da0d8cb62e35c403a589b6d3329d467e5361626`.
+
+- **Valid cases (28).** Every version 1 case, with the same `id` and a value
+  that decodes equal. `nested-map-reversed` now pins the member-order bytes,
+  and `map-member-order-kept` and `map-sorted-members` are new.
+- **Invalid cases (40).** The same cases as version 1.
+
+The version 1 file is unchanged. Every SDK converts each version 2 case's
+Avro JSON to exactly `wire_base64`, member order included, so an Avro JSON
+answer gives a worker the stored bytes. The PHP, Python and Go SDKs also
+render every frame back to the case's Avro JSON. The Rust SDK's maps are always
+sorted, so it keeps `nested-map-reversed` and `map-member-order-kept` binary
+and checks that they decode equal. Each SDK still checks version 1, comparing
+its `nested-map-reversed` case by decoded value.
+Every copy is git blob `4e7c0c9d1fab9c2c6d07568cea09df80b51834fd`.
+
+| SDK | First release | Vendored copy |
+| --- | --- | --- |
+| Go | v1.3.0 | [`internal/avrojson/testdata/avro-json-value-v2.json`](https://github.com/durable-workflow/sdk-go/blob/main/internal/avrojson/testdata/avro-json-value-v2.json) |
+| PHP | 3.56.0 | [`tests/fixtures/avro-json/avro-json-value-v2.json`](https://github.com/durable-workflow/sdk-php/blob/main/tests/fixtures/avro-json/avro-json-value-v2.json) |
+| Python | 2.48.0 | [`tests/fixtures/avro_json/avro-json-value-v2.json`](https://github.com/durable-workflow/sdk-python/blob/main/tests/fixtures/avro_json/avro-json-value-v2.json) |
+| Rust | 5.16.0 | [`tests/fixtures/avro-json/avro-json-value-v2.json`](https://github.com/durable-workflow/sdk-rust/blob/main/tests/fixtures/avro-json/avro-json-value-v2.json) |
+
+The shared check reads the version 2 file with the same independent reader,
+keeping member order, and writes it with the Apache Avro binary writer. It
+also checks that every version 1 case is present and decodes equal.
