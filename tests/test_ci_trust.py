@@ -162,6 +162,59 @@ class PublicBoundaryTest(unittest.TestCase):
         self.assertIn("legacy/.claude/settings.local.json", result.stderr)
 
 
+    def test_dockerhub_ci_image_pulls_refuse(self) -> None:
+        for relative, content in (
+            (".github/workflows/ci.yml", "env:\n  IMAGE: durableworkflow/server@sha256:" + "0" * 64 + "\n"),
+            ("scripts/run.sh", 'image="${IMAGE:-docker.io/durableworkflow/server:3.58.0}"\n'),
+            ("conformance/polyglot/docker-compose.yml", "image: durableworkflow/sample-app-devcontainer:main\n"),
+        ):
+            with self.subTest(relative=relative):
+                self.write(relative, content)
+                self.run_git("add", relative)
+                result = self.run_check()
+                self.assertEqual(1, result.returncode)
+                self.assertIn("ghcr.io/durable-workflow", result.stderr)
+                self.assertIn(relative, result.stderr)
+                self.run_git("rm", "--quiet", "-f", relative)
+
+    def test_dockerhub_ci_image_refusal_reports_each_match_in_process(self) -> None:
+        stderr = io.StringIO()
+        grep = subprocess.CompletedProcess([], 0, stdout=b"scripts/a.sh:3:durableworkflow/server:3.58.0\n"
+                                                      b".github/workflows/b.yml:9:  image: durableworkflow/server\n")
+        with patch.object(public_boundary, "git_output", side_effect=[(str(self.root) + "\n").encode(), b""]), \
+                patch.object(public_boundary.subprocess, "run", return_value=grep) as run, \
+                patch("sys.stderr", stderr):
+            self.assertEqual(1, public_boundary.main())
+        self.assertIn("'scripts/a.sh':3", stderr.getvalue())
+        self.assertIn("'.github/workflows/b.yml':9", stderr.getvalue())
+        self.assertIn(public_boundary.DOCKERHUB_CI_IMAGE, run.call_args.args[0])
+
+    def test_dockerhub_ci_image_scan_failure_refuses(self) -> None:
+        stderr = io.StringIO()
+        with patch.object(public_boundary, "git_output", side_effect=[(str(self.root) + "\n").encode(), b""]), \
+                patch.object(public_boundary.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 128, stdout=b"")), \
+                patch("sys.stderr", stderr):
+            self.assertEqual(1, public_boundary.main())
+        self.assertIn("unable to scan CI image references", stderr.getvalue())
+
+    def test_ghcr_waterline_and_reader_facing_references_remain_allowed(self) -> None:
+        allowed = {
+            ".github/workflows/ci.yml": "IMAGE: ghcr.io/durable-workflow/server@sha256:" + "0" * 64 + "\n",
+            "conformance/compose.yml": "image: durableworkflow/waterline:2.25.8\n",
+            "conformance/README.md": "docker pull durableworkflow/server:3.58.0\n",
+            "docs/install.txt": "docker pull durableworkflow/server:3.58.0\n",
+            "conformance/failures/causes/receipt.json": '{"image": "durableworkflow/server:3.54.0"}\n',
+        }
+        for relative, content in allowed.items():
+            self.write(relative, content)
+        self.run_git("add", *allowed)
+
+        result = self.run_check()
+
+        self.assertEqual(0, result.returncode, result.stderr)
+
+
 class CleanBundleTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

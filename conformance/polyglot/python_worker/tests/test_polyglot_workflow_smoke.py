@@ -12,7 +12,7 @@ from pathlib import Path
 os.environ.update(
     {
         "DURABLE_WORKFLOW_SERVER_URL": "http://server:8080",
-        "DURABLE_SERVER_IMAGE": "durableworkflow/server:2.0.0-rc.1",
+        "DURABLE_SERVER_IMAGE": "ghcr.io/durable-workflow/server:2.0.0-rc.1",
         "DURABLE_WORKFLOW_PHP_SDK_VERSION": "2.0.0-rc.1",
         "DURABLE_WORKFLOW_PYTHON_SDK_VERSION": "2.0.0-rc.1",
         "DURABLE_WORKFLOW_RUST_SDK_VERSION": "2.0.0-rc.1",
