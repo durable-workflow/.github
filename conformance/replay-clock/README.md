@@ -179,7 +179,7 @@ python3 conformance/replay-clock/run.py --case condition-resolution --live \
 An entry that has not published yet pins a reviewed source commit, and its
 results are source evidence only. To switch an entry
 to its published artifact, replace it with `{"version": "X.Y.Z"}`. For Native,
-use `{"image": "ghcr.io/durable-workflow/server@sha256:..."}`. The
+use `{"image": "durableworkflow/server@sha256:..."}`. The
 [workflow](../../.github/workflows/replay-clock-condition-resolution.yml) runs
 whatever the file pins.
 
