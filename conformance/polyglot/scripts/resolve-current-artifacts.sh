@@ -80,7 +80,7 @@ if (image !== undefined) {
     throw new Error(`${path} serverImage must pin the ${artifacts.server} Server tag by digest`);
   }
 }
-process.stdout.write(`server-image=${image ?? `durableworkflow/server:${artifacts.server}`}\n`);
+process.stdout.write(`server-image=${image ?? `ghcr.io/durable-workflow/server:${artifacts.server}`}\n`);
 NODE
 }
 
@@ -128,7 +128,7 @@ emit() {
 
 server_version="${SAMPLE_APP_SERVER_VERSION:-${tuple[server]}}"
 if [[ -n "${SAMPLE_APP_SERVER_VERSION:-}" ]]; then
-  default_server_image="durableworkflow/server:${server_version}"
+  default_server_image="ghcr.io/durable-workflow/server:${server_version}"
 else
   # The tuple pins the qualified multi-architecture image index by digest.
   default_server_image="${tuple[server-image]}"
