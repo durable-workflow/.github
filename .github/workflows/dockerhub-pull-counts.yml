@@ -1,0 +1,38 @@
+name: Docker Hub pull counts
+
+# Records the durableworkflow Docker Hub pull counts once a day in
+# dockerhub-pulls.csv on the metrics branch. Our own CI pulls from GHCR, so the
+# daily change in these counts is mostly outside users. Docker Hub is read
+# anonymously; the workflow token only writes that one file.
+on:
+  schedule:
+    - cron: '41 23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dockerhub-pull-counts
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: Record pull counts
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GITHUB_TOKEN: ''
+      GH_TOKEN: ''
+    steps:
+      - name: Check out the recorder
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Append today's counts
+        env:
+          METRICS_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/dockerhub_pull_counts.py
