@@ -203,17 +203,11 @@ including `699d09d`, retain their other approved action paths but cannot supply
 the container verifier. Callers must adopt the corrected verifier and complete
 their actual build qualification.
 
-The `sdk-php-cooperative-server` entry in `composer-container-trust.json`
-applies only to its registered Compose request and reviewed Server recipes.
-It supplies no trust for other build or runtime paths.
-
-Its additional Server 3.8.0 recipe comes from published source
-`28f084513235f6647e740c4b3d9e3aace7a323b7`. It binds the fixed APT parent
-Dockerfile, lockfile, copied/executed `docker/apt/require-fixed-apt.sh` and
-`docker/apt/parent.v1.json` proof alongside the existing preparation inputs.
-The older recipe remains available. Source matching alone does not qualify
-the caller: its clean predecessor, live in-container verifier and actual
-registered Compose request remain required.
+`composer-container-trust.json` registers no Compose build requests. The
+last one, `sdk-php-cooperative-server`, built the retired Laravel Server for
+sdk-php's `cooperative-integration` job, which now runs on a published Native
+image (durable-workflow/sdk-php#710). A new request supplies no trust for
+other build or runtime paths, and needs its own reviewed recipes.
 
 The `composer-container-trust` action-release role approves only the container
 verifier path. It cannot supply the clean bootstrap or host Composer verifier.
