@@ -91,6 +91,11 @@
         "workflow": "ci.yml",
         "job": "cooperative-integration",
         "required": true
+      },
+      {
+        "workflow": "ci.yml",
+        "job": "native-scope-integration",
+        "required": true
       }
     ],
     "cli": [
@@ -2225,7 +2230,8 @@
       "target": "sdk-php",
       "workflows": {
         "ci.yml": [
-          "cooperative-integration"
+          "cooperative-integration",
+          "native-scope-integration"
         ]
       },
       "commands": [
@@ -2238,7 +2244,7 @@
       ],
       "files": {
         "scripts/ci/connected-php-runtime.sh": {
-          "sha256": "665f19d3f73ca9e1be40cfa283f017744293558c372cd9c9e6930c028d53fe56",
+          "sha256": "9a4780f1c962a30b1ee1c635ff9cd0f64afed3cbabdb948012dcbc927d6922fa",
           "mode": 493
         },
         "scripts/ci/published-cancellation-php.sh": {
@@ -2247,10 +2253,6 @@
         },
         "docker/php-ci/Dockerfile.published-cancellation": {
           "sha256": "7fb1dccf7722b37f84e28ca25f4d7148e5b4cf7242d765db4fe6d332257469b3",
-          "mode": 420
-        },
-        "scripts/ci/connected-native-scope.py": {
-          "sha256": "d6a6711fb914816770a6f09611854f5aaa113af2d569b15451ec020db180731a",
           "mode": 420
         }
       }
