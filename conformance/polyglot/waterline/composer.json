@@ -6,7 +6,7 @@
     "require": {
         "php": "^8.4",
         "durable-workflow/sdk": "^3.58.0",
-        "durable-workflow/waterline": "^2.25.8",
+        "durable-workflow/waterline": "^2.25.9",
         "durable-workflow/workflow": "^2.51.1",
         "laravel/framework": "^13.46.0"
     },

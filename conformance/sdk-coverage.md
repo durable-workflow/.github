@@ -292,7 +292,7 @@ bind to loopback on the host. [Runner and verification](https://github.com/durab
   printf 'Results: %s\n' "$result_dir"
   DW_SKEW_SERVER_URL="$endpoint" DW_SERVER_VERSION=3.53.0 \
     DW_CLI_VERSION=2.16.1 DW_PYTHON_SDK_VERSION=2.44.1 DW_PHP_SDK_VERSION=3.52.1 \
-    DW_WORKFLOW_PHP_VERSION=2.51.1 DW_WATERLINE_VERSION=2.25.8 \
+    DW_WORKFLOW_PHP_VERSION=2.51.1 DW_WATERLINE_VERSION=2.25.9 \
     DW_SKEW_PHP_LOOPBACK_ONLY=1 bash scripts/conformance/skew-published-artifacts.sh \
     --result-dir "$result_dir"
 )
