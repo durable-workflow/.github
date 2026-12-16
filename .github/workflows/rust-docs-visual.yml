@@ -71,9 +71,11 @@ jobs:
               print(f"required={str(bool(classification['classification'])).lower()}", file=output)
           PY
 
-      - name: Install Rust 1.86
+      - name: Install Rust 1.89
         if: steps.classify.outputs.required == 'true'
         uses: dtolnay/rust-toolchain@4d407b29186a635f0cc27475ef0bc0ae605a8866  # 1.86.0
+        with:
+          toolchain: 1.89.0
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6
         if: steps.classify.outputs.required == 'true'
