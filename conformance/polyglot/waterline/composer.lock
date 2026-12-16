@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "03e1f5a06197ac13d3fc5210c6f4536c",
+    "content-hash": "2dd7de43cab70616df6b64448394e489",
     "packages": [
         {
             "name": "apache/avro",
@@ -652,16 +652,16 @@
         },
         {
             "name": "durable-workflow/waterline",
-            "version": "2.25.8",
+            "version": "2.25.9",
             "source": {
                 "type": "git",
                 "url": "https://github.com/durable-workflow/waterline.git",
-                "reference": "7ef06bbf608b7858812c22049a9e170517818381"
+                "reference": "52d57d9b424b6e5d2ad8dcce25d65b4369256520"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/durable-workflow/waterline/zipball/7ef06bbf608b7858812c22049a9e170517818381",
-                "reference": "7ef06bbf608b7858812c22049a9e170517818381",
+                "url": "https://api.github.com/repos/durable-workflow/waterline/zipball/52d57d9b424b6e5d2ad8dcce25d65b4369256520",
+                "reference": "52d57d9b424b6e5d2ad8dcce25d65b4369256520",
                 "shasum": ""
             },
             "require": {
@@ -698,7 +698,7 @@
                     "dev-main": "2.20.x-dev"
                 },
                 "durable-workflow": {
-                    "product-train": "2.25.8",
+                    "product-train": "2.25.9",
                     "service-capacity-evidence": {
                         "schema": "durable-workflow.v2.namespace-capacity-evidence",
                         "schema-version": 1,
@@ -728,10 +728,10 @@
             "description": "Operational UI for Durable Workflow across embedded and service-mode deployments.",
             "support": {
                 "issues": "https://github.com/durable-workflow/waterline/issues",
-                "source": "https://github.com/durable-workflow/waterline/tree/2.25.8"
+                "source": "https://github.com/durable-workflow/waterline/tree/2.25.9"
             },
-            "time": "2026-12-11T10:33:59+00:00",
-            "published-time": "2026-12-11T10:34:35+00:00"
+            "time": "2026-12-16T12:10:04+00:00",
+            "published-time": "2026-12-16T12:10:30+00:00"
         },
         {
             "name": "durable-workflow/workflow",
