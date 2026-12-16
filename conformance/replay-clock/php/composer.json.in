@@ -7,6 +7,14 @@
     "repositories": @REPOSITORIES@,
     "config": {
         "allow-plugins": false,
+        "audit": {
+            "ignore": {
+                "durable-workflow/workflow": {
+                    "apply": "block",
+                    "reason": "Replay-clock conformance installs exact historical producer releases on purpose to compare their replay observations. Fixed releases exist and audits keep reporting these advisories; only the install block is lifted for this throwaway fixture."
+                }
+            }
+        },
         "sort-packages": true
     }
 }
