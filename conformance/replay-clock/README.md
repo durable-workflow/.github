@@ -210,7 +210,7 @@ python3 conformance/replay-clock/run.py --result-dir "$(mktemp -d)"
 ```
 
 What the runner does:
-- It installs each release in a throwaway `--rm` container (`python:3.12-slim`, `rust:1.86.0`, `composer:2.10.3` and `php:8.4-cli`), runs the binding's runner and compares every observation with the vectors.
+- It installs each release in a throwaway `--rm` container (`python:3.12-slim`, `rust:1.89.0`, `composer:2.10.3` and `php:8.4-cli`), runs the binding's runner and compares every observation with the vectors.
 - `--case` selects the conformance vector suite (`scalar` default, `grouped-child`, `mixed-group`, `selection`, `condition`, `signal`, or `condition-resolution`).
 - `--live` runs the `condition-resolution` live scenarios against `--native-image` (or `$DW_NATIVE_IMAGE`, or the `native` entry of `--artifacts`).
 - `--only` selects bindings.

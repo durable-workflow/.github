@@ -180,7 +180,7 @@ def _run_rust(name: str, version: str | None, source: Path | None, work: Path,
     mounts = [(HERE, "/case", "ro"), (project, PROJECT, "rw")] + ([(source, "/sdk", "ro")] if source else [])
     arguments, env, network = _live_args(live)
     script = f"cd {PROJECT} && cargo run -q --release -- /case/{vectors_file}{arguments}"
-    return _docker(name, "rust:1.86.0", mounts, script,
+    return _docker(name, "rust:1.89.0", mounts, script,
                    {"CARGO_HOME": f"{SCRATCH}/cargo", "CARGO_BUILD_JOBS": "2",
                     "DW_RUST_SDK_VERSION": version or "source", **env}, network)
 
