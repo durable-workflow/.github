@@ -75,7 +75,6 @@ each public experiment.
 | Experiment | Published-artifact runner |
 | --- | --- |
 | Activities | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-activity-recovery.sh`](polyglot/activities/README.md) (all nine PHP/Python/Rust SDK directions with retry, worker loss, total deadline expiry, retry exhaustion, application progress heartbeat expiry and stale claim refusal); its separate `--external-effects` mode checks idempotent downstream recovery after activity-worker SIGKILL in all nine directions |
-| Agent operability | `durable-workflow/server`: `scripts/conformance/agent-operability-published-artifacts.sh` ([recorded metadata or isolated MCP loop](sdk-coverage.md#run-the-mcp-operator-loop)) |
 | Child workflows | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-children.sh`](#run-the-child-workflow-and-browser-cases) (all nine SDK directions for completion, typed failure, cold recovery, cooperative and direct cancellation, and all four normal parent-close policies) |
 | Heartbeats | `durable-workflow/.github`: `conformance/polyglot/scripts/sdk-worker-presence.sh`; `durable-workflow/sdk-php`: [managed worker presence check](https://github.com/durable-workflow/sdk-php/blob/main/CONTRIBUTING.md#managed-worker-presence-against-published-artifacts) |
 | Namespaces | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-namespaces.sh`](polyglot/namespaces/README.md) (Rust namespace-bound clients/workers, denied cross-namespace operations and cold recovery) |
