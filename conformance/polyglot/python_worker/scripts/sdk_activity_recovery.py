@@ -358,9 +358,16 @@ async def main(phase):
         first, second = read(".first.json"), read(".second.json")
         if phase == "late-heartbeat":
             rejection = read(".late-heartbeat.json")
-            require(rejection["event"] == "late-heartbeat-rejected" and rejection["status"] in {200, 409}
+            # The probe is a separate client holding only the claim's public
+            # identifiers. Since Native 3.61.0 (durable-workflow/server#1863), a
+            # heartbeat for a worker that registered a lease token must prove
+            # it first, so that probe gets 409 lease_credential_mismatch
+            # instead of the attempt's state.
+            require(rejection["event"] == "late-heartbeat-rejected"
                     and rejection["heartbeat_recorded"] is False and rejection["can_continue"] is False
-                    and rejection["reason"] in {"attempt_closed", "stale_attempt", "stale_task", "task_not_leased"},
+                    and ((rejection["status"] in {200, 409}
+                          and rejection["reason"] in {"attempt_closed", "stale_attempt", "stale_task", "task_not_leased"})
+                         or (rejection["status"] == 409 and rejection["reason"] == "lease_credential_mismatch")),
                     "Expired attempt heartbeat did not withdraw authority precisely.")
             _, history = await observe(client, record)
             verify_unchanged_history(history, read(".stale-check.json")["history"], record, second)
