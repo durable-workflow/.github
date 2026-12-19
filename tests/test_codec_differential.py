@@ -43,9 +43,11 @@ class ReferenceReaderTest(unittest.TestCase):
                 with self.assertRaises(avro_frame.FrameError) as refused:
                     avro_frame.decode_blob(case["wire_base64"])
                 self.assertEqual(case["error"], refused.exception.code)
-                frame = base64.b64decode(case["wire_base64"])
+                frame = base64.b64decode(case["wire_base64"].strip() + "==")
                 reader = avro_frame._Reader(frame, avro_frame.HEADER_LENGTH)
-                if case["cause"] == "trailing_bytes":
+                if case["cause"] == "base64_text":
+                    self.assertEqual(frame, base64.b64decode(document["valid"][0]["wire_base64"]))
+                elif case["cause"] == "trailing_bytes":
                     reader.value()
                     self.assertEqual(case["trailing_bytes"], reader.remaining())
                 else:
@@ -233,9 +235,24 @@ class CompareTest(unittest.TestCase):
         result = self.outcome([fixture], default={"c": refuse()}, go={"c": accept({"null": None})})
         self.assertEqual(["accept_refuse_split"], [failure["kind"] for failure in result["failures"]])
 
+    def test_recorded_fixture_divergence(self):
+        location = corpus.Location("conformance", "payloads/x.json", "/invalid/0/wire_base64", "invalid_payload_framing")
+        case = corpus.Case(id="d", blob="x\n", locations=[location])
+        known = [{"location": location.label(), "accepted_by": ["go"], "issue": "https://example.invalid/2"}]
+        voters = [*run.SDKS, run.REFERENCE]
+        outcomes = {voter: {"d": accept({"null": None}) if voter == "go" else refuse()} for voter in voters}
+        result = run.compare([case], outcomes, known)
+        self.assertEqual([], result["failures"])
+        self.assertEqual({location.label(): ["go"]}, result["known"])
+
     def test_recorded_divergences_name_their_issue(self):
+        cases, _ = corpus.collect(validate.DEFAULT_ROOTS)
+        labels = {location.label() for case in cases for location in case.locations}
         for entry in run.load_known_divergences():
-            self.assertIn(entry["probe"], corpus.PROBES)
+            if "probe" in entry:
+                self.assertIn(entry["probe"], corpus.PROBES)
+            else:
+                self.assertIn(entry["location"], labels)
             self.assertLessEqual(set(entry["accepted_by"]), set(run.SDKS))
             self.assertRegex(entry["issue"], r"^https://github\.com/durable-workflow/[^/]+/issues/\d+$")
 

@@ -39,9 +39,9 @@
         "required": ["id", "wire_base64", "error", "cause", "note"],
         "properties": {
           "id": {"$ref": "#/$defs/id"},
-          "wire_base64": {"$ref": "#/$defs/base64"},
+          "wire_base64": {"type": "string", "minLength": 1},
           "error": {"const": "invalid_payload_framing"},
-          "cause": {"enum": ["trailing_bytes", "truncated"]},
+          "cause": {"enum": ["trailing_bytes", "truncated", "base64_text"]},
           "trailing_bytes": {"type": "integer", "minimum": 1},
           "note": {"type": "string", "minLength": 1}
         },

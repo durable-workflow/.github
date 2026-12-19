@@ -147,12 +147,26 @@ def load_known_divergences(path: Path = KNOWN_DIVERGENCES) -> list[dict]:
     return json.loads(path.read_text())["divergences"]
 
 
+def divergence_key(entry: dict) -> str:
+    return entry.get("probe") or entry["location"]
+
+
 def known_divergence(case: corpus.Case, accepted: set[str], known: list[dict]) -> dict | None:
-    """The recorded divergence this split matches: same probe, accepted by a subset of its SDKs."""
-    if case.probe is None or REFERENCE in accepted:
+    """The recorded divergence this split matches, if any.
+
+    An entry names one derived probe or one fixture location, and the SDKs
+    that accept it. It matches only when the reference refuses and every
+    accepting SDK is listed.
+    """
+    if REFERENCE in accepted:
         return None
+    labels = {location.label() for location in case.locations}
     for entry in known:
-        if entry["probe"] == case.probe and accepted <= set(entry["accepted_by"]):
+        if "probe" in entry:
+            matches = case.probe is not None and case.probe == entry["probe"]
+        else:
+            matches = entry["location"] in labels
+        if matches and accepted <= set(entry["accepted_by"]):
             return entry
     return None
 
@@ -178,7 +192,7 @@ def compare(cases: list[corpus.Case], outcomes: dict[str, dict[str, dict]], know
         if accepted and refused:
             entry = known_divergence(case, accepted, known)
             if entry is not None:
-                known_seen.setdefault(entry["probe"], set()).update(accepted)
+                known_seen.setdefault(divergence_key(entry), set()).update(accepted)
                 continue
             failures.append({"case": case.id, "kind": "accept_refuse_split", "accepted": sorted(accepted),
                              "refused": {voter: results[voter].get("code") for voter in sorted(refused)}})
@@ -194,8 +208,8 @@ def compare(cases: list[corpus.Case], outcomes: dict[str, dict[str, dict]], know
             if len(set(codes.values())) > 1:
                 code_differences.append({"case": case.id, "codes": codes})
     stale = [entry for entry in known
-             if set(entry["accepted_by"]) - known_seen.get(entry["probe"], set())]
-    return {"failures": failures, "known": {probe: sorted(sdks) for probe, sdks in known_seen.items()},
+             if set(entry["accepted_by"]) - known_seen.get(divergence_key(entry), set())]
+    return {"failures": failures, "known": {key: sorted(sdks) for key, sdks in known_seen.items()},
             "stale_known": stale, "code_differences": code_differences, "warnings": warnings}
 
 
@@ -223,11 +237,11 @@ def summarize(report: dict) -> str:
     if comparison["known"] or comparison["stale_known"]:
         lines += ["", "## Recorded divergences", ""]
         for entry in load_known_divergences():
-            seen = comparison["known"].get(entry["probe"], [])
-            lines.append(f"- `{entry['probe']}`: accepted by {', '.join(seen) or 'no SDK'} "
+            seen = comparison["known"].get(divergence_key(entry), [])
+            lines.append(f"- `{divergence_key(entry)}`: accepted by {', '.join(seen) or 'no SDK'} "
                          f"(recorded: {', '.join(entry['accepted_by'])}; {entry['issue']})")
         for entry in comparison["stale_known"]:
-            lines.append(f"- `{entry['probe']}` no longer accepted by every recorded SDK; narrow the entry.")
+            lines.append(f"- `{divergence_key(entry)}` is no longer accepted by every recorded SDK; narrow the entry.")
     if comparison["code_differences"]:
         lines += ["", f"Refusal codes differ for {len(comparison['code_differences'])} refused cases "
                   "(reported, not failing)."]

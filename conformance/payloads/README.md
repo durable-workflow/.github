@@ -294,14 +294,18 @@ the file.
 
 - **Valid cases (5).** A string, long, bytes, map and array, each with its
   Avro JSON encoding. They are controls for the invalid cases built from them.
-- **Invalid cases (9).** `cause` is `trailing_bytes` when a complete datum is
-  followed by `trailing_bytes` more bytes, and `truncated` when the datum needs
-  more bytes than the frame has. `short-string-length-prefix` is the frame
+- **Invalid cases (12).** `cause` is `trailing_bytes` when a complete datum is
+  followed by `trailing_bytes` more bytes, `truncated` when the datum needs
+  more bytes than the frame has, and `base64_text` when the bytes are a valid
+  frame but the text isn't canonical padded base64 without whitespace. `short-string-length-prefix` is the frame
   that [#818](https://github.com/durable-workflow/.github/pull/818) removed
   from the parallel-group fixtures: the string `late-child` with a length
   prefix of 8. A reader that ignores leftover bytes returns `late-chi` without
   an error. A second datum or a second whole frame after the first datum is
-  refused the same way.
+  refused the same way. The three `base64_text` cases spell the valid
+  `late-child` frame with a padding bit set, with a trailing line feed, and
+  without padding
+  ([#824](https://github.com/durable-workflow/.github/issues/824)).
 
 The rule and its reasons are in the
 [codec contract](https://github.com/durable-workflow/workflow/blob/main/docs/architecture/polyglot-codec-roundtrip.md#frame-boundaries).

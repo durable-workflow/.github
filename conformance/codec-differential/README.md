@@ -36,8 +36,8 @@ are listed in the summary. They don't fail the check.
 
 A known disagreement that is tracked in an issue goes in
 [`known-divergences.json`](known-divergences.json). An entry names one derived
-probe and the SDKs that accept it. Any other SDK accepting that probe still
-fails the check. When the fix is released and the SDK refuses the probe, the
+probe, or one fixture location, and the SDKs that accept it. Any other SDK
+accepting that probe or blob still fails the check. When the fix is released and the SDK refuses the probe, the
 summary says the entry no longer matches. Remove it then.
 
 ## Fixture validator
