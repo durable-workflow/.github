@@ -121,5 +121,5 @@ if (mode === 'activity') {
 const shutdown = new AbortController();
 process.once('SIGTERM', () => shutdown.abort());
 process.once('SIGINT', () => shutdown.abort());
-console.log(`polyglot typescript ${mode} worker starting: id=${worker.workerId} queue=${worker.taskQueue} sdk=${pin.package}@${pin.version} commit=${pin.commit}`);
+console.log(`polyglot typescript ${mode} worker starting: id=${worker.workerId} queue=${worker.taskQueue} sdk=${pin.package}@${pin.version} integrity=${pin.integrity}`);
 await worker.run({ signal: shutdown.signal });

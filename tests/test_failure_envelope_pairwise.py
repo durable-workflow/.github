@@ -353,7 +353,7 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                 edited = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], check=True,
                                         capture_output=True, text=True).stdout.strip()
                 with patch.object(matrix, "TYPESCRIPT_REVISION", edited):
-                    with self.assertRaisesRegex(ValueError, "not built from the pinned commit"):
+                    with self.assertRaisesRegex(ValueError, "sources differ from the release commit"):
                         matrix.load_typescript_adapter({**adapter, "source_revision": edited})
                 with patch.object(matrix, "TYPESCRIPT_REVISION", "f" * 40):
                     with self.assertRaisesRegex(ValueError, "lacks the pinned commit"):

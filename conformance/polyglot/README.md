@@ -63,7 +63,7 @@ different isolated project name.
 | [`activities/`](activities/README.md) | All nine PHP/Python/Rust SDK directions with retry, activity worker SIGKILL, original deadlines, application progress heartbeats, stale claim refusal and downstream idempotency |
 | `python_workflow/` | Python-authored workflow examples |
 | `go_worker/` | Go SDK workers: `activity_recovery.go` for the activity-recovery case and `matrix/` for the child, saga, timer, update and TypeScript scenarios. `go.mod` pins the released Go SDK, and the tuple's `sdk-go` names the same version |
-| `typescript_worker/` | TypeScript SDK workers and client for the [TypeScript scenario](#typescript-scenario). `sdk-typescript.commit` pins the sdk-typescript commit the image builds |
+| `typescript_worker/` | TypeScript SDK workers and client for the [TypeScript scenario](#typescript-scenario). `package.json` and `package-lock.json` pin the npm release of `@durable-workflow/sdk`, and the tuple's `sdk-typescript` names the same version |
 | `waterline/` | Minimal Laravel host with its own Composer lock. It serves Waterline through the Server API and reports installed PHP artifact versions |
 | `scripts/` | Experiment entry points, the tuple resolver and the pinned APT/pip build-source preparation |
 | `docker/` | Python bootstrap trust files copied into the Python worker image |
@@ -95,8 +95,8 @@ same scripts documented below.
 
 ## TypeScript scenario
 
-`scripts/sdk-typescript.sh` runs the TypeScript SDK against the published
-Native Server and the published Go, PHP, Python and Rust SDKs. From
+`scripts/sdk-typescript.sh` runs the published TypeScript SDK against the
+published Native Server and the published Go, PHP, Python and Rust SDKs. From
 `conformance/polyglot`:
 
 ```bash
@@ -158,26 +158,22 @@ comes back as a long; the type-matrix payload has no whole-number doubles.
 
 Before it starts any workflow, the TypeScript client checks each worker's registration
 and advertised SDK version against the tuple, and the Go version against
-`go_worker/go.mod`. The TypeScript worker sends no `sdk_version` when it
-registers, so the TypeScript client checks its build through the commit and
-tarball SHA-256 that every TypeScript echo reports.
+`go_worker/go.mod`. The TypeScript workers advertise
+`durable-workflow-typescript/<version>`, and every TypeScript echo also
+reports the installed version and the registry integrity from
+`package-lock.json`.
 
 ### TypeScript SDK pin
 
-TypeScript, like Go, is outside `qualified-artifact-tuple.json`.
-`typescript_worker/sdk-typescript.commit` holds the one sdk-typescript commit
-the scenario runs; nothing else names it. The image's first stage fetches
-exactly that commit from
-[sdk-typescript](https://github.com/durable-workflow/sdk-typescript), checks
-`git rev-parse HEAD`, runs `npm ci --ignore-scripts` and the SDK's
-`test/consumers/pack.sh`, and records the tarball's SHA-256 in
-`sdk-typescript.json`. The runtime stage checks that hash, installs only that
-tarball, and runs the TypeScript sources in `typescript_worker/src` with
-Node.js 24 type stripping. To move the pin, replace the commit in
-`sdk-typescript.commit`. The pin moves to the npm version at its first
-release: `typescript_worker/package.json` then names the exact
-`@durable-workflow/sdk` version with a lockfile, the build stage and the
-commit file go away, and the client checks that version.
+`typescript_worker/package.json` pins `@durable-workflow/sdk` to one exact
+npm version, and `qualified-artifact-tuple.json` names the same version as
+`sdk-typescript`. `package-lock.json` records the registry tarball and its
+SHA-512 integrity, and the image installs it with `npm ci`, which refuses any
+other bytes. The image also checks that the installed package is the pinned
+version, and runs the TypeScript sources in `typescript_worker/src` with
+Node.js 24 type stripping. To move the pin, set the new version in
+`package.json` and the tuple, then run
+`npm install --package-lock-only --ignore-scripts` in `typescript_worker`.
 
 ## PHP worker contracts
 

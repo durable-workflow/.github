@@ -64,22 +64,33 @@ export function roundtripWorkflow(workflowRuntime: Runtime, activityRuntime: Run
   return `polyglot.${workflowRuntime}-to-${activityRuntime}.binary-type-roundtrip`;
 }
 
-/** The sdk-typescript commit and tarball the image installed. */
+/** The npm release of @durable-workflow/sdk the image installed, as package-lock.json records it. */
 export interface SdkPin {
-  repository: string;
-  commit: string;
   package: string;
   version: string;
-  tarball: string;
-  tarball_sha256: string;
+  resolved: string;
+  integrity: string;
 }
 
 export function sdkPin(): SdkPin {
-  const path = setting('POLYGLOT_TYPESCRIPT_SDK_PIN', new URL('../sdk-typescript.json', import.meta.url).pathname);
-  const pin = JSON.parse(readFileSync(path, 'utf8')) as SdkPin;
+  const root = new URL('..', import.meta.url);
+  const manifest = JSON.parse(readFileSync(new URL('package.json', root), 'utf8')) as { dependencies: Record<string, string> };
+  const lock = JSON.parse(readFileSync(new URL('package-lock.json', root), 'utf8')) as { packages: Record<string, { version: string; resolved: string; integrity: string }> };
+  const locked = lock.packages['node_modules/@durable-workflow/sdk'];
+  const pinned = manifest.dependencies['@durable-workflow/sdk'];
   const installed = createRequire(import.meta.url)('@durable-workflow/sdk/package.json') as { name: string; version: string };
-  if (!/^[0-9a-f]{40}$/.test(pin.commit) || installed.name !== pin.package || installed.version !== pin.version) {
-    throw new Error(`the installed ${installed.name}@${installed.version} does not match the pinned SDK ${JSON.stringify(pin)}`);
+  const pin: SdkPin = {
+    package: installed.name,
+    version: installed.version,
+    resolved: locked?.resolved ?? '',
+    integrity: locked?.integrity ?? '',
+  };
+  if (
+    pinned === undefined || !/^\d+\.\d+\.\d+$/.test(pinned) || locked?.version !== pinned ||
+    installed.name !== '@durable-workflow/sdk' || installed.version !== pinned ||
+    pin.resolved !== `https://registry.npmjs.org/@durable-workflow/sdk/-/sdk-${pinned}.tgz` || !pin.integrity.startsWith('sha512-')
+  ) {
+    throw new Error(`the installed ${installed.name}@${installed.version} is not the pinned npm release ${JSON.stringify({ pinned, locked })}`);
   }
   return pin;
 }
@@ -90,8 +101,7 @@ export function typescriptAvroObservation(pin: SdkPin): Record<string, string> {
     implementation: pin.package,
     package: pin.package,
     version: pin.version,
-    commit: pin.commit,
-    tarball_sha256: pin.tarball_sha256,
+    integrity: pin.integrity,
     schema: 'durable_workflow.protocol.Value',
     fingerprint: VALUE_SCHEMA_FINGERPRINT,
     framing: 'single_object',

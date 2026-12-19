@@ -4,8 +4,8 @@ set -euo pipefail
 usage() {
   printf '%s\n' 'Usage: scripts/sdk-typescript.sh' \
     'Runs the TypeScript polyglot scenario against the published Native Server and the published' \
-    'Go, PHP, Python and Rust SDKs, with @durable-workflow/sdk built from the sdk-typescript commit in' \
-    'typescript_worker/sdk-typescript.commit:' \
+    'Go, PHP, Python and Rust SDKs, with @durable-workflow/sdk installed from npm at the tuple'"'"'s' \
+    'sdk-typescript version, which typescript_worker/package.json pins:' \
     '  - the TypeScript client starts the PHP PolyglotWorkflow and the TypeScript PolyglotWorkflow,' \
     '    which calls the Python tally and the Rust receipt;' \
     '  - the Python client starts the TypeScript PolyglotWorkflow;' \
@@ -27,8 +27,12 @@ scripts/prepare-apt-build-source.sh >&2
 DURABLE_WORKFLOW_GO_SDK_VERSION=$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { sub(/^v/, "", $3); print $3 }' go_worker/go.mod)
 export DURABLE_WORKFLOW_GO_SDK_VERSION
 [[ "$DURABLE_WORKFLOW_GO_SDK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-typescript_commit=$(tr -d '[:space:]' < typescript_worker/sdk-typescript.commit)
-[[ "$typescript_commit" =~ ^[0-9a-f]{40}$ ]]
+typescript_pin=$(node -p 'require("./typescript_worker/package.json").dependencies["@durable-workflow/sdk"]')
+if [[ "$typescript_pin" != "$DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION" ]]; then
+  printf 'typescript_worker/package.json pins @durable-workflow/sdk %s; the tuple names %s.\n' \
+    "$typescript_pin" "$DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION" >&2
+  exit 1
+fi
 
 export COMPOSE_PROJECT_NAME="${SDK_TYPESCRIPT_COMPOSE_PROJECT_NAME:-conformance-sdk-typescript-${BASHPID}}"
 export COMPOSE_PARALLEL_LIMIT=1
@@ -86,10 +90,10 @@ for service in typescript-workflow-worker go-workflow-worker polyglot-workflow-w
   "${compose[@]}" build "${build_args[@]}" "$service" >&2
 done
 "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server "${workers[@]}" >&2
-printf 'Runner %s with Server %s and SDKs Go %s, PHP %s, Python %s, Rust %s, TypeScript commit %s\n' \
+printf 'Runner %s with Server %s and SDKs Go %s, PHP %s, Python %s, Rust %s, TypeScript %s\n' \
   "$(git rev-parse HEAD)" "$DURABLE_SERVER_IMAGE" "$DURABLE_WORKFLOW_GO_SDK_VERSION" \
   "$DURABLE_WORKFLOW_PHP_SDK_VERSION" "$DURABLE_WORKFLOW_PYTHON_SDK_VERSION" \
-  "$DURABLE_WORKFLOW_RUST_SDK_VERSION" "$typescript_commit" >&2
+  "$DURABLE_WORKFLOW_RUST_SDK_VERSION" "$DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION" >&2
 
 # The Python client's run goes to the TypeScript client, which checks it again
 # and reports it with every other direction.
