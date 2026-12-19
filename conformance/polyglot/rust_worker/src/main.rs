@@ -22,6 +22,7 @@ const RUST_TO_PYTHON_TYPES: &str = "polyglot.rust-to-python.type-roundtrip";
 const RUST_TO_PHP_TYPES: &str = "polyglot.rust-to-php.type-roundtrip";
 const RUST_TO_PYTHON_BINARY_TYPES: &str = "polyglot.rust-to-python.binary-type-roundtrip";
 const RUST_TO_PHP_BINARY_TYPES: &str = "polyglot.rust-to-php.binary-type-roundtrip";
+const RUST_TO_TYPESCRIPT_BINARY_TYPES: &str = "polyglot.rust-to-typescript.binary-type-roundtrip";
 const RUST_SIGNAL_QUERY: &str = "polyglot.rust.signal-query";
 const SIGNAL_NAME: &str = "polyglot-signal";
 
@@ -80,6 +81,7 @@ async fn run_workflow_worker(client: Client) -> Result<()> {
     let rust_queue = env_value("POLYGLOT_RUST_TASK_QUEUE", "polyglot-rust");
     let python_queue = env_value("POLYGLOT_PHP2PY_TASK_QUEUE", "polyglot-php-to-python");
     let php_queue = env_value("POLYGLOT_PY2PHP_TASK_QUEUE", "polyglot-python-to-php");
+    let typescript_queue = env_value("POLYGLOT_TO_TYPESCRIPT_TASK_QUEUE", "polyglot-to-typescript");
     let worker_id = env_value("POLYGLOT_RUST_WORKER_ID", "rust-workflow-worker");
     let poll_timeout = env_value("DURABLE_WORKFLOW_POLL_TIMEOUT_SECONDS", "5")
         .parse::<u64>()
@@ -193,6 +195,13 @@ async fn run_workflow_worker(client: Client) -> Result<()> {
         php_queue,
         "php",
     );
+    register_type_roundtrip_workflow(
+        &mut worker,
+        RUST_TO_TYPESCRIPT_BINARY_TYPES,
+        "polyglot.to-typescript.binary-echo",
+        typescript_queue,
+        "typescript",
+    );
 
     worker.register_replayed_workflow(
         RUST_SIGNAL_QUERY,
@@ -291,6 +300,7 @@ async fn run_activity_worker(client: Client) -> Result<()> {
     for activity_type in [
         "polyglot.php-to-rust.binary-echo",
         "polyglot.python-to-rust.binary-echo",
+        "polyglot.typescript-to-rust.binary-echo",
     ] {
         worker.register_activity_avro_value(activity_type, |_ctx, args| async move {
             native_binary_runtime_echo(first_avro_argument(args))

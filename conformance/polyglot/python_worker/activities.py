@@ -88,6 +88,11 @@ def echo_rust_native_binary_value(value: dict[str, Any]) -> dict[str, Any]:
     return _echo_native_binary_value(value)
 
 
+@activity.defn(name="polyglot.typescript-to-python.binary-echo")
+def echo_typescript_native_binary_value(value: dict[str, Any]) -> dict[str, Any]:
+    return _echo_native_binary_value(value)
+
+
 def _echo_value(value: dict[str, Any]) -> dict[str, Any]:
     return {
         "runtime": "python",
@@ -325,6 +330,7 @@ async def main() -> int:
                 echo_rust_value,
                 echo_native_binary_value,
                 echo_rust_native_binary_value,
+                echo_typescript_native_binary_value,
             ],
             poll_timeout=POLL_TIMEOUT_SECONDS,
             shutdown_timeout=10.0,

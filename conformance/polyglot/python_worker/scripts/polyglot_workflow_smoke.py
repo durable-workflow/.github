@@ -132,17 +132,23 @@ async def wait_for_workers(timeout_seconds: float = 90.0) -> list[dict[str, Any]
     )))
 
 
-def validate_result(result: Any, request: dict[str, Any]) -> dict[str, Any]:
+def validate_result(
+    result: Any,
+    request: dict[str, Any],
+    *,
+    workflow_runtime: str = "php",
+    workflow_queue: str = WORKFLOW_QUEUE,
+) -> dict[str, Any]:
     if not isinstance(result, dict):
         raise RuntimeError(f"PolyglotWorkflow expected an object result, got {type(result).__name__}")
 
     expected_queues = {
-        "workflow": WORKFLOW_QUEUE,
+        "workflow": workflow_queue,
         "python_activity": PYTHON_QUEUE,
         "rust_activity": RUST_QUEUE,
     }
-    if result.get("workflow") != "PolyglotWorkflow" or result.get("workflow_runtime") != "php":
-        raise RuntimeError(f"PolyglotWorkflow did not report the PHP workflow runtime: {result}")
+    if result.get("workflow") != "PolyglotWorkflow" or result.get("workflow_runtime") != workflow_runtime:
+        raise RuntimeError(f"PolyglotWorkflow did not report the {workflow_runtime} workflow runtime: {result}")
     if result.get("activity_runtimes") != {"calculation": "python", "receipt": "rust"}:
         raise RuntimeError(f"PolyglotWorkflow did not report both activity runtimes: {result}")
     if result.get("task_queues") != expected_queues:
