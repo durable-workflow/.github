@@ -29,6 +29,12 @@ portable protected envelope, authenticated context, deterministic vector and
 initial supported/refused call-site inventory. It is an implementation contract,
 not a runtime qualification or key-provider grant.
 
+The [codec differential check](codec-differential/README.md) decodes every
+Avro payload blob in the shared fixtures, and probes derived from them, with
+the published Go, PHP, Python, Rust and TypeScript SDKs, and fails when they
+disagree. Its validator checks every blob's framing and every fixture that
+names a published JSON Schema.
+
 ## Native Server qualification
 
 Native Server is the only Server line. Use its

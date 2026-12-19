@@ -1,0 +1,10 @@
+{
+  "divergences": [
+    {"probe": "base64-noncanonical-bits", "accepted_by": ["php", "python"], "issue": "https://github.com/durable-workflow/.github/issues/824"},
+    {"probe": "base64-trailing-newline", "accepted_by": ["go", "php"], "issue": "https://github.com/durable-workflow/.github/issues/824"},
+    {"probe": "base64-unpadded", "accepted_by": ["php"], "issue": "https://github.com/durable-workflow/.github/issues/824"},
+    {"location": "conformance:payloads/avro-value-framing-v1.json#/invalid/9/wire_base64", "accepted_by": ["php", "python"], "issue": "https://github.com/durable-workflow/.github/issues/824"},
+    {"location": "conformance:payloads/avro-value-framing-v1.json#/invalid/10/wire_base64", "accepted_by": ["go", "php"], "issue": "https://github.com/durable-workflow/.github/issues/824"},
+    {"location": "conformance:payloads/avro-value-framing-v1.json#/invalid/11/wire_base64", "accepted_by": ["php"], "issue": "https://github.com/durable-workflow/.github/issues/824"}
+  ]
+}

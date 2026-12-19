@@ -1,0 +1,9 @@
+{
+  "name": "codec-differential-typescript",
+  "private": true,
+  "description": "TypeScript SDK decoder for the codec differential harness",
+  "type": "module",
+  "dependencies": {
+    "@durable-workflow/sdk": "0.1.1"
+  }
+}

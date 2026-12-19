@@ -282,3 +282,35 @@ Every copy is git blob `4e7c0c9d1fab9c2c6d07568cea09df80b51834fd`.
 The shared check reads the version 2 file with the same independent reader,
 keeping member order, and writes it with the Apache Avro binary writer. It
 also checks that every version 1 case is present and decodes equal.
+
+## Avro Value framing
+
+The [framing vectors](avro-value-framing-v1.json) pin one rule: a binary
+payload frame holds exactly one Value datum. A decoder reads the 10-byte
+header and one datum, and the frame must end there. It refuses leftover bytes,
+and a datum cut short, with `invalid_payload_framing`. It never returns the
+part it could read. [Their schema](avro-value-framing-v1.schema.json) defines
+the file.
+
+- **Valid cases (5).** A string, long, bytes, map and array, each with its
+  Avro JSON encoding. They are controls for the invalid cases built from them.
+- **Invalid cases (12).** `cause` is `trailing_bytes` when a complete datum is
+  followed by `trailing_bytes` more bytes, `truncated` when the datum needs
+  more bytes than the frame has, and `base64_text` when the bytes are a valid
+  frame but the text isn't canonical padded base64 without whitespace. `short-string-length-prefix` is the frame
+  that [#818](https://github.com/durable-workflow/.github/pull/818) removed
+  from the parallel-group fixtures: the string `late-child` with a length
+  prefix of 8. A reader that ignores leftover bytes returns `late-chi` without
+  an error. A second datum or a second whole frame after the first datum is
+  refused the same way. The three `base64_text` cases spell the valid
+  `late-child` frame with a padding bit set, with a trailing line feed, and
+  without padding
+  ([#824](https://github.com/durable-workflow/.github/issues/824)).
+
+The rule and its reasons are in the
+[codec contract](https://github.com/durable-workflow/workflow/blob/main/docs/architecture/polyglot-codec-roundtrip.md#frame-boundaries).
+The [codec differential check](../codec-differential/README.md) runs every
+case through the Go, PHP, Python, Rust and TypeScript SDKs on each change to
+the shared fixtures, and the
+[`trailing_bytes` golden vector](https://github.com/durable-workflow/workflow/blob/main/resources/protocol/avro-value-v1-golden.json)
+that each SDK vendors covers the same rule in its own tests.
