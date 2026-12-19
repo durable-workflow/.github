@@ -327,8 +327,10 @@ class RunnerTest(unittest.TestCase):
 
     def test_builds_saves_and_runs_every_decoder(self):
         docker = FakeDocker(present=False)
-        status, report, summary, archive = self.run_main(
-            docker, "--save-images", "--container-prefix", "general-diffcodec")
+        recorded = [{"probe": "base64-trailing-newline", "accepted_by": ["go"], "issue": "https://example.invalid/1"}]
+        with mock.patch.object(run, "load_known_divergences", return_value=recorded):
+            status, report, summary, archive = self.run_main(
+                docker, "--save-images", "--container-prefix", "general-diffcodec")
         self.assertEqual(0, status, summary)
         self.assertTrue(archive)
         verbs = [command[1] for command in docker.commands]
