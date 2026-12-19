@@ -37,6 +37,7 @@ PROTECTED_ALGORITHM = b"xchacha20poly1305-ietf"
 PROTECTED_KEY_ID = re.compile(rb"[A-Za-z0-9._:-]{1,128}")
 
 FRAMING = "invalid_payload_framing"
+TRUNCATED = "truncated Avro datum"
 UNSUPPORTED_SCHEMA = "unsupported_payload_schema"
 ENVELOPE_UNSUPPORTED = "payload_envelope_unsupported"
 BLOCK_COUNT = "avro_block_count_exceeds_input"
@@ -142,7 +143,7 @@ class _Reader:
 
     def byte(self) -> int:
         if self.pos >= len(self.data):
-            raise FrameError(FRAMING, "truncated Avro datum")
+            raise FrameError(FRAMING, TRUNCATED)
         value = self.data[self.pos]
         self.pos += 1
         return value
@@ -164,7 +165,7 @@ class _Reader:
         if length < 0:
             raise FrameError(FRAMING, f"negative Avro length {length}")
         if length > self.remaining():
-            raise FrameError(FRAMING, "truncated Avro datum")
+            raise FrameError(FRAMING, TRUNCATED)
         start = self.pos
         self.pos += length
         return self.data[start:self.pos]
@@ -175,18 +176,22 @@ class _Reader:
         except UnicodeDecodeError:
             raise FrameError(FRAMING, "Avro string is not valid UTF-8") from None
 
+    def block_header(self) -> tuple[int, int | None]:
+        """An array or map block's item count and, for a sized block, its byte size."""
+        count = self.long()
+        if count >= 0:
+            return count, None
+        size = self.long()
+        if size < 0 or size > self.remaining():
+            raise FrameError(FRAMING, f"Avro block size {size} exceeds the remaining input")
+        return -count, size
+
     def blocks(self, read_item) -> list[Any]:
         items: list[Any] = []
         while True:
-            count = self.long()
+            count, size = self.block_header()
             if count == 0:
                 return items
-            size = None
-            if count < 0:
-                count = -count
-                size = self.long()
-                if size < 0 or size > self.remaining():
-                    raise FrameError(FRAMING, f"Avro block size {size} exceeds the remaining input")
             if count > self.remaining():
                 raise FrameError(BLOCK_COUNT, f"Avro block count {count} exceeds the remaining input")
             start = self.pos
@@ -211,7 +216,7 @@ class _Reader:
             return {"long": str(self.long())}
         if name == "double":
             if self.remaining() < 8:
-                raise FrameError(FRAMING, "truncated Avro datum")
+                raise FrameError(FRAMING, TRUNCATED)
             bits = self.data[self.pos:self.pos + 8]
             self.pos += 8
             if not math.isfinite(struct.unpack("<d", bits)[0]):

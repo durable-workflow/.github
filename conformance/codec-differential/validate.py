@@ -79,16 +79,38 @@ def schemas(roots: list[tuple[str, Path]]) -> tuple[dict[tuple[str, str], tuple[
             except (UnicodeDecodeError, json.JSONDecodeError) as error:
                 problems.append(f"{label}: unreadable schema: {error}")
                 continue
-            properties = schema.get("properties") if isinstance(schema, dict) else None
-            for key in IDENTIFIER_KEYS:
-                rule = properties.get(key) if isinstance(properties, dict) else None
-                if isinstance(rule, dict) and isinstance(rule.get("const"), str):
-                    identity = (key, rule["const"])
-                    if identity in found:
-                        problems.append(f"{label}: {key} {rule['const']!r} is also published by {found[identity][0]}")
-                    else:
-                        found[identity] = (label, schema)
+            for identity in _identities(schema):
+                if identity in found:
+                    problems.append(f"{label}: {identity[0]} {identity[1]!r} is also published by {found[identity][0]}")
+                else:
+                    found[identity] = (label, schema)
     return found, problems
+
+
+def _identities(schema: Any) -> list[tuple[str, str]]:
+    """The (identifier property, const value) pairs a schema pins."""
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if not isinstance(properties, dict):
+        return []
+    rules = ((key, properties.get(key)) for key in IDENTIFIER_KEYS)
+    return [(key, rule["const"]) for key, rule in rules
+            if isinstance(rule, dict) and isinstance(rule.get("const"), str)]
+
+
+def _read_document(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None  # reported by the blob collection
+
+
+def _schema_problems(label: str, document: dict, schema_label: str, schema: dict) -> list[str]:
+    """A document's problems against one checked schema."""
+    from jsonschema import Draft202012Validator
+
+    errors = sorted(Draft202012Validator(schema).iter_errors(document), key=lambda error: list(error.absolute_path))
+    return [f"{label}#{corpus._pointer([str(part) for part in error.absolute_path])}: "
+            f"does not match {schema_label}: {error.message}" for error in errors[:5]]
 
 
 def check_schemas(roots: list[tuple[str, Path]]) -> tuple[list[str], int]:
@@ -97,33 +119,24 @@ def check_schemas(roots: list[tuple[str, Path]]) -> tuple[list[str], int]:
     from jsonschema.exceptions import SchemaError
 
     published, problems = schemas(roots)
+    for identity, (schema_label, schema) in list(published.items()):
+        try:
+            Draft202012Validator.check_schema(schema)
+        except SchemaError as error:
+            problems.append(f"{schema_label}: invalid schema: {error.message}")
+            del published[identity]
     checked = 0
     for source, root in roots:
         for path in corpus.json_files(root):
-            if path.name.endswith(".schema.json"):
-                continue
-            label = f"{source}:{path.relative_to(root).as_posix()}"
-            try:
-                document: Any = json.loads(path.read_text(encoding="utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                continue  # reported by the blob collection
+            document = None if path.name.endswith(".schema.json") else _read_document(path)
             if not isinstance(document, dict):
                 continue
+            label = f"{source}:{path.relative_to(root).as_posix()}"
             for key in IDENTIFIER_KEYS:
-                identity = (key, document.get(key))
-                if identity not in published:
-                    continue
-                schema_label, schema = published[identity]
-                try:
-                    validator = Draft202012Validator(schema)
-                    errors = sorted(validator.iter_errors(document), key=lambda error: list(error.absolute_path))
-                except SchemaError as error:
-                    problems.append(f"{schema_label}: invalid schema: {error.message}")
-                    continue
-                checked += 1
-                for error in errors[:5]:
-                    pointer = corpus._pointer([str(part) for part in error.absolute_path])
-                    problems.append(f"{label}#{pointer}: does not match {schema_label}: {error.message}")
+                schema_label, schema = published.get((key, document.get(key)), (None, None))
+                if schema is not None:
+                    checked += 1
+                    problems.extend(_schema_problems(label, document, schema_label, schema))
     return problems, checked
 
 

@@ -37,12 +37,12 @@ function canonical(value) {
   throw new TypeError(`unexpected decoded value ${typeof value}`);
 }
 
-if (process.argv.length !== 3) {
-  process.stderr.write('usage: decode.mjs CORPUS.json\n');
+if (process.argv.length !== 2) {
+  process.stderr.write('usage: decode.mjs < CORPUS.json\n');
   process.exit(2);
 }
 
-const corpus = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const corpus = JSON.parse(readFileSync(0, 'utf8'));
 const results = corpus.cases.map(({ id, blob }) => {
   try {
     return { id, accepted: true, value: canonical(decodePayload(blob, { longs: 'bigint' })) };

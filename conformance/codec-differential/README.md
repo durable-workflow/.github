@@ -80,10 +80,10 @@ Update the driver's lockfile when a new release should be checked.
 You need Docker and Python 3.11 or later with `jsonschema`:
 
 ```sh
-python3 conformance/codec-differential/run.py \
-  --server-fixtures ../server/tests/Fixtures --report /tmp/codec-differential.json
+python3 conformance/codec-differential/run.py --server-fixtures ../server/tests/Fixtures
 python3 conformance/codec-differential/validate.py
 ```
 
 The first run builds the five decoder images. `CARGO_BUILD_JOBS` and `GOFLAGS`
-limit build parallelism on a shared machine.
+limit build parallelism on a shared machine. The full JSON report is written to
+`build/codec-differential/report.json`.

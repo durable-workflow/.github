@@ -59,19 +59,19 @@ jobs:
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          path: ${{ runner.temp }}/codec-differential-images
+          path: build/codec-differential/images.tar
           key: codec-differential-images-${{ hashFiles('conformance/codec-differential/drivers/**') }}
 
       - name: Decode every shared blob with every SDK
         env:
           CARGO_BUILD_JOBS: "4"
-        run: python -I conformance/codec-differential/run.py --ci --server-fixtures .server/tests/Fixtures
+        run: python -I conformance/codec-differential/run.py --save-images --server-fixtures .server/tests/Fixtures
 
       - name: Save the decoder images
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.images.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          path: ${{ runner.temp }}/codec-differential-images
+          path: build/codec-differential/images.tar
           key: codec-differential-images-${{ hashFiles('conformance/codec-differential/drivers/**') }}
 
       - name: Upload the report
@@ -79,5 +79,5 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: codec-differential-report
-          path: ${{ runner.temp }}/codec-differential-report/
+          path: build/codec-differential/report.json
           if-no-files-found: ignore

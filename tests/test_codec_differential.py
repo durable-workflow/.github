@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import base64
+import contextlib
+import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -280,6 +285,137 @@ class DriversTest(unittest.TestCase):
         self.assertTrue(triggers["schedule"])
         self.assertEqual({"contents": "read"}, workflow["permissions"])
         self.assertEqual(["differential"], list(workflow["jobs"]))
+
+
+class FakeDocker:
+    """Stands in for the docker CLI: every decoder image answers like the reference reader."""
+
+    def __init__(self, present: bool, output=None):
+        self.present = present
+        self.output = output
+        self.commands: list[list[str]] = []
+
+    def __call__(self, command, **options):
+        self.commands.append(command)
+        verb = command[1]
+        if verb == "image":
+            return subprocess.CompletedProcess(command, 0 if self.present else 1)
+        if verb != "run":
+            if verb == "save":
+                Path(command[command.index("--output") + 1]).write_bytes(b"images")
+            return subprocess.CompletedProcess(command, 0)
+        output = self.output
+        if output is None:
+            sdk = command[command.index("--name") + 1].split("-")[-2]
+            output = {"sdk": sdk, "results": [run.reference_result(corpus.Case(id=case["id"], blob=case["blob"]))
+                                              for case in json.loads(options["input"])["cases"]]}
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(output), stderr="")
+
+
+class RunnerTest(unittest.TestCase):
+    def run_main(self, docker: FakeDocker, *argv: str):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(run, "OUTPUT", Path(directory) / "out"), \
+                mock.patch.object(run.subprocess, "run", docker), \
+                mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(Path(directory) / "summary.md")}), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            status = run.main(list(argv))
+            report = json.loads((Path(directory) / "out" / "report.json").read_text())
+            summary = (Path(directory) / "summary.md").read_text()
+            archive = (Path(directory) / "out" / "images.tar").is_file()
+        return status, report, summary, archive
+
+    def test_builds_saves_and_runs_every_decoder(self):
+        docker = FakeDocker(present=False)
+        status, report, summary, archive = self.run_main(
+            docker, "--save-images", "--container-prefix", "general-diffcodec")
+        self.assertEqual(0, status, summary)
+        self.assertTrue(archive)
+        verbs = [command[1] for command in docker.commands]
+        self.assertEqual(len(run.SDKS), verbs.count("build"))
+        self.assertEqual(1, verbs.count("save"))
+        names = [command[command.index("--name") + 1] for command in docker.commands if command[1] == "run"]
+        self.assertEqual(len(run.SDKS), len(names))
+        self.assertTrue(all(name.startswith("general-diffcodec-") for name in names))
+        self.assertEqual([], report["comparison"]["failures"])
+        self.assertEqual(report["blobs"] + report["probes"], len(report["cases"]))
+        self.assertIn("# Codec differential", summary)
+        # The fake SDKs refuse what the reference refuses, so every recorded divergence reads as stale.
+        self.assertIn("is no longer accepted by every recorded SDK", summary)
+
+    def test_reuses_present_images(self):
+        docker = FakeDocker(present=True)
+        status, _report, _summary, archive = self.run_main(docker)
+        self.assertEqual(0, status)
+        self.assertFalse(archive)
+        self.assertNotIn("build", [command[1] for command in docker.commands])
+
+    def test_refuses_unknown_container_prefixes_and_fixture_directories(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                run.main(["--container-prefix", "other"])
+            with self.assertRaises(SystemExit):
+                run.main(["--server-fixtures", str(ROOT / "README.md")])
+
+    def test_driver_output_must_cover_every_case(self):
+        docker = FakeDocker(present=True, output={"sdk": "go", "results": []})
+        with mock.patch.object(run.subprocess, "run", docker):
+            with self.assertRaisesRegex(RuntimeError, "exactly one result per case"):
+                run.run_driver("go", "tag", "{}", "codec-differential", ["a"])
+        docker.output = {"sdk": "go"}
+        with mock.patch.object(run.subprocess, "run", docker):
+            with self.assertRaisesRegex(RuntimeError, "unreadable output"):
+                run.run_driver("go", "tag", "{}", "codec-differential", ["a"])
+        failed = mock.Mock(return_value=subprocess.CompletedProcess([], 3, stdout="", stderr="boom"))
+        with mock.patch.object(run.subprocess, "run", failed):
+            with self.assertRaisesRegex(RuntimeError, "go decoder exited 3: boom"):
+                run.run_driver("go", "tag", "{}", "codec-differential", ["a"])
+
+    def test_summary_lists_disagreements_and_drift(self):
+        report = {"versions": {sdk: "1.0.0" for sdk in run.SDKS}, "tuple_drift": ["go 1.0.0 (qualified tuple: 2.0.0)"],
+                  "blobs": 1, "locations": 1, "probes": 0,
+                  "validation": {"schema_documents": 0, "problems": ["x: malformed blob"]},
+                  "comparison": {"failures": [{"case": "a", "kind": "value_mismatch", "values": {}}], "known": {},
+                                 "stale_known": [], "code_differences": [{"case": "b"}],
+                                 "warnings": [{"case": "c"}]}}
+        summary = run.summarize(report)
+        for text in ("qualified tuple: 2.0.0", "Fixture problem: x: malformed blob", "| `a` | value_mismatch |",
+                     "Refusal codes differ for 1", "1 decodes raised runtime warnings"):
+            self.assertIn(text, summary)
+
+    def test_tuple_drift_compares_the_qualified_tuple(self):
+        versions = run.pinned_versions()
+        with tempfile.TemporaryDirectory() as directory:
+            qualified = Path(directory) / "tuple.json"
+            qualified.write_text(json.dumps({"artifacts": {run.TUPLE_NAMES["go"]: "0.0.1"}}))
+            with mock.patch.object(run, "TUPLE", qualified):
+                self.assertEqual([f"go {versions['go']} (qualified tuple: 0.0.1)"], run.tuple_drift(versions))
+            with mock.patch.object(run, "TUPLE", Path(directory) / "missing.json"):
+                self.assertEqual([], run.tuple_drift(versions))
+
+
+class ValidatorCommandTest(unittest.TestCase):
+    def test_command_reports_problems(self):
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "bad.json").write_text("{not json")
+            Path(directory, "broken.schema.json").write_text("{not json")
+            Path(directory, "loop.schema.json").write_text(json.dumps(
+                {"type": 7, "properties": {"fixture_schema": {"const": "example.loop/v1"}}}))
+            Path(directory, "loop.json").write_text(json.dumps({"fixture_schema": "example.loop/v1"}))
+            stderr = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()) as stdout, contextlib.redirect_stderr(stderr):
+                status = validate.main(["--root", f"example={directory}"])
+        self.assertEqual(1, status)
+        self.assertEqual(4, json.loads(stdout.getvalue())["problems"], stderr.getvalue())
+        self.assertRegex(stderr.getvalue(), r"example:bad\.json: .*: not JSON")
+        self.assertIn("broken.schema.json: unreadable schema", stderr.getvalue())
+        self.assertIn("loop.schema.json: invalid schema", stderr.getvalue())
+
+    def test_command_refuses_malformed_roots(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            for value in ("no-separator", "=" + str(ROOT), "label=" + str(ROOT / "missing")):
+                with self.assertRaises(SystemExit):
+                    validate.main(["--root", value])
 
 
 if __name__ == "__main__":

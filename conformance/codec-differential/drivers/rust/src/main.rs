@@ -39,17 +39,12 @@ fn code_of(message: &str) -> String {
 }
 
 fn main() {
-    let mut args = std::env::args().skip(1);
-    let (Some(path), None) = (args.next(), args.next()) else {
-        eprintln!("usage: decode CORPUS.json");
+    if std::env::args().len() != 1 {
+        eprintln!("usage: decode < CORPUS.json");
         std::process::exit(2);
-    };
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-        eprintln!("{path}: {error}");
-        std::process::exit(2);
-    });
-    let corpus: Value = serde_json::from_str(&text).unwrap_or_else(|error| {
-        eprintln!("{path}: {error}");
+    }
+    let corpus: Value = serde_json::from_reader(std::io::stdin().lock()).unwrap_or_else(|error| {
+        eprintln!("corpus: {error}");
         std::process::exit(2);
     });
     let mut results = Vec::new();

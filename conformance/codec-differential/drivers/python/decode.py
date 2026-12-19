@@ -34,11 +34,10 @@ def canonical(value):
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("usage: decode.py CORPUS.json", file=sys.stderr)
+    if len(sys.argv) != 1:
+        print("usage: decode.py < CORPUS.json", file=sys.stderr)
         return 2
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        corpus = json.load(handle)
+    corpus = json.load(sys.stdin)
     results = []
     for case in corpus["cases"]:
         try:

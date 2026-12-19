@@ -8,13 +8,16 @@ decoders disagree: one accepts a blob that another refuses, accepted values
 differ, or an SDK refuses without its typed codec error. It first runs the
 strict fixture validator (``validate.py``) over the same roots.
 
-    run.py [--server-fixtures DIR] [--image-archive FILE] [--report FILE]
-           [--summary FILE] [--container-prefix NAME] [--ci]
+    run.py [--server-fixtures DIR] [--save-images]
+           [--container-prefix codec-differential|general-diffcodec]
 
 Each SDK's decoder is a small program in ``drivers/<sdk>`` whose lockfile pins
 the published package. It is built into a Docker image tagged with the hash
-of that directory. ``--image-archive`` loads saved images before building
-and saves them again after a build, for a CI cache.
+of that directory and reads the corpus on standard input. Saved images in
+``build/codec-differential/images.tar`` are loaded before building;
+``--save-images`` saves them there again after a build, for a CI cache. The
+full JSON report is written to ``build/codec-differential/report.json`` and a
+Markdown summary is appended to ``$GITHUB_STEP_SUMMARY`` when it is set.
 """
 
 from __future__ import annotations
@@ -25,7 +28,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -39,6 +41,8 @@ import validate  # noqa: E402
 
 REPOSITORY = HERE.parents[1]
 DRIVERS = HERE / "drivers"
+OUTPUT = REPOSITORY / "build" / "codec-differential"
+CONTAINER_PREFIXES = ("codec-differential", "general-diffcodec")
 SDKS = ("go", "php", "python", "rust", "typescript")
 REFERENCE = "reference"
 KNOWN_DIVERGENCES = HERE / "known-divergences.json"
@@ -95,9 +99,10 @@ def image_exists(tag: str) -> bool:
                           stderr=subprocess.DEVNULL).returncode == 0
 
 
-def ensure_images(archive: Path | None) -> dict[str, str]:
+def ensure_images(save: bool) -> dict[str, str]:
     tags = {sdk: image_tag(sdk) for sdk in SDKS}
-    if archive is not None and archive.is_file() and not all(image_exists(tag) for tag in tags.values()):
+    archive = OUTPUT / "images.tar"
+    if archive.is_file() and not all(image_exists(tag) for tag in tags.values()):
         docker("load", "--input", str(archive), stdout=subprocess.DEVNULL)
     built = False
     for sdk, tag in tags.items():
@@ -110,19 +115,19 @@ def ensure_images(archive: Path | None) -> dict[str, str]:
         print(f"Building the {sdk} decoder image {tag}", file=sys.stderr, flush=True)
         docker("build", "--pull", *build_arguments, "--tag", tag, str(DRIVERS / sdk))
         built = True
-    if built and archive is not None:
+    if built and save:
         archive.parent.mkdir(parents=True, exist_ok=True)
         docker("save", "--output", str(archive), *tags.values())
     return tags
 
 
-def run_driver(sdk: str, tag: str, directory: Path, prefix: str, ids: list[str]) -> dict[str, dict]:
+def run_driver(sdk: str, tag: str, corpus_text: str, prefix: str, ids: list[str]) -> dict[str, dict]:
     name = f"{prefix}-{sdk}-{os.getpid()}"
     completed = subprocess.run(
-        ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only",
+        ["docker", "run", "--rm", "--interactive", "--name", name, "--network", "none", "--read-only",
          "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "1g",
-         "--pids-limit", "256", "--volume", f"{directory}:/corpus:ro", tag, "/corpus/corpus.json"],
-        capture_output=True, text=True, timeout=600,
+         "--pids-limit", "256", tag],
+        input=corpus_text, capture_output=True, text=True, timeout=600,
     )
     if completed.returncode != 0:
         raise RuntimeError(f"{sdk} decoder exited {completed.returncode}: {completed.stderr[-2000:]}")
@@ -171,6 +176,20 @@ def known_divergence(case: corpus.Case, accepted: set[str], known: list[dict]) -
     return None
 
 
+def value_mismatch(case: corpus.Case, results: dict[str, dict]) -> list[dict]:
+    """A failure when the decoders that all accepted a case decoded different values."""
+    first = results[REFERENCE]["value"]
+    if all(avro_frame.canonical_equal(result["value"], first) for result in results.values()):
+        return []
+    return [{"case": case.id, "kind": "value_mismatch",
+             "values": {voter: result["value"] for voter, result in results.items()}}]
+
+
+def refusal_code_difference(case: corpus.Case, results: dict[str, dict]) -> list[dict]:
+    codes = {voter: result.get("code") for voter, result in results.items()}
+    return [{"case": case.id, "codes": codes}] if len(set(codes.values())) > 1 else []
+
+
 def compare(cases: list[corpus.Case], outcomes: dict[str, dict[str, dict]], known: list[dict]) -> dict[str, Any]:
     """Classify every case's outcomes across the decoders."""
     failures: list[dict] = []
@@ -182,9 +201,8 @@ def compare(cases: list[corpus.Case], outcomes: dict[str, dict[str, dict]], know
         results = {voter: outcomes[voter][case.id] for voter in voters}
         accepted = {voter for voter, result in results.items() if result["accepted"]}
         refused = set(voters) - accepted
-        for voter, result in results.items():
-            if result.get("warnings"):
-                warnings.append({"case": case.id, "sdk": voter, "warnings": result["warnings"]})
+        warnings.extend({"case": case.id, "sdk": voter, "warnings": result["warnings"]}
+                        for voter, result in results.items() if result.get("warnings"))
         untyped = sorted(voter for voter in refused if results[voter].get("code") == UNTYPED)
         if untyped:
             failures.append({"case": case.id, "kind": "untyped_refusal", "sdks": untyped,
@@ -193,20 +211,13 @@ def compare(cases: list[corpus.Case], outcomes: dict[str, dict[str, dict]], know
             entry = known_divergence(case, accepted, known)
             if entry is not None:
                 known_seen.setdefault(divergence_key(entry), set()).update(accepted)
-                continue
-            failures.append({"case": case.id, "kind": "accept_refuse_split", "accepted": sorted(accepted),
-                             "refused": {voter: results[voter].get("code") for voter in sorted(refused)}})
+            else:
+                failures.append({"case": case.id, "kind": "accept_refuse_split", "accepted": sorted(accepted),
+                                 "refused": {voter: results[voter].get("code") for voter in sorted(refused)}})
         elif accepted:
-            first = results[REFERENCE]["value"]
-            differing = sorted(voter for voter in voters
-                               if not avro_frame.canonical_equal(results[voter]["value"], first))
-            if differing:
-                failures.append({"case": case.id, "kind": "value_mismatch",
-                                 "values": {voter: results[voter]["value"] for voter in voters}})
+            failures.extend(value_mismatch(case, results))
         else:
-            codes = {voter: results[voter].get("code") for voter in voters}
-            if len(set(codes.values())) > 1:
-                code_differences.append({"case": case.id, "codes": codes})
+            code_differences.extend(refusal_code_difference(case, results))
     stale = [entry for entry in known
              if set(entry["accepted_by"]) - known_seen.get(divergence_key(entry), set())]
     return {"failures": failures, "known": {key: sorted(sdks) for key, sdks in known_seen.items()},
@@ -262,19 +273,12 @@ def roots_for(server_fixtures: Path | None) -> list[tuple[str, Path]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--server-fixtures", type=Path, help="the Server's tests/Fixtures directory")
-    parser.add_argument("--image-archive", type=Path, help="docker save archive to load and refresh")
-    parser.add_argument("--report", type=Path, help="write the full JSON report here")
-    parser.add_argument("--ci", action="store_true",
-                        help="use $RUNNER_TEMP/codec-differential-images/images.tar and "
-                             "$RUNNER_TEMP/codec-differential-report/report.json")
-    parser.add_argument("--summary", type=Path, default=os.environ.get("GITHUB_STEP_SUMMARY") or None,
-                        help="append a Markdown summary here (default: $GITHUB_STEP_SUMMARY)")
-    parser.add_argument("--container-prefix", default="codec-differential")
+    parser.add_argument("--save-images", action="store_true",
+                        help="save the decoder images to build/codec-differential/images.tar after a build")
+    parser.add_argument("--container-prefix", choices=CONTAINER_PREFIXES, default=CONTAINER_PREFIXES[0],
+                        help="name the decoder containers <prefix>-<sdk>-<pid>")
     arguments = parser.parse_args(argv)
-    if arguments.ci:
-        temporary = Path(os.environ["RUNNER_TEMP"])
-        arguments.image_archive = arguments.image_archive or temporary / "codec-differential-images" / "images.tar"
-        arguments.report = arguments.report or temporary / "codec-differential-report" / "report.json"
+    prefix = next(known for known in CONTAINER_PREFIXES if known == arguments.container_prefix)
 
     roots = roots_for(arguments.server_fixtures)
     validation = validate.validate(roots)
@@ -283,15 +287,11 @@ def main(argv: list[str] | None = None) -> int:
     everything = cases + probes
     ids = [case.id for case in everything]
 
-    tags = ensure_images(arguments.image_archive)
+    tags = ensure_images(arguments.save_images)
+    corpus_text = json.dumps({"cases": [{"id": case.id, "blob": case.blob} for case in everything]})
     outcomes: dict[str, dict[str, dict]] = {}
-    with tempfile.TemporaryDirectory(prefix="codec-differential-") as directory:
-        os.chmod(directory, 0o755)
-        corpus_path = Path(directory) / "corpus.json"
-        corpus_path.write_text(json.dumps({"cases": [{"id": case.id, "blob": case.blob} for case in everything]}))
-        os.chmod(corpus_path, 0o644)
-        for sdk in SDKS:
-            outcomes[sdk] = run_driver(sdk, tags[sdk], Path(directory), arguments.container_prefix, ids)
+    for sdk in SDKS:
+        outcomes[sdk] = run_driver(sdk, tags[sdk], corpus_text, prefix, ids)
     outcomes[REFERENCE] = {case.id: reference_result(case) for case in everything}
 
     comparison = compare(everything, outcomes, load_known_divergences())
@@ -314,12 +314,12 @@ def main(argv: list[str] | None = None) -> int:
             for case in everything
         ],
     }
-    if arguments.report is not None:
-        arguments.report.parent.mkdir(parents=True, exist_ok=True)
-        arguments.report.write_text(json.dumps(report, ensure_ascii=False) + "\n")
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    (OUTPUT / "report.json").write_text(json.dumps(report, ensure_ascii=False) + "\n")
     summary = summarize(report)
-    if arguments.summary is not None:
-        with open(arguments.summary, "a", encoding="utf-8") as handle:
+    step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if step_summary:
+        with open(step_summary, "a", encoding="utf-8") as handle:
             handle.write(summary)
     print(summary)
     return 1 if comparison["failures"] or validation["problems"] else 0

@@ -98,17 +98,22 @@ def find_blobs(document: Any) -> Iterator[tuple[str, str, str | None]]:
             for index, value in enumerate(node):
                 yield from walk(value, [*parts, str(index)], node)
         elif isinstance(node, str):
-            key = parts[-1] if parts else ""
-            declared = None
-            if isinstance(parent, dict) and key in BLOB_KEYS and isinstance(parent.get("error"), str):
-                declared = parent["error"]
-            blob = _frame_text(node)
-            if blob is None and declared is not None:
-                blob = node
-            if blob is not None:
-                yield _pointer(parts), blob, declared
+            found = _string_blob(node, parts[-1] if parts else "", parent)
+            if found is not None:
+                yield _pointer(parts), *found
 
     yield from walk(document, [], None)
+
+
+def _string_blob(node: str, key: str, parent: Any) -> tuple[str, str | None] | None:
+    """A string's blob and declared refusal: frame text, or any text a refusal vector declares."""
+    declared = None
+    if isinstance(parent, dict) and key in BLOB_KEYS and isinstance(parent.get("error"), str):
+        declared = parent["error"]
+    blob = _frame_text(node)
+    if blob is None and declared is not None:
+        blob = node
+    return None if blob is None else (blob, declared)
 
 
 def collect(roots: list[tuple[str, Path]]) -> tuple[list[Case], list[str]]:

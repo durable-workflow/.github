@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 node_modules/
+/build/
 /conformance/cancellation/*/evidence/
 
 /.claude/settings.local.json

@@ -5,7 +5,7 @@
 
 declare(strict_types=1);
 
-require __DIR__ . '/vendor/autoload.php';
+require_once __DIR__ . '/vendor/autoload.php';
 
 use DurableWorkflow\Codec\AvroBinaryValue;
 use DurableWorkflow\Codec\AvroMapValue;
@@ -51,12 +51,12 @@ function canonical(mixed $value): array
     throw new LogicException('unexpected decoded PHP value ' . get_debug_type($value));
 }
 
-if ($argc !== 2) {
-    fwrite(STDERR, "usage: decode.php CORPUS.json\n");
+if ($argc !== 1) {
+    fwrite(STDERR, "usage: decode.php < CORPUS.json\n");
     exit(2);
 }
 
-$corpus = json_decode((string) file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
+$corpus = json_decode((string) stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR);
 $codec = new AvroPayloadCodec();
 $results = [];
 $warnings = [];
