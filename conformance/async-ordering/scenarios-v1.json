@@ -604,7 +604,7 @@
         "typescript": {
           "status": "expressible",
           "api": "await ctx.all([ctx.activity(corpusA), ctx.activity(corpusB)])",
-          "notes": "Phase 1 decides whether native Promise.all over durable promises produces this group or only the SDK combinator does. Either way, sequences follow member position, not the order in which branches reach their first durable call."
+          "notes": "Only the SDK combinator produces this group. Native Promise.all over two or more durable promises is refused before any step (ungrouped_concurrent_await), because JavaScript gives the SDK no way to tell it apart from sequential awaits. Sequences follow member position, not the order in which branches reach their first durable call."
         }
       }
     },
@@ -3209,7 +3209,7 @@
         },
         "typescript": {
           "status": "expressible",
-          "api": "await Promise.race([ctx.activity(a), ctx.activity(b)])",
+          "api": "await ctx.race({ a: ctx.activity(a), b: ctx.activity(b) })",
           "notes": "The SDK reads `server_capabilities.selection_member_pairs` and refuses the race with a typed authoring error."
         }
       }
