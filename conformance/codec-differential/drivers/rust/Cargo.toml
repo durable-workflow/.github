@@ -1,0 +1,16 @@
+[package]
+name = "codec-differential-rust"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "decode"
+path = "src/main.rs"
+
+[dependencies]
+durable-workflow = "=6.6.0"
+serde_json = "1"
+
+[profile.release]
+debug = false

@@ -1,0 +1,19 @@
+{
+  "divergences": [
+    {
+      "probe": "base64-noncanonical-bits",
+      "accepted_by": ["php", "python"],
+      "issue": "https://github.com/durable-workflow/.github/issues/824"
+    },
+    {
+      "probe": "base64-trailing-newline",
+      "accepted_by": ["go", "php"],
+      "issue": "https://github.com/durable-workflow/.github/issues/824"
+    },
+    {
+      "probe": "base64-unpadded",
+      "accepted_by": ["php"],
+      "issue": "https://github.com/durable-workflow/.github/issues/824"
+    }
+  ]
+}
