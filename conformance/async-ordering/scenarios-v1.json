@@ -921,7 +921,7 @@
         },
         "python": {
           "status": "expressible",
-          "api": "try: yield ctx.parallel([...], on_failure='propagate') except ActivityError as e: ...",
+          "api": "try: yield ctx.parallel([...], on_failure='propagate') except ActivityFailed as e: ...",
           "notes": "Python may record its `durable_workflow.parallel_failure_order` version marker before the run's first group that contains an activity, which shifts later authored sequences by one. Compare the relative order and group frames, not absolute sequences."
         },
         "rust": {
@@ -2364,12 +2364,12 @@
         },
         "php": {
           "status": "expressible",
-          "api": "$s = $ctx->select([...]); try { $s->result(); } catch (Throwable $e) { ... } finally { ...->cancel(); }",
+          "api": "$s = $ctx->select([...]); try { $s->result(); } catch (ActivityFailed $e) { ... } finally { ...->cancel(); }",
           "notes": "SelectionResult carries the winner's failure."
         },
         "python": {
           "status": "expressible",
-          "api": "s = yield ctx.select({...}); try: s.result() except ActivityError as e: ... finally: yield s.remaining()['timeout'].cancel()"
+          "api": "s = yield ctx.select({...}); try: s.result() except ActivityFailed as e: ... finally: yield s.remaining()['timeout'].cancel()"
         },
         "rust": {
           "status": "expressible",
@@ -3762,11 +3762,11 @@
         },
         "php": {
           "status": "expressible",
-          "api": "try { $ctx->cancellationScope(function ($scope) { ...; $scope->cancel('the stop timer fired'); $ctx->sleep(3600); }); } catch (CancelledFailure $e) { ... } finally { $ctx->activity('corpus.cleanup'); }"
+          "api": "try { $ctx->cancellationScope(function ($scope) { ...; $scope->cancel('the stop timer fired'); $ctx->sleep(3600); }); } catch (\\Throwable $e) { ... } finally { $ctx->activity('corpus.cleanup'); }"
         },
         "python": {
           "status": "expressible",
-          "api": "try: yield from ctx.cancellation_scope(body) except CancelledError: ... finally: yield ctx.schedule_activity('corpus.cleanup', [])"
+          "api": "try: yield from ctx.cancellation_scope(body) except CancellationScopeCancelled: ... finally: yield ctx.schedule_activity('corpus.cleanup', [])"
         },
         "rust": {
           "status": "expressible",
