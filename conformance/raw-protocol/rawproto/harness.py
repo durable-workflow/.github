@@ -121,7 +121,8 @@ class Env:
         self.threads.append(thread)
 
         class Handle:
-            def result(self_inner, timeout=60.0):
+            @staticmethod
+            def result(timeout=60.0):
                 thread.join(timeout)
                 if thread.is_alive():
                     raise ScenarioFailure(f"{label} did not return within {timeout}s")
@@ -129,7 +130,8 @@ class Env:
                     raise box["error"]
                 return box["value"]
 
-            def done(self_inner):
+            @staticmethod
+            def done():
                 return not thread.is_alive()
 
         return Handle()

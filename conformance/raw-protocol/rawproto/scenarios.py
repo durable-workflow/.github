@@ -501,7 +501,7 @@ def _update_decide(turn: Turn) -> None:
         turn.complete_workflow({"total": _applied_total(h), "activity": _result(done["payload"])})
 
 
-def _update_step(env: Env, w, wid) -> Turn:
+def _update_step(env: Env, w, wid) -> Turn | None:
     """Handle the next multiplexed task, if one arrives within a second: approve or reject a validation,
     or decide a workflow task."""
     task = w.poll_workflow(1, UPDATE_KINDS)
@@ -686,7 +686,7 @@ def _group_run(env: Env, policy: str, order: list[str], fail: str | None) -> Non
     env.check_run(wid, "completed", {"failed": f"raw.{fail}", "cancelled": expected_cancelled})
     # Late sibling results are inert: they wake nothing and do not change the outcome.
     for name in open_siblings:
-        status, body = w.complete_activity(tasks[name.split(".")[1]], "late", expect=range(200, 500))
+        _, body = w.complete_activity(tasks[name.split(".")[1]], "late", expect=range(200, 500))
         env.check(body.get("recorded") is not True or policy == "propagate", f"late sibling recorded: {body}", wid)
     env.check_run(wid, "completed", {"failed": f"raw.{fail}", "cancelled": expected_cancelled})
 
@@ -822,7 +822,7 @@ def _scope_run(env: Env, order: str) -> None:
     t.signal_wait("stop")
     t.finish()
     a = env.activity(w, wid=wid)
-    status, hb = w.heartbeat_activity(a)
+    _, hb = w.heartbeat_activity(a)
     env.check(hb.get("cancel_requested") is False, f"heartbeat before cancellation: {hb}", wid)
     env.cp.signal(wid, "stop", [])
     t = env.turn(w, wid)
@@ -1034,7 +1034,7 @@ def _close_run(env: Env, order: str) -> None:
         env.cp.terminate(wid, "raw protocol terminate")
         expected = "terminated"
     env.check_run(wid, expected)
-    status, body = w.heartbeat_activity(a, expect=range(200, 500))
+    _, body = w.heartbeat_activity(a, expect=range(200, 500))
     env.check(body.get("cancel_requested") is True, f"activity heartbeat after {expected}: {body}", wid)
     env.check(body.get("run_closed_reason") == expected, f"run_closed_reason {body.get('run_closed_reason')}", wid)
     status, body = w.complete_activity(a, "late", expect=range(200, 500))
