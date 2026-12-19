@@ -1,4 +1,4 @@
-from contextlib import ExitStack, contextmanager, nullcontext, redirect_stdout
+from contextlib import ExitStack, contextmanager, nullcontext, redirect_stderr, redirect_stdout
 from copy import deepcopy
 from hashlib import sha256
 import importlib.util
@@ -6,7 +6,9 @@ import io
 import json
 from pathlib import Path
 from shutil import which
+import subprocess
 from subprocess import CompletedProcess, TimeoutExpired
+import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -23,6 +25,8 @@ probe_spec.loader.exec_module(python_identity)
 FIXTURE = json.loads(matrix.FIXTURE.read_text())
 EXPECTED = next(case["expected"] for case in FIXTURE["application_cases"] if case["id"] == matrix.CASE)
 RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.53.0.json"
+TYPESCRIPT_RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.68.0-typescript.json"
+FULL_TYPESCRIPT_RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.68.0.json"
 
 
 def example():
@@ -38,6 +42,35 @@ def example():
         ],
     }
     return deepcopy(receipt), deepcopy(export)
+
+
+def typescript_package(root):
+    """A git checkout with src/, package.json and the adapter, and a tarball packed from its commit."""
+    checkout = root / "sdk-typescript"
+    (checkout / "src").mkdir(parents=True)
+    (checkout / "src" / "index.ts").write_text("export const value = 1;\n")
+    (checkout / "package.json").write_text('{"name": "@durable-workflow/sdk", "version": "0.0.0"}\n')
+    for name in matrix.TYPESCRIPT_ADAPTER_FILES:
+        (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+        (checkout / name).write_text(f"// {name}\n")
+    git = ["git", "-C", str(checkout), "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "fixture"], check=True)
+    revision = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    tarball = root / "durable-workflow-sdk.tgz"
+    with tarfile.open(tarball, "w:gz") as archive:
+        for name in ("src/index.ts", "package.json"):
+            archive.add(checkout / name, f"package/{name}")
+        built = root / "index.js"
+        built.write_text("export const value = 1;\n")
+        archive.add(built, "package/dist/index.js")
+    installed, sources = matrix.tarball_digests(tarball)
+    adapter = {"version": "0.0.0", "artifact": str(tarball), "source_revision": revision,
+               "source_checkout": str(checkout), "argv": [str(built), str(checkout / matrix.TYPESCRIPT_ADAPTER)]}
+    pins = {"TYPESCRIPT_REVISION": revision, "TYPESCRIPT_SOURCES": sources, "TYPESCRIPT_INSTALLED": installed,
+            "TYPESCRIPT_PACKAGE": ("0.0.0", sha256(tarball.read_bytes()).hexdigest())}
+    return adapter, pins
 
 
 def example_cell(producer, consumer, *_):
@@ -288,6 +321,135 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "must be regular files"):
                 python_identity.source_digest(code)
 
+    def test_typescript_tarball_sources_match_the_pinned_commit(self):
+        with tempfile.TemporaryDirectory() as name:
+            adapter, pins = typescript_package(Path(name))
+            checkout = Path(adapter["source_checkout"])
+            self.assertEqual(matrix.git_source_digest(checkout, pins["TYPESCRIPT_REVISION"]), pins["TYPESCRIPT_SOURCES"])
+            with ExitStack() as stack:
+                for key, value in pins.items():
+                    stack.enter_context(patch.object(matrix, key, value))
+                matrix.load_typescript_adapter(adapter)
+                changes = (
+                    (lambda row: row.update(source_revision="0" * 40), "wrong package identity"),
+                    (lambda row: row.update(version="0.0.1"), "wrong package identity"),
+                    (lambda row: row.update(source_checkout="relative"), "absolute sdk-typescript source_checkout"),
+                    (lambda row: row.update(argv=[row["argv"][0], str(Path(name) / "adapter.ts")]), "checkout's adapter"),
+                    (lambda row: row.update(argv=row["argv"][:1]), "checkout's adapter"),
+                )
+                for change, message in changes:
+                    with self.subTest(message=message):
+                        altered = deepcopy(adapter)
+                        change(altered)
+                        with self.assertRaisesRegex(ValueError, message):
+                            matrix.load_typescript_adapter(altered)
+                (checkout / matrix.TYPESCRIPT_ADAPTER).write_text("// edited after the commit\n")
+                with self.assertRaisesRegex(ValueError, "differs from the pinned commit"):
+                    matrix.load_typescript_adapter(adapter)
+                (checkout / matrix.TYPESCRIPT_ADAPTER).write_text(f"// {matrix.TYPESCRIPT_ADAPTER}\n")
+                (checkout / "src" / "index.ts").write_text("export const value = 2;\n")
+                subprocess.run(["git", "-C", str(checkout), "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+                                "commit", "-q", "-am", "edited"], check=True)
+                edited = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], check=True,
+                                        capture_output=True, text=True).stdout.strip()
+                with patch.object(matrix, "TYPESCRIPT_REVISION", edited):
+                    with self.assertRaisesRegex(ValueError, "not built from the pinned commit"):
+                        matrix.load_typescript_adapter({**adapter, "source_revision": edited})
+                with patch.object(matrix, "TYPESCRIPT_REVISION", "f" * 40):
+                    with self.assertRaisesRegex(ValueError, "lacks the pinned commit"):
+                        matrix.load_typescript_adapter({**adapter, "source_revision": "f" * 40})
+            with patch.object(matrix, "TYPESCRIPT_PACKAGE", pins["TYPESCRIPT_PACKAGE"]), \
+                    patch.object(matrix, "TYPESCRIPT_REVISION", pins["TYPESCRIPT_REVISION"]):
+                with self.assertRaisesRegex(ValueError, "wrong file tree"):
+                    matrix.load_typescript_adapter(adapter)
+
+    def test_typescript_tarball_refuses_entries_outside_the_package(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            entry = root / "index.js"
+            entry.write_text("fixture\n")
+            for member in ("other/index.js", "package/../index.js"):
+                tarball = root / "bad.tgz"
+                with tarfile.open(tarball, "w:gz") as archive:
+                    archive.add(entry, member)
+                with self.subTest(member=member), self.assertRaisesRegex(ValueError, "regular files under package/"):
+                    matrix.tarball_digests(tarball)
+
+    def test_typescript_identity_joins_the_installed_digest_to_the_tarball(self):
+        with tempfile.TemporaryDirectory() as name:
+            adapter, pins = typescript_package(Path(name))
+            expected = {"version": "0.0.0", "source_revision": pins["TYPESCRIPT_REVISION"],
+                        "tarball_sha256": pins["TYPESCRIPT_PACKAGE"][1], "installed_sha256": pins["TYPESCRIPT_INSTALLED"]}
+            observed = {"version": "0.0.0", "installed_sha256": pins["TYPESCRIPT_INSTALLED"]}
+            with patch.dict(matrix.IDENTITIES, typescript=expected):
+                with patch.object(matrix, "invoke", return_value=observed) as probe:
+                    self.assertEqual(matrix.installed_identity("typescript", adapter, {}), expected)
+                    probe.assert_called_once_with(adapter, {}, "identity")
+                with patch.object(matrix, "invoke", return_value={**observed, "installed_sha256": "0" * 64}):
+                    with self.assertRaisesRegex(RuntimeError, "typescript installed SDK identity"):
+                        matrix.installed_identity("typescript", adapter, {})
+
+    def test_load_adapters_requires_typescript_only_on_its_runtime(self):
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name) / "adapters.json"
+            path.write_text(json.dumps({language: {} for language in (*matrix.PACKAGES, "typescript")}))
+            with self.assertRaisesRegex(ValueError, "all four installed SDK adapters$"):
+                matrix.load_adapters(path)
+            path.write_text(json.dumps({language: {} for language in matrix.PACKAGES}))
+            with self.assertRaisesRegex(ValueError, "and typescript"):
+                matrix.load_adapters(path, typescript=True)
+
+    def test_typescript_matrix_runs_the_eight_typescript_directions_on_its_runtime(self):
+        for flags, scope, count in ((["--typescript"], "typescript", 8), ([], "full", 20)):
+            with tempfile.TemporaryDirectory() as name, self.subTest(scope=scope):
+                root = Path(name)
+                args = ["run.py", "config.json", "--work", str(root), "--container-prefix", "fixture",
+                        "--native", matrix.TYPESCRIPT_NATIVE_VERSION, *flags]
+                with (
+                    patch("sys.argv", args),
+                    patch.object(matrix, "load_adapters", return_value={}) as load,
+                    patch.object(matrix, "native", return_value=nullcontext({})) as start,
+                    patch.object(matrix, "run_cell", side_effect=example_cell) as run,
+                    redirect_stdout(io.StringIO()),
+                ):
+                    matrix.main()
+                load.assert_called_once_with(Path("config.json"), typescript=True)
+                self.assertTrue(start.call_args.kwargs["image"].endswith(matrix.RUNTIMES[matrix.TYPESCRIPT_NATIVE_VERSION]))
+                output, = root.glob("failure-matrix-*/receipt.json")
+                result = json.loads(output.read_text())
+                self.assertEqual(run.call_count, count)
+                self.assertEqual(result["scope"], scope)
+                self.assertEqual(result["runtime"]["version"], matrix.TYPESCRIPT_NATIVE_VERSION)
+                self.assertEqual(result["packages"]["typescript"]["source_revision"], matrix.TYPESCRIPT_REVISION)
+                if scope == "typescript":
+                    self.assertEqual(set(result["pairs"]), matrix.TYPESCRIPT_PAIRS)
+                    self.assertTrue(all("typescript" in pair for pair in result["pairs"]))
+                matrix.validate_receipt(result)
+        for flags in (["--typescript"], ["--pair", "typescript:go"]):
+            with self.subTest(flags=flags), patch("sys.argv", ["run.py", "config.json", "--work", "w", "--container-prefix", "fixture", *flags]):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    matrix.main()
+
+    def test_typescript_receipt_rejects_other_runtimes_and_selections(self):
+        pairs = {pair: deepcopy(example_cell(*pair.split("->"))) for pair in matrix.TYPESCRIPT_PAIRS}
+        receipt = {**matrix.receipt_identity("typescript", matrix.TYPESCRIPT_PAIRS, matrix.TYPESCRIPT_NATIVE_VERSION),
+                   "pairs": pairs, "unqualified": {"portable_cause": matrix.CAUSE_GAP}}
+        matrix.validate_receipt(receipt)
+        changes = (
+            (lambda row: row["selected_pairs"].remove("typescript->go"), "all 8 TypeScript directions"),
+            (lambda row: row["runtime"].update(version=matrix.NATIVE_VERSION), "runs on the TypeScript Native"),
+            (lambda row: row["runtime"].update(version="0.0.0"), "unknown Native runtime"),
+            (lambda row: row["packages"]["typescript"].update(source_revision="0" * 40), "receipt metadata"),
+            (lambda row: row["pairs"]["typescript->go"]["installed"]["producer"].update(installed_sha256="0" * 64), "typescript->go receipt"),
+            (lambda row: row.update(selected_pairs=sorted([*row["selected_pairs"], "go->php"])), "all 8 TypeScript directions"),
+        )
+        for change, message in changes:
+            with self.subTest(message=message):
+                altered = deepcopy(receipt)
+                change(altered)
+                with self.assertRaisesRegex(RuntimeError, message):
+                    matrix.validate_receipt(altered)
+
     def test_full_matrix_runs_all_directions_including_go_receivers(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
@@ -333,6 +495,24 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "php->go: wrong envelope"):
                     matrix.main()
+
+    def test_checked_in_typescript_receipts_pin_the_tarball_and_commit(self):
+        for path, scope, count in ((TYPESCRIPT_RECEIPT, "typescript", 8), (FULL_TYPESCRIPT_RECEIPT, "full", 20)):
+            with self.subTest(receipt=path.name):
+                result = json.loads(path.read_text())
+                matrix.validate_receipt(result)
+                self.assertEqual((result["scope"], len(result["pairs"])), (scope, count))
+                self.assertEqual(result["runtime"]["version"], matrix.TYPESCRIPT_NATIVE_VERSION)
+                self.assertEqual(result["packages"]["typescript"]["source_revision"], matrix.TYPESCRIPT_REVISION)
+                for pair, cell in result["pairs"].items():
+                    producer, consumer = pair.split("->")
+                    for role, language in (("producer", producer), ("consumer", consumer)):
+                        if language == "typescript":
+                            self.assertEqual(cell["installed"][role], matrix.IDENTITIES["typescript"])
+                altered = deepcopy(result)
+                altered["packages"]["typescript"]["artifact_sha256"] = "0" * 64
+                with self.assertRaisesRegex(RuntimeError, "receipt metadata"):
+                    matrix.validate_receipt(altered)
 
     def test_checked_in_receipt_is_full_and_rejects_invalid_claims(self):
         result = json.loads(RECEIPT.read_text())
