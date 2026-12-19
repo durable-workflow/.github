@@ -22,13 +22,12 @@ and [embedded PHP golden histories](https://github.com/durable-workflow/workflow
 | `saga-compensation` | `saga-compensation` | Python `golden.saga-compensation`, PHP `saga-compensation`. Compensate after child failure. |
 
 Each set lives at `sets/<sdk>/<package-key>/<version>/<backend>/`. SDK names
-are `go`, `php`, `python`, `rust` and `embedded-php`; TypeScript
-joins [at its first npm release](#typescript-joins-at-its-first-npm-release). The package key is a
+are `go`, `php`, `python`, `rust`, `typescript` and `embedded-php`. The package key is a
 stable local directory name, such as `durable-workflow` or
 `durable-workflow-laravel` for Rust. The [set manifest](set-manifest.schema.json)
 identifies the exact registry name and package. Use the registry's exact
 version string as the directory name. Go's module proxy supplies its own
-`v` prefix. The backend is a separate key, such as Native `sqlite` or
+`v` prefix; npm versions have none. The backend is a separate key, such as Native `sqlite` or
 embedded `pgsql`.
 
 Keep one original history export per family as `<case>.json`. Reserve
@@ -106,33 +105,24 @@ delays. Unsupported readers return before invoking workflow code. The
 qualification covers reading flags already in history. Production flag authoring
 remains gated in [Workflow #1378](https://github.com/durable-workflow/workflow/issues/1378).
 
-### TypeScript joins at its first npm release
+### TypeScript 0.1.1 set
 
-A set is keyed by an exact registry version and records that registry
-archive's checksum, so the corpus holds no TypeScript set before
-`@durable-workflow/sdk` has a version on npm. The conformance harness pins
-TypeScript to a [sdk-typescript](https://github.com/durable-workflow/sdk-typescript)
-commit instead, which can't be a predecessor under the
-[release comparison](#release-comparison) rules.
-
-At the first npm release:
-
-1. Add `typescript` to the `sdk` enum and `npm` to the `registry` enum in
-   the [set manifest schema](set-manifest.schema.json). npm versions order
-   as SemVer with no prefix, like crates.io and PyPI, so
-   `tests/test_cross_release_replay_corpus.py` needs no new ordering rule.
-2. Bootstrap `sets/typescript/durable-workflow-sdk/<version>/sqlite/` from
-   the published tarball on a pinned Native image: all six families and the
-   reorder-after-restart control, with `predecessor` null and the npm
-   tarball's SHA-256 as `artifact_sha256`.
-3. From the second release on, the SDK's release workflow downloads the
-   predecessor's retained set at its pinned corpus revision, replays it on
-   the candidate offline and through a restarted worker, and fails when the
-   set is missing or differs, as Go has done since v1.0.0.
-
-Until then, the TypeScript replay engine runs the
-[async ordering corpus](../async-ordering/README.md) and replays every
-history it records against Native Server in its own integration suite.
+The [first TypeScript set](sets/typescript/durable-workflow-sdk/0.1.1/sqlite/manifest.json)
+was recorded by `@durable-workflow/sdk@0.1.1`, installed from the npm
+registry (tarball SHA-256 `64d47415…4d37`, source
+[`v0.1.1`](https://github.com/durable-workflow/sdk-typescript/commit/2230947adb486e0b7fbd56d11a04da6796f9fc88)),
+on Native Server 3.68.0 SQLite. It retains all six families and the
+reorder-after-restart control, with `predecessor` null. The
+[recorder](https://github.com/durable-workflow/sdk-typescript/tree/main/scripts/conformance/release_replay)
+follows the Go fixture case for case. Each writer stops before its
+checkpoint event, a new process completes the original run, and every
+export replays offline to the same result. For the control, a new worker on
+the reordered checkpoint and the offline replayer both report the recorded
+`schedule_activity` and the replayed `start_timer` at history sequence 6.
+npm versions order as SemVer with no prefix, like crates.io and PyPI. From
+the next TypeScript release, the release comparison replays this set
+offline and through a restarted worker, and fails when the set is missing or
+differs.
 
 ## Decision record
 
