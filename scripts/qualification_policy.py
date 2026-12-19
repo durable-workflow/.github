@@ -61,6 +61,19 @@ SDK_GO_LOCAL_TARGET = {
         "action_policy_preflight": True,
     }],
 }
+SDK_TYPESCRIPT_LOCAL_TARGET = {
+    "repository": "sdk-typescript",
+    "branch": "main",
+    "workflows": [{
+        "path": "action-policy.yml",
+        "required_check": "TypeScript Actions policy",
+        "matrix_independent": False,
+        "action_policy_preflight": True,
+    }],
+}
+# Repositories that run the shared validator outside the audit roster. Each
+# uses the complete pinned preflight profile with an exact central commit.
+LOCAL_TARGETS = {"sdk-go": SDK_GO_LOCAL_TARGET, "sdk-typescript": SDK_TYPESCRIPT_LOCAL_TARGET}
 GITHUB_API_MAX_ATTEMPTS = 5
 GITHUB_API_RETRY_BASE_SECONDS = 2.0
 GITHUB_API_RETRY_MAX_SECONDS = 120.0
@@ -852,7 +865,7 @@ def _verify_pinned_policy_steps(target_name, label, preflight, steps, approved_b
     if any(set(step) - {"name", "uses", "with"} for step in (candidate, central, setup_python)):
         raise PolicyError(f"{label} pinned central preflight has an unreviewed action context")
     _verify_pinned_policy_head(label, head_check)
-    central_ref = head_check["env"]["POLICY_CENTRAL_SHA"] if target_name == "sdk-go" else "main"
+    central_ref = head_check["env"]["POLICY_CENTRAL_SHA"] if target_name in LOCAL_TARGETS else "main"
     _verify_policy_checkouts(label, candidate, central, central_ref)
     _verify_policy_python(label, setup_python, "3.13.18")
     revisions = {CLEAN_POLICY_BOOTSTRAP} if approved_bootstraps is None else approved_bootstraps
@@ -1051,8 +1064,8 @@ def _verify_action_policy_preflight(
     steps = preflight.get("steps")
     native_server = target_name == "server" and label == "server/.github/workflows/native-source.yml"
     pinned = isinstance(steps, list) and len(steps) == 8 and all(isinstance(step, dict) for step in steps)
-    if target_name == "sdk-go" and not pinned:
-        raise PolicyError(f"{label} local Go preflight requires the complete pinned profile")
+    if target_name in LOCAL_TARGETS and not pinned:
+        raise PolicyError(f"{label} local preflight requires the complete pinned profile")
     if native_server:
         _verify_native_server_policy_steps(label, preflight, steps, approved_bootstraps)
         _verify_native_server_policy_gate(label, jobs[gate_job_name])
@@ -3008,9 +3021,9 @@ def verify_composer_container_callers(target: str, sources: dict[str, str], appr
 def validate_local_action_references(
     policy: dict[str, Any], directory: Path, target_name: str = "github-control-plane"
 ) -> list[str]:
-    if target_name == "sdk-go":
+    if target_name in LOCAL_TARGETS:
         # The repository check uses the shared validator outside the audit roster.
-        policy = {**policy, "targets": {**policy["targets"], target_name: SDK_GO_LOCAL_TARGET}}
+        policy = {**policy, "targets": {**policy["targets"], target_name: LOCAL_TARGETS[target_name]}}
     sources = {
         path.as_posix(): (
             path.read_bytes().decode("utf-8") if target_name == "github-control-plane"
