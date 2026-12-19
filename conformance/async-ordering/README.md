@@ -233,3 +233,9 @@ error, corrected in place:
 - `upgrade-durable-await-detected`: the terminal turn was cut at history 4,
   before activity `corpus.b` completes at event 5, so no worker could send
   `complete_workflow` there. It is now cut at history 5.
+
+Bindings describe each SDK's API, not the scenario, so an SDK updates its own
+binding as its design settles. TypeScript Phase 1 decided that only SDK
+combinators produce groups and selections: native `Promise.all` and
+`Promise.race` over durable promises are refused before any step. Its
+`all-member-order` note and `race-two-activities-refused` API say so.
