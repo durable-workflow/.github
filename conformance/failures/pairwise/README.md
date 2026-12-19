@@ -57,4 +57,42 @@ partial receipt, which cannot qualify the full matrix. The runner keeps local
 worker logs separate from the portable receipt and prints the receipt path.
 The [checked-in installed receipt](installed-native-3.53.0.json) records all 12
 passing directions and the open portable cause gap.
+
+## TypeScript
+
+The TypeScript SDK speaks worker protocol 1.20, so its directions run on
+[Native 3.68.0](https://github.com/durable-workflow/server/releases/tag/3.68.0).
+The other four adapters keep the pins above. TypeScript has no registry
+release. Its adapter installs the tarball that `test/consumers/pack.sh` builds
+from a pinned [sdk-typescript](https://github.com/durable-workflow/sdk-typescript)
+commit, with the
+[TypeScript adapter](https://github.com/durable-workflow/sdk-typescript/tree/main/scripts/conformance/failure_envelope)
+from the same commit:
+
+```sh
+test/consumers/pack.sh
+scripts/conformance/install.sh test/consumers/.pack/durable-workflow-sdk.tgz
+```
+
+Add a `typescript` entry to the adapter JSON with `version`, the tarball as
+`artifact`, the 40-character `source_revision`, the absolute path of an
+sdk-typescript checkout that contains that commit as `source_checkout`, and
+`argv` set to Node.js 22.18 or later and the checkout's
+`scripts/conformance/failure_envelope/adapter.ts`. Before it starts the
+container, the runner checks the tarball's SHA-256, the digest of all its
+files, and that its `src/` and `package.json` equal the pinned commit's. It
+also checks that the checkout's adapter scripts equal the commit's. Each cell
+compares the installed files' digest that the adapter reports with the
+tarball's. The receipt records the commit in place of a published archive.
+
+```sh
+python3 -I run.py adapters.json --work "$WORK_DIR" \
+  --container-prefix "$AGENT_NAME" --native 3.68.0 --typescript
+```
+
+`--typescript` runs the 8 directions with TypeScript as producer or reader and
+writes a `typescript` receipt. Without it, `--native 3.68.0` runs all 20
+directions of the five adapters. The
+[TypeScript receipt](installed-native-3.68.0-typescript.json) records the 8
+passing directions, and the [full receipt](installed-native-3.68.0.json) all 20.
 Shared contract CI exercises the strict receipt validator.

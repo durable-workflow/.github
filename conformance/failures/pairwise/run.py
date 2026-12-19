@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import secrets
 import subprocess
+import tarfile
 import tempfile
 import time
 from urllib.parse import urlunsplit
@@ -20,6 +21,13 @@ from zipfile import ZipFile
 NATIVE_VERSION = "3.53.0"
 NATIVE_DIGEST = "99ade010fea78b0d7110270597c0546fd6b257d8e315f0aa684114c27c1925c8"
 NATIVE_IMAGE = f"ghcr.io/durable-workflow/server@sha256:{NATIVE_DIGEST}"
+# The TypeScript SDK speaks worker protocol 1.20, so its directions run on a
+# later Native. The other four adapters keep their pins on both runtimes.
+TYPESCRIPT_NATIVE_VERSION = "3.68.0"
+RUNTIMES = {
+    NATIVE_VERSION: NATIVE_DIGEST,
+    TYPESCRIPT_NATIVE_VERSION: "84c170553e02c9764db8ae5016eeaf98141aea6f1ce5ad3d148e2dd6638532b6",
+}
 PACKAGES = {
     "go": ("v1.0.0", "0b575b3d7c788c6b6b0bfd77bf1beade9f4004df0bef59d73f2d7e830f067f82"),
     "php": ("3.52.0", "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06"),
@@ -40,16 +48,40 @@ IDENTITIES = {
     "python": {"version": "2.44.0", "index_install": True, "sources_sha256": SOURCES["python"]},
     "rust": {"version": "5.12.1", "checksum": PACKAGES["rust"][1]},
 }
+# TypeScript has no registry release. Its adapter installs the tarball that
+# test/consumers/pack.sh builds from this sdk-typescript commit, so the
+# runner pins the commit, the tarball's SHA-256, the digest of the tarball's
+# src/ and package.json (which must equal the commit's), and the digest of
+# every installed file.
+TYPESCRIPT = "typescript"
+TYPESCRIPT_REVISION = "3557ea6bb30e839c3e24bf107b5530aec0e49d87"
+TYPESCRIPT_PACKAGE = ("0.0.0", "a32ac16e89389c1c6c42a5ae9374ac7d5048357cf3434f39127389a855d89506")
+TYPESCRIPT_SOURCES = "3065812d9a5366e0717e12f824a43a6d75d14c293dd994b005f62f53cb7d56f3"
+TYPESCRIPT_INSTALLED = "06b7dd8f91e19ef9d2e16e8140235b126e44f0a88fecfd2a5d47c6c7f67115e5"
+TYPESCRIPT_ADAPTER = "scripts/conformance/failure_envelope/adapter.ts"
+TYPESCRIPT_ADAPTER_FILES = (TYPESCRIPT_ADAPTER, "scripts/conformance/support.ts")
+IDENTITIES[TYPESCRIPT] = {"version": TYPESCRIPT_PACKAGE[0], "source_revision": TYPESCRIPT_REVISION,
+                          "tarball_sha256": TYPESCRIPT_PACKAGE[1], "installed_sha256": TYPESCRIPT_INSTALLED}
 CASE = "retryable_outer_classification_keeps_inner_stop"
 CAUSE_GAP = "The portable cause carrier is tracked in durable-workflow/server#1477."
 FIXTURE = Path(__file__).resolve().parents[1] / "failure-envelope-v1.json"
 PYTHON_IDENTITY = Path(__file__).resolve().with_name("python_identity.py")
 RUN_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 ALL_PAIRS = {f"{producer}->{consumer}" for producer, consumer in permutations(PACKAGES, 2)}
+LANGUAGES = {NATIVE_VERSION: tuple(PACKAGES), TYPESCRIPT_NATIVE_VERSION: (*PACKAGES, TYPESCRIPT)}
+# The directions a TypeScript receipt covers: TypeScript as the producer for
+# every other reader, and as the reader of every other producer.
+TYPESCRIPT_PAIRS = {f"{producer}->{consumer}" for producer, consumer in permutations(LANGUAGES[TYPESCRIPT_NATIVE_VERSION], 2)
+                    if TYPESCRIPT in (producer, consumer)}
 
 
 def execute(command, **kwargs):
     return subprocess.run(command, check=True, timeout=60, **kwargs)
+
+
+def manifest_digest(files):
+    manifest = "".join(f"{name}\0{digest}\n" for name, digest in sorted(files.items()))
+    return sha256(manifest.encode()).hexdigest()
 
 
 def archive_source_digest(language, artifact):
@@ -68,14 +100,78 @@ def archive_source_digest(language, artifact):
             if name in files:
                 raise ValueError(f"duplicate source in the {language} archive")
             files[name] = sha256(archive.read(entry)).hexdigest()
-    manifest = "".join(f"{name}\0{digest}\n" for name, digest in sorted(files.items()))
-    return sha256(manifest.encode()).hexdigest()
+    return manifest_digest(files)
 
 
-def load_adapters(path):
+def tarball_digests(artifact):
+    """Digests of a packed npm tarball: every package file, and src/ with package.json."""
+    files = {}
+    with tarfile.open(artifact, "r:gz") as archive:
+        for member in archive.getmembers():
+            if member.isdir():
+                continue
+            parts = member.name.split("/")
+            if not member.isfile() or parts[0] != "package" or len(parts) < 2 or "" in parts or ".." in parts:
+                raise ValueError("the TypeScript tarball must hold regular files under package/")
+            name = "/".join(parts[1:])
+            if name in files:
+                raise ValueError("duplicate file in the TypeScript tarball")
+            files[name] = sha256(archive.extractfile(member).read()).hexdigest()
+    sources = {name: digest for name, digest in files.items() if name == "package.json" or name.startswith("src/")}
+    return manifest_digest(files), manifest_digest(sources)
+
+
+def git_blob(checkout, revision, path):
+    return execute(["git", "-C", str(checkout), "show", f"{revision}:{path}"], capture_output=True).stdout
+
+
+def git_source_digest(checkout, revision):
+    """The digest of src/ and package.json in the commit, as tarball_digests measures them."""
+    listing = execute(["git", "-C", str(checkout), "ls-tree", "-r", "-z", revision, "--", "src", "package.json"],
+                      capture_output=True).stdout
+    files = {}
+    for entry in filter(None, listing.split(b"\0")):
+        meta, name = entry.split(b"\t", 1)
+        mode, kind, _ = meta.split()
+        if kind != b"blob" or mode not in (b"100644", b"100755"):
+            raise ValueError("the TypeScript sources must be regular files")
+        files[name.decode()] = sha256(git_blob(checkout, revision, name.decode())).hexdigest()
+    return manifest_digest(files)
+
+
+def load_typescript_adapter(adapter):
+    """Checks the tarball, its sources against the pinned commit, and the adapter scripts."""
+    with Path(adapter["artifact"]).open("rb") as package:
+        actual_digest = sha256(package.read()).hexdigest()
+    if (adapter["version"], actual_digest) != TYPESCRIPT_PACKAGE or adapter.get("source_revision") != TYPESCRIPT_REVISION:
+        raise ValueError("wrong package identity for typescript")
+    if tarball_digests(adapter["artifact"]) != (TYPESCRIPT_INSTALLED, TYPESCRIPT_SOURCES):
+        raise ValueError("wrong file tree in the typescript tarball")
+    checkout = Path(adapter.get("source_checkout") or "")
+    if not checkout.is_absolute() or not checkout.is_dir():
+        raise ValueError("expected the absolute sdk-typescript source_checkout")
+    try:
+        if git_source_digest(checkout, TYPESCRIPT_REVISION) != TYPESCRIPT_SOURCES:
+            raise ValueError("the typescript tarball was not built from the pinned commit")
+        argv = adapter["argv"]
+        if (not isinstance(argv, list) or len(argv) != 2 or not all(isinstance(part, str) for part in argv)
+                or not Path(argv[0]).is_absolute() or not Path(argv[0]).is_file()
+                or Path(argv[1]) != checkout / TYPESCRIPT_ADAPTER):
+            raise ValueError("TypeScript adapter command must be Node.js and the checkout's adapter")
+        for name in TYPESCRIPT_ADAPTER_FILES:
+            if (checkout / name).read_bytes() != git_blob(checkout, TYPESCRIPT_REVISION, name):
+                raise ValueError(f"the typescript {name} differs from the pinned commit")
+    except subprocess.CalledProcessError:
+        raise ValueError("the typescript source_checkout lacks the pinned commit") from None
+
+
+def load_adapters(path, typescript=False):
     adapters = json.loads(path.read_text())
-    if set(adapters) != PACKAGES.keys():
-        raise ValueError("supply all four installed SDK adapters")
+    expected = {*PACKAGES, TYPESCRIPT} if typescript else set(PACKAGES)
+    if set(adapters) != expected:
+        raise ValueError("supply all four installed SDK adapters" + (", and typescript" if typescript else ""))
+    if typescript:
+        load_typescript_adapter(adapters[TYPESCRIPT])
     for name, (version, digest) in PACKAGES.items():
         adapter = adapters[name]
         with Path(adapter["artifact"]).open("rb") as package:
@@ -179,7 +275,13 @@ def go_identity(executable, env):
 
 
 def installed_identity(language, adapter, env):
-    if language == "go":
+    if language == TYPESCRIPT:
+        observed = invoke(adapter, env, "identity")
+        with Path(adapter["artifact"]).open("rb") as package:
+            tarball = sha256(package.read()).hexdigest()
+        identity = {"version": observed.get("version"), "source_revision": adapter.get("source_revision"),
+                    "tarball_sha256": tarball, "installed_sha256": observed.get("installed_sha256")}
+    elif language == "go":
         identity = go_identity(adapter["argv"][0], env)
     elif language == "python":
         identity = invoke({"argv": [adapter["argv"][0], "-I", str(PYTHON_IDENTITY)]}, env)
@@ -248,32 +350,47 @@ def expected_failure():
     return case["expected"]
 
 
-def receipt_identity(scope, selected):
+def receipt_identity(scope, selected, runtime=NATIVE_VERSION):
+    packages = {sdk: {"version": version, "artifact_sha256": digest} for sdk, (version, digest) in PACKAGES.items()}
+    if TYPESCRIPT in LANGUAGES[runtime]:
+        packages[TYPESCRIPT] = {"version": TYPESCRIPT_PACKAGE[0], "artifact_sha256": TYPESCRIPT_PACKAGE[1],
+                                "source_revision": TYPESCRIPT_REVISION}
     return {
         "schema": "durable-workflow.failure-envelope-pairwise/v1",
         "scope": scope,
         "selected_pairs": sorted(selected),
         "case": CASE,
-        "runtime": {"version": NATIVE_VERSION, "image_index": f"sha256:{NATIVE_DIGEST}"},
-        "packages": {sdk: {"version": version, "artifact_sha256": digest}
-                     for sdk, (version, digest) in PACKAGES.items()},
+        "runtime": {"version": runtime, "image_index": f"sha256:{RUNTIMES[runtime]}"},
+        "packages": packages,
     }
 
 
+def matrix_pairs(runtime):
+    return {f"{producer}->{consumer}" for producer, consumer in permutations(LANGUAGES[runtime], 2)}
+
+
 def validate_receipt(receipt, *, allow_partial=False):
+    runtime = (receipt.get("runtime") or {}).get("version")
+    if runtime not in RUNTIMES:
+        raise RuntimeError("unknown Native runtime in the receipt")
+    universe = matrix_pairs(runtime)
     scope = receipt.get("scope")
-    if scope != "full" and (scope != "partial" or not allow_partial):
+    if scope not in {"full", "typescript"} and (scope != "partial" or not allow_partial):
         raise RuntimeError("expected a full installed failure matrix receipt")
+    if scope == "typescript" and runtime != TYPESCRIPT_NATIVE_VERSION:
+        raise RuntimeError("a TypeScript receipt runs on the TypeScript Native")
     selected = receipt["selected_pairs"]
     if not isinstance(selected, list) or not all(isinstance(pair, str) for pair in selected):
         raise RuntimeError("invalid pair selection")
     required = set(selected)
-    if not required or not required <= ALL_PAIRS or len(required) != len(selected):
+    if not required or not required <= universe or len(required) != len(selected):
         raise RuntimeError("invalid pair selection")
-    if scope == "full" and required != ALL_PAIRS:
-        raise RuntimeError("full receipt must select all 12 directions")
+    if scope == "full" and required != universe:
+        raise RuntimeError(f"full receipt must select all {len(universe)} directions")
+    if scope == "typescript" and required != TYPESCRIPT_PAIRS:
+        raise RuntimeError(f"TypeScript receipt must select all {len(TYPESCRIPT_PAIRS)} TypeScript directions")
     metadata = {key: value for key, value in receipt.items() if key not in {"pairs", "unqualified"}}
-    assert_equal(metadata, receipt_identity(scope, required), "receipt metadata")
+    assert_equal(metadata, receipt_identity(scope, required, runtime), "receipt metadata")
     assert_equal(receipt["unqualified"], {"portable_cause": CAUSE_GAP}, "open qualification gaps")
     if set(receipt["pairs"]) != required:
         raise RuntimeError("receipt directions differ from the selection")
@@ -297,23 +414,39 @@ def main():
     parser.add_argument("adapters", type=Path)
     parser.add_argument("--work", type=Path, required=True, help="private directory for local worker logs")
     parser.add_argument("--container-prefix", required=True)
-    parser.add_argument("--pair", action="append", choices=[f"{a}:{b}" for a, b in permutations(PACKAGES, 2)])
+    parser.add_argument("--native", choices=sorted(RUNTIMES), default=NATIVE_VERSION,
+                        help=f"the Native release; {TYPESCRIPT_NATIVE_VERSION} adds the typescript adapter")
+    parser.add_argument("--typescript", action="store_true",
+                        help="run only the directions with TypeScript as producer or reader")
+    parser.add_argument("--pair", action="append",
+                        choices=[f"{a}:{b}" for a, b in permutations(LANGUAGES[TYPESCRIPT_NATIVE_VERSION], 2)])
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", args.container_prefix):
         parser.error("container prefix must start with a letter and contain only lowercase letters, digits or dashes")
-    adapters = load_adapters(args.adapters)
+    languages = LANGUAGES[args.native]
+    if args.typescript and (args.pair or TYPESCRIPT not in languages):
+        parser.error(f"--typescript needs --native {TYPESCRIPT_NATIVE_VERSION} and no --pair")
+    if args.pair and any(language not in languages for pair in args.pair for language in pair.split(":")):
+        parser.error(f"the typescript adapter needs --native {TYPESCRIPT_NATIVE_VERSION}")
+    adapters = load_adapters(args.adapters, typescript=TYPESCRIPT in languages)
     expected = expected_failure()
-    pairs = [tuple(pair.split(":")) for pair in dict.fromkeys(args.pair)] if args.pair else list(permutations(PACKAGES, 2))
+    if args.pair:
+        scope, pairs = "partial", [tuple(pair.split(":")) for pair in dict.fromkeys(args.pair)]
+    elif args.typescript:
+        scope, pairs = "typescript", [pair for pair in permutations(languages, 2) if TYPESCRIPT in pair]
+    else:
+        scope, pairs = "full", list(permutations(languages, 2))
     receipt = {
-        **receipt_identity("partial" if args.pair else "full", (f"{a}->{b}" for a, b in pairs)),
+        **receipt_identity(scope, (f"{a}->{b}" for a, b in pairs), args.native),
         "pairs": {},
         "unqualified": {"portable_cause": CAUSE_GAP},
     }
     args.work.mkdir(mode=0o700, parents=True, exist_ok=True)
     log_dir = Path(tempfile.mkdtemp(dir=args.work, prefix="failure-matrix-"))
+    image = f"ghcr.io/durable-workflow/server@sha256:{RUNTIMES[args.native]}"
     with (
         tempfile.TemporaryDirectory(dir=args.work, prefix="native-") as runtime_dir,
-        native(Path(runtime_dir), args.container_prefix) as env,
+        native(Path(runtime_dir), args.container_prefix, image=image) as env,
     ):
         for producer, consumer in pairs:
             key = f"{producer}->{consumer}"
