@@ -37,14 +37,17 @@ class PolyglotTopologyTest(unittest.TestCase):
     def test_tuple_drives_every_public_runtime(self) -> None:
         artifacts = self.tuple["artifacts"]
         self.assertEqual("durable-workflow.conformance.polyglot-qualified-artifact-tuple", self.tuple["schema"])
-        self.assertEqual(["cli", "sdk-go", "sdk-php", "sdk-python", "sdk-rust", "server", "waterline", "workflow"],
-                         sorted(artifacts))
+        self.assertEqual(["cli", "sdk-go", "sdk-php", "sdk-python", "sdk-rust", "sdk-typescript", "server", "waterline",
+                          "workflow"], sorted(artifacts))
         go_mod = (ROOT / "go_worker" / "go.mod").read_text().splitlines()
         self.assertIn(f"require go.durable-workflow.com/sdk v{artifacts['sdk-go']}", go_mod)
         self.assertEqual(self.tuple["serverImage"], self.artifacts["DURABLE_SERVER_IMAGE"])
         self.assertEqual(artifacts["sdk-php"], self.artifacts["DURABLE_WORKFLOW_PHP_SDK_VERSION"])
         self.assertEqual(artifacts["sdk-python"], self.artifacts["DURABLE_WORKFLOW_PYTHON_SDK_VERSION"])
         self.assertEqual(artifacts["sdk-rust"], self.artifacts["DURABLE_WORKFLOW_RUST_SDK_VERSION"])
+        self.assertEqual(artifacts["sdk-typescript"], self.artifacts["DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION"])
+        typescript = json.loads((ROOT / "typescript_worker" / "package.json").read_text())
+        self.assertEqual(artifacts["sdk-typescript"], typescript["dependencies"]["@durable-workflow/sdk"])
         self.assertEqual(f"durable-workflow/sdk:{artifacts['sdk-php']}", self.artifacts["DURABLE_WORKFLOW_PHP_SDK_PIN"])
 
     def test_resolver_rejects_prerelease_overrides(self) -> None:

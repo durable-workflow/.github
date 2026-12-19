@@ -6,6 +6,6 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@durable-workflow/sdk": "file:vendor/durable-workflow-sdk.tgz"
+    "@durable-workflow/sdk": "0.1.1"
   }
 }

@@ -48,16 +48,16 @@ IDENTITIES = {
     "python": {"version": "2.44.0", "index_install": True, "sources_sha256": SOURCES["python"]},
     "rust": {"version": "5.12.1", "checksum": PACKAGES["rust"][1]},
 }
-# TypeScript has no registry release. Its adapter installs the tarball that
-# test/consumers/pack.sh builds from this sdk-typescript commit, so the
-# runner pins the commit, the tarball's SHA-256, the digest of the tarball's
-# src/ and package.json (which must equal the commit's), and the digest of
-# every installed file.
+# The TypeScript adapter installs the published @durable-workflow/sdk tarball
+# from npm. The runner pins the registry tarball's SHA-256, the digest of
+# every file in it, and the digest of its src/ and package.json, which must
+# equal the release tag's commit. The adapter scripts are not in the package,
+# so they come from a checkout of that commit.
 TYPESCRIPT = "typescript"
-TYPESCRIPT_REVISION = "3557ea6bb30e839c3e24bf107b5530aec0e49d87"
-TYPESCRIPT_PACKAGE = ("0.0.0", "a32ac16e89389c1c6c42a5ae9374ac7d5048357cf3434f39127389a855d89506")
-TYPESCRIPT_SOURCES = "3065812d9a5366e0717e12f824a43a6d75d14c293dd994b005f62f53cb7d56f3"
-TYPESCRIPT_INSTALLED = "06b7dd8f91e19ef9d2e16e8140235b126e44f0a88fecfd2a5d47c6c7f67115e5"
+TYPESCRIPT_REVISION = "2230947adb486e0b7fbd56d11a04da6796f9fc88"
+TYPESCRIPT_PACKAGE = ("0.1.1", "64d4741521b70624a0ddf644a39ed591fcbb17ccd70f465bece3a1ae1da64d37")
+TYPESCRIPT_SOURCES = "397f93da67b056f2582a5d9f8f83094fe430a710fe962b862e676da2e2c9c219"
+TYPESCRIPT_INSTALLED = "1e6e48a760d8eef687283f3d380333f25c738d535f8cb5f21f91b3b3c68e66ff"
 TYPESCRIPT_ADAPTER = "scripts/conformance/failure_envelope/adapter.ts"
 TYPESCRIPT_ADAPTER_FILES = (TYPESCRIPT_ADAPTER, "scripts/conformance/support.ts")
 IDENTITIES[TYPESCRIPT] = {"version": TYPESCRIPT_PACKAGE[0], "source_revision": TYPESCRIPT_REVISION,
@@ -152,7 +152,7 @@ def load_typescript_adapter(adapter):
         raise ValueError("expected the absolute sdk-typescript source_checkout")
     try:
         if git_source_digest(checkout, TYPESCRIPT_REVISION) != TYPESCRIPT_SOURCES:
-            raise ValueError("the typescript tarball was not built from the pinned commit")
+            raise ValueError("the typescript tarball's sources differ from the release commit")
         argv = adapter["argv"]
         if (not isinstance(argv, list) or len(argv) != 2 or not all(isinstance(part, str) for part in argv)
                 or not Path(argv[0]).is_absolute() or not Path(argv[0]).is_file()

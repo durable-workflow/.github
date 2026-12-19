@@ -13,44 +13,48 @@ ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = ROOT.parents[1]
 WORKFLOW = REPOSITORY / ".github" / "workflows" / "sdk-typescript-polyglot.yml"
 TYPESCRIPT = ROOT / "typescript_worker"
-PIN = TYPESCRIPT / "sdk-typescript.commit"
-NODE_PARENT = re.compile(r"^FROM node:24@sha256:[0-9a-f]{64}(?: AS sdk)?$", re.MULTILINE)
+TUPLE = ROOT / "qualified-artifact-tuple.json"
+NODE_PARENT = re.compile(r"^FROM node:24@sha256:[0-9a-f]{64}$", re.MULTILINE)
 PEERS = ("go", "php", "python", "rust")
+PACKAGE = "@durable-workflow/sdk"
 
 
-def pinned_commit() -> str:
-    return PIN.read_text().strip()
+def pinned_version() -> str:
+    return json.loads(TUPLE.read_text())["artifacts"]["sdk-typescript"]
 
 
 class TypescriptSdkPinTest(unittest.TestCase):
-    def test_pin_is_one_full_commit(self) -> None:
-        self.assertRegex(PIN.read_text(), r"^[0-9a-f]{40}\n$")
+    def test_package_names_the_tuple_version_exactly(self) -> None:
+        version = pinned_version()
+        self.assertRegex(version, r"^0\.[0-9]+\.[0-9]+$")
+        manifest = json.loads((TYPESCRIPT / "package.json").read_text())
+        self.assertEqual({PACKAGE: version}, manifest["dependencies"])
+        self.assertNotIn("devDependencies", manifest)
 
-    def test_pin_lives_only_in_the_pin_file(self) -> None:
-        commit = pinned_commit()
-        tracked = subprocess.run(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=REPOSITORY, capture_output=True, check=True, timeout=30,
-        ).stdout.decode().split("\0")
-        holders = [name for name in tracked if name and (REPOSITORY / name).is_file()
-                   and commit in (REPOSITORY / name).read_text(errors="ignore")]
-        self.assertEqual(["conformance/polyglot/typescript_worker/sdk-typescript.commit"], holders)
+    def test_lockfile_pins_the_registry_tarball(self) -> None:
+        version = pinned_version()
+        lock = json.loads((TYPESCRIPT / "package-lock.json").read_text())
+        self.assertEqual(3, lock["lockfileVersion"])
+        self.assertEqual({"", f"node_modules/{PACKAGE}"}, set(lock["packages"]))
+        self.assertEqual({PACKAGE: version}, lock["packages"][""]["dependencies"])
+        locked = lock["packages"][f"node_modules/{PACKAGE}"]
+        self.assertEqual(version, locked["version"])
+        self.assertEqual(f"https://registry.npmjs.org/{PACKAGE}/-/sdk-{version}.tgz", locked["resolved"])
+        self.assertRegex(locked["integrity"], r"^sha512-[A-Za-z0-9+/]{86}==$")
+        self.assertNotIn("dependencies", locked)
 
-    def test_image_builds_the_pinned_commit_and_installs_only_its_tarball(self) -> None:
+    def test_image_installs_only_the_locked_npm_release(self) -> None:
         dockerfile = (TYPESCRIPT / "Dockerfile").read_text()
-        self.assertEqual(2, len(NODE_PARENT.findall(dockerfile)))
+        self.assertEqual(1, len(NODE_PARENT.findall(dockerfile)))
         for expected in (
-            "COPY sdk-typescript.commit /pin/sdk-typescript.commit",
-            "https://github.com/durable-workflow/sdk-typescript.git \"$commit\"",
-            'test "$(git rev-parse HEAD)" = "$commit"',
-            "npm ci --ignore-scripts",
-            "sh test/consumers/pack.sh",
-            "sha256sum --check --strict",
-            "npm install --ignore-scripts",
+            "COPY package.json package-lock.json ./",
+            "npm ci --ignore-scripts --no-audit --no-fund --omit=dev --registry https://registry.npmjs.org/",
+            "the installed SDK is not the pinned npm version",
         ):
             self.assertIn(expected, dockerfile)
-        manifest = json.loads((TYPESCRIPT / "package.json").read_text())
-        self.assertEqual({"@durable-workflow/sdk": "file:vendor/durable-workflow-sdk.tgz"}, manifest["dependencies"])
-        self.assertNotIn("devDependencies", manifest)
+        for retired in ("sdk-typescript.commit", "pack.sh", "npm install", "git "):
+            self.assertNotIn(retired, dockerfile)
+        self.assertFalse((TYPESCRIPT / "sdk-typescript.commit").exists())
 
 
 class TypescriptDirectionsTest(unittest.TestCase):
@@ -116,7 +120,8 @@ class TypescriptScenarioWiringTest(unittest.TestCase):
     def test_runner_and_ci_run_the_scenario(self) -> None:
         script = (ROOT / "scripts" / "sdk-typescript.sh").read_text()
         for expected in ("docker-compose.typescript.yml", "typescript_workflow_client.py", "typescript-client",
-                         "down --volumes --remove-orphans", "sdk-typescript.commit"):
+                         "down --volumes --remove-orphans", "DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION",
+                         "typescript_worker/package.json"):
             self.assertIn(expected, script)
         workflow = WORKFLOW.read_text()
         self.assertIn("run: python3 -I conformance/polyglot/scripts/ci.py experiment sdk-typescript\n", workflow)

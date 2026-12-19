@@ -62,28 +62,28 @@ passing directions and the open portable cause gap.
 
 The TypeScript SDK speaks worker protocol 1.20, so its directions run on
 [Native 3.68.0](https://github.com/durable-workflow/server/releases/tag/3.68.0).
-The other four adapters keep the pins above. TypeScript has no registry
-release. Its adapter installs the tarball that `test/consumers/pack.sh` builds
-from a pinned [sdk-typescript](https://github.com/durable-workflow/sdk-typescript)
-commit, with the
-[TypeScript adapter](https://github.com/durable-workflow/sdk-typescript/tree/main/scripts/conformance/failure_envelope)
-from the same commit:
+The other four adapters keep the pins above. The TypeScript adapter installs
+`@durable-workflow/sdk@0.1.1`, the npm registry tarball, and runs the
+[TypeScript adapter](https://github.com/durable-workflow/sdk-typescript/tree/v0.1.1/scripts/conformance/failure_envelope)
+from a checkout of the `v0.1.1` tag, because the adapter is not part of the
+package:
 
 ```sh
-test/consumers/pack.sh
-scripts/conformance/install.sh test/consumers/.pack/durable-workflow-sdk.tgz
+npm pack @durable-workflow/sdk@0.1.1
+scripts/conformance/install.sh durable-workflow-sdk-0.1.1.tgz
 ```
 
-Add a `typescript` entry to the adapter JSON with `version`, the tarball as
-`artifact`, the 40-character `source_revision`, the absolute path of an
-sdk-typescript checkout that contains that commit as `source_checkout`, and
-`argv` set to Node.js 22.18 or later and the checkout's
-`scripts/conformance/failure_envelope/adapter.ts`. Before it starts the
-container, the runner checks the tarball's SHA-256, the digest of all its
-files, and that its `src/` and `package.json` equal the pinned commit's. It
-also checks that the checkout's adapter scripts equal the commit's. Each cell
-compares the installed files' digest that the adapter reports with the
-tarball's. The receipt records the commit in place of a published archive.
+Add a `typescript` entry to the adapter JSON with `version`, the registry
+tarball as `artifact`, the tag's 40-character commit as `source_revision`,
+the absolute path of an sdk-typescript checkout of that commit as
+`source_checkout`, and `argv` set to Node.js 22.18 or later and the
+checkout's `scripts/conformance/failure_envelope/adapter.ts`. Before it
+starts the container, the runner checks the tarball's SHA-256, the digest of
+all its files, and that its `src/` and `package.json` equal the tag commit's.
+It also checks that the checkout's adapter scripts equal the commit's. Each
+cell compares the installed files' digest that the adapter reports with the
+tarball's. The receipt records the npm version, the tarball's SHA-256 and the
+tag commit.
 
 ```sh
 python3 -I run.py adapters.json --work "$WORK_DIR" \

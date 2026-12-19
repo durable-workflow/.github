@@ -43,8 +43,11 @@ const expectedVersions: Record<Runtime, string> = {
   php: required('DURABLE_WORKFLOW_PHP_SDK_VERSION'),
   python: required('DURABLE_WORKFLOW_PYTHON_SDK_VERSION'),
   rust: required('DURABLE_WORKFLOW_RUST_SDK_VERSION'),
-  typescript: pin.version,
+  typescript: required('DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION'),
 };
+if (pin.version !== expectedVersions.typescript) {
+  throw new Error(`the image installed @durable-workflow/sdk ${pin.version}; the tuple names ${expectedVersions.typescript}`);
+}
 
 /** Each runtime's Avro implementation as its echo activity reports it. */
 const codecPackages: Record<Runtime, string> = {
@@ -140,15 +143,12 @@ async function waitForWorker(requirement: WorkerRequirement): Promise<Fields> {
       if (match !== undefined) {
         const advertised = match['sdk_version'] ?? null;
         const expected = expectedVersions[requirement.runtime];
-        // The TypeScript worker does not send sdk_version at registration, so
-        // its pinned build is checked through the commit and tarball hash
-        // every TypeScript echo reports instead (see checkCodec).
         const advertises = advertised !== null && advertised !== '';
+        check(advertises, `the ${requirement.runtime} worker on ${requirement.taskQueue} advertised no SDK version`);
         check(
-          !advertises || semanticVersion(advertised) === expected,
+          semanticVersion(advertised) === expected,
           `the ${requirement.runtime} worker on ${requirement.taskQueue} advertised SDK ${JSON.stringify(advertised)}; expected ${expected}`,
         );
-        check(advertises || requirement.runtime === 'typescript', `the ${requirement.runtime} worker on ${requirement.taskQueue} advertised no SDK version`);
         return {
           runtime: requirement.runtime,
           task_queue: requirement.taskQueue,
@@ -156,7 +156,7 @@ async function waitForWorker(requirement: WorkerRequirement): Promise<Fields> {
           worker_id: match['worker_id'] ?? null,
           sdk_version: advertised,
           expected_sdk_version: expected,
-          ...(requirement.runtime === 'typescript' ? { sdk_commit: pin.commit, sdk_tarball_sha256: pin.tarball_sha256 } : {}),
+          ...(requirement.runtime === 'typescript' ? { sdk_integrity: pin.integrity } : {}),
         };
       }
     } catch (error) {
@@ -213,8 +213,8 @@ function checkCodec(value: unknown, runtime: Runtime): Fields {
   }
   if (runtime === 'typescript') {
     check(
-      codec['version'] === pin.version && codec['commit'] === pin.commit && codec['tarball_sha256'] === pin.tarball_sha256,
-      'the TypeScript echo ran another SDK build than the pinned tarball',
+      codec['version'] === pin.version && codec['integrity'] === pin.integrity,
+      'the TypeScript echo ran another SDK than the pinned npm release',
       codec,
     );
   }

@@ -1,7 +1,7 @@
 # TypeScript scenario overlay, used with docker-compose.yml by
 # scripts/sdk-typescript.sh. One image built from ./typescript_worker holds
 # the TypeScript workers and the TypeScript client, with @durable-workflow/sdk
-# built from the sdk-typescript commit in typescript_worker/sdk-typescript.commit.
+# installed from npm at the exact version typescript_worker/package.json pins.
 #
 #   - typescript-workflow-worker / polyglot-typescript
 #       polyglot.typescript.PolyglotWorkflow (Python tally on
@@ -79,6 +79,7 @@ services:
       DURABLE_WORKFLOW_PHP_SDK_VERSION: "${DURABLE_WORKFLOW_PHP_SDK_VERSION:?run scripts/resolve-current-artifacts.sh first}"
       DURABLE_WORKFLOW_PYTHON_SDK_VERSION: "${DURABLE_WORKFLOW_PYTHON_SDK_VERSION:?run scripts/resolve-current-artifacts.sh first}"
       DURABLE_WORKFLOW_RUST_SDK_VERSION: "${DURABLE_WORKFLOW_RUST_SDK_VERSION:?run scripts/resolve-current-artifacts.sh first}"
+      DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION: "${DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION:?run scripts/resolve-current-artifacts.sh first}"
     depends_on:
       server:
         condition: service_healthy
