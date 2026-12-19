@@ -3400,6 +3400,9 @@
       "workflows": {
         "ci.yml": [
           "framework-compat84"
+        ],
+        "framework-canary.yml": [
+          "bridges"
         ]
       },
       "commands": [
@@ -3489,6 +3492,10 @@
           "laravel-transition-compat83",
           "analyse",
           "package-smoke"
+        ],
+        "framework-canary.yml": [
+          "example",
+          "report"
         ]
       },
       "commands": [
