@@ -155,9 +155,11 @@ and individual run/job timings to identify bottlenecks and compare results.
 - Use official Avro packages in PHP, Python, Rust, and future SDKs. Do not
   hand-roll a protocol primitive already provided by the ecosystem package.
   The Go core may implement the pinned, closed Avro `Value` schema with the
-  Go standard library. The exception requires byte-exact encode and decode
-  coverage from the shared golden vectors and stable rejection of the shared
-  malformed frames.
+  Go standard library, and the TypeScript SDK with no dependencies, because
+  it ships zero runtime dependencies. Each exception requires byte-exact
+  encode and decode coverage from the shared golden vectors, stable rejection
+  of the shared malformed frames, and a passing codec-differential run
+  (`conformance/codec-differential`).
 - Service-mode SDK payloads are Avro-only. Do not add JSON compatibility for
   historical 2.0 prereleases.
 - Avoid embedding current package versions in prose. Put exact versions in one
