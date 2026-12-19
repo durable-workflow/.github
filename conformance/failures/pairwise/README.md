@@ -61,16 +61,16 @@ passing directions and the open portable cause gap.
 ## TypeScript
 
 The TypeScript SDK speaks worker protocol 1.20, so its directions run on
-[Native 3.68.0](https://github.com/durable-workflow/server/releases/tag/3.68.0).
+[Native 3.69.0](https://github.com/durable-workflow/server/releases/tag/3.69.0).
 The other four adapters keep the pins above. The TypeScript adapter installs
-`@durable-workflow/sdk@0.1.1`, the npm registry tarball, and runs the
-[TypeScript adapter](https://github.com/durable-workflow/sdk-typescript/tree/v0.1.1/scripts/conformance/failure_envelope)
-from a checkout of the `v0.1.1` tag, because the adapter is not part of the
+`@durable-workflow/sdk@0.1.2`, the npm registry tarball, and runs the
+[TypeScript adapter](https://github.com/durable-workflow/sdk-typescript/tree/v0.1.2/scripts/conformance/failure_envelope)
+from a checkout of the `v0.1.2` tag, because the adapter is not part of the
 package:
 
 ```sh
-npm pack @durable-workflow/sdk@0.1.1
-scripts/conformance/install.sh durable-workflow-sdk-0.1.1.tgz
+npm pack @durable-workflow/sdk@0.1.2
+scripts/conformance/install.sh durable-workflow-sdk-0.1.2.tgz
 ```
 
 Add a `typescript` entry to the adapter JSON with `version`, the registry
@@ -87,12 +87,12 @@ tag commit.
 
 ```sh
 python3 -I run.py adapters.json --work "$WORK_DIR" \
-  --container-prefix "$AGENT_NAME" --native 3.68.0 --typescript
+  --container-prefix "$AGENT_NAME" --native 3.69.0 --typescript
 ```
 
 `--typescript` runs the 8 directions with TypeScript as producer or reader and
-writes a `typescript` receipt. Without it, `--native 3.68.0` runs all 20
+writes a `typescript` receipt. Without it, `--native 3.69.0` runs all 20
 directions of the five adapters. The
-[TypeScript receipt](installed-native-3.68.0-typescript.json) records the 8
-passing directions, and the [full receipt](installed-native-3.68.0.json) all 20.
+[TypeScript receipt](installed-native-3.69.0-typescript.json) records the 8
+passing directions, and the [full receipt](installed-native-3.69.0.json) all 20.
 Shared contract CI exercises the strict receipt validator.
