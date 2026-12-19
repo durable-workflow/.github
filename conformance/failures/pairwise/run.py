@@ -23,10 +23,10 @@ NATIVE_DIGEST = "99ade010fea78b0d7110270597c0546fd6b257d8e315f0aa684114c27c1925c
 NATIVE_IMAGE = f"ghcr.io/durable-workflow/server@sha256:{NATIVE_DIGEST}"
 # The TypeScript SDK speaks worker protocol 1.20, so its directions run on a
 # later Native. The other four adapters keep their pins on both runtimes.
-TYPESCRIPT_NATIVE_VERSION = "3.68.0"
+TYPESCRIPT_NATIVE_VERSION = "3.69.0"
 RUNTIMES = {
     NATIVE_VERSION: NATIVE_DIGEST,
-    TYPESCRIPT_NATIVE_VERSION: "84c170553e02c9764db8ae5016eeaf98141aea6f1ce5ad3d148e2dd6638532b6",
+    TYPESCRIPT_NATIVE_VERSION: "58ebf3f30c8988551e693ea697dca1438426ec0766229c6af43a1a57d0926078",
 }
 PACKAGES = {
     "go": ("v1.0.0", "0b575b3d7c788c6b6b0bfd77bf1beade9f4004df0bef59d73f2d7e830f067f82"),
@@ -54,10 +54,10 @@ IDENTITIES = {
 # equal the release tag's commit. The adapter scripts are not in the package,
 # so they come from a checkout of that commit.
 TYPESCRIPT = "typescript"
-TYPESCRIPT_REVISION = "2230947adb486e0b7fbd56d11a04da6796f9fc88"
-TYPESCRIPT_PACKAGE = ("0.1.1", "64d4741521b70624a0ddf644a39ed591fcbb17ccd70f465bece3a1ae1da64d37")
-TYPESCRIPT_SOURCES = "397f93da67b056f2582a5d9f8f83094fe430a710fe962b862e676da2e2c9c219"
-TYPESCRIPT_INSTALLED = "1e6e48a760d8eef687283f3d380333f25c738d535f8cb5f21f91b3b3c68e66ff"
+TYPESCRIPT_REVISION = "21f234d20b4ee28b68125bf3d66841085399fa85"
+TYPESCRIPT_PACKAGE = ("0.1.2", "11bf4aee2e4688321c49a9180ce91f226479c8402185fb0e02adc00ebff2f44e")
+TYPESCRIPT_SOURCES = "4d8c85b6f85f0100356960dc849a9d821e149ba282fce4d874327c6cf2b4baf3"
+TYPESCRIPT_INSTALLED = "9171eb19c3b7cb63f2a649a935ff695294db26b9ae95158cee15fb8edf1bb15f"
 TYPESCRIPT_ADAPTER = "scripts/conformance/failure_envelope/adapter.ts"
 TYPESCRIPT_ADAPTER_FILES = (TYPESCRIPT_ADAPTER, "scripts/conformance/support.ts")
 IDENTITIES[TYPESCRIPT] = {"version": TYPESCRIPT_PACKAGE[0], "source_revision": TYPESCRIPT_REVISION,

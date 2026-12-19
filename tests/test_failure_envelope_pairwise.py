@@ -25,8 +25,8 @@ probe_spec.loader.exec_module(python_identity)
 FIXTURE = json.loads(matrix.FIXTURE.read_text())
 EXPECTED = next(case["expected"] for case in FIXTURE["application_cases"] if case["id"] == matrix.CASE)
 RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.53.0.json"
-TYPESCRIPT_RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.68.0-typescript.json"
-FULL_TYPESCRIPT_RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.68.0.json"
+TYPESCRIPT_RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.69.0-typescript.json"
+FULL_TYPESCRIPT_RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.69.0.json"
 
 
 def example():
