@@ -135,6 +135,19 @@ class AsyncOrderingCorpusTest(unittest.TestCase):
                     self.assertEqual("fail_workflow", final["type"])
                     self.assertEqual(expected["message"], final["message"])
 
+    def test_the_terminal_turn_sees_every_settlement(self):
+        # The worker decides the terminal step from the history it was given,
+        # so nothing after that prefix may settle an operation. Only records
+        # of the turn's own steps and the cancellations they cause can follow.
+        settling = {"ActivityCompleted", "ActivityFailed", "TimerFired", "SelectionResolved"}
+        for scenario in self.corpus["scenarios"]:
+            if scenario["expected"]["outcome"] == "refused":
+                continue
+            with self.subTest(scenario=scenario["id"]):
+                through = scenario["turns"][-1]["history_through"]
+                late = [event["id"] for event in scenario["history"][through:] if event["event_type"] in settling]
+                self.assertEqual([], late, "the terminal turn is cut before these settlements")
+
     def test_authored_sequences_are_contiguous(self):
         for scenario in self.corpus["scenarios"]:
             with self.subTest(scenario=scenario["id"]):

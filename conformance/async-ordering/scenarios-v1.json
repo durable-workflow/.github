@@ -4000,7 +4000,7 @@
           ]
         },
         {
-          "history_through": 4,
+          "history_through": 5,
           "steps": [
             {
               "kind": "command",
