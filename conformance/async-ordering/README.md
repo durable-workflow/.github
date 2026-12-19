@@ -219,6 +219,17 @@ The test validates the schema and checks the corpus against itself:
 - authored sequences are contiguous;
 - group and selection frames are well formed and match their events;
 - admitted selections use an admitted pair;
-- the terminal step matches `expected`;
+- the terminal step matches `expected`, and no event after the terminal turn's
+  prefix settles an operation;
 - an upgrade's refusal names a recorded event;
 - this table lists every scenario, with its binding statuses.
+
+## Errata
+
+Scenarios are append-only once an SDK records a result against them. Before
+any SDK had, Phase 1 of the TypeScript SDK replayed every turn and found one
+error, corrected in place:
+
+- `upgrade-durable-await-detected`: the terminal turn was cut at history 4,
+  before activity `corpus.b` completes at event 5, so no worker could send
+  `complete_workflow` there. It is now cut at history 5.
