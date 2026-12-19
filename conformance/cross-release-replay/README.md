@@ -22,7 +22,8 @@ and [embedded PHP golden histories](https://github.com/durable-workflow/workflow
 | `saga-compensation` | `saga-compensation` | Python `golden.saga-compensation`, PHP `saga-compensation`. Compensate after child failure. |
 
 Each set lives at `sets/<sdk>/<package-key>/<version>/<backend>/`. SDK names
-are `go`, `php`, `python`, `rust` and `embedded-php`. The package key is a
+are `go`, `php`, `python`, `rust` and `embedded-php`; TypeScript
+joins [at its first npm release](#typescript-joins-at-its-first-npm-release). The package key is a
 stable local directory name, such as `durable-workflow` or
 `durable-workflow-laravel` for Rust. The [set manifest](set-manifest.schema.json)
 identifies the exact registry name and package. Use the registry's exact
@@ -104,6 +105,34 @@ versions and the exact image. The known flag preserves the recorded timer
 delays. Unsupported readers return before invoking workflow code. The
 qualification covers reading flags already in history. Production flag authoring
 remains gated in [Workflow #1378](https://github.com/durable-workflow/workflow/issues/1378).
+
+### TypeScript joins at its first npm release
+
+A set is keyed by an exact registry version and records that registry
+archive's checksum, so the corpus holds no TypeScript set before
+`@durable-workflow/sdk` has a version on npm. The conformance harness pins
+TypeScript to a [sdk-typescript](https://github.com/durable-workflow/sdk-typescript)
+commit instead, which can't be a predecessor under the
+[release comparison](#release-comparison) rules.
+
+At the first npm release:
+
+1. Add `typescript` to the `sdk` enum and `npm` to the `registry` enum in
+   the [set manifest schema](set-manifest.schema.json). npm versions order
+   as SemVer with no prefix, like crates.io and PyPI, so
+   `tests/test_cross_release_replay_corpus.py` needs no new ordering rule.
+2. Bootstrap `sets/typescript/durable-workflow-sdk/<version>/sqlite/` from
+   the published tarball on a pinned Native image: all six families and the
+   reorder-after-restart control, with `predecessor` null and the npm
+   tarball's SHA-256 as `artifact_sha256`.
+3. From the second release on, the SDK's release workflow downloads the
+   predecessor's retained set at its pinned corpus revision, replays it on
+   the candidate offline and through a restarted worker, and fails when the
+   set is missing or differs, as Go has done since v1.0.0.
+
+Until then, the TypeScript replay engine runs the
+[async ordering corpus](../async-ordering/README.md) and replays every
+history it records against Native Server in its own integration suite.
 
 ## Decision record
 
