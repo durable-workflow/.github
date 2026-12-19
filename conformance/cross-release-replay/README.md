@@ -119,10 +119,23 @@ checkpoint event, a new process completes the original run, and every
 export replays offline to the same result. For the control, a new worker on
 the reordered checkpoint and the offline replayer both report the recorded
 `schedule_activity` and the replayed `start_timer` at history sequence 6.
-npm versions order as SemVer with no prefix, like crates.io and PyPI. From
-the next TypeScript release, the release comparison replays this set
-offline and through a restarted worker, and fails when the set is missing or
-differs.
+npm versions order as SemVer with no prefix, like crates.io and PyPI.
+
+### TypeScript 0.1.2 set
+
+The [TypeScript 0.1.2 set](sets/typescript/durable-workflow-sdk/0.1.2/sqlite/manifest.json)
+was recorded by `@durable-workflow/sdk@0.1.2` from the npm registry (tarball
+SHA-256 `11bf4aee…f44e`, source
+[`v0.1.2`](https://github.com/durable-workflow/sdk-typescript/commit/21f234d20b4ee28b68125bf3d66841085399fa85))
+on the same Native Server 3.68.0 image, with predecessor 0.1.1. Its decision
+records equal the 0.1.1 set's case for case. The recorder copies the
+retained 0.1.1 set at a pinned commit of this repository and fails when the
+set is missing, was recorded by another tarball or image, or differs from
+its manifest. In both directions, each release replayed the other's six
+exports offline to the same results, a fresh process of each release
+completed the other's runs from the checkpoint with the same decisions and
+terminal results, and both reported the retained reorder divergence live and
+offline. [Comparison report](https://github.com/durable-workflow/sdk-typescript/blob/main/conformance/receipts/0.1.2/release-replay/comparison.json)
 
 ## Decision record
 
