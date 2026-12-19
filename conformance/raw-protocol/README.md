@@ -21,7 +21,7 @@ It needs Python 3.11 or later and only the standard library. Docker is needed fo
 
 ```bash
 # Against an image: start one container, run every ordering, remove the container
-python3 -I conformance/raw-protocol/run.py --image durableworkflow/server:3.69.0
+python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.69.0
 
 # Against a running Server
 python3 -I conformance/raw-protocol/run.py --server http://127.0.0.1:8080 --token "$DW_AUTH_TOKEN"
@@ -70,7 +70,7 @@ Each ordering is a fixed sequence of steps, with no timing races, so a failure r
 
 `run.py --image IMAGE` exits 0 only when every ordering passes, apart from the entries in [`known-failures.json`](known-failures.json). Each entry names an open Server issue. If a listed ordering starts passing, the gate fails until someone removes the entry, so the list cannot go stale.
 
-`.github/workflows/raw-protocol.yml` runs the gate on pull requests and pushes that touch this directory. It runs against `durableworkflow/server:3.69.0` and also proves the gate still catches Server issues 1946 and 1947 in `durableworkflow/server:3.68.0` (`--expect-caught`). Other repositories can call it with `workflow_call`, passing `image` and `client_ref` (the `durable-workflow/.github` commit to run).
+`.github/workflows/raw-protocol.yml` runs the gate on pull requests and pushes that touch this directory. It runs against `ghcr.io/durable-workflow/server:3.69.0` and also proves the gate still catches Server issues 1946 and 1947 in `ghcr.io/durable-workflow/server:3.68.0` (`--expect-caught`). Other repositories can call it with `workflow_call`, passing `image` and `client_ref` (the `durable-workflow/.github` commit to run).
 
 Native's release workflow runs the gate as its own job, without secrets, against the pushed candidate digest. That job checks out this repository at a pinned commit and runs `run.py --image`, and publishing the release index waits for it.
 

@@ -21,7 +21,7 @@ on:
       image:
         description: Server image (tag or digest) to test
         required: true
-        default: durableworkflow/server:3.69.0
+        default: ghcr.io/durable-workflow/server:3.69.0
   workflow_call:
     inputs:
       image:
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      RAW_PROTOCOL_IMAGE: ${{ inputs.image || 'durableworkflow/server:3.69.0' }}
+      RAW_PROTOCOL_IMAGE: ${{ inputs.image || 'ghcr.io/durable-workflow/server:3.69.0' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -82,7 +82,7 @@ jobs:
 
       - name: Expect the signal and cancellation-scope regressions in 3.68.0
         run: >-
-          python3 -I conformance/raw-protocol/run.py --image durableworkflow/server:3.68.0
+          python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.68.0
           --scenario signal-handler --scenario cancellation-scope
           --expect-caught signal-handler/start-before-registration
           --expect-caught signal-handler/signal-before-registration
