@@ -26,10 +26,10 @@ but they must not replace these project-wide rules.
 - Durable Workflow is a sponsor-supported open-source project. Applications
   either embed the Laravel runtime or connect SDK clients and workers to a
   self-hosted Server.
-- Go, PHP, Python, and Rust are first-party service-mode SDKs with one
-  portable protocol and one capability model. Go has been stable since v1.0.0.
-  Portable service behavior should converge across SDKs; language-specific
-  ergonomics must not change durable semantics.
+- Go, PHP, Python, Rust, and TypeScript are first-party service-mode SDKs
+  with one portable protocol and one capability model. Go has been stable
+  since v1.0.0. Portable service behavior should converge across SDKs;
+  language-specific ergonomics must not change durable semantics.
 - The existing Laravel audience is the primary adoption path into 2.0. Moving
   from embedded Laravel to PHP service mode must preserve dependency injection,
   configuration, logging, testing, and straight-line workflow authoring while
@@ -300,8 +300,9 @@ ceremonial tracking issue, new coordinator, or script-driven release pipeline.
    image, or release unchanged SDKs merely to align version numbers.
 3. Select the affected experiments from the conformance runbook before calling
    the change complete. Cover the actual changed behavior and its consumers,
-   including Go, PHP, Python and Rust when the portable contract is affected.
-   Scale coverage to risk; do not rerun unrelated matrices for cosmetic changes.
+   including Go, PHP, Python, Rust and TypeScript when the portable contract is
+   affected. Scale coverage to risk; do not rerun unrelated matrices for
+   cosmetic changes.
 4. After publication, verify registry availability and run those experiments
    with the exact published packages and images customers can install. Record
    versions/digests, outcomes and links in the owning GitHub record. Source CI,
