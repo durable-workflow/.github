@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      IMAGE: ${{ inputs.image || 'durableworkflow/server:3.69.0' }}
+      RAW_PROTOCOL_IMAGE: ${{ inputs.image || 'durableworkflow/server:3.69.0' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -59,7 +59,7 @@ jobs:
         run: python3 -I -m unittest discover -s tests -t .
 
       - name: Run every scenario ordering against the image
-        run: python3 -I conformance/raw-protocol/run.py --image "$IMAGE" --report raw-protocol-report/report.json
+        run: python3 -I conformance/raw-protocol/run.py --report raw-protocol-report/report.json
 
       - name: Keep the report
         if: always()

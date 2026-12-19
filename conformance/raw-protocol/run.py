@@ -157,7 +157,11 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--server", default=os.environ.get("DW_SERVER_URL"), help="base URL of a running Server")
-    target.add_argument("--image", help="start this Server image in Docker and run against it")
+    target.add_argument(
+        "--image",
+        default=os.environ.get("RAW_PROTOCOL_IMAGE"),
+        help="start this Server image in Docker and run against it (default: $RAW_PROTOCOL_IMAGE)",
+    )
     parser.add_argument("--token", default=os.environ.get("DW_AUTH_TOKEN"), help="bearer token (with --server)")
     parser.add_argument("--namespace", default="default")
     parser.add_argument("--container-name", default=f"raw-protocol-{secrets.token_hex(4)}")
