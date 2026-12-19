@@ -70,6 +70,7 @@ jobs:
           tests.test_update_argument_decode_recovery_fixture
           tests.test_payload_decode_recovery_fixture
           tests.test_cross_release_replay_corpus
+          tests.test_async_ordering_corpus
           tests.test_worker_lifecycle_fixtures
           tests.test_worker_lifecycle_receipts
           tests.test_visual_evidence

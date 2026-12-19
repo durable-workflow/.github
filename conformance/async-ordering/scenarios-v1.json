@@ -1,0 +1,4094 @@
+{
+  "schema": "durable-workflow.async-ordering-corpus/v1",
+  "status": "source-contract-not-qualified",
+  "tracking_issue": "https://github.com/durable-workflow/.github/issues/763",
+  "minimum_worker_protocol_version": "1.20",
+  "selection_member_pairs": [
+    [
+      "activity",
+      "timer"
+    ],
+    [
+      "child",
+      "signal"
+    ],
+    [
+      "child",
+      "condition"
+    ],
+    [
+      "group",
+      "signal"
+    ],
+    [
+      "group",
+      "condition"
+    ],
+    [
+      "signal",
+      "signal"
+    ],
+    [
+      "child",
+      "timer"
+    ],
+    [
+      "group",
+      "timer"
+    ],
+    [
+      "timer",
+      "condition"
+    ]
+  ],
+  "scenarios": [
+    {
+      "id": "sequential-await",
+      "covers": [
+        "sequential_baseline",
+        "dependency_upgrade_await"
+      ],
+      "summary": "Two awaited activities in program order. An upgrade that adds non-durable awaits before and between them must not change the steps.",
+      "javascript": "const a = await activity('corpus.a', 1); const b = await activity('corpus.b', a); return [a, b];",
+      "workflow": {
+        "type": "corpus.async-ordering.sequential-await",
+        "input": []
+      },
+      "native_admission": "admitted",
+      "shape": [
+        {
+          "let": "a",
+          "await": {
+            "activity": "corpus.a",
+            "args": [
+              1
+            ]
+          }
+        },
+        {
+          "let": "b",
+          "await": {
+            "activity": "corpus.b",
+            "args": [
+              {
+                "$ref": "a"
+              }
+            ]
+          }
+        },
+        {
+          "return": [
+            {
+              "$ref": "a"
+            },
+            {
+              "$ref": "b"
+            }
+          ]
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        },
+        {
+          "sequence": 2,
+          "id": "event-2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.a",
+            "activity_execution_id": "activity-1"
+          }
+        },
+        {
+          "sequence": 3,
+          "id": "event-3",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.a",
+            "activity_execution_id": "activity-1",
+            "result": "A"
+          }
+        },
+        {
+          "sequence": 4,
+          "id": "event-4",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.b",
+            "activity_execution_id": "activity-2"
+          }
+        },
+        {
+          "sequence": 5,
+          "id": "event-5",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.b",
+            "activity_execution_id": "activity-2",
+            "result": "B"
+          }
+        },
+        {
+          "sequence": 6,
+          "id": "event-6",
+          "event_type": "WorkflowCompleted",
+          "payload": {
+            "output": [
+              "A",
+              "B"
+            ]
+          }
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 1,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.a",
+                "arguments": [
+                  1
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 3,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 2,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.b",
+                "arguments": [
+                  "A"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 5,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "complete_workflow",
+                "result": [
+                  "A",
+                  "B"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "result": [
+          "A",
+          "B"
+        ]
+      },
+      "upgrade": {
+        "change": "A dependency helper becomes async. The workflow now awaits it before each activity. It resolves without touching history.",
+        "shape": [
+          {
+            "do": {
+              "call": "helper",
+              "await": true
+            }
+          },
+          {
+            "let": "a",
+            "await": {
+              "activity": "corpus.a",
+              "args": [
+                1
+              ]
+            }
+          },
+          {
+            "do": {
+              "call": "helper",
+              "await": true
+            }
+          },
+          {
+            "let": "b",
+            "await": {
+              "activity": "corpus.b",
+              "args": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          },
+          {
+            "return": [
+              {
+                "$ref": "a"
+              },
+              {
+                "$ref": "b"
+              }
+            ]
+          }
+        ],
+        "acceptable": [
+          "same_steps"
+        ]
+      },
+      "bindings": {
+        "go": {
+          "status": "expressible",
+          "api": "a, err := workflow.CallActivity[string](ctx, \"corpus.a\", 1)",
+          "notes": "The upgrade is not applicable: Workflow code has no non-durable suspension point, so the upgrade cannot occur."
+        },
+        "php": {
+          "status": "expressible",
+          "api": "$a = $ctx->activity('corpus.a', 1);",
+          "notes": "The upgrade is not applicable: Workflow code has no non-durable suspension point, so the upgrade cannot occur."
+        },
+        "python": {
+          "status": "expressible",
+          "api": "a = yield ctx.schedule_activity('corpus.a', [1])",
+          "notes": "The upgrade is not applicable: Workflow code has no non-durable suspension point, so the upgrade cannot occur."
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "let a = ctx.activity(\"corpus.a\", args).await?;",
+          "notes": "An extra `.await` on a ready non-durable future between the calls records nothing."
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "const a = await ctx.activity(corpusA, 1);"
+        }
+      }
+    },
+    {
+      "id": "all-member-order",
+      "covers": [
+        "promise_all",
+        "dependency_upgrade_await"
+      ],
+      "summary": "An all-group returns results in member order although the second member completes first. A non-durable await added inside the first member must not reorder the group.",
+      "javascript": "const [a, b] = await Promise.all([activity('corpus.a'), activity('corpus.b')]);",
+      "workflow": {
+        "type": "corpus.async-ordering.all-member-order",
+        "input": []
+      },
+      "native_admission": "admitted",
+      "shape": [
+        {
+          "let": "r",
+          "await": {
+            "all": [
+              {
+                "activity": "corpus.a",
+                "args": []
+              },
+              {
+                "activity": "corpus.b",
+                "args": []
+              }
+            ],
+            "policy": "propagate"
+          }
+        },
+        {
+          "return": {
+            "$ref": "r"
+          }
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        },
+        {
+          "sequence": 2,
+          "id": "event-2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.a",
+            "activity_execution_id": "activity-1",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 3,
+          "id": "event-3",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.b",
+            "activity_execution_id": "activity-2",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 4,
+          "id": "event-4",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.b",
+            "activity_execution_id": "activity-2",
+            "result": "B",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 5,
+          "id": "event-5",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.a",
+            "activity_execution_id": "activity-1",
+            "result": "A",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 6,
+          "id": "event-6",
+          "event_type": "WorkflowCompleted",
+          "payload": {
+            "output": [
+              "A",
+              "B"
+            ]
+          }
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 1,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.a",
+                "arguments": [],
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "propagate",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "parallel-activities:1:2",
+                    "parallel_group_kind": "activity",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 0,
+                    "parallel_group_policy": "propagate"
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 2,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.b",
+                "arguments": [],
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "propagate",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "parallel-activities:1:2",
+                    "parallel_group_kind": "activity",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 1,
+                    "parallel_group_policy": "propagate"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 4,
+          "steps": []
+        },
+        {
+          "history_through": 5,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "complete_workflow",
+                "result": [
+                  "A",
+                  "B"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "result": [
+          "A",
+          "B"
+        ]
+      },
+      "upgrade": {
+        "change": "The first member becomes an async branch that awaits a non-durable helper before its activity, so a naive runtime would reach the second member's activity first.",
+        "shape": [
+          {
+            "let": "r",
+            "await": {
+              "all": [
+                {
+                  "branch": [
+                    {
+                      "do": {
+                        "call": "helper",
+                        "await": true
+                      }
+                    },
+                    {
+                      "let": "x",
+                      "await": {
+                        "activity": "corpus.a",
+                        "args": []
+                      }
+                    },
+                    {
+                      "return": {
+                        "$ref": "x"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "activity": "corpus.b",
+                  "args": []
+                }
+              ],
+              "policy": "propagate"
+            }
+          },
+          {
+            "return": {
+              "$ref": "r"
+            }
+          }
+        ],
+        "acceptable": [
+          "same_steps",
+          "replay_refused"
+        ],
+        "refusal": {
+          "kind": "nondeterminism",
+          "at_sequence": 1,
+          "recorded_event_type": "ActivityScheduled"
+        }
+      },
+      "bindings": {
+        "go": {
+          "status": "legacy_shape",
+          "api": "workflow.Parallel(ctx, branchA, branchB)",
+          "notes": "Go records no `parallel_group_policy`, so its groups use the legacy absent-policy shape. Compare member order and sequences only. The upgrade is not applicable: Workflow code has no non-durable suspension point, so the upgrade cannot occur."
+        },
+        "php": {
+          "status": "expressible",
+          "api": "$ctx->all([fn () => $ctx->activity('corpus.a'), fn () => $ctx->activity('corpus.b')], ParallelGroupPolicies::PROPAGATE)",
+          "notes": "The upgrade is not applicable: Workflow code has no non-durable suspension point, so the upgrade cannot occur."
+        },
+        "python": {
+          "status": "expressible",
+          "api": "yield ctx.parallel([ctx.schedule_activity('corpus.a', []), ctx.schedule_activity('corpus.b', [])], on_failure='propagate')",
+          "notes": "Python may record its `durable_workflow.parallel_failure_order` version marker before the run's first group that contains an activity, which shifts later authored sequences by one. Compare the relative order and group frames, not absolute sequences. The upgrade is not applicable: Workflow code has no non-durable suspension point, so the upgrade cannot occur."
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "ctx.parallel_propagate(vec![ParallelOperation::activity(\"corpus.a\", a), ParallelOperation::activity(\"corpus.b\", b)]).await",
+          "notes": "The operation list is built before the group is awaited, so a non-durable await cannot reorder members."
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "await ctx.all([ctx.activity(corpusA), ctx.activity(corpusB)])",
+          "notes": "Phase 1 decides whether native Promise.all over durable promises produces this group or only the SDK combinator does. Either way, sequences follow member position, not the order in which branches reach their first durable call."
+        }
+      }
+    },
+    {
+      "id": "all-failure-caught",
+      "covers": [
+        "promise_all",
+        "try_finally"
+      ],
+      "summary": "An all-group rejects with the first failure in history order without waiting for the open sibling. The catch block schedules a successor. The sibling's late result wakes nothing and never becomes an outcome.",
+      "javascript": "try { await Promise.all([activity('corpus.a'), activity('corpus.b')]); } catch (e) { const t = await activity('corpus.after-group'); return { failed: e.message, after: t }; }",
+      "workflow": {
+        "type": "corpus.async-ordering.all-failure-caught",
+        "input": []
+      },
+      "native_admission": "admitted",
+      "shape": [
+        {
+          "try": [
+            {
+              "do": {
+                "all": [
+                  {
+                    "activity": "corpus.a",
+                    "args": []
+                  },
+                  {
+                    "activity": "corpus.b",
+                    "args": []
+                  }
+                ],
+                "policy": "propagate"
+              }
+            }
+          ],
+          "catch": {
+            "as": "e",
+            "body": [
+              {
+                "let": "t",
+                "await": {
+                  "activity": "corpus.after-group",
+                  "args": []
+                }
+              },
+              {
+                "return": {
+                  "failed": {
+                    "$ref": "e",
+                    "field": "message"
+                  },
+                  "after": {
+                    "$ref": "t"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        },
+        {
+          "sequence": 2,
+          "id": "event-2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.a",
+            "activity_execution_id": "activity-1",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 3,
+          "id": "event-3",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.b",
+            "activity_execution_id": "activity-2",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 4,
+          "id": "event-4",
+          "event_type": "ActivityFailed",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.b",
+            "activity_execution_id": "activity-2",
+            "message": "b failed",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 5,
+          "id": "event-5",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 3,
+            "activity_type": "corpus.after-group",
+            "activity_execution_id": "activity-3"
+          }
+        },
+        {
+          "sequence": 6,
+          "id": "event-6",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.a",
+            "activity_execution_id": "activity-1",
+            "result": "A",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 7,
+          "id": "event-7",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 3,
+            "activity_type": "corpus.after-group",
+            "activity_execution_id": "activity-3",
+            "result": "T"
+          }
+        },
+        {
+          "sequence": 8,
+          "id": "event-8",
+          "event_type": "WorkflowCompleted",
+          "payload": {
+            "output": {
+              "failed": "b failed",
+              "after": "T"
+            }
+          }
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 1,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.a",
+                "arguments": [],
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "propagate",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "parallel-activities:1:2",
+                    "parallel_group_kind": "activity",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 0,
+                    "parallel_group_policy": "propagate"
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 2,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.b",
+                "arguments": [],
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "propagate",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "parallel-activities:1:2",
+                    "parallel_group_kind": "activity",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 1,
+                    "parallel_group_policy": "propagate"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 4,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 3,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.after-group",
+                "arguments": []
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 6,
+          "steps": []
+        },
+        {
+          "history_through": 7,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "complete_workflow",
+                "result": {
+                  "failed": "b failed",
+                  "after": "T"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "result": {
+          "failed": "b failed",
+          "after": "T"
+        }
+      },
+      "bindings": {
+        "go": {
+          "status": "legacy_shape",
+          "api": "if _, err := workflow.Parallel(ctx, branchA, branchB); err != nil { ... }",
+          "notes": "Go records no `parallel_group_policy`, so its groups use the legacy absent-policy shape. Compare member order and sequences only."
+        },
+        "php": {
+          "status": "expressible",
+          "api": "try { $ctx->all([...], ParallelGroupPolicies::PROPAGATE); } catch (ActivityFailed $e) { ... }"
+        },
+        "python": {
+          "status": "expressible",
+          "api": "try: yield ctx.parallel([...], on_failure='propagate') except ActivityFailed as e: ...",
+          "notes": "Python may record its `durable_workflow.parallel_failure_order` version marker before the run's first group that contains an activity, which shifts later authored sequences by one. Compare the relative order and group frames, not absolute sequences."
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "match ctx.parallel_propagate(ops).await { Err(e) => ..., Ok(_) => ... }"
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "try { await ctx.all([...]) } catch (e) { ... }",
+          "notes": "The open sibling's later settlement must never surface as an unhandled rejection."
+        }
+      },
+      "references": [
+        "conformance/parallel-groups/fixtures-v1.json#propagate-late-sibling-does-not-supply-successor-clock"
+      ]
+    },
+    {
+      "id": "all-settled-member-order",
+      "covers": [
+        "promise_all_settled"
+      ],
+      "summary": "A settle group waits for every member and returns one outcome per member in member order. A failure is not thrown at the group call.",
+      "javascript": "const outcomes = await Promise.allSettled([activity('corpus.a'), activity('corpus.b')]);",
+      "workflow": {
+        "type": "corpus.async-ordering.all-settled-member-order",
+        "input": []
+      },
+      "native_admission": "admitted",
+      "shape": [
+        {
+          "let": "r",
+          "await": {
+            "all": [
+              {
+                "activity": "corpus.a",
+                "args": []
+              },
+              {
+                "activity": "corpus.b",
+                "args": []
+              }
+            ],
+            "policy": "settle"
+          }
+        },
+        {
+          "return": {
+            "$ref": "r"
+          }
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        },
+        {
+          "sequence": 2,
+          "id": "event-2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.a",
+            "activity_execution_id": "activity-1",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "parallel_group_policy": "settle",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "settle"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 3,
+          "id": "event-3",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.b",
+            "activity_execution_id": "activity-2",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "parallel_group_policy": "settle",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "settle"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 4,
+          "id": "event-4",
+          "event_type": "ActivityFailed",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.b",
+            "activity_execution_id": "activity-2",
+            "message": "b failed",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "parallel_group_policy": "settle",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "settle"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 5,
+          "id": "event-5",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.a",
+            "activity_execution_id": "activity-1",
+            "result": "A",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "parallel_group_policy": "settle",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "settle"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 6,
+          "id": "event-6",
+          "event_type": "WorkflowCompleted",
+          "payload": {
+            "output": [
+              {
+                "status": "fulfilled",
+                "value": "A"
+              },
+              {
+                "status": "rejected",
+                "reason": "b failed"
+              }
+            ]
+          }
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 1,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.a",
+                "arguments": [],
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "settle",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "parallel-activities:1:2",
+                    "parallel_group_kind": "activity",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 0,
+                    "parallel_group_policy": "settle"
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 2,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.b",
+                "arguments": [],
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "settle",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "parallel-activities:1:2",
+                    "parallel_group_kind": "activity",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 1,
+                    "parallel_group_policy": "settle"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 4,
+          "steps": []
+        },
+        {
+          "history_through": 5,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "complete_workflow",
+                "result": [
+                  {
+                    "status": "fulfilled",
+                    "value": "A"
+                  },
+                  {
+                    "status": "rejected",
+                    "reason": "b failed"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "result": [
+          {
+            "status": "fulfilled",
+            "value": "A"
+          },
+          {
+            "status": "rejected",
+            "reason": "b failed"
+          }
+        ]
+      },
+      "bindings": {
+        "go": {
+          "status": "not_expressible",
+          "api": "workflow.Parallel(ctx, ...)",
+          "notes": "Go exposes no settle policy."
+        },
+        "php": {
+          "status": "expressible",
+          "api": "$ctx->all([...], ParallelGroupPolicies::SETTLE) returns list<ParallelOutcome>"
+        },
+        "python": {
+          "status": "expressible",
+          "api": "yield ctx.parallel([...], on_failure='settle') returns ParallelOutcome per member",
+          "notes": "Python may record its `durable_workflow.parallel_failure_order` version marker before the run's first group that contains an activity, which shifts later authored sequences by one. Compare the relative order and group frames, not absolute sequences."
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "ctx.parallel_settled(ops).await returns Vec<ParallelSettledResult>"
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "await ctx.allSettled([...])",
+          "notes": "Each outcome uses JavaScript's PromiseSettledResult shape: status fulfilled with value, or status rejected with reason. The corpus renders a rejection reason as the failure message."
+        }
+      },
+      "references": [
+        "conformance/parallel-groups/fixtures-v1.json#settle-waits-for-open-sibling"
+      ]
+    },
+    {
+      "id": "all-cancel-remaining",
+      "covers": [
+        "cancellation",
+        "promise_all"
+      ],
+      "summary": "A cancel_remaining group fails at the first failure. The Server records the sibling cancellations in the failure's transaction, so the workflow sends no cancellation command of its own.",
+      "javascript": "try { await ctx.all([activity('corpus.leading'), activity('corpus.failing'), sleep(5)], { onFailure: 'cancel_remaining' }); } catch (e) { return { failed: e.message }; }",
+      "workflow": {
+        "type": "corpus.async-ordering.all-cancel-remaining",
+        "input": []
+      },
+      "native_admission": "admitted",
+      "shape": [
+        {
+          "try": [
+            {
+              "do": {
+                "all": [
+                  {
+                    "activity": "corpus.leading",
+                    "args": []
+                  },
+                  {
+                    "activity": "corpus.failing",
+                    "args": []
+                  },
+                  {
+                    "timer": 5
+                  }
+                ],
+                "policy": "cancel_remaining"
+              }
+            }
+          ],
+          "catch": {
+            "as": "e",
+            "body": [
+              {
+                "return": {
+                  "failed": {
+                    "$ref": "e",
+                    "field": "message"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        },
+        {
+          "sequence": 2,
+          "id": "event-2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.leading",
+            "activity_execution_id": "activity-1",
+            "parallel_group_id": "parallel-calls:1:3",
+            "parallel_group_kind": "mixed",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 3,
+            "parallel_group_index": 0,
+            "parallel_group_policy": "cancel_remaining",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-calls:1:3",
+                "parallel_group_kind": "mixed",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 3,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "cancel_remaining"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 3,
+          "id": "event-3",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.failing",
+            "activity_execution_id": "activity-2",
+            "parallel_group_id": "parallel-calls:1:3",
+            "parallel_group_kind": "mixed",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 3,
+            "parallel_group_index": 1,
+            "parallel_group_policy": "cancel_remaining",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-calls:1:3",
+                "parallel_group_kind": "mixed",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 3,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "cancel_remaining"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 4,
+          "id": "event-4",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "sequence": 3,
+            "timer_id": "timer-3",
+            "delay_seconds": 5,
+            "parallel_group_id": "parallel-calls:1:3",
+            "parallel_group_kind": "mixed",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 3,
+            "parallel_group_index": 2,
+            "parallel_group_policy": "cancel_remaining",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-calls:1:3",
+                "parallel_group_kind": "mixed",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 3,
+                "parallel_group_index": 2,
+                "parallel_group_policy": "cancel_remaining"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 5,
+          "id": "event-5",
+          "event_type": "ActivityFailed",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.failing",
+            "activity_execution_id": "activity-2",
+            "message": "member failed",
+            "parallel_group_id": "parallel-calls:1:3",
+            "parallel_group_kind": "mixed",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 3,
+            "parallel_group_index": 1,
+            "parallel_group_policy": "cancel_remaining",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-calls:1:3",
+                "parallel_group_kind": "mixed",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 3,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "cancel_remaining"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 6,
+          "id": "event-6",
+          "event_type": "ActivityCancelled",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.leading",
+            "activity_execution_id": "activity-1",
+            "parallel_group_cancellation": {
+              "schema": "durable-workflow.parallel-group-cancellation/v1",
+              "policy": "cancel_remaining",
+              "failure_event_sequence": 5,
+              "failed_member_index": 1
+            },
+            "parallel_group_id": "parallel-calls:1:3",
+            "parallel_group_kind": "mixed",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 3,
+            "parallel_group_index": 0,
+            "parallel_group_policy": "cancel_remaining",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-calls:1:3",
+                "parallel_group_kind": "mixed",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 3,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "cancel_remaining"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 7,
+          "id": "event-7",
+          "event_type": "TimerCancelled",
+          "payload": {
+            "sequence": 3,
+            "timer_id": "timer-3",
+            "delay_seconds": 5,
+            "parallel_group_cancellation": {
+              "schema": "durable-workflow.parallel-group-cancellation/v1",
+              "policy": "cancel_remaining",
+              "failure_event_sequence": 5,
+              "failed_member_index": 1
+            },
+            "parallel_group_id": "parallel-calls:1:3",
+            "parallel_group_kind": "mixed",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 3,
+            "parallel_group_index": 2,
+            "parallel_group_policy": "cancel_remaining",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-calls:1:3",
+                "parallel_group_kind": "mixed",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 3,
+                "parallel_group_index": 2,
+                "parallel_group_policy": "cancel_remaining"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 8,
+          "id": "event-8",
+          "event_type": "WorkflowCompleted",
+          "payload": {
+            "output": {
+              "failed": "member failed"
+            }
+          }
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 1,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.leading",
+                "arguments": [],
+                "parallel_group_id": "parallel-calls:1:3",
+                "parallel_group_kind": "mixed",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 3,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "cancel_remaining",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "parallel-calls:1:3",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 3,
+                    "parallel_group_index": 0,
+                    "parallel_group_policy": "cancel_remaining"
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 2,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.failing",
+                "arguments": [],
+                "parallel_group_id": "parallel-calls:1:3",
+                "parallel_group_kind": "mixed",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 3,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "cancel_remaining",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "parallel-calls:1:3",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 3,
+                    "parallel_group_index": 1,
+                    "parallel_group_policy": "cancel_remaining"
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 3,
+              "command": {
+                "type": "start_timer",
+                "delay_seconds": 5,
+                "parallel_group_id": "parallel-calls:1:3",
+                "parallel_group_kind": "mixed",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 3,
+                "parallel_group_index": 2,
+                "parallel_group_policy": "cancel_remaining",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "parallel-calls:1:3",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 3,
+                    "parallel_group_index": 2,
+                    "parallel_group_policy": "cancel_remaining"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 7,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "complete_workflow",
+                "result": {
+                  "failed": "member failed"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "result": {
+          "failed": "member failed"
+        }
+      },
+      "bindings": {
+        "go": {
+          "status": "not_expressible",
+          "api": "workflow.Parallel(ctx, ...)",
+          "notes": "Go exposes no cancel_remaining policy."
+        },
+        "php": {
+          "status": "expressible",
+          "api": "$ctx->all([...], ParallelGroupPolicies::CANCEL_REMAINING)"
+        },
+        "python": {
+          "status": "expressible",
+          "api": "yield ctx.parallel([...], on_failure='cancel_remaining')",
+          "notes": "Python may record its `durable_workflow.parallel_failure_order` version marker before the run's first group that contains an activity, which shifts later authored sequences by one. Compare the relative order and group frames, not absolute sequences."
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "ctx.parallel_cancel_remaining(ops).await"
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "await ctx.all([...], { onFailure: 'cancel_remaining' })",
+          "notes": "Native JavaScript has no cancelling Promise.all; this is an SDK combinator."
+        }
+      },
+      "references": [
+        "conformance/parallel-groups/fixtures-v1.json#cancel-remaining-cancels-siblings-in-member-order"
+      ]
+    },
+    {
+      "id": "race-winner-cancels-loser",
+      "covers": [
+        "promise_race",
+        "cancellation"
+      ],
+      "summary": "A durable selection between an activity and a timer. The activity wins, the workflow cancels the losing timer, then completes. The cancellation takes no authored sequence.",
+      "javascript": "const s = await ctx.race({ work: activity('corpus.work'), timeout: sleep(60) }); await s.cancelLosers(); return { winner: s.key, value: s.value };",
+      "workflow": {
+        "type": "corpus.async-ordering.race-winner-cancels-loser",
+        "input": []
+      },
+      "native_admission": "admitted",
+      "shape": [
+        {
+          "let": "s",
+          "await": {
+            "race": [
+              [
+                "work",
+                {
+                  "activity": "corpus.work",
+                  "args": []
+                }
+              ],
+              [
+                "timeout",
+                {
+                  "timer": 60
+                }
+              ]
+            ]
+          }
+        },
+        {
+          "cancel_losers": "s"
+        },
+        {
+          "return": {
+            "winner": {
+              "$ref": "s",
+              "field": "key"
+            },
+            "value": {
+              "$ref": "s",
+              "field": "value"
+            }
+          }
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        },
+        {
+          "sequence": 2,
+          "id": "event-2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.work",
+            "activity_execution_id": "activity-1",
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "work",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 3,
+          "id": "event-3",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "sequence": 2,
+            "timer_id": "timer-2",
+            "delay_seconds": 60,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "timeout",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "timer",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "timeout",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 4,
+          "id": "event-4",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.work",
+            "activity_execution_id": "activity-1",
+            "result": "W",
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "work",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 5,
+          "id": "event-5",
+          "event_type": "SelectionResolved",
+          "payload": {
+            "selection_group_id": "select-calls:1:2",
+            "selection_group_base_sequence": 1,
+            "selection_group_size": 2,
+            "member_key": "work",
+            "member_index": 0,
+            "member_base_sequence": 1,
+            "member_size": 1,
+            "operation_kind": "activity",
+            "operation_identity": "activity-1",
+            "outcome": "completed",
+            "resolution_event_id": "event-4",
+            "resolution_event_type": "ActivityCompleted"
+          }
+        },
+        {
+          "sequence": 6,
+          "id": "event-6",
+          "event_type": "TimerCancelled",
+          "payload": {
+            "sequence": 2,
+            "timer_id": "timer-2",
+            "delay_seconds": 60,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "timeout",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "timer",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "timeout",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 7,
+          "id": "event-7",
+          "event_type": "SelectionOperationCancelled",
+          "payload": {
+            "selection_group_id": "select-calls:1:2",
+            "member_key": "timeout",
+            "member_index": 1,
+            "member_base_sequence": 2,
+            "member_size": 1,
+            "operation_kind": "timer",
+            "operation_identity": "timer-2"
+          }
+        },
+        {
+          "sequence": 8,
+          "id": "event-8",
+          "event_type": "WorkflowCompleted",
+          "payload": {
+            "output": {
+              "winner": "work",
+              "value": "W"
+            }
+          }
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 1,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.work",
+                "arguments": [],
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "select-calls:1:2",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_mode": "select",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 0,
+                    "selection_member_key": "work",
+                    "selection_member_index": 0,
+                    "selection_member_base_sequence": 1,
+                    "selection_member_size": 1,
+                    "selection_member_kind": "activity"
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 2,
+              "command": {
+                "type": "start_timer",
+                "delay_seconds": 60,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "timeout",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "select-calls:1:2",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_mode": "select",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 1,
+                    "selection_member_key": "timeout",
+                    "selection_member_index": 1,
+                    "selection_member_base_sequence": 2,
+                    "selection_member_size": 1,
+                    "selection_member_kind": "timer"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 5,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "cancel_selection_operation",
+                "selection_group_id": "select-calls:1:2",
+                "member_key": "timeout",
+                "member_index": 1,
+                "member_base_sequence": 2,
+                "member_size": 1,
+                "operation_kind": "timer",
+                "operation_identity": "timer-2"
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "complete_workflow",
+                "result": {
+                  "winner": "work",
+                  "value": "W"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "result": {
+          "winner": "work",
+          "value": "W"
+        }
+      },
+      "bindings": {
+        "go": {
+          "status": "expressible",
+          "api": "sel, err := workflow.Select(ctx, workflow.PrepareActivity[string](ctx, \"corpus.work\"), workflow.PrepareTimer(ctx, 60*time.Second)); sel.CancelLosers()"
+        },
+        "php": {
+          "status": "expressible",
+          "api": "$s = $ctx->select(['work' => ..., 'timeout' => ...]); foreach ($s->remaining() as $handle) { $handle->cancel(); }"
+        },
+        "python": {
+          "status": "expressible",
+          "api": "s = yield ctx.select({'work': ..., 'timeout': ...}); yield s.remaining()['timeout'].cancel()"
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "let s = ctx.select_keyed(vec![(\"work\", ...), (\"timeout\", ...)]).await?; s.handles[1].cancel().await?"
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "const s = await ctx.race({ work, timeout }); await s.cancelLosers();",
+          "notes": "Native Promise.race cannot cancel its losers; the SDK's race handle can."
+        }
+      }
+    },
+    {
+      "id": "race-failure-wins-finally",
+      "covers": [
+        "promise_race",
+        "try_finally"
+      ],
+      "summary": "The first member to settle wins a selection even when it fails, so the race rejects. The catch block records the message, and the finally block cancels the open loser before the workflow completes.",
+      "javascript": "const s = ctx.race({ work: activity('corpus.work'), timeout: sleep(60) }); try { await s; } catch (e) { caught = e.message; } finally { await s.cancelLosers(); } return { caught };",
+      "workflow": {
+        "type": "corpus.async-ordering.race-failure-wins-finally",
+        "input": []
+      },
+      "native_admission": "admitted",
+      "shape": [
+        {
+          "let": "s",
+          "start": {
+            "race": [
+              [
+                "work",
+                {
+                  "activity": "corpus.work",
+                  "args": []
+                }
+              ],
+              [
+                "timeout",
+                {
+                  "timer": 60
+                }
+              ]
+            ]
+          }
+        },
+        {
+          "try": [
+            {
+              "do": {
+                "$ref": "s"
+              }
+            }
+          ],
+          "catch": {
+            "as": "e",
+            "body": [
+              {
+                "set": "caught",
+                "value": {
+                  "$ref": "e",
+                  "field": "message"
+                }
+              }
+            ]
+          },
+          "finally": [
+            {
+              "cancel_losers": "s"
+            }
+          ]
+        },
+        {
+          "return": {
+            "caught": {
+              "$ref": "caught"
+            }
+          }
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        },
+        {
+          "sequence": 2,
+          "id": "event-2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.work",
+            "activity_execution_id": "activity-1",
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "work",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 3,
+          "id": "event-3",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "sequence": 2,
+            "timer_id": "timer-2",
+            "delay_seconds": 60,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "timeout",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "timer",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "timeout",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 4,
+          "id": "event-4",
+          "event_type": "ActivityFailed",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.work",
+            "activity_execution_id": "activity-1",
+            "message": "work failed",
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "work",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 5,
+          "id": "event-5",
+          "event_type": "SelectionResolved",
+          "payload": {
+            "selection_group_id": "select-calls:1:2",
+            "selection_group_base_sequence": 1,
+            "selection_group_size": 2,
+            "member_key": "work",
+            "member_index": 0,
+            "member_base_sequence": 1,
+            "member_size": 1,
+            "operation_kind": "activity",
+            "operation_identity": "activity-1",
+            "outcome": "failed",
+            "resolution_event_id": "event-4",
+            "resolution_event_type": "ActivityFailed"
+          }
+        },
+        {
+          "sequence": 6,
+          "id": "event-6",
+          "event_type": "TimerCancelled",
+          "payload": {
+            "sequence": 2,
+            "timer_id": "timer-2",
+            "delay_seconds": 60,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "timeout",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "timer",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "timeout",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 7,
+          "id": "event-7",
+          "event_type": "SelectionOperationCancelled",
+          "payload": {
+            "selection_group_id": "select-calls:1:2",
+            "member_key": "timeout",
+            "member_index": 1,
+            "member_base_sequence": 2,
+            "member_size": 1,
+            "operation_kind": "timer",
+            "operation_identity": "timer-2"
+          }
+        },
+        {
+          "sequence": 8,
+          "id": "event-8",
+          "event_type": "WorkflowCompleted",
+          "payload": {
+            "output": {
+              "caught": "work failed"
+            }
+          }
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 1,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.work",
+                "arguments": [],
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "select-calls:1:2",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_mode": "select",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 0,
+                    "selection_member_key": "work",
+                    "selection_member_index": 0,
+                    "selection_member_base_sequence": 1,
+                    "selection_member_size": 1,
+                    "selection_member_kind": "activity"
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 2,
+              "command": {
+                "type": "start_timer",
+                "delay_seconds": 60,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "timeout",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "select-calls:1:2",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_mode": "select",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 1,
+                    "selection_member_key": "timeout",
+                    "selection_member_index": 1,
+                    "selection_member_base_sequence": 2,
+                    "selection_member_size": 1,
+                    "selection_member_kind": "timer"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 5,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "cancel_selection_operation",
+                "selection_group_id": "select-calls:1:2",
+                "member_key": "timeout",
+                "member_index": 1,
+                "member_base_sequence": 2,
+                "member_size": 1,
+                "operation_kind": "timer",
+                "operation_identity": "timer-2"
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "complete_workflow",
+                "result": {
+                  "caught": "work failed"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "result": {
+          "caught": "work failed"
+        }
+      },
+      "bindings": {
+        "go": {
+          "status": "expressible",
+          "api": "sel, err := workflow.Select(ctx, work, timeout); ...; sel.CancelLosers()",
+          "notes": "The winning future's Get returns its failure. Go has no finally; CancelLosers runs on both paths after Select returns."
+        },
+        "php": {
+          "status": "expressible",
+          "api": "$s = $ctx->select([...]); try { $s->result(); } catch (ActivityFailed $e) { ... } finally { ...->cancel(); }",
+          "notes": "SelectionResult carries the winner's failure."
+        },
+        "python": {
+          "status": "expressible",
+          "api": "s = yield ctx.select({...}); try: s.result() except ActivityFailed as e: ... finally: yield s.remaining()['timeout'].cancel()"
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "let s = ctx.select_keyed(...).await?; let caught = s.failure.clone(); s.handles[1].cancel().await?;",
+          "notes": "Rust has no finally; the cleanup runs on both paths after the selection resolves."
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "try { await s } catch (e) { ... } finally { await s.cancelLosers() }"
+        }
+      }
+    },
+    {
+      "id": "any-failed-winner-awaits-remaining",
+      "covers": [
+        "promise_any"
+      ],
+      "summary": "Native has no first-success selection. Promise.any is the selection plus an await of the remaining member's handle when the winner failed. Awaiting the handle sends no command.",
+      "javascript": "const winner = await Promise.any([activity('corpus.work').then(() => 'work'), sleep(5).then(() => 'fallback')]);",
+      "workflow": {
+        "type": "corpus.async-ordering.any-failed-winner-awaits-remaining",
+        "input": []
+      },
+      "native_admission": "admitted",
+      "shape": [
+        {
+          "let": "w",
+          "await": {
+            "any": [
+              [
+                "work",
+                {
+                  "activity": "corpus.work",
+                  "args": []
+                }
+              ],
+              [
+                "fallback",
+                {
+                  "timer": 5
+                }
+              ]
+            ]
+          }
+        },
+        {
+          "return": {
+            "winner": {
+              "$ref": "w",
+              "field": "key"
+            }
+          }
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        },
+        {
+          "sequence": 2,
+          "id": "event-2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.work",
+            "activity_execution_id": "activity-1",
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "work",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 3,
+          "id": "event-3",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "sequence": 2,
+            "timer_id": "timer-2",
+            "delay_seconds": 5,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "fallback",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "timer",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "fallback",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 4,
+          "id": "event-4",
+          "event_type": "ActivityFailed",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.work",
+            "activity_execution_id": "activity-1",
+            "message": "work failed",
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "work",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 5,
+          "id": "event-5",
+          "event_type": "SelectionResolved",
+          "payload": {
+            "selection_group_id": "select-calls:1:2",
+            "selection_group_base_sequence": 1,
+            "selection_group_size": 2,
+            "member_key": "work",
+            "member_index": 0,
+            "member_base_sequence": 1,
+            "member_size": 1,
+            "operation_kind": "activity",
+            "operation_identity": "activity-1",
+            "outcome": "failed",
+            "resolution_event_id": "event-4",
+            "resolution_event_type": "ActivityFailed"
+          }
+        },
+        {
+          "sequence": 6,
+          "id": "event-6",
+          "event_type": "TimerFired",
+          "payload": {
+            "sequence": 2,
+            "timer_id": "timer-2",
+            "delay_seconds": 5,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "fallback",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "timer",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "fallback",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 7,
+          "id": "event-7",
+          "event_type": "WorkflowCompleted",
+          "payload": {
+            "output": {
+              "winner": "fallback"
+            }
+          }
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 1,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.work",
+                "arguments": [],
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "select-calls:1:2",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_mode": "select",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 0,
+                    "selection_member_key": "work",
+                    "selection_member_index": 0,
+                    "selection_member_base_sequence": 1,
+                    "selection_member_size": 1,
+                    "selection_member_kind": "activity"
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 2,
+              "command": {
+                "type": "start_timer",
+                "delay_seconds": 5,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "fallback",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "select-calls:1:2",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_mode": "select",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 1,
+                    "selection_member_key": "fallback",
+                    "selection_member_index": 1,
+                    "selection_member_base_sequence": 2,
+                    "selection_member_size": 1,
+                    "selection_member_kind": "timer"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 5,
+          "steps": []
+        },
+        {
+          "history_through": 6,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "complete_workflow",
+                "result": {
+                  "winner": "fallback"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "result": {
+          "winner": "fallback"
+        }
+      },
+      "bindings": {
+        "go": {
+          "status": "not_expressible",
+          "api": "workflow.Select(ctx, a, t)",
+          "notes": "A Go loser's Get returns ErrSelectionLost, so Go cannot await the remaining member."
+        },
+        "php": {
+          "status": "expressible",
+          "api": "$s = $ctx->select([...]); if (! $s->succeeded()) { $s->remaining()[0]->await(); }"
+        },
+        "python": {
+          "status": "expressible",
+          "api": "s = yield ctx.select({...}); if not s.succeeded: yield s.remaining()['fallback'].await_result()"
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "let s = ctx.select_keyed(...).await?; if s.failure.is_some() { s.handles[1].await_result().await? }"
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "await ctx.any({ work, fallback })",
+          "notes": "When every member fails, the SDK rejects with an AggregateError in member order. No admitted Native pair has two members that can both fail."
+        }
+      }
+    },
+    {
+      "id": "race-loser-fails-late",
+      "covers": [
+        "promise_race",
+        "unhandled_rejection"
+      ],
+      "summary": "The timer wins and the workflow moves on with the activity loser still open. The loser later fails. That failure wakes nothing, adds no steps and never surfaces as an unhandled rejection.",
+      "javascript": "const s = await Promise.race([activity('corpus.work').then(() => 'work'), sleep(1).then(() => 'tick')]); const n = await activity('corpus.next'); return { winner: s, next: n };",
+      "workflow": {
+        "type": "corpus.async-ordering.race-loser-fails-late",
+        "input": []
+      },
+      "native_admission": "admitted",
+      "shape": [
+        {
+          "let": "s",
+          "await": {
+            "race": [
+              [
+                "work",
+                {
+                  "activity": "corpus.work",
+                  "args": []
+                }
+              ],
+              [
+                "tick",
+                {
+                  "timer": 1
+                }
+              ]
+            ]
+          }
+        },
+        {
+          "let": "n",
+          "await": {
+            "activity": "corpus.next",
+            "args": []
+          }
+        },
+        {
+          "return": {
+            "winner": {
+              "$ref": "s",
+              "field": "key"
+            },
+            "next": {
+              "$ref": "n"
+            }
+          }
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        },
+        {
+          "sequence": 2,
+          "id": "event-2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.work",
+            "activity_execution_id": "activity-1",
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "work",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 3,
+          "id": "event-3",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "sequence": 2,
+            "timer_id": "timer-2",
+            "delay_seconds": 1,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "tick",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "timer",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "tick",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 4,
+          "id": "event-4",
+          "event_type": "TimerFired",
+          "payload": {
+            "sequence": 2,
+            "timer_id": "timer-2",
+            "delay_seconds": 1,
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "tick",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "timer",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "tick",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 5,
+          "id": "event-5",
+          "event_type": "SelectionResolved",
+          "payload": {
+            "selection_group_id": "select-calls:1:2",
+            "selection_group_base_sequence": 1,
+            "selection_group_size": 2,
+            "member_key": "tick",
+            "member_index": 1,
+            "member_base_sequence": 2,
+            "member_size": 1,
+            "operation_kind": "timer",
+            "operation_identity": "timer-2",
+            "outcome": "completed",
+            "resolution_event_id": "event-4",
+            "resolution_event_type": "TimerFired"
+          }
+        },
+        {
+          "sequence": 6,
+          "id": "event-6",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 3,
+            "activity_type": "corpus.next",
+            "activity_execution_id": "activity-3"
+          }
+        },
+        {
+          "sequence": 7,
+          "id": "event-7",
+          "event_type": "ActivityFailed",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.work",
+            "activity_execution_id": "activity-1",
+            "message": "late loser failed",
+            "parallel_group_id": "select-calls:1:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "work",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 1,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 8,
+          "id": "event-8",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 3,
+            "activity_type": "corpus.next",
+            "activity_execution_id": "activity-3",
+            "result": "N"
+          }
+        },
+        {
+          "sequence": 9,
+          "id": "event-9",
+          "event_type": "WorkflowCompleted",
+          "payload": {
+            "output": {
+              "winner": "tick",
+              "next": "N"
+            }
+          }
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 1,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.work",
+                "arguments": [],
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 1,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "select-calls:1:2",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_mode": "select",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 0,
+                    "selection_member_key": "work",
+                    "selection_member_index": 0,
+                    "selection_member_base_sequence": 1,
+                    "selection_member_size": 1,
+                    "selection_member_kind": "activity"
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 2,
+              "command": {
+                "type": "start_timer",
+                "delay_seconds": 1,
+                "parallel_group_id": "select-calls:1:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "tick",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "select-calls:1:2",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_mode": "select",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 1,
+                    "selection_member_key": "tick",
+                    "selection_member_index": 1,
+                    "selection_member_base_sequence": 2,
+                    "selection_member_size": 1,
+                    "selection_member_kind": "timer"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 5,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 3,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.next",
+                "arguments": []
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 7,
+          "steps": []
+        },
+        {
+          "history_through": 8,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "complete_workflow",
+                "result": {
+                  "winner": "tick",
+                  "next": "N"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "result": {
+          "winner": "tick",
+          "next": "N"
+        }
+      },
+      "bindings": {
+        "go": {
+          "status": "expressible",
+          "api": "sel, err := workflow.Select(ctx, work, tick); n, err := workflow.CallActivity[string](ctx, \"corpus.next\")"
+        },
+        "php": {
+          "status": "expressible",
+          "api": "$s = $ctx->select([...]); $n = $ctx->activity('corpus.next');"
+        },
+        "python": {
+          "status": "expressible",
+          "api": "s = yield ctx.select({...}); n = yield ctx.schedule_activity('corpus.next', [])"
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "let s = ctx.select_keyed(...).await?; let n = ctx.activity(\"corpus.next\", ()).await?;"
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "const s = await ctx.race({ work, tick }); const n = await ctx.activity(corpusNext);",
+          "notes": "Node 22+ terminates on an unhandled rejection by default. The losing member's promise must be handled by the SDK."
+        }
+      }
+    },
+    {
+      "id": "race-two-activities-refused",
+      "covers": [
+        "promise_race",
+        "refusal"
+      ],
+      "summary": "Native admits only the selection pairs in `selection_member_pairs`; two activities are not one of them. The SDK refuses before sending any step and never falls back to ungrouped commands, whose resolution order Native does not record.",
+      "javascript": "await Promise.race([activity('corpus.a'), activity('corpus.b')]);",
+      "workflow": {
+        "type": "corpus.async-ordering.race-two-activities-refused",
+        "input": []
+      },
+      "native_admission": "refused",
+      "shape": [
+        {
+          "do": {
+            "race": [
+              [
+                "a",
+                {
+                  "activity": "corpus.a",
+                  "args": []
+                }
+              ],
+              [
+                "b",
+                {
+                  "activity": "corpus.b",
+                  "args": []
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": []
+        }
+      ],
+      "expected": {
+        "outcome": "refused",
+        "refusal": {
+          "kind": "unsupported_selection_shape",
+          "before_steps": true,
+          "capability": "selection_member_pairs",
+          "server_reason_if_sent": "development_selection_shape_unqualified"
+        }
+      },
+      "bindings": {
+        "go": {
+          "status": "expressible",
+          "api": "workflow.Select(ctx, workflow.PrepareActivity[string](ctx, \"corpus.a\"), workflow.PrepareActivity[string](ctx, \"corpus.b\"))",
+          "notes": "Select refuses unsupported members before starting."
+        },
+        "php": {
+          "status": "expressible",
+          "api": "$ctx->select(['a' => ..., 'b' => ...])",
+          "notes": "The embedded engine admits this pair; Native refuses it."
+        },
+        "python": {
+          "status": "expressible",
+          "api": "yield ctx.select({'a': ..., 'b': ...})"
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "ctx.select_keyed(vec![(\"a\", ...), (\"b\", ...)])"
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "await Promise.race([ctx.activity(a), ctx.activity(b)])",
+          "notes": "The SDK reads `server_capabilities.selection_member_pairs` and refuses the race with a typed authoring error."
+        }
+      }
+    },
+    {
+      "id": "scope-cancel-finally-cleanup",
+      "covers": [
+        "cancellation",
+        "try_finally",
+        "promise_race"
+      ],
+      "summary": "Inside a cancellation scope, a stop timer beats the work activity. The workflow cancels the scope, and the cancellation is delivered at the scope's next wait, which rejects. The catch and finally blocks run outside the scope, so the cleanup activity has no scope membership.",
+      "javascript": "try { await ctx.cancellationScope(async (scope) => { const s = await ctx.race({ work: activity('corpus.work'), stop: sleep(2) }); winner = s.key; scope.cancel('the stop timer fired'); await sleep(3600); }); } catch (e) { caught = 'cancelled'; } finally { cleanup = await activity('corpus.cleanup'); }",
+      "workflow": {
+        "type": "corpus.async-ordering.scope-cancel-finally-cleanup",
+        "input": []
+      },
+      "native_admission": "admitted",
+      "shape": [
+        {
+          "try": [
+            {
+              "scope": "scope",
+              "shield_parent": false,
+              "body": [
+                {
+                  "let": "s",
+                  "await": {
+                    "race": [
+                      [
+                        "work",
+                        {
+                          "activity": "corpus.work",
+                          "args": []
+                        }
+                      ],
+                      [
+                        "stop",
+                        {
+                          "timer": 2
+                        }
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "set": "winner",
+                  "value": {
+                    "$ref": "s",
+                    "field": "key"
+                  }
+                },
+                {
+                  "cancel_scope": "scope",
+                  "reason": "the stop timer fired"
+                },
+                {
+                  "do": {
+                    "timer": 3600
+                  }
+                }
+              ]
+            }
+          ],
+          "catch": {
+            "as": "e",
+            "body": [
+              {
+                "set": "caught",
+                "value": "cancelled"
+              }
+            ]
+          },
+          "finally": [
+            {
+              "let": "cleanup",
+              "await": {
+                "activity": "corpus.cleanup",
+                "args": []
+              }
+            }
+          ]
+        },
+        {
+          "return": {
+            "winner": {
+              "$ref": "winner"
+            },
+            "caught": {
+              "$ref": "caught"
+            },
+            "cleanup": {
+              "$ref": "cleanup"
+            }
+          }
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        },
+        {
+          "sequence": 2,
+          "id": "event-2",
+          "event_type": "CancellationScopeOpened",
+          "payload": {
+            "schema": "durable-workflow.cancellation-scope/v1",
+            "sequence": 1,
+            "scope_id": "scope-1",
+            "parent_scope_id": "root",
+            "shield_parent": false
+          }
+        },
+        {
+          "sequence": 3,
+          "id": "event-3",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.work",
+            "activity_execution_id": "activity-2",
+            "activity": {
+              "cancellation_scope_id": "scope-1"
+            },
+            "parallel_group_id": "select-calls:2:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 2,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "work",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:2:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 2,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 4,
+          "id": "event-4",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "sequence": 3,
+            "timer_id": "timer-3",
+            "delay_seconds": 2,
+            "cancellation_scope_id": "scope-1",
+            "parallel_group_id": "select-calls:2:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 2,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "stop",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 3,
+            "selection_member_size": 1,
+            "selection_member_kind": "timer",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:2:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 2,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "stop",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 3,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 5,
+          "id": "event-5",
+          "event_type": "TimerFired",
+          "payload": {
+            "sequence": 3,
+            "timer_id": "timer-3",
+            "delay_seconds": 2,
+            "parallel_group_id": "select-calls:2:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 2,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "selection_member_key": "stop",
+            "selection_member_index": 1,
+            "selection_member_base_sequence": 3,
+            "selection_member_size": 1,
+            "selection_member_kind": "timer",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:2:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 2,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "stop",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 3,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 6,
+          "id": "event-6",
+          "event_type": "SelectionResolved",
+          "payload": {
+            "selection_group_id": "select-calls:2:2",
+            "selection_group_base_sequence": 2,
+            "selection_group_size": 2,
+            "member_key": "stop",
+            "member_index": 1,
+            "member_base_sequence": 3,
+            "member_size": 1,
+            "operation_kind": "timer",
+            "operation_identity": "timer-3",
+            "outcome": "completed",
+            "resolution_event_id": "event-5",
+            "resolution_event_type": "TimerFired"
+          }
+        },
+        {
+          "sequence": 7,
+          "id": "event-7",
+          "event_type": "CancellationScopeRequested",
+          "payload": {
+            "schema": "durable-workflow.cancellation-scope-request/v1",
+            "scope_id": "scope-1",
+            "parent_scope_id": null,
+            "request_id": "scope-request-1"
+          }
+        },
+        {
+          "sequence": 8,
+          "id": "event-8",
+          "event_type": "ScopeCancellationRequested",
+          "payload": {
+            "schema": "durable-workflow.scope-cancellation-request/v1",
+            "sequence": 4,
+            "scope_id": "scope-1",
+            "request_outcome": "accepted",
+            "request_id": "scope-request-1",
+            "reason": "the stop timer fired",
+            "cleanup_timeout_seconds": 30
+          }
+        },
+        {
+          "sequence": 9,
+          "id": "event-9",
+          "event_type": "TimerScheduled",
+          "payload": {
+            "sequence": 5,
+            "timer_id": "timer-5",
+            "delay_seconds": 3600,
+            "cancellation_scope_id": "scope-1"
+          }
+        },
+        {
+          "sequence": 10,
+          "id": "event-10",
+          "event_type": "CancellationScopeDeliveryPrepared",
+          "payload": {
+            "schema": "durable-workflow.cancellation-scope-preparation/v5",
+            "scope_id": "scope-1",
+            "request_id": "scope-request-1",
+            "sequence": 5,
+            "call_kind": "timer",
+            "sequence_span": 1
+          }
+        },
+        {
+          "sequence": 11,
+          "id": "event-11",
+          "event_type": "TimerCancelled",
+          "payload": {
+            "sequence": 5,
+            "timer_id": "timer-5",
+            "delay_seconds": 3600
+          }
+        },
+        {
+          "sequence": 12,
+          "id": "event-12",
+          "event_type": "ActivityCancelled",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.work",
+            "activity_execution_id": "activity-2",
+            "parallel_group_id": "select-calls:2:2",
+            "parallel_group_kind": "mixed",
+            "parallel_group_mode": "select",
+            "parallel_group_base_sequence": 2,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "selection_member_key": "work",
+            "selection_member_index": 0,
+            "selection_member_base_sequence": 2,
+            "selection_member_size": 1,
+            "selection_member_kind": "activity",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "select-calls:2:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 2,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 13,
+          "id": "event-13",
+          "event_type": "CancellationScopeDelivered",
+          "payload": {
+            "schema": "durable-workflow.cancellation-scope-delivery/v1",
+            "scope_id": "scope-1",
+            "request_id": "scope-request-1",
+            "sequence": 5,
+            "call_kind": "timer",
+            "sequence_span": 1
+          }
+        },
+        {
+          "sequence": 14,
+          "id": "event-14",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 6,
+            "activity_type": "corpus.cleanup",
+            "activity_execution_id": "activity-6"
+          }
+        },
+        {
+          "sequence": 15,
+          "id": "event-15",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 6,
+            "activity_type": "corpus.cleanup",
+            "activity_execution_id": "activity-6",
+            "result": "cleaned"
+          }
+        },
+        {
+          "sequence": 16,
+          "id": "event-16",
+          "event_type": "WorkflowCompleted",
+          "payload": {
+            "output": {
+              "winner": "stop",
+              "caught": "cancelled",
+              "cleanup": "cleaned"
+            }
+          }
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": [
+            {
+              "kind": "route",
+              "route": "cancellation-scopes/open",
+              "sequence": 1,
+              "scope_id": "scope-1",
+              "parent_scope_id": "root",
+              "shield_parent": false
+            },
+            {
+              "kind": "command",
+              "sequence": 2,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.work",
+                "arguments": [],
+                "cancellation_scope_id": "scope-1",
+                "parallel_group_id": "select-calls:2:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 2,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "selection_member_key": "work",
+                "selection_member_index": 0,
+                "selection_member_base_sequence": 2,
+                "selection_member_size": 1,
+                "selection_member_kind": "activity",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "select-calls:2:2",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_mode": "select",
+                    "parallel_group_base_sequence": 2,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 0,
+                    "selection_member_key": "work",
+                    "selection_member_index": 0,
+                    "selection_member_base_sequence": 2,
+                    "selection_member_size": 1,
+                    "selection_member_kind": "activity"
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 3,
+              "command": {
+                "type": "start_timer",
+                "delay_seconds": 2,
+                "cancellation_scope_id": "scope-1",
+                "parallel_group_id": "select-calls:2:2",
+                "parallel_group_kind": "mixed",
+                "parallel_group_mode": "select",
+                "parallel_group_base_sequence": 2,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "selection_member_key": "stop",
+                "selection_member_index": 1,
+                "selection_member_base_sequence": 3,
+                "selection_member_size": 1,
+                "selection_member_kind": "timer",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "select-calls:2:2",
+                    "parallel_group_kind": "mixed",
+                    "parallel_group_mode": "select",
+                    "parallel_group_base_sequence": 2,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 1,
+                    "selection_member_key": "stop",
+                    "selection_member_index": 1,
+                    "selection_member_base_sequence": 3,
+                    "selection_member_size": 1,
+                    "selection_member_kind": "timer"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 6,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 4,
+              "command": {
+                "type": "request_scope_cancellation",
+                "scope_id": "scope-1",
+                "reason": "the stop timer fired"
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 5,
+              "command": {
+                "type": "start_timer",
+                "delay_seconds": 3600,
+                "cancellation_scope_id": "scope-1"
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 9,
+          "steps": [
+            {
+              "kind": "route",
+              "route": "cancellation-scopes/deliver",
+              "sequence": 5,
+              "scope_id": "scope-1",
+              "call_kind": "timer"
+            },
+            {
+              "kind": "command",
+              "sequence": 6,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.cleanup",
+                "arguments": []
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 15,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "complete_workflow",
+                "result": {
+                  "winner": "stop",
+                  "caught": "cancelled",
+                  "cleanup": "cleaned"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "result": {
+          "winner": "stop",
+          "caught": "cancelled",
+          "cleanup": "cleaned"
+        }
+      },
+      "bindings": {
+        "go": {
+          "status": "expressible",
+          "api": "workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, body); scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: ...})",
+          "notes": "Go has no finally; the cleanup runs after WithCancellationScope returns its error."
+        },
+        "php": {
+          "status": "expressible",
+          "api": "try { $ctx->cancellationScope(function ($scope) { ...; $scope->cancel('the stop timer fired'); $ctx->sleep(3600); }); } catch (\\Throwable $e) { ... } finally { $ctx->activity('corpus.cleanup'); }"
+        },
+        "python": {
+          "status": "expressible",
+          "api": "try: yield from ctx.cancellation_scope(body) except CancellationScopeCancelled: ... finally: yield ctx.schedule_activity('corpus.cleanup', [])"
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "let r = ctx.cancellation_scope(false, |ctx| async move { ... scope.cancel(reason).await?; ctx.sleep(3600).await }).await; let cleanup = ctx.activity(\"corpus.cleanup\", ()).await?;",
+          "notes": "Rust has no finally; the cleanup runs after the scope returns its error."
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "try { await ctx.cancellationScope(async (scope) => { ... }) } catch { ... } finally { await ctx.activity(cleanup) }",
+          "notes": "Cleanup inside the cancelled scope would need a cancellation shield. This scenario keeps the finally block outside the scope."
+        }
+      },
+      "references": [
+        "https://github.com/durable-workflow/server/blob/main/docs/contracts/cancellation-scope-execution.md"
+      ]
+    },
+    {
+      "id": "upgrade-durable-await-detected",
+      "covers": [
+        "dependency_upgrade_await"
+      ],
+      "summary": "An upgraded dependency starts awaiting a durable timer before the group. That changes the steps, so replaying the recorded history must fail with a nondeterminism error at authored sequence 1 before any step is sent.",
+      "javascript": "await prepare(); // v2: prepare() now calls ctx.sleep(1)\nconst [a, b] = await Promise.all([activity('corpus.a'), activity('corpus.b')]);",
+      "workflow": {
+        "type": "corpus.async-ordering.upgrade-durable-await-detected",
+        "input": []
+      },
+      "native_admission": "admitted",
+      "shape": [
+        {
+          "let": "r",
+          "await": {
+            "all": [
+              {
+                "activity": "corpus.a",
+                "args": []
+              },
+              {
+                "activity": "corpus.b",
+                "args": []
+              }
+            ],
+            "policy": "propagate"
+          }
+        },
+        {
+          "return": {
+            "$ref": "r"
+          }
+        }
+      ],
+      "history": [
+        {
+          "sequence": 1,
+          "id": "event-1",
+          "event_type": "WorkflowStarted",
+          "payload": {}
+        },
+        {
+          "sequence": 2,
+          "id": "event-2",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.a",
+            "activity_execution_id": "activity-1",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 3,
+          "id": "event-3",
+          "event_type": "ActivityScheduled",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.b",
+            "activity_execution_id": "activity-2",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 4,
+          "id": "event-4",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 1,
+            "activity_type": "corpus.a",
+            "activity_execution_id": "activity-1",
+            "result": "A",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 0,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 5,
+          "id": "event-5",
+          "event_type": "ActivityCompleted",
+          "payload": {
+            "sequence": 2,
+            "activity_type": "corpus.b",
+            "activity_execution_id": "activity-2",
+            "result": "B",
+            "parallel_group_id": "parallel-activities:1:2",
+            "parallel_group_kind": "activity",
+            "parallel_group_base_sequence": 1,
+            "parallel_group_size": 2,
+            "parallel_group_index": 1,
+            "parallel_group_policy": "propagate",
+            "parallel_group_path": [
+              {
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "propagate"
+              }
+            ]
+          }
+        },
+        {
+          "sequence": 6,
+          "id": "event-6",
+          "event_type": "WorkflowCompleted",
+          "payload": {
+            "output": [
+              "A",
+              "B"
+            ]
+          }
+        }
+      ],
+      "turns": [
+        {
+          "history_through": 1,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": 1,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.a",
+                "arguments": [],
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 0,
+                "parallel_group_policy": "propagate",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "parallel-activities:1:2",
+                    "parallel_group_kind": "activity",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 0,
+                    "parallel_group_policy": "propagate"
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "command",
+              "sequence": 2,
+              "command": {
+                "type": "schedule_activity",
+                "activity_type": "corpus.b",
+                "arguments": [],
+                "parallel_group_id": "parallel-activities:1:2",
+                "parallel_group_kind": "activity",
+                "parallel_group_base_sequence": 1,
+                "parallel_group_size": 2,
+                "parallel_group_index": 1,
+                "parallel_group_policy": "propagate",
+                "parallel_group_path": [
+                  {
+                    "parallel_group_id": "parallel-activities:1:2",
+                    "parallel_group_kind": "activity",
+                    "parallel_group_base_sequence": 1,
+                    "parallel_group_size": 2,
+                    "parallel_group_index": 1,
+                    "parallel_group_policy": "propagate"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "history_through": 4,
+          "steps": [
+            {
+              "kind": "command",
+              "sequence": null,
+              "command": {
+                "type": "complete_workflow",
+                "result": [
+                  "A",
+                  "B"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "outcome": "completed",
+        "result": [
+          "A",
+          "B"
+        ]
+      },
+      "upgrade": {
+        "change": "A dependency's helper now awaits a durable one-second timer before returning.",
+        "shape": [
+          {
+            "do": {
+              "timer": 1
+            }
+          },
+          {
+            "let": "r",
+            "await": {
+              "all": [
+                {
+                  "activity": "corpus.a",
+                  "args": []
+                },
+                {
+                  "activity": "corpus.b",
+                  "args": []
+                }
+              ],
+              "policy": "propagate"
+            }
+          },
+          {
+            "return": {
+              "$ref": "r"
+            }
+          }
+        ],
+        "acceptable": [
+          "replay_refused"
+        ],
+        "refusal": {
+          "kind": "nondeterminism",
+          "at_sequence": 1,
+          "recorded_event_type": "ActivityScheduled"
+        }
+      },
+      "bindings": {
+        "go": {
+          "status": "expressible",
+          "api": "workflow.Sleep(ctx, time.Second) before workflow.Parallel(ctx, ...)",
+          "notes": "Replay reports worker.ShapeMismatch with reason recorded_command_mismatch. Go records no `parallel_group_policy`, so its groups use the legacy absent-policy shape. Compare member order and sequences only."
+        },
+        "php": {
+          "status": "expressible",
+          "api": "$ctx->sleep(1) before $ctx->all([...])",
+          "notes": "Replay throws NonDeterministicWorkflow."
+        },
+        "python": {
+          "status": "expressible",
+          "api": "yield ctx.start_timer(1) before yield ctx.parallel([...])",
+          "notes": "Replay raises NonDeterministicReplayError. Python may record its `durable_workflow.parallel_failure_order` version marker before the run's first group that contains an activity, which shifts later authored sequences by one. Compare the relative order and group frames, not absolute sequences."
+        },
+        "rust": {
+          "status": "expressible",
+          "api": "ctx.sleep(Duration::from_secs(1)).await? before ctx.parallel_propagate(ops)",
+          "notes": "Replay returns Error::NonDeterministicReplay with reason recorded_command_mismatch."
+        },
+        "typescript": {
+          "status": "expressible",
+          "api": "await ctx.sleep(1) inside the upgraded helper",
+          "notes": "Replay fails the workflow task with a nondeterminism error that names authored sequence 1."
+        }
+      }
+    }
+  ]
+}

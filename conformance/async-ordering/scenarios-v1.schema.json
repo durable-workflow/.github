@@ -1,0 +1,873 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/durable-workflow/.github/main/conformance/async-ordering/scenarios-v1.schema.json",
+  "title": "Durable Workflow async ordering corpus, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "status",
+    "tracking_issue",
+    "minimum_worker_protocol_version",
+    "selection_member_pairs",
+    "scenarios"
+  ],
+  "properties": {
+    "schema": {
+      "const": "durable-workflow.async-ordering-corpus/v1"
+    },
+    "status": {
+      "enum": [
+        "source-contract-not-qualified"
+      ]
+    },
+    "tracking_issue": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://github\\.com/durable-workflow/"
+    },
+    "minimum_worker_protocol_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "selection_member_pairs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "enum": [
+            "activity",
+            "timer",
+            "child",
+            "signal",
+            "condition",
+            "group"
+          ]
+        }
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/scenario"
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "covers": {
+      "enum": [
+        "sequential_baseline",
+        "promise_all",
+        "promise_all_settled",
+        "promise_race",
+        "promise_any",
+        "cancellation",
+        "try_finally",
+        "dependency_upgrade_await",
+        "unhandled_rejection",
+        "refusal"
+      ]
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "covers",
+        "summary",
+        "javascript",
+        "workflow",
+        "native_admission",
+        "shape",
+        "history",
+        "turns",
+        "expected",
+        "bindings"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "covers": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/covers"
+          }
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "javascript": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workflow": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "input"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "pattern": "^corpus\\.async-ordering\\.[a-z0-9-]+$"
+            },
+            "input": {
+              "type": "array"
+            }
+          }
+        },
+        "native_admission": {
+          "enum": [
+            "admitted",
+            "refused"
+          ]
+        },
+        "shape": {
+          "$ref": "#/$defs/statements"
+        },
+        "history": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/event"
+          }
+        },
+        "turns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/turn"
+          }
+        },
+        "expected": {
+          "$ref": "#/$defs/expected"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/upgrade"
+        },
+        "bindings": {
+          "$ref": "#/$defs/bindings"
+        },
+        "references": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sequence",
+        "id",
+        "event_type",
+        "payload"
+      ],
+      "properties": {
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^event-[1-9][0-9]*$"
+        },
+        "event_type": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z]+$"
+        },
+        "payload": {
+          "type": "object"
+        }
+      }
+    },
+    "turn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "history_through",
+        "steps"
+      ],
+      "properties": {
+        "history_through": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        }
+      }
+    },
+    "step": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/command_step"
+        },
+        {
+          "$ref": "#/$defs/open_route"
+        },
+        {
+          "$ref": "#/$defs/deliver_route"
+        }
+      ]
+    },
+    "command_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "sequence",
+        "command"
+      ],
+      "properties": {
+        "kind": {
+          "const": "command"
+        },
+        "sequence": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "command": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "schedule_activity",
+                "start_timer",
+                "cancel_selection_operation",
+                "request_scope_cancellation",
+                "complete_workflow",
+                "fail_workflow"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "open_route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "route",
+        "sequence",
+        "scope_id",
+        "parent_scope_id",
+        "shield_parent"
+      ],
+      "properties": {
+        "kind": {
+          "const": "route"
+        },
+        "route": {
+          "const": "cancellation-scopes/open"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parent_scope_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shield_parent": {
+          "type": "boolean"
+        }
+      }
+    },
+    "deliver_route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "route",
+        "sequence",
+        "scope_id",
+        "call_kind"
+      ],
+      "properties": {
+        "kind": {
+          "const": "route"
+        },
+        "route": {
+          "const": "cancellation-scopes/deliver"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "call_kind": {
+          "enum": [
+            "activity",
+            "local_activity",
+            "timer",
+            "condition",
+            "signal",
+            "child",
+            "parallel",
+            "selection_handle"
+          ]
+        }
+      }
+    },
+    "expected": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "result"
+          ],
+          "properties": {
+            "outcome": {
+              "const": "completed"
+            },
+            "result": true
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "message"
+          ],
+          "properties": {
+            "outcome": {
+              "const": "failed"
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "refusal"
+          ],
+          "properties": {
+            "outcome": {
+              "const": "refused"
+            },
+            "refusal": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "before_steps",
+                "capability",
+                "server_reason_if_sent"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "unsupported_selection_shape"
+                },
+                "before_steps": {
+                  "const": true
+                },
+                "capability": {
+                  "const": "selection_member_pairs"
+                },
+                "server_reason_if_sent": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "upgrade": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "change",
+        "shape",
+        "acceptable"
+      ],
+      "properties": {
+        "change": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shape": {
+          "$ref": "#/$defs/statements"
+        },
+        "acceptable": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "same_steps",
+              "replay_refused"
+            ]
+          }
+        },
+        "refusal": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "at_sequence",
+            "recorded_event_type"
+          ],
+          "properties": {
+            "kind": {
+              "const": "nondeterminism"
+            },
+            "at_sequence": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "recorded_event_type": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "acceptable": {
+            "contains": {
+              "const": "replay_refused"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "refusal"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "refusal"
+          ]
+        }
+      }
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "api"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "expressible",
+            "legacy_shape",
+            "not_expressible"
+          ]
+        },
+        "api": {
+          "type": "string",
+          "minLength": 1
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "bindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "go",
+        "php",
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "properties": {
+        "go": {
+          "$ref": "#/$defs/binding"
+        },
+        "php": {
+          "$ref": "#/$defs/binding"
+        },
+        "python": {
+          "$ref": "#/$defs/binding"
+        },
+        "rust": {
+          "$ref": "#/$defs/binding"
+        },
+        "typescript": {
+          "$ref": "#/$defs/binding"
+        }
+      }
+    },
+    "statements": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/statement"
+      }
+    },
+    "statement": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "let",
+            "await"
+          ],
+          "properties": {
+            "let": {
+              "type": "string",
+              "minLength": 1
+            },
+            "await": {
+              "$ref": "#/$defs/expression"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "let",
+            "start"
+          ],
+          "properties": {
+            "let": {
+              "type": "string",
+              "minLength": 1
+            },
+            "start": {
+              "$ref": "#/$defs/expression"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "set",
+            "value"
+          ],
+          "properties": {
+            "set": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": true
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/expression"
+                },
+                {
+                  "$ref": "#/$defs/reference"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "return"
+          ],
+          "properties": {
+            "return": true
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "try"
+          ],
+          "minProperties": 2,
+          "properties": {
+            "try": {
+              "$ref": "#/$defs/statements"
+            },
+            "catch": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "as",
+                "body"
+              ],
+              "properties": {
+                "as": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "body": {
+                  "$ref": "#/$defs/statements"
+                }
+              }
+            },
+            "finally": {
+              "$ref": "#/$defs/statements"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scope",
+            "shield_parent",
+            "body"
+          ],
+          "properties": {
+            "scope": {
+              "type": "string",
+              "minLength": 1
+            },
+            "shield_parent": {
+              "type": "boolean"
+            },
+            "body": {
+              "$ref": "#/$defs/statements"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cancel_scope",
+            "reason"
+          ],
+          "properties": {
+            "cancel_scope": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cancel_losers"
+          ],
+          "properties": {
+            "cancel_losers": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$ref"
+      ],
+      "properties": {
+        "$ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "member": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "$ref": "#/$defs/expression"
+        }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "expression": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "activity",
+            "args"
+          ],
+          "properties": {
+            "activity": {
+              "type": "string",
+              "pattern": "^corpus\\.[a-z0-9.-]+$"
+            },
+            "args": {
+              "type": "array"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "timer"
+          ],
+          "properties": {
+            "timer": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "all",
+            "policy"
+          ],
+          "properties": {
+            "all": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/expression"
+              }
+            },
+            "policy": {
+              "enum": [
+                "propagate",
+                "cancel_remaining",
+                "settle"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "race"
+          ],
+          "properties": {
+            "race": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/member"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "any"
+          ],
+          "properties": {
+            "any": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/member"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "branch"
+          ],
+          "properties": {
+            "branch": {
+              "$ref": "#/$defs/statements"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "call",
+            "await"
+          ],
+          "properties": {
+            "call": {
+              "type": "string",
+              "minLength": 1
+            },
+            "await": {
+              "type": "boolean"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

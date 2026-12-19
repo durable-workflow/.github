@@ -18,6 +18,12 @@ The [cross-release replay corpus](cross-release-replay/README.md) defines the
 golden-history families, release artifact identities and immediate-predecessor
 rollback window for SDK upgrades and rollback.
 
+The [async ordering corpus](async-ordering/README.md) states, in worker
+protocol terms, the durable step order that `Promise.all`, `race`, `any` and
+`allSettled` equivalents, cancellation, `try`/`finally` and an added `await`
+must produce. It is Phase 0 of the TypeScript SDK, and the other SDKs can
+replay the shapes they express as a cross-check.
+
 The [payload protection v1 contract](payload-protection/README.md) fixes the
 portable protected envelope, authenticated context, deterministic vector and
 initial supported/refused call-site inventory. It is an implementation contract,
