@@ -43,6 +43,7 @@ const WORKFLOW_TYPES = [
     'polyglot.php-to-rust.greeter',
     'polyglot.php-to-rust.type-roundtrip',
     'polyglot.php-to-rust.binary-type-roundtrip',
+    'polyglot.php-to-typescript.binary-type-roundtrip',
     'polyglot.php.signal-query',
 ];
 
@@ -55,6 +56,7 @@ const ACTIVITY_TYPES = [
     'polyglot.python-to-php.binary-echo',
     'polyglot.rust-to-php.echo',
     'polyglot.rust-to-php.binary-echo',
+    'polyglot.typescript-to-php.binary-echo',
     'polyglot.python-to-php.typed-error',
 ];
 
@@ -347,10 +349,12 @@ function completeNativeBinaryRoundtrip(array $payload, mixed $echo): array
     ];
 }
 
-function typeRoundtripWorkflow(string $activityType): Closure
+function typeRoundtripWorkflow(string $activityType, ?string $activityQueue = null): Closure
 {
-    return static function (WorkflowContext $context, array $payload) use ($activityType): array {
-        $echo = $context->activity($activityType, [nativeBinaryPayload($payload)]);
+    return static function (WorkflowContext $context, array $payload) use ($activityType, $activityQueue): array {
+        $echo = $activityQueue === null
+            ? $context->activity($activityType, [nativeBinaryPayload($payload)])
+            : $context->activity($activityType, [nativeBinaryPayload($payload)], ['queue' => $activityQueue]);
         $roundtrip = completeNativeBinaryRoundtrip($payload, $echo);
 
         return [
@@ -543,6 +547,7 @@ function configureWorkflows(Worker $worker, PayloadCodec $codec): void
     $workflowQueue = getenv('POLYGLOT_WORKFLOW_TASK_QUEUE') ?: 'polyglot-workflow';
     $pythonQueue = getenv('POLYGLOT_PHP2PY_TASK_QUEUE') ?: 'polyglot-php-to-python';
     $rustQueue = getenv('POLYGLOT_TO_RUST_TASK_QUEUE') ?: 'polyglot-to-rust';
+    $typescriptQueue = getenv('POLYGLOT_TO_TYPESCRIPT_TASK_QUEUE') ?: 'polyglot-to-typescript';
 
     $worker->registerWorkflow(
         'polyglot.PolyglotWorkflow',
@@ -622,6 +627,11 @@ function configureWorkflows(Worker $worker, PayloadCodec $codec): void
     $worker->registerWorkflow(
         'polyglot.php-to-rust.binary-type-roundtrip',
         typeRoundtripWorkflow('polyglot.php-to-rust.binary-echo'),
+    );
+
+    $worker->registerWorkflow(
+        'polyglot.php-to-typescript.binary-type-roundtrip',
+        typeRoundtripWorkflow('polyglot.to-typescript.binary-echo', $typescriptQueue),
     );
 
     $worker->registerWorkflow(
@@ -758,7 +768,9 @@ function handleManualActivityTask(Client $client, string $workerId, array $task)
             'polyglot.python-to-php.marker' => runtimeMarker($activityType, $request),
             'polyglot.python-to-php.describe' => describeRuntime($activityType, $request),
             'polyglot.python-to-php.echo', 'polyglot.rust-to-php.echo' => echoValue($request),
-            'polyglot.python-to-php.binary-echo', 'polyglot.rust-to-php.binary-echo' => echoNativeBinaryValue($request),
+            'polyglot.python-to-php.binary-echo',
+            'polyglot.rust-to-php.binary-echo',
+            'polyglot.typescript-to-php.binary-echo' => echoNativeBinaryValue($request),
             default => throw new RuntimeException("No PHP activity is registered for {$activityType}."),
         };
         $client->completeActivityTask($taskId, $attemptId, $leaseOwner, $result);

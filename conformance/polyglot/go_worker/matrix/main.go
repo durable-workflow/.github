@@ -66,15 +66,18 @@ func workerConfig(queue, id string) worker.Config {
 
 // runWorkflowWorkers serves polyglot-go and, for the child matrix, one Go
 // parent on each peer queue. A Go child always runs on its parent's queue, so a
-// Go parent of a PHP child shares polyglot-php with the PHP worker.
+// Go parent of a PHP child shares polyglot-php with the PHP worker. The Go
+// binary echo activity that TypeScript workflows call runs on polyglot-to-go.
 func runWorkflowWorkers(ctx context.Context) error {
 	host := os.Getenv("HOSTNAME")
-	var main worker.Registry
-	if err := errors.Join(registerChildren(&main), registerTimers(&main), registerUpdates(&main)); err != nil {
+	var main, echo worker.Registry
+	if err := errors.Join(registerChildren(&main), registerTimers(&main), registerUpdates(&main),
+		registerTypescriptRoundtrip(&main), registerGoBinaryEcho(&echo)); err != nil {
 		return err
 	}
 	workers := map[string]*worker.Worker{
-		"polyglot-go": worker.New(&main, workerConfig("polyglot-go", "go-workflow-worker-"+host)),
+		"polyglot-go":    worker.New(&main, workerConfig("polyglot-go", "go-workflow-worker-"+host)),
+		"polyglot-to-go": worker.New(&echo, workerConfig("polyglot-to-go", "go-activity-worker-"+host)),
 	}
 	for _, runtime := range peerRuntimes {
 		var registry worker.Registry

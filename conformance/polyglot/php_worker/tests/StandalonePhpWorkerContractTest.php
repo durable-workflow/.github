@@ -427,6 +427,26 @@ final class StandalonePhpWorkerContractTest extends TestCase
         }
     }
 
+    public function test_typescript_binary_workflow_schedules_the_typescript_echo_on_its_queue(): void
+    {
+        require_once self::root().'/php_worker/worker.php';
+
+        $payload = [
+            'binary_base64' => 'cG9seWdsb3QtYmluYXJ5AP8B',
+            'binary_text' => 'polyglot-binary',
+        ];
+        $codec = (new Client('http://server:8080'))->payloadCodec();
+        $result = (new Replayer($codec))->replay(
+            \typeRoundtripWorkflow('polyglot.to-typescript.binary-echo', 'polyglot-to-typescript'),
+            [],
+            [$payload],
+            'fresh-typescript-binary',
+        );
+
+        $this->assertSame('polyglot.to-typescript.binary-echo', $result->commands[0]['activity_type'] ?? null);
+        $this->assertSame('polyglot-to-typescript', $result->commands[0]['queue'] ?? null);
+    }
+
     public function test_upgrade_fixtures_cover_every_direction_and_an_unresolved_activity(): void
     {
         $paths = [

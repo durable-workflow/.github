@@ -1,6 +1,8 @@
 FROM golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
+# A shared builder can cap build parallelism, for example with GOFLAGS=-p=4.
+ARG GOFLAGS
 RUN go mod download
 COPY activity_recovery.go ./main.go
 COPY matrix ./matrix

@@ -35,6 +35,7 @@ from durable_workflow.errors import ActivityFailed
 TASK_QUEUE = os.environ.get("POLYGLOT_PY_TASK_QUEUE", "polyglot-python")
 PHP_ACTIVITY_TASK_QUEUE = os.environ.get("POLYGLOT_PY2PHP_TASK_QUEUE", "polyglot-python-to-php")
 RUST_ACTIVITY_TASK_QUEUE = os.environ.get("POLYGLOT_TO_RUST_TASK_QUEUE", "polyglot-to-rust")
+TYPESCRIPT_ACTIVITY_TASK_QUEUE = os.environ.get("POLYGLOT_TO_TYPESCRIPT_TASK_QUEUE", "polyglot-to-typescript")
 POLL_TIMEOUT_SECONDS = float(os.environ.get("DURABLE_WORKFLOW_POLL_TIMEOUT_SECONDS", "90"))
 POLYGLOT_SIGNAL_NAME = "polyglot-signal"
 POLYGLOT_SIGNAL_CONDITION_KEY = f"polyglot.signal.{POLYGLOT_SIGNAL_NAME}"
@@ -248,6 +249,12 @@ class PythonToRustTypeRoundtripWorkflow(_PythonTypeRoundtripWorkflow):
 class PythonToRustBinaryTypeRoundtripWorkflow(_PythonTypeRoundtripWorkflow):
     activity_type = "polyglot.python-to-rust.binary-echo"
     activity_queue = RUST_ACTIVITY_TASK_QUEUE
+
+
+@workflow.defn(name="polyglot.python-to-typescript.binary-type-roundtrip")
+class PythonToTypescriptBinaryTypeRoundtripWorkflow(_PythonTypeRoundtripWorkflow):
+    activity_type = "polyglot.to-typescript.binary-echo"
+    activity_queue = TYPESCRIPT_ACTIVITY_TASK_QUEUE
 
 
 @workflow.defn(name="polyglot.python.signal-query")
@@ -495,6 +502,7 @@ async def main() -> int:
                 PythonToRustGreeterWorkflow,
                 PythonToRustTypeRoundtripWorkflow,
                 PythonToRustBinaryTypeRoundtripWorkflow,
+                PythonToTypescriptBinaryTypeRoundtripWorkflow,
                 PythonSignalQueryWorkflow,
             ],
             activities=[greet, summarise],
@@ -503,7 +511,7 @@ async def main() -> int:
             shutdown_timeout=10.0,
         )
         log.info(
-            "polyglot python workflow worker starting: id=%s queue=%s types=[polyglot.python.greeter,polyglot.python-to-php.greeter,polyglot.python-to-php.type-roundtrip,polyglot.python-to-php.binary-type-roundtrip,polyglot.python-to-php.typed-error,polyglot.python-to-rust.greeter,polyglot.python-to-rust.type-roundtrip,polyglot.python-to-rust.binary-type-roundtrip,polyglot.python.signal-query]",
+            "polyglot python workflow worker starting: id=%s queue=%s types=[polyglot.python.greeter,polyglot.python-to-php.greeter,polyglot.python-to-php.type-roundtrip,polyglot.python-to-php.binary-type-roundtrip,polyglot.python-to-php.typed-error,polyglot.python-to-rust.greeter,polyglot.python-to-rust.type-roundtrip,polyglot.python-to-rust.binary-type-roundtrip,polyglot.python-to-typescript.binary-type-roundtrip,polyglot.python.signal-query]",
             worker_id,
             TASK_QUEUE,
         )

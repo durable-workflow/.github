@@ -1,0 +1,85 @@
+# TypeScript scenario overlay, used with docker-compose.yml by
+# scripts/sdk-typescript.sh. One image built from ./typescript_worker holds
+# the TypeScript workers and the TypeScript client, with @durable-workflow/sdk
+# built from the sdk-typescript commit in typescript_worker/sdk-typescript.commit.
+#
+#   - typescript-workflow-worker / polyglot-typescript
+#       polyglot.typescript.PolyglotWorkflow (Python tally on
+#       polyglot-php-to-python, Rust receipt on polyglot-to-rust) and
+#       polyglot.typescript-to-<go|php|python|rust|typescript>.binary-type-roundtrip.
+#
+#   - typescript-activity-worker / polyglot-to-typescript
+#       polyglot.to-typescript.binary-echo, which the Go, PHP, Python and Rust
+#       polyglot.<runtime>-to-typescript.binary-type-roundtrip workflows and the
+#       TypeScript-to-TypeScript round-trip call.
+#
+#   - typescript-client
+#       The TypeScript driver. It starts every direction and prints one JSON
+#       result.
+#
+# The Go, PHP, Python and Rust workers come from docker-compose.yml unchanged:
+# go-workflow-worker (polyglot-go, plus the Go echo on polyglot-to-go),
+# polyglot-workflow-worker (polyglot-workflow), php-activity-worker
+# (polyglot-python-to-php), python-workflow-worker (polyglot-python),
+# python-activity-worker (polyglot-php-to-python), rust-workflow-worker
+# (polyglot-rust) and rust-activity-worker (polyglot-to-rust).
+
+x-typescript-environment: &typescript-environment
+  DURABLE_WORKFLOW_SERVER_URL: "http://server:8080"
+  DURABLE_WORKFLOW_AUTH_TOKEN: "test-token"
+  DURABLE_WORKFLOW_NAMESPACE: default
+  POLYGLOT_TYPESCRIPT_TASK_QUEUE: polyglot-typescript
+  POLYGLOT_TO_TYPESCRIPT_TASK_QUEUE: polyglot-to-typescript
+  POLYGLOT_WORKFLOW_TASK_QUEUE: polyglot-workflow
+  POLYGLOT_PY_TASK_QUEUE: polyglot-python
+  POLYGLOT_RUST_TASK_QUEUE: polyglot-rust
+  POLYGLOT_GO_TASK_QUEUE: polyglot-go
+  POLYGLOT_TO_GO_TASK_QUEUE: polyglot-to-go
+  POLYGLOT_PY2PHP_TASK_QUEUE: polyglot-python-to-php
+  POLYGLOT_PHP2PY_TASK_QUEUE: polyglot-php-to-python
+  POLYGLOT_TO_RUST_TASK_QUEUE: polyglot-to-rust
+
+x-typescript-image: &typescript-image >-
+  ${COMPOSE_PROJECT_NAME:-conformance-polyglot}-typescript-worker:latest
+
+services:
+  typescript-workflow-worker:
+    init: true
+    build:
+      context: ./typescript_worker
+    image: *typescript-image
+    environment:
+      <<: *typescript-environment
+      POLYGLOT_TYPESCRIPT_MODE: workflow
+    depends_on:
+      server:
+        condition: service_healthy
+
+  typescript-activity-worker:
+    init: true
+    build:
+      context: ./typescript_worker
+    image: *typescript-image
+    environment:
+      <<: *typescript-environment
+      POLYGLOT_TYPESCRIPT_MODE: activity
+    depends_on:
+      server:
+        condition: service_healthy
+
+  typescript-client:
+    init: true
+    build:
+      context: ./typescript_worker
+    image: *typescript-image
+    environment:
+      <<: *typescript-environment
+      DURABLE_SERVER_IMAGE: "${DURABLE_SERVER_IMAGE:?run scripts/resolve-current-artifacts.sh first}"
+      DURABLE_WORKFLOW_GO_SDK_VERSION: "${DURABLE_WORKFLOW_GO_SDK_VERSION:?read the Go SDK version from go_worker/go.mod first}"
+      DURABLE_WORKFLOW_PHP_SDK_VERSION: "${DURABLE_WORKFLOW_PHP_SDK_VERSION:?run scripts/resolve-current-artifacts.sh first}"
+      DURABLE_WORKFLOW_PYTHON_SDK_VERSION: "${DURABLE_WORKFLOW_PYTHON_SDK_VERSION:?run scripts/resolve-current-artifacts.sh first}"
+      DURABLE_WORKFLOW_RUST_SDK_VERSION: "${DURABLE_WORKFLOW_RUST_SDK_VERSION:?run scripts/resolve-current-artifacts.sh first}"
+    depends_on:
+      server:
+        condition: service_healthy
+    command: ["node", "src/driver.ts"]

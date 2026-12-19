@@ -1,8 +1,8 @@
 # Polyglot Service Mode
 
 This directory holds the cross-SDK conformance experiments: a standalone
-Server topology, its Go, PHP, Python, and Rust workers, and the experiment
-scripts. They moved here from the Sample App, which now holds only sample
+Server topology, its Go, PHP, Python, Rust, and TypeScript workers, and the
+experiment scripts. They moved here from the Sample App, which now holds only sample
 applications. The primary example is `PolyglotWorkflow`: a PHP
 workflow that calls a Python activity and then a Rust activity.
 
@@ -62,11 +62,13 @@ different isolated project name.
 | [`namespaces/`](namespaces/README.md) | Published Rust namespace-bound clients/workers, role credentials, denied cross-namespace operations and cold recovery |
 | [`activities/`](activities/README.md) | All nine PHP/Python/Rust SDK directions with retry, activity worker SIGKILL, original deadlines, application progress heartbeats, stale claim refusal and downstream idempotency |
 | `python_workflow/` | Python-authored workflow examples |
-| `go_worker/` | Go SDK workers: `activity_recovery.go` for the activity-recovery case and `matrix/` for the child, saga, timer and update matrices. `go.mod` pins the released Go SDK, and the tuple's `sdk-go` names the same version |
+| `go_worker/` | Go SDK workers: `activity_recovery.go` for the activity-recovery case and `matrix/` for the child, saga, timer, update and TypeScript scenarios. `go.mod` pins the released Go SDK, and the tuple's `sdk-go` names the same version |
+| `typescript_worker/` | TypeScript SDK workers and client for the [TypeScript scenario](#typescript-scenario). `sdk-typescript.commit` pins the sdk-typescript commit the image builds |
 | `waterline/` | Minimal Laravel host with its own Composer lock. It serves Waterline through the Server API and reports installed PHP artifact versions |
 | `scripts/` | Experiment entry points, the tuple resolver and the pinned APT/pip build-source preparation |
 | `docker/` | Python bootstrap trust files copied into the Python worker image |
 | `docker-compose.yml` | Complete service-mode topology |
+| `docker-compose.typescript.yml` | TypeScript workers and client, used with `docker-compose.yml` |
 | `qualified-artifact-tuple.json` | Stable package and image versions used by the experiments |
 
 The workflows that run these experiments are `polyglot-validation.yml` and
@@ -90,6 +92,92 @@ here may run only closed literal commands (see
 [`qualification/README.md`](../../qualification/README.md)), so each workflow
 step calls one fixed entry point in `scripts/ci.py`. That entry point runs the
 same scripts documented below.
+
+## TypeScript scenario
+
+`scripts/sdk-typescript.sh` runs the TypeScript SDK against the published
+Native Server and the published Go, PHP, Python and Rust SDKs. From
+`conformance/polyglot`:
+
+```bash
+scripts/sdk-typescript.sh
+```
+
+The script resolves the tuple, builds one image at a time, starts MySQL, the
+tuple's Server and the workers below, and runs the Python client and then the
+TypeScript client. The TypeScript client prints one JSON result with every
+direction and exits non-zero if any direction fails. The script then removes
+the Compose project with its volumes and images. `SDK_TYPESCRIPT_COMPOSE_PROJECT_NAME`
+selects the project name. On a shared host, `CARGO_BUILD_JOBS` and `GOFLAGS`
+(for example `-p=4`) cap the Rust and Go builds. CI runs the same script in
+`sdk-typescript-polyglot.yml`.
+
+| Runtime | Handlers | Task queue |
+| --- | --- | --- |
+| Go | `polyglot.go-to-typescript.binary-type-roundtrip` | `polyglot-go` |
+| Go | `polyglot.typescript-to-go.binary-echo` | `polyglot-to-go` |
+| PHP | `polyglot.PolyglotWorkflow`, `polyglot.php-to-typescript.binary-type-roundtrip` | `polyglot-workflow` |
+| PHP | `polyglot.typescript-to-php.binary-echo` | `polyglot-python-to-php` |
+| Python | `polyglot.python-to-typescript.binary-type-roundtrip` | `polyglot-python` |
+| Python | order calculation (tally), `polyglot.typescript-to-python.binary-echo` | `polyglot-php-to-python` |
+| Rust | `polyglot.rust-to-typescript.binary-type-roundtrip` | `polyglot-rust` |
+| Rust | receipt, `polyglot.typescript-to-rust.binary-echo` | `polyglot-to-rust` |
+| TypeScript | `polyglot.typescript.PolyglotWorkflow`, `polyglot.typescript-to-<runtime>.binary-type-roundtrip` | `polyglot-typescript` |
+| TypeScript | `polyglot.to-typescript.binary-echo` | `polyglot-to-typescript` |
+
+The directions:
+
+| Direction | Client | Workflow | Activities |
+| --- | --- | --- | --- |
+| PHP `PolyglotWorkflow` | TypeScript | PHP | Python tally, Rust receipt |
+| TypeScript `PolyglotWorkflow` | TypeScript | TypeScript | Python tally, Rust receipt |
+| TypeScript `PolyglotWorkflow` | Python | TypeScript | Python tally, Rust receipt |
+| TypeScript to Go, PHP, Python, Rust and TypeScript | TypeScript | TypeScript | Each runtime's binary echo |
+| Go, PHP, Python and Rust to TypeScript | TypeScript | Each runtime | TypeScript binary echo |
+
+Both `PolyglotWorkflow` results get the checks that
+`python_worker/scripts/polyglot_workflow_smoke.py` applies to the PHP
+workflow, with the workflow runtime and queue of the run. Each binary
+round-trip starts with the type-matrix payload; the workflow adds
+`binary_native`, the fixture's 18 bytes in its runtime's native bytes type,
+and sends the record to the echo activity. The TypeScript client requires:
+
+- the workflow input and the echoed value to come back unchanged;
+- the expected workflow and activity runtimes;
+- the activity's Avro codec observation: its Avro package, the
+  `durable_workflow.protocol.Value` schema, fingerprint `e2a33dff55802237` and
+  single-object framing;
+- native bytes evidence at both boundaries, distinct from the UTF-8 text
+  companion: Go `[]byte`, PHP `AvroBinaryValue`, Python `bytes`, Rust
+  `AvroValue::Bytes` and TypeScript `Uint8Array`.
+
+The Go and TypeScript workflows also compare the echoed record, bytes
+included, with the record they sent. A TypeScript `number` that is a safe
+integer encodes as an Avro long, so a whole-number double from another runtime
+comes back as a long; the type-matrix payload has no whole-number doubles.
+
+Before it starts any workflow, the TypeScript client checks each worker's registration
+and advertised SDK version against the tuple, and the Go version against
+`go_worker/go.mod`. The TypeScript worker sends no `sdk_version` when it
+registers, so the TypeScript client checks its build through the commit and
+tarball SHA-256 that every TypeScript echo reports.
+
+### TypeScript SDK pin
+
+TypeScript, like Go, is outside `qualified-artifact-tuple.json`.
+`typescript_worker/sdk-typescript.commit` holds the one sdk-typescript commit
+the scenario runs; nothing else names it. The image's first stage fetches
+exactly that commit from
+[sdk-typescript](https://github.com/durable-workflow/sdk-typescript), checks
+`git rev-parse HEAD`, runs `npm ci --ignore-scripts` and the SDK's
+`test/consumers/pack.sh`, and records the tarball's SHA-256 in
+`sdk-typescript.json`. The runtime stage checks that hash, installs only that
+tarball, and runs the TypeScript sources in `typescript_worker/src` with
+Node.js 24 type stripping. To move the pin, replace the commit in
+`sdk-typescript.commit`. The pin moves to the npm version at its first
+release: `typescript_worker/package.json` then names the exact
+`@durable-workflow/sdk` version with a lockfile, the build stage and the
+commit file go away, and the client checks that version.
 
 ## PHP worker contracts
 

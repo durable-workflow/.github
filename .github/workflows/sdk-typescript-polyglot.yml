@@ -1,0 +1,43 @@
+name: TypeScript SDK polyglot
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/sdk-typescript-polyglot.yml
+      - conformance/polyglot/**
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/sdk-typescript-polyglot.yml
+      - conformance/polyglot/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-typescript-polyglot-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  typescript:
+    name: TypeScript SDK polyglot (Go/PHP/Python/Rust/TypeScript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SDK_TYPESCRIPT_COMPOSE_PROJECT_NAME: conformance-sdk-typescript-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the accepted central build source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/.github
+          ref: 18783be6bef737cc778e4c7282a8797e39daa61a
+          path: conformance/polyglot/.central-apt-source
+          persist-credentials: false
+      - name: Run the TypeScript polyglot experiment
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment sdk-typescript

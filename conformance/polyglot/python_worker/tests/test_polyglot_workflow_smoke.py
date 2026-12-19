@@ -88,6 +88,18 @@ class PolyglotWorkflowResultTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "pass the Python result to Rust"):
             polyglot_workflow_smoke.validate_result(value, request())
 
+    def test_accepts_the_typescript_workflow_result_on_its_own_queue(self) -> None:
+        value = result()
+        value["workflow_runtime"] = "typescript"
+        value["task_queues"]["workflow"] = "polyglot-typescript"
+        value["summary"] = value["summary"].replace("PHP", "TypeScript")
+
+        self.assertIs(value, polyglot_workflow_smoke.validate_result(
+            value, request(), workflow_runtime="typescript", workflow_queue="polyglot-typescript",
+        ))
+        with self.assertRaisesRegex(RuntimeError, "php workflow runtime"):
+            polyglot_workflow_smoke.validate_result(value, request())
+
     def test_accepts_python_pep_440_prerelease_registration_versions(self) -> None:
         self.assertTrue(
             polyglot_workflow_smoke.versions_match(

@@ -1,0 +1,11 @@
+{
+  "name": "durable-workflow-polyglot-typescript",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@durable-workflow/sdk": "file:vendor/durable-workflow-sdk.tgz"
+  }
+}
