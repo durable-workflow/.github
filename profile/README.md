@@ -1,6 +1,6 @@
 # Durable Workflow
 
-**Durable execution for Go, PHP, Python, and Rust.**
+**Durable execution for Go, PHP, Python, Rust and TypeScript.**
 
 Durable Workflow gives you workflow semantics without a cluster, a gRPC/Protobuf
 toolchain, or FFI-wrapped SDKs. You can self-host the Server in minutes and
@@ -27,6 +27,7 @@ without repeating completed steps.
 | PHP | [php.durable-workflow.com](https://php.durable-workflow.com/) | [`sdk-php`](https://github.com/durable-workflow/sdk-php) | [`durable-workflow/sdk`](https://packagist.org/packages/durable-workflow/sdk) |
 | Python | [python.durable-workflow.com](https://python.durable-workflow.com/) | [`sdk-python`](https://github.com/durable-workflow/sdk-python) | [`durable-workflow`](https://pypi.org/project/durable-workflow/) |
 | Rust | [rust.durable-workflow.com](https://rust.durable-workflow.com/) | [`sdk-rust`](https://github.com/durable-workflow/sdk-rust) | [`durable-workflow`](https://crates.io/crates/durable-workflow) |
+| TypeScript | [typescript.durable-workflow.com](https://typescript.durable-workflow.com/) | [`sdk-typescript`](https://github.com/durable-workflow/sdk-typescript) | [`@durable-workflow/sdk`](https://www.npmjs.com/package/@durable-workflow/sdk) |
 
 The SDKs share workflow and activity type names, task queues, namespaces, and a
 portable Avro value protocol. A workflow in one language can dispatch an
