@@ -21,7 +21,7 @@ It needs Python 3.11 or later and only the standard library. Docker is needed fo
 
 ```bash
 # Against an image: start one container, run every ordering, remove the container
-python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.70.0
+python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.70.1
 
 # Against a running Server
 python3 -I conformance/raw-protocol/run.py --server http://127.0.0.1:8080 --token "$DW_AUTH_TOKEN"
@@ -59,7 +59,7 @@ Every ordering fails if it sees any of the following:
 | `child`: a child's completion or failure resumes its parent | `child-completes`, `child-fails` |
 | `parallel-group`: all-groups resolve in authored order; failure policies | `authored-order`, `reverse-order`, `middle-first`, `propagate-first-failure`, `cancel-remaining` |
 | `race`: an activity races a timer; the loser is cancelled and its late result is inert | `activity-wins`, `timer-wins` |
-| `cancellation-scope`: scope cancellation with a late activity stop acknowledgement | `ack-within-claim`, `ack-after-claim-ends`, `ack-much-later` |
+| `cancellation-scope`: scope cancellation with a late activity stop acknowledgement, or the activity's result in its place | `ack-within-claim`, `ack-after-claim-ends`, `ack-much-later`, `ack-before-claim-ends`, `result-within-claim`, `result-after-claim-ends` |
 | `continue-as-new`: an unapplied instance signal carries to the new run | `signal-after-transition`, `signal-during-transition` |
 | `heartbeat-and-retry`: heartbeats, heartbeat timeout, start-to-close expiry and retry; a stale attempt's result is refused | `steady-heartbeats`, `heartbeat-stops`, `start-to-close-expires` |
 | `terminate-and-cancel`: cancel and terminate close the run; leased work sees `run_closed` | `cancel-pending-activity`, `terminate-pending-activity`, `terminate-leased-task`, `cancel-waiting-timer` |
@@ -70,7 +70,7 @@ Each ordering is a fixed sequence of steps, with no timing races, so a failure r
 
 `run.py --image IMAGE` exits 0 only when every ordering passes, apart from the entries in [`known-failures.json`](known-failures.json). Each entry names an open Server issue. If a listed ordering starts passing, the gate fails until someone removes the entry, so the list cannot go stale.
 
-`.github/workflows/raw-protocol.yml` runs the gate on pull requests and pushes that touch this directory. It runs every ordering against `ghcr.io/durable-workflow/server:3.70.0`, where every ordering must pass. It also proves the gate still catches Server issues 1946 and 1947 in `ghcr.io/durable-workflow/server:3.68.0`, and Server issues 1968 and 1969 in `ghcr.io/durable-workflow/server:3.69.0` (`--expect-caught`). `--expect-caught` fails if a named ordering passes or any other ordering fails. Other repositories can call it with `workflow_call`, passing `image` and `client_ref` (the `durable-workflow/.github` commit to run).
+`.github/workflows/raw-protocol.yml` runs the gate on pull requests and pushes that touch this directory. It runs every ordering against `ghcr.io/durable-workflow/server:3.70.1`, where every ordering must pass. It also proves the gate still catches Server issues 1946 and 1947 in `ghcr.io/durable-workflow/server:3.68.0`, Server issues 1968 and 1969 in `ghcr.io/durable-workflow/server:3.69.0`, and Server issues 1990 and 1991 in `ghcr.io/durable-workflow/server:3.70.0` (`--expect-caught`). `--expect-caught` fails if a named ordering passes or any other ordering fails. Other repositories can call it with `workflow_call`, passing `image` and `client_ref` (the `durable-workflow/.github` commit to run).
 
 Native's release workflow runs the gate as its own job, without secrets, against the pushed candidate digest. That job checks out this repository at a pinned commit and runs `run.py --image`, and publishing the release index waits for it.
 
@@ -86,6 +86,11 @@ Server bugs found by the client, filed on durable-workflow/server and fixed in 3
 - issue 1968: activity-resumed workflow tasks omit the documented resume context (`activity/resume-context`).
 - issue 1969: a declared signal does not wake the run when the contract also names a query or update without its contract (`command-contract/with-query-name-only`, `with-update-name-only`).
 - issue 1970: worker OpenAPI drift in the activity heartbeat body, waiting-for-history turns, resume fields and the `workflow_updates` capability.
+
+Server issues 1990 and 1991, which the Server's interleaving explorer found and 3.70.1 fixed (Server pull requests 1992 and 1993), are caught on 3.70.0:
+
+- issue 1990: a stop acknowledgement that arrives while the delivering claim is leased does not wake the held delivery when the claim then ends without delivering (`cancellation-scope/ack-before-claim-ends`).
+- issue 1991: the result of an activity that finished before it observed the cancellation is not taken as its stop, so the held delivery waits for an acknowledgement that never comes (`cancellation-scope/result-within-claim`, `result-after-claim-ends`).
 
 Docs gaps, fixed on the docs site:
 

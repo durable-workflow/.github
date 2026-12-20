@@ -789,13 +789,13 @@ def _(env: Env) -> None:
 
 
 # =====================================================================
-# 10. Cancellation scopes with a late activity stop acknowledgement (server issue 1946)
+# 10. Cancellation scopes with a late activity stop (server issues 1946, 1990 and 1991)
 # =====================================================================
 
 scenario(
     "cancellation-scope",
-    "A signal cancels a scope whose activity uses wait_cancellation_completed; the stop acknowledgement "
-    "arrives inside the delivering claim or after it ends, and the run must resume either way.",
+    "A signal cancels a scope whose activity uses wait_cancellation_completed; the stop acknowledgement, or the "
+    "activity's own result, arrives inside the delivering claim or after it ends, and the run must resume either way.",
     ["polyglot/cancellation", "worker-protocol OpenAPI x-durable-workflow-cancellation-scope-execution"],
 )
 
@@ -838,17 +838,38 @@ def _scope_run(env: Env, order: str) -> None:
         f"first delivery should wait for the stop acknowledgement: {body.get('delivered')} {body.get('reason')}",
         wid,
     )
-    status, hb = w.heartbeat_activity(a, expect=range(200, 500))
-    env.check(hb.get("cancel_requested") is True, f"activity does not observe cancellation: {hb}", wid)
-    if order == "ack-within-claim":
-        w.acknowledge_activity_cancellation(a, request_id)
+    if order.startswith("ack-"):
+        status, hb = w.heartbeat_activity(a, expect=range(200, 500))
+        env.check(hb.get("cancel_requested") is True, f"activity does not observe cancellation: {hb}", wid)
+
+    def stop():
+        if order.startswith("ack-"):
+            w.acknowledge_activity_cancellation(a, request_id)
+            return
+        # The activity finished before it observed the cancellation, so its worker reports the result instead of
+        # acknowledging. The result is refused as stale, but it is the stop (server issue 1991).
+        status, body = w.complete_activity(a, "finished", expect=range(200, 500))
+        env.check(
+            status == 409 and body.get("reason") == "stale_attempt" and body.get("recorded") is False,
+            f"result of the fenced attempt: {status} {body}",
+            wid,
+        )
+
+    if order in ("ack-within-claim", "result-within-claim"):
+        stop()
         body = t.deliver_scope(scope_id, request_id, activity_seq, "activity", retry_for=5)
-        env.check(body.get("delivered") is True, f"delivery after acknowledgement: {body.get('reason')}", wid)
+        env.check(body.get("delivered") is True, f"delivery after the stop: {body.get('reason')}", wid)
     else:
-        # The delivering claim ends first; the acknowledgement arrives later.
-        t.finish()
-        time.sleep(0.5 if order == "ack-after-claim-ends" else 3)
-        w.acknowledge_activity_cancellation(a, request_id)
+        if order == "ack-before-claim-ends":
+            # The stop arrives while the delivering claim is leased, and the claim then ends without delivering
+            # (server issue 1990).
+            stop()
+            t.finish()
+        else:
+            # The delivering claim ends first; the stop arrives later.
+            t.finish()
+            time.sleep(3 if order == "ack-much-later" else 0.5)
+            stop()
         t = env.turn(w, wid, timeout=10)
         env.check(
             t.resume() == "activity_cancellation_acknowledged",
@@ -874,7 +895,14 @@ def _scope_run(env: Env, order: str) -> None:
         env.check(h.has(event_type), f"{event_type} missing from history", wid)
 
 
-for _order in ("ack-within-claim", "ack-after-claim-ends", "ack-much-later"):
+for _order in (
+    "ack-within-claim",
+    "ack-after-claim-ends",
+    "ack-much-later",
+    "ack-before-claim-ends",
+    "result-within-claim",
+    "result-after-claim-ends",
+):
     ordering("cancellation-scope", _order)(lambda env, _o=_order: _scope_run(env, _o))
 
 
