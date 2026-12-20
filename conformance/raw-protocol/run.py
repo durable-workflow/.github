@@ -10,8 +10,8 @@ Against an image (the release gate): start one container, run every scenario, re
 
 Exit status 0 means every selected ordering passed, apart from the orderings listed in
 known-failures.json. A listed ordering that passes also fails the run, so the list is kept current.
-With --expect-caught, exit status 0 means exactly that each named ordering failed (for proving that
-the gate catches a known regression in an older image).
+With --expect-caught, exit status 0 means that exactly the named orderings failed and every other
+selected ordering passed (for proving that the gate catches a known regression in an older image).
 """
 
 from __future__ import annotations
@@ -137,7 +137,7 @@ def run_suite(args, server: str, token: str | None) -> tuple[int, dict]:
             print(f"expected {k} to fail on this Server, but it passed")
         print(f"caught {len(args.expect_caught) - len(missed)}/{len(args.expect_caught)} expected failures"
               + (f"; other failures: {extra}" if extra else ""))
-        code = 1 if missed else 0
+        code = 1 if missed or extra else 0
     else:
         code = 1 if unexpected or stale else 0
     report = {
@@ -172,7 +172,7 @@ def main(argv=None) -> int:
     parser.add_argument("--strict", action="store_true", help="ignore known-failures.json")
     parser.add_argument(
         "--expect-caught", action="append", metavar="SCENARIO/ORDERING",
-        help="succeed only if each named ordering fails (repeatable)",
+        help="succeed only if exactly the named orderings fail (repeatable)",
     )
     parser.add_argument("--report", type=Path, help="write a JSON report here")
     parser.add_argument("--wait-ready", type=float, default=120.0, help="seconds to wait for /api/ready")
