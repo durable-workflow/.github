@@ -430,18 +430,19 @@ def _query_run(env: Env, order: str) -> None:
         value = avro.decode_envelope(body.get("result_envelope") or body.get("result"))
         env.check(value == {"input": ["input-value"], "query_args": ["x"]}, f"query result {value!r}", wid)
     else:
-        # Either the Server refuses the undeclared name itself, or a query task arrives and the worker
-        # rejects it with rejected_unknown_query, which the docs map to 404 for the caller.
+        # The run's contract declares its queries, so the Server refuses an undeclared name itself with
+        # 404 rejected_unknown_query and creates no query task (worker-protocol "Query Tasks").
+        status, body = pending.result(60)
+        env.check(
+            status == 404 and body.get("reason") == "rejected_unknown_query",
+            f"undeclared query returned {status}: {body}",
+            wid,
+        )
         try:
-            qt = env.query_task(w, timeout=3)
-            w.fail_query(qt, "rejected_unknown_query", "unknown query 'nope'")
+            qt = env.query_task(w, timeout=2)
         except ScenarioFailure:
             qt = None
-        status, body = pending.result(60)
-        if qt is not None:
-            env.check(status == 404, f"unknown query rejected by the worker returned {status}, docs say 404", wid)
-        else:
-            env.check(status in (404, 422), f"unknown query returned {status}: {body}", wid)
+        env.check(qt is None, f"an undeclared query created a query task: {qt}", wid)
     if order == "while-task-leased":
         _query_decide(t)
         t.finish()

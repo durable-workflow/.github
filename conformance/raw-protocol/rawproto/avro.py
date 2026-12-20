@@ -52,6 +52,8 @@ def crc64_avro(data: bytes) -> int:
     return fp
 
 
+# The frame carries the CRC-64-AVRO value least significant byte first. The
+# published fingerprint e2a33dff55802237 is those eight bytes in wire order.
 FINGERPRINT = struct.pack("<Q", crc64_avro(CANONICAL_SCHEMA.encode()))
 HEADER = MAGIC + FINGERPRINT
 
@@ -235,9 +237,8 @@ class _Reader:
                         key = self.take(self.long()).decode("utf-8")
                     except UnicodeDecodeError as exc:
                         raise CodecError("invalid_payload_framing", "map key is not UTF-8") from exc
-                    if key in entries:
-                        # The codec contract does not say; see docs-gaps.md (codec-duplicate-map-key).
-                        raise CodecError("invalid_payload_framing", f"duplicate map key {key!r}")
+                    # A repeated key keeps its last value, as every SDK decoder and Native do
+                    # (avro-value-protocol "Map keys"). Only Avro JSON refuses it (duplicate_map_key).
                     entries[key] = self.value(depth + 1)
             return entries
         # A new branch comes with a new fingerprint, so an unknown branch under

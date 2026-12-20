@@ -63,6 +63,18 @@ class GoldenVectors(unittest.TestCase):
             self.assertEqual(caught.exception.code, case["error"], case["name"])
 
 
+class MapKeys(unittest.TestCase):
+    def test_a_repeated_binary_key_keeps_its_last_value(self):
+        # {"a": 1, "a": 2} as one map block, written by hand: no encoder writes it.
+        frame = avro.HEADER + bytes([0x0E, 0x04, 0x02, ord("a"), 0x04, 0x02, 0x02, ord("a"), 0x04, 0x04, 0x00])
+        self.assertEqual(avro.decode_frame(frame), {"a": 2})
+
+    def test_the_fingerprint_is_the_wire_bytes(self):
+        frame = base64.b64decode(avro.encode(None))
+        self.assertEqual(frame[2:10].hex(), "e2a33dff55802237")
+        self.assertEqual(int.from_bytes(frame[2:10], "little"), 0x37228055FF3DA3E2)
+
+
 class FramingVectors(unittest.TestCase):
     def test_framing_rule(self):
         fixture = json.loads(FRAMING.read_text())

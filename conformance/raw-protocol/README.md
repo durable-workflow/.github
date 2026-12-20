@@ -101,10 +101,10 @@ Docs gaps, fixed on the docs site:
 - The activity heartbeat body is the attempt fence plus top-level progress snapshot fields. `worker_id` and `progress` are refused.
 - The workflow-task lease is not five minutes; `lease_expires_at` gives its end.
 
-Docs gaps filed as durable-workflow/durable-workflow.github.io issue 855: the incomplete command reference (signal waits, conditions, selections, scopes, group and selection fields), the history event reference, request-body disagreements between the docs and the OpenAPI, codec contract details (duplicate map keys, fingerprint byte order), and when a signal creates a workflow task.
+Docs gaps from durable-workflow/durable-workflow.github.io issue 855, now covered by the docs site, and what the client follows:
 
-Assumptions the client makes where the docs are silent:
-
-- It refuses duplicate map keys when decoding.
-- It treats the fingerprint hex as wire byte order.
-- It expects an undeclared query to be refused with 404 or 422.
+- The [workflow task command reference](https://durable-workflow.com/docs/polyglot/workflow-task-commands) lists every command, including signal and condition waits, selections, scope cancellation, and the parallel-group and selection fields.
+- The [history event reference](https://durable-workflow.com/docs/polyglot/history-events) lists every event type and its payload, and the two event envelopes (`recorded_at` in worker history, `timestamp` in control-plane history).
+- Signal, query and update bodies take `input` and `request_id` ([Server API reference](https://durable-workflow.com/docs/polyglot/server-api-reference#command-request-bodies)). Activity failures go in a `failure` object.
+- A binary Avro map that repeats a key keeps its last value; only Avro JSON refuses it ([Map keys](https://durable-workflow.com/docs/polyglot/avro-value-protocol#map-keys)). The fingerprint hex is the wire byte order.
+- When a signal creates a workflow task ([Worker Protocol](https://durable-workflow.com/docs/polyglot/worker-protocol#signal-delivery-tasks)). A query name the run does not declare is refused with 404 `rejected_unknown_query` and creates no query task.
