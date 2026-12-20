@@ -96,6 +96,11 @@
         "workflow": "ci.yml",
         "job": "native-scope-integration",
         "required": true
+      },
+      {
+        "workflow": "ci.yml",
+        "job": "native-parity-integration",
+        "required": true
       }
     ],
     "cli": [
@@ -2171,7 +2176,8 @@
       "workflows": {
         "ci.yml": [
           "cooperative-integration",
-          "native-scope-integration"
+          "native-scope-integration",
+          "native-parity-integration"
         ]
       },
       "commands": [
@@ -2184,7 +2190,7 @@
       ],
       "files": {
         "scripts/ci/connected-php-runtime.sh": {
-          "sha256": "9a4780f1c962a30b1ee1c635ff9cd0f64afed3cbabdb948012dcbc927d6922fa",
+          "sha256": "f38ca2cc7e355a8113e2a79f6dd19ecc830dd4f56d4f56b42536cf3410f52285",
           "mode": 493
         },
         "scripts/ci/published-cancellation-php.sh": {
