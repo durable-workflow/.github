@@ -42,5 +42,5 @@ activity to a worker in another.
 - UI for operational visibility and control
 - [`CLI`](https://github.com/durable-workflow/cli) for command-line operation
 
-Start with the [2.0 documentation](https://durable-workflow.com/docs/2.0/) or
+Start with the [documentation](https://durable-workflow.com/docs/introduction/) or
 open the [Sample App](https://github.com/durable-workflow/sample-app) for examples.
