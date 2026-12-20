@@ -41,7 +41,7 @@ class ControlPlane:
             if token:
                 path += "?page_token=" + _q(token)
             data = self.t.get(path)[1]
-            events.extend(data.get("events") or data.get("history_events") or [])
+            events.extend(data["events"])
             token = data.get("next_page_token")
             if not token:
                 return events

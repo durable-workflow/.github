@@ -163,22 +163,14 @@ class Worker:
 
     def fail_activity(self, task, message, non_retryable=False, expect=None):
         body = self._activity_fence(task)
-        body.update(
-            {
-                "worker_id": self.worker_id,
-                "message": message,
-                "exception_type": "RawActivityError",
-                "non_retryable": non_retryable,
-                "failure": {"message": message, "type": "RawActivityError", "non_retryable": non_retryable},
-            }
-        )
+        body["failure"] = {"message": message, "type": "RawActivityError", "non_retryable": non_retryable}
         return self.t.post(f"/worker/activity-tasks/{task['task_id']}/fail", body, plane="worker", expect=expect)
 
     def heartbeat_activity(self, task, progress=None, expect=None):
         body = self._activity_fence(task)
         if progress is not None:
-            # Progress snapshot fields go at the top level (features/heartbeats "Progress Snapshots").
-            # The OpenAPI's `progress` member is refused with unsupported_request_field; see docs-gaps.md.
+            # Progress snapshot fields go at the top level (features/heartbeats "Progress Snapshots");
+            # a nested `progress` object is refused with unsupported_request_field.
             body.update(progress)
         return self.t.post(f"/worker/activity-tasks/{task['task_id']}/heartbeat", body, plane="worker", expect=expect)
 
