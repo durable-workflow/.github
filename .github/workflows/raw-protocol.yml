@@ -59,7 +59,18 @@ jobs:
         run: python3 -I -m unittest discover -s tests -t .
 
       - name: Run every scenario ordering against the image
+        if: ${{ inputs.image }}
         run: python3 -I conformance/raw-protocol/run.py --report raw-protocol-report/report.json
+
+      # 3.69.0 predates the fixes for Server issues 1968 and 1969, so the default
+      # run requires exactly their orderings to fail and every other to pass.
+      - name: Run every scenario ordering against 3.69.0, expecting Server issues 1968 and 1969
+        if: ${{ !inputs.image }}
+        run: >-
+          python3 -I conformance/raw-protocol/run.py --report raw-protocol-report/report.json
+          --expect-caught activity/resume-context
+          --expect-caught command-contract/with-query-name-only
+          --expect-caught command-contract/with-update-name-only
 
       - name: Keep the report
         if: always()

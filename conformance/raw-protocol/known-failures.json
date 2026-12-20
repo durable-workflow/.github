@@ -1,18 +1,5 @@
 {
   "schema": "durable-workflow.raw-protocol-known-failures/v1",
   "description": "Scenario orderings that fail on current Native releases because of an open Server issue. The gate reports them without failing. Remove an entry when its issue is fixed; the gate fails if a listed ordering starts passing, so the list cannot go stale.",
-  "known_failures": [
-    {
-      "ordering": "activity/resume-context",
-      "issue": "https://github.com/durable-workflow/server/issues/1968"
-    },
-    {
-      "ordering": "command-contract/with-query-name-only",
-      "issue": "https://github.com/durable-workflow/server/issues/1969"
-    },
-    {
-      "ordering": "command-contract/with-update-name-only",
-      "issue": "https://github.com/durable-workflow/server/issues/1969"
-    }
-  ]
+  "known_failures": []
 }
