@@ -17,7 +17,7 @@ PHP's client and worker recorder is shipped, with
 and a published [OpenTelemetry/exporter guide](https://php.durable-workflow.com/operate/metrics/).
 Go's `metrics.Recorder` and optional OpenTelemetry adapter compare their client
 and worker observations with a pinned copy of this list; see the
-[Go SDK guide](https://durable-workflow.com/docs/2.0/polyglot/go/#metrics).
+[Go SDK guide](https://durable-workflow.com/docs/polyglot/go/#metrics).
 The original six-instrument feature in
 [#233](https://github.com/durable-workflow/.github/issues/233#issuecomment-6839951301)
 is complete. Later contract revisions and installed tuples retain their own
