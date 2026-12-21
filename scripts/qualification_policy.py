@@ -71,9 +71,26 @@ SDK_TYPESCRIPT_LOCAL_TARGET = {
         "action_policy_preflight": True,
     }],
 }
-# Repositories that run the shared validator outside the audit roster. Each
-# uses the complete pinned preflight profile with an exact central commit.
-LOCAL_TARGETS = {"sdk-go": SDK_GO_LOCAL_TARGET, "sdk-typescript": SDK_TYPESCRIPT_LOCAL_TARGET}
+# The PHP 2.3.x line of the CLI, maintained on its own branch until 2027-02-28.
+CLI_MAINTENANCE_LOCAL_TARGET = {
+    "repository": "cli",
+    "branch": "2.3.x",
+    "composer_trust_required": True,
+    "workflows": [{
+        "path": "action-policy.yml",
+        "required_check": "CLI 2.3.x Actions policy",
+        "matrix_independent": False,
+        "action_policy_preflight": True,
+    }],
+}
+# Repositories, and one maintenance branch, that run the shared validator
+# outside the audit roster. Each uses the complete pinned preflight profile
+# with an exact central commit.
+LOCAL_TARGETS = {
+    "cli-2.3.x": CLI_MAINTENANCE_LOCAL_TARGET,
+    "sdk-go": SDK_GO_LOCAL_TARGET,
+    "sdk-typescript": SDK_TYPESCRIPT_LOCAL_TARGET,
+}
 GITHUB_API_MAX_ATTEMPTS = 5
 GITHUB_API_RETRY_BASE_SECONDS = 2.0
 GITHUB_API_RETRY_MAX_SECONDS = 120.0
