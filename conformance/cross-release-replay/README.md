@@ -171,6 +171,23 @@ offline. The same comparison passed on the packed tarball before the tag
 ([Release candidate run](https://github.com/durable-workflow/sdk-typescript/actions/runs/50655499153)).
 [Comparison report](https://github.com/durable-workflow/sdk-typescript/blob/main/conformance/receipts/0.2.1/release-replay/comparison.json)
 
+### TypeScript 0.3.0 set
+
+The [TypeScript 0.3.0 set](sets/typescript/durable-workflow-sdk/0.3.0/sqlite/manifest.json)
+was recorded by `@durable-workflow/sdk@0.3.0` from the npm registry (tarball
+SHA-256 `6bfcbc78…ab01`, source
+[`v0.3.0`](https://github.com/durable-workflow/sdk-typescript/commit/5d86801a912cd2262d8dbe7acb450ec7a29c0fc9))
+on the same Native Server 3.68.0 image, with predecessor 0.2.1. Its decision
+records equal the 0.2.1 set's case for case. The recorder copied the
+retained 0.2.1 set at `8665dac` and verified its tarball, tag commit, image
+and export digests. In both directions, each release replayed the other's six
+exports offline to the same results, a fresh process of each release
+completed the other's runs from the checkpoint with the same decisions and
+terminal results, and both reported the retained reorder divergence live and
+offline. The same comparison passed on the packed tarball before the tag
+([Release candidate run](https://github.com/durable-workflow/sdk-typescript/actions/runs/50704125794)).
+[Comparison report](https://github.com/durable-workflow/sdk-typescript/blob/main/conformance/receipts/0.3.0/release-replay/comparison.json)
+
 ## Decision record
 
 For each case, `checkpoint_history_sequence` identifies the persisted event
