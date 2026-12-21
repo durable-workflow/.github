@@ -223,7 +223,7 @@
       "workflows": [
         {
           "action_policy_preflight": true,
-          "matrix_independent": true,
+          "matrix_independent": false,
           "path": "build.yml",
           "required_check": "Target branch qualification"
         }
