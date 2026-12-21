@@ -1102,6 +1102,47 @@ exit 1
             with self.assertRaisesRegex(PolicyError, "local preflight requires the complete pinned profile"):
                 validate_local_action_references(self.policy, directory, "sdk-typescript")
 
+    def test_cli_maintenance_branch_policy_uses_exact_ref_outside_audit_roster(self) -> None:
+        jobs = self.pinned_policy_preflight()
+        jobs["gate"]["name"] = "CLI 2.3.x Actions policy"
+        steps = jobs["action-policy"]["steps"]
+        steps[1]["with"]["ref"] = steps[2]["env"]["POLICY_CENTRAL_SHA"]
+        steps[7]["run"] = steps[7]["run"].replace("--target cloud", "--target cli-2.3.x")
+        prefix = (
+            "name: CLI 2.3.x Actions policy\non:\n  push:\n    branches: ['2.3.x']\n"
+            "  pull_request:\n  workflow_dispatch:\n"
+        )
+        # The fixture has no PHP jobs; the required ones have their own tests.
+        catalog = json.loads((ROOT / "qualification/composer-container-trust.json").read_text(encoding="utf-8"))
+        self.assertEqual(4, len(catalog["required_runtime_scopes"].pop("cli-2.3.x")))
+        with (tempfile.TemporaryDirectory() as temporary,
+              patch("scripts.qualification_policy._composer_container_catalog", return_value=catalog)):
+            directory = Path(temporary) / ".github" / "workflows"
+            directory.mkdir(parents=True)
+            action_workflow = directory / "action-policy.yml"
+
+            def write_action_workflow():
+                document = {"permissions": {"contents": "read"}, "jobs": jobs}
+                source = prefix + yaml.safe_dump(document, sort_keys=False)
+                for releases in self.policy["action_runtime"]["allowed_releases"].values():
+                    for commit, version in releases.items():
+                        source = source.replace(f"@{commit}\n", f"@{commit} # {version}\n")
+                action_workflow.write_text(source, encoding="utf-8")
+
+            write_action_workflow()
+            validate_local_action_references(self.policy, directory, "cli-2.3.x")
+            self.assertNotIn("cli-2.3.x", self.policy["targets"])
+
+            steps[1]["with"]["ref"] = "main"
+            write_action_workflow()
+            with self.assertRaisesRegex(PolicyError, "protected central policy source"):
+                validate_local_action_references(self.policy, directory, "cli-2.3.x")
+
+            jobs["action-policy"]["steps"] = steps[:2] + steps[3:]
+            write_action_workflow()
+            with self.assertRaisesRegex(PolicyError, "local preflight requires the complete pinned profile"):
+                validate_local_action_references(self.policy, directory, "cli-2.3.x")
+
     def test_standalone_scan_can_leave_missing_coverage_unmeasured(self) -> None:
         source = self.sonar_workflow().replace(
             "-Dsonar.qualitygate.timeout=300",
