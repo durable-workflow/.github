@@ -30,6 +30,9 @@ const run = defineWorkflow('resilience.run', async (ctx, plan) => {
   return 'done';
 });
 
+const stop = new AbortController();
+process.once('SIGTERM', () => stop.abort());
+
 await new Worker({
   endpoint: process.env.SERVER_URL,
   token: process.env.TOKEN,
@@ -47,4 +50,5 @@ await new Worker({
   ],
   logger: console,
   ...(process.env.REFUSED_LIMIT_SECONDS && { refusedTokenTimeout: Number(process.env.REFUSED_LIMIT_SECONDS) }),
-}).run();
+  ...(process.env.SHUTDOWN_SECONDS && { activityShutdownGraceMs: 1000 * Number(process.env.SHUTDOWN_SECONDS) }),
+}).run({ signal: stop.signal });

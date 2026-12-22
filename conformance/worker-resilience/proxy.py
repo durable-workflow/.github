@@ -1,7 +1,7 @@
 """An HTTP proxy in front of the Server that knows which run a worker request is for.
 
 It passes everything through, except the requests that a case's ``Fault`` or
-``TokenRefusal`` names. It also records how long the poll that delivered an activity was open.
+``TokenRefusal`` names and those that an ``Outage`` loses. It also records how long the poll that delivered an activity was open.
 """
 
 from __future__ import annotations
@@ -77,6 +77,28 @@ class TokenRefusal:
 
 
 @dataclass
+class Outage:
+    """The Server goes away with the first report of a finished activity, which doesn't reach it.
+
+    Connections are closed, or stay open without an answer if ``hanging``. It
+    lasts for ``seconds``, or for good if that is None.
+    """
+
+    hanging: bool
+    seconds: float | None
+    began: float | None = None
+    reports: int = 0
+    over: threading.Event = field(default_factory=threading.Event)
+
+    def takes(self, kind: str | None) -> bool:
+        """Whether a request of this kind is lost now."""
+        if kind == "activity-result":
+            self.reports += 1
+            self.began = self.began or time.monotonic()
+        return self.began is not None and (self.seconds is None or time.monotonic() < self.began + self.seconds)
+
+
+@dataclass
 class Fault:
     """Answers one operation of one workflow. ``times`` is None for every request."""
 
@@ -90,9 +112,10 @@ class Fault:
 
 
 class Proxy:
-    def __init__(self, server_port: int, token_refusal: TokenRefusal | None = None):
+    def __init__(self, server_port: int, token_refusal: TokenRefusal | None = None, outage: Outage | None = None):
         self.server_port = server_port
         self.token_refusal = token_refusal
+        self.outage = outage
         self.lock = threading.Lock()
         self.workflows: dict[str, str] = {}  # task ID to workflow ID
         self.faults: list[Fault] = []
@@ -130,6 +153,8 @@ class Proxy:
         return self
 
     def __exit__(self, *_: Any) -> None:
+        if self.outage is not None:
+            self.outage.over.set()
         self.listener.shutdown()
         self.listener.server_close()
 
@@ -138,9 +163,9 @@ class Proxy:
             self.faults.append(fault)
         return fault
 
-    def longest_open_activity_poll(self, queue: str) -> float:
+    def longest_open_poll(self, queue: str, held: str) -> float:
         with self.lock:
-            starts = [start for q, kind, start in self.open_polls.values() if q == queue and kind == "activity"]
+            starts = [start for q, kind, start in self.open_polls.values() if q == queue and kind == held]
         return time.monotonic() - min(starts) if starts else 0.0
 
     def _fault_for(self, workflow_id: str | None, name: str | None) -> Fault | None:
@@ -155,6 +180,15 @@ class Proxy:
     def _refuses_token(self, kind: str) -> bool:
         with self.lock:
             return self.token_refusal is not None and self.token_refusal.refuses(kind)
+
+    def _loses(self, request: BaseHTTPRequestHandler, kind: str | None = None) -> bool:
+        with self.lock:
+            lost = self.outage is not None and self.outage.takes(kind)
+        if lost:
+            if self.outage.hanging:
+                self.outage.over.wait()
+            request.close_connection = True
+        return lost
 
     def _learn(self, value: Any, waited: float | None) -> None:
         """Note every task that an answer names, also one carried by a completion's answer.
@@ -179,6 +213,8 @@ class Proxy:
         raw = request.rfile.read(int(request.headers.get("Content-Length") or 0))
         path = request.path.split("?", 1)[0]
         body = decode(raw, request.headers.get("Content-Encoding"))
+        if self._loses(request, operation(path, body)):
+            return
         if self._refuses_token(request_kind(path, body)):
             answer = {"reason": self.token_refusal.reason, "message": "Invalid or missing authentication token."}
             reply(request, self.token_refusal.status, {"Content-Type": "application/json"}, json.dumps(answer).encode())
@@ -218,6 +254,9 @@ class Proxy:
         self._learn(decode(content, answer.getheader("Content-Encoding")),
                     time.monotonic() - started if delivers else None)
         self._note(workflow, name, answer.status)
+        # The answer to a request from before the outage is lost too.
+        if self._loses(request):
+            return
         reply(request, answer.status, dict(answer.getheaders()), content)
 
     def _note(self, workflow: str | None, name: str | None, status: int) -> None:

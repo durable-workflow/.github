@@ -31,8 +31,8 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, Idle, Refused, RefusedToken, plan  # noqa: E402
-from proxy import Fault, Proxy, TokenRefusal  # noqa: E402
+from cases import CASES, Idle, Refused, RefusedToken, Stop, plan  # noqa: E402
+from proxy import Fault, Outage, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
 KNOWN_FAILURES = HERE / "known-failures.json"
@@ -40,6 +40,9 @@ TUPLE = HERE.parent / "polyglot" / "qualified-artifact-tuple.json"
 SDKS = ("go", "php", "python", "rust", "typescript")
 # Go and PHP poll for 1 and 5 seconds by default, too short to be idle for 15.
 IDLE = {"POLL_SECONDS": "30"}
+# The poll that an idle worker keeps open. An idle PHP process waits in its workflow
+# poll, which the Server ends when an activity arrives, and then asks for the activity.
+HELD = {"php": "workflow"}
 CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out"}
 # More refused requests than this in one case is a tight loop.
 MOST_REFUSED = 20
@@ -50,6 +53,10 @@ POLLERS = {"go": 10}
 # much later than the limit a worker may stop. A worker sends a heartbeat every
 # 45 seconds, so it can notice both that much later.
 SHORT, LIMIT, FIRST, LATE = 20, 30, 60, 90
+# In seconds: the time that a worker gets to stop, and how much later it may
+# end. Its last request can take 10 seconds, and its deregistration too. The
+# Rust worker always takes 25 seconds.
+STOP, STOP_LATE = 20, 30
 # How a line of the worker's log names the kind of request.
 KIND_WORDS = {"workflow-poll": r"workflow.*poll|poll.*workflow", "workflow-completion": "complet", "heartbeat": "heartbeat"}
 
@@ -123,6 +130,9 @@ class Container:
         running, code = self._inspect("{{.State.Running}} {{.State.ExitCode}}").split()
         return None if running == "true" else int(code)
 
+    def stop(self) -> None:
+        subprocess.run(["docker", "kill", "--signal", "TERM", self.name], check=True, stdout=subprocess.DEVNULL)
+
     def logs(self) -> str:
         done = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True, errors="replace")
         return done.stdout + done.stderr
@@ -174,6 +184,11 @@ class Server:
     def run_status(self, workflow_id: str) -> str:
         return self.expect("GET", f"/workflows/{workflow_id}")["status"]
 
+    def events(self, workflow_id: str) -> list[str]:
+        """The types of the run's history events."""
+        run = self.expect("GET", f"/workflows/{workflow_id}")["run_id"]
+        return [event["event_type"] for event in self.expect("GET", f"/workflows/{workflow_id}/runs/{run}/history")["events"]]
+
 
 def wait_for(what: str, seconds: float, check, worker: Worker) -> None:
     deadline = time.monotonic() + seconds
@@ -204,10 +219,7 @@ class Worker:
         """Start a worker that gets the activity from an activity poll. Returns that poll's task queue.
 
         One PHP process gets its activity with the answer to the workflow
-        task's completion. It also polls for workflows, activities and queries
-        in turn, and the Server ends its activity poll when a workflow task
-        arrives on the same queue. So PHP runs one process for each, on two
-        queues.
+        task's completion. So PHP runs one process for each, on two queues.
         """
         if self.sdk != "php":
             self.start(**environment)
@@ -356,8 +368,9 @@ def run_idle(case: Idle, queue: str, server: Server, proxy: Proxy, worker: Worke
     if cleanup:
         server.start(run, queue, case.plan)
         wait_for("first workflow task", 60, lambda: ("workflow-completion", 200) in proxy.requests.get(run, []), worker)
-    wait_for(f"activity poll that is open for {case.wait} seconds", 90,
-             lambda: proxy.longest_open_activity_poll(activities) >= case.wait, worker)
+    held = HELD.get(worker.sdk, "activity")
+    wait_for(f"{held} poll that is open for {case.wait} seconds", 90,
+             lambda: proxy.longest_open_poll(activities, held) >= case.wait, worker)
     if cleanup:
         server.expect("POST", f"/workflows/{run}/request-cancellation", {"cleanup_timeout_seconds": 60})
     else:
@@ -367,13 +380,43 @@ def run_idle(case: Idle, queue: str, server: Server, proxy: Proxy, worker: Worke
     note = {"run": status, "poll_open_seconds": round(waited, 1), "requests": proxy.requests.get(run, [])}
     if status != ("cancelled" if cleanup else "completed"):
         raise Failed(f"the run is {status}")
-    if waited < case.wait - 1:
+    if held == "activity" and waited < case.wait - 1:
         raise Failed(f"the case proves nothing: the poll that brought the activity was open for {waited:.1f} seconds")
     starts, ends = worker.logs().count("activity starts"), worker.logs().count("activity ends")
     if (starts, ends) != (1, 1):
         raise Failed(f"the activity started {starts} times and ended {ends} times")
     if fault is not None:
         note["renewal_failed"] = fault.hit.is_set()
+    return note
+
+
+def run_stop(case: Stop, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    run = f"{queue}-run"
+    worker.start(SHUTDOWN_SECONDS=str(STOP))
+    server.start(run, queue, case.plan)
+    wait_for("running activity", 60, lambda: "activity starts" in worker.logs(), worker)
+    worker.containers[0].stop()
+    deadline = time.monotonic() + STOP + STOP_LATE
+    while (code := worker.exit_code()) is None:
+        if time.monotonic() > deadline:
+            raise Failed(f"the worker still runs {STOP + STOP_LATE} seconds after it was asked to stop")
+        time.sleep(0.25)
+    log, events = worker.logs(), server.events(run)
+    note = {"run": "result delivered" if "ActivityCompleted" in events else "result lost", "exit_code": code,
+            "reports": proxy.outage.reports, "events": events}
+    if "activity ends" not in log or proxy.outage.began is None:
+        raise Failed(f"the worker ended with exit code {code} before it reported the activity")
+    if case.seconds is not None:
+        if "ActivityCompleted" not in events:
+            raise Failed(f"the result is lost, although the Server was away for only {case.seconds} seconds. "
+                         f"The worker sent {proxy.outage.reports} reports and ended with exit code {code}")
+        if code != 0:
+            raise Failed(f"the result arrived, but the worker ended with exit code {code}")
+        return note
+    if code == 0:
+        raise Failed("the result is lost, but the worker ended with exit code 0")
+    if not any("resilience.work" in line and run in line for line in log.splitlines()):
+        raise Failed("no line of the worker's log names the activity and the workflow of the lost result")
     return note
 
 
@@ -385,6 +428,9 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
         # Its own proxy, because it refuses requests that don't name a run.
         with Proxy(server.port, TokenRefusal(case.status, case.reason, case.kind)) as own:
             return judge(run_refused_token, result, tag, queue, case, server, own)
+    if isinstance(case, Stop):
+        with Proxy(server.port, outage=Outage(case.hanging, case.seconds)) as own:
+            return judge(run_stop, result, tag, queue, case, server, own)
     return judge(run_refused if isinstance(case, Refused) else run_idle, result, tag, queue, case, server, proxy)
 
 

@@ -75,5 +75,6 @@ async fn main() -> Result<()> {
     };
     worker.register_typed_workflow("resilience.run", run);
     worker.register_typed_activity("resilience.work", work);
-    worker.run().await
+    // The time that it gets to stop is fixed at 25 seconds.
+    worker.run_until(durable_workflow::stop_signal()).await
 }
