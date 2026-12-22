@@ -11,6 +11,10 @@ on:
       - conformance/polyglot/go_worker/go.mod
       - conformance/polyglot/go_worker/go.sum
       - conformance/polyglot/go_worker/activity_recovery.go
+      - conformance/polyglot/typescript_worker/package-lock.json
+      - conformance/polyglot/typescript_worker/src/shared.ts
+      - conformance/polyglot/typescript_worker/src/matrix/activity-recovery.ts
+      - conformance/polyglot/typescript_worker/src/matrix/main.ts
       - conformance/polyglot/php_worker/activity_recovery_worker.php
       - conformance/polyglot/python_worker/scripts/*activity_recovery*.py
       - conformance/polyglot/rust_worker/src/bin/activity_recovery_worker.rs
@@ -22,12 +26,12 @@ permissions:
 
 jobs:
   activity-recovery:
-    name: ${{ matrix.suite == 'go' && 'Go activity recovery' || 'activity-recovery' }}
+    name: ${{ matrix.suite == 'go' && 'Go activity recovery' || matrix.suite == 'typescript' && 'TypeScript activity recovery' || 'activity-recovery' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        suite: [activity-recovery, go]
+        suite: [activity-recovery, go, typescript]
     timeout-minutes: 35
     env:
       SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME: conformance-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -52,12 +56,21 @@ jobs:
       - name: Execute the Go activity retry and recovery
         if: matrix.suite == 'go'
         run: python3 -I conformance/polyglot/scripts/ci.py experiment --temp-result-dir activity-recovery sdk-activity-recovery --go
+      - name: Execute the TypeScript activity retry and recovery
+        if: matrix.suite == 'typescript'
+        run: python3 -I conformance/polyglot/scripts/ci.py experiment --temp-result-dir activity-recovery sdk-activity-recovery --typescript
       - name: Remove remaining task resources
-        if: always()
+        if: always() && matrix.suite != 'typescript'
         env:
           ACTIVITY_RECOVERY_PROOF_DIR: ${{ runner.temp }}/activity-recovery/proof
           COMPOSE_PROJECT_NAME: ${{ env.SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME }}
         run: python3 -I conformance/polyglot/scripts/ci.py cleanup-activity-recovery go
+      - name: Remove remaining TypeScript task resources
+        if: always() && matrix.suite == 'typescript'
+        env:
+          ACTIVITY_RECOVERY_PROOF_DIR: ${{ runner.temp }}/activity-recovery/proof
+          COMPOSE_PROJECT_NAME: ${{ env.SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME }}
+        run: python3 -I conformance/polyglot/scripts/ci.py cleanup-activity-recovery typescript
       - name: Retain observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

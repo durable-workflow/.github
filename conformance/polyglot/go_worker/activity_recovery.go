@@ -47,7 +47,7 @@ func runWorkflow(ctx workflow.Context, input recoveryRequest) (workflowResult, e
 		return workflowResult{}, errors.New("unsupported Go recovery scenario")
 	}
 	switch input.ActivityRuntime {
-	case "php", "python", "rust":
+	case "php", "python", "rust", "typescript":
 	default:
 		return workflowResult{}, errors.New("unsupported peer activity runtime")
 	}

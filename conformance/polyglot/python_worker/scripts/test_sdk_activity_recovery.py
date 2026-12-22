@@ -6,7 +6,7 @@ import json
 import unittest
 
 from sdk_activity_recovery import (
-    GO_DIRECTIONS, GO_SCENARIOS, verify_attempts, verify_effects, verify_progress,
+    GO_DIRECTIONS, GO_SCENARIOS, TYPESCRIPT_DIRECTIONS, verify_attempts, verify_effects, verify_progress,
     verify_results, verify_terminal_failure, verify_unchanged_history,
 )
 
@@ -36,6 +36,20 @@ class RecoveryCoverageTest(unittest.TestCase):
         for incomplete in (rows[:-1], rows[:-1] + rows[:1]):
             with self.assertRaisesRegex(RuntimeError, "Missing or duplicate"):
                 verify_results(incomplete, GO_SCENARIOS, GO_DIRECTIONS)
+
+    def test_typescript_requires_every_direction_and_all_four_scenarios(self):
+        peers = ("go", "php", "python", "rust")
+        directions = [("typescript", "typescript"), *(("typescript", peer) for peer in peers),
+                      *((peer, "typescript") for peer in peers)]
+        rows = [{"workflow_runtime": w, "activity_runtime": a, "scenario": scenario,
+                 "first_claim": {"lease_owner": a}, "second_claim": {"lease_owner": a}}
+                for w, a in directions
+                for scenario in ("retry", "worker-loss", "total-deadline", "retry-exhaustion")]
+        self.assertEqual(len(rows), 36)
+        verify_results(rows, GO_SCENARIOS, TYPESCRIPT_DIRECTIONS)
+        for incomplete in (rows[:-1], rows[:-1] + rows[:1]):
+            with self.assertRaisesRegex(RuntimeError, "Missing or duplicate"):
+                verify_results(incomplete, GO_SCENARIOS, TYPESCRIPT_DIRECTIONS)
 
     def test_rust_only_missing_and_duplicate_cases_are_rejected(self):
         incomplete = [row for row in self.results

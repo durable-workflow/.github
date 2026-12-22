@@ -4,19 +4,20 @@
 
 import { Worker, type WorkerOptions } from '@durable-workflow/sdk';
 import { connection, queues, required, sdkPin, setting } from '../shared.ts';
+import { activityRecoveryWorker } from './activity-recovery.ts';
 import { childWorkflows } from './children.ts';
 import { sagaActivities, sagaWorkflows } from './sagas.ts';
 import { timerWorkflows } from './timers.ts';
 import { runUpdateClient, updatesWorkflow } from './updates.ts';
 
-async function runWorker(options: Pick<WorkerOptions, 'taskQueue' | 'workflows' | 'activities'>): Promise<void> {
+async function runWorker(options: Pick<WorkerOptions, 'taskQueue' | 'workerId' | 'workflows' | 'activities'>): Promise<void> {
   const shutdown = new AbortController();
   process.once('SIGTERM', () => shutdown.abort());
   process.once('SIGINT', () => shutdown.abort());
   const worker = new Worker({
     ...connection,
-    ...options,
     workerId: `typescript-matrix-${mode}-${setting('HOSTNAME', 'local')}`,
+    ...options,
     pollTimeoutSeconds: 3,
   });
   console.error(`typescript matrix ${mode} worker starting: queue=${worker.taskQueue} sdk=${sdkPin().version}`);
@@ -30,6 +31,9 @@ switch (mode) {
     break;
   case 'saga':
     await runWorker({ taskQueue: required('DURABLE_WORKFLOW_TASK_QUEUE'), workflows: sagaWorkflows, activities: sagaActivities });
+    break;
+  case 'activity-recovery':
+    await runWorker(activityRecoveryWorker());
     break;
   case 'update-client':
     await runUpdateClient(process.argv.slice(2));
