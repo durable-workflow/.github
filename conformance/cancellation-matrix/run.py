@@ -96,7 +96,12 @@ class Run:
     def wait(self, what: str, check, seconds: float = 30):
         deadline = time.monotonic() + seconds
         while True:
-            found = check()
+            try:
+                found = check()
+            except ProtocolError as error:
+                if error.status < 500:
+                    raise
+                found = None  # a busy Server; the deadline still counts
             if found:
                 return found
             if any(worker.process.poll() not in (None, 0) for worker in self.workers):
@@ -254,7 +259,8 @@ class Run:
         case, wrong = self.case, []
         self.proxy.open()
         status = self.cp.describe(self.id).get("status")
-        expected = "cancelled" if case["target"] == "run" else "completed"
+        cancels_run = case["target"].startswith("run")
+        expected = "cancelled" if cancels_run else "completed"
         if status != expected:
             wrong.append(f"the run is {status}, not {expected}")
         for worker in self.workers:
@@ -277,7 +283,7 @@ class Run:
         if cleanups != [f"cleanup:{n + 1}" for n in range(len(case["cleanup"]))]:
             wrong.append(f"the cleanup ran as {cleanups}")
         scheduled = [e for e in events if e["event_type"] == "ActivityScheduled" and self.activity(e) == "matrix.cleanup"]
-        steps = sum(kind != "timer" for kind in case["cleanup"]) + (case["target"] != "run")
+        steps = sum(kind != "timer" for kind in case["cleanup"]) + (not cancels_run)
         if len(scheduled) != steps:
             wrong.append(f"history has {len(scheduled)} cleanup activities, not {steps}")
         return wrong
@@ -299,8 +305,8 @@ def run_case(options, case: dict) -> dict:
         result["trace"] = run.trace
         if not run.lost:
             result["note"] = f"nothing to lose: {case['lost']}"
-    except Failed as error:
-        result["wrong"] = [str(error)]
+    except (Failed, ProtocolError, OSError) as error:
+        result["wrong"] = [str(error)[:400]]
         try:
             result["debug"] = run.cp.t.get(f"/workflows/{run.id}/debug")[1].get("latest_workflow_task_failure")
             result["status"] = run.cp.describe(run.id).get("status")
@@ -355,7 +361,11 @@ def main() -> int:
                 said = [entry["reason"] for entry in refusals if any(entry["says"] in line for line in result.get("worker", []))]
                 result["refused"] = said
                 result["wrong"] = [] if said else [f"not refused, although {refusals[0]['reason']}"]
-            result["known"] = [entry["issue"] for entry in known["server"] if matches(entry, case)] if result["wrong"] else []
+            # A listed failure also has to look like its issue: the case can fail for another reason too.
+            said = " ".join([*result["wrong"], *result.get("worker", []), json.dumps(result.get("debug"))])
+            result["known"] = [
+                entry["issue"] for entry in known["server"] if matches(entry, case) and any(code in said for code in entry["says"])
+            ] if result["wrong"] else []
             if result["wrong"] and not result["known"]:
                 print(f"FAIL {result['id']} ({result['seconds']} s)", flush=True)
                 for line in result["wrong"]:

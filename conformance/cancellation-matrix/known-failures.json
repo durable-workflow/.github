@@ -1,21 +1,104 @@
 {
  "schema": "durable-workflow.cancellation-matrix-known-failures/v1",
- "description": "Cases that the current Server fails, by the values they have. The driver runs them and reports them apart. Once every case of an entry passes, the entry has to go.",
+ "description": "Cases that the current Server fails, by the values they have and what the failure says. The driver runs them and reports them apart. Once every case of an entry passes, the entry has to go.",
  "server": [
   {
    "issue": "https://github.com/durable-workflow/server/issues/2056",
    "what": "a step that records at once, before the run's cancellation is delivered",
-   "where": {"target": ["run"], "moment": ["before_first_task", "between_steps", "task_running"], "before": ["version", "memo", "search_attribute"]}
+   "where": {
+    "target": [
+     "run",
+     "run_in_scope",
+     "run_in_inner"
+    ],
+    "moment": [
+     "before_first_task",
+     "between_steps",
+     "task_running"
+    ],
+    "before": [
+     "version",
+     "memo",
+     "search_attribute"
+    ]
+   },
+   "says": [
+    "cancellation_cleanup_command_not_available",
+    "cancellation_requested"
+   ]
   },
   {
    "issue": "https://github.com/durable-workflow/server/issues/2056",
    "what": "the same, when it's the step itself",
-   "where": {"target": ["run"], "step": ["version", "memo", "search_attribute", "open_scope"], "moment": ["before_first_task", "between_steps", "task_running"]}
+   "where": {
+    "target": [
+     "run",
+     "run_in_scope",
+     "run_in_inner"
+    ],
+    "step": [
+     "version",
+     "memo",
+     "search_attribute",
+     "open_scope"
+    ],
+    "moment": [
+     "before_first_task",
+     "between_steps",
+     "task_running"
+    ]
+   },
+   "says": [
+    "cancellation_cleanup_command_not_available",
+    "cancellation_requested"
+   ]
   },
   {
    "issue": "https://github.com/durable-workflow/server/issues/2073",
    "what": "a selection in the cleanup of a cancelled run",
-   "where": {"target": ["run"], "cleanup": [["activity", "selection", "timer", "activity"]]}
+   "where": {
+    "target": [
+     "run",
+     "run_in_scope",
+     "run_in_inner"
+    ],
+    "cleanup": [
+     [
+      "activity",
+      "selection",
+      "timer",
+      "activity"
+     ]
+    ]
+   },
+   "says": [
+    "development_selection_cancellation_unqualified"
+   ]
+  },
+  {
+   "issue": "https://github.com/durable-workflow/server/issues/2077",
+   "what": "a scope in which a group with cancel_remaining failed",
+   "where": {
+    "step": [
+     "group_failed"
+    ],
+    "target": [
+     "scope",
+     "inner",
+     "outer",
+     "run_in_scope",
+     "run_in_inner"
+    ],
+    "moment": [
+     "outcome_first",
+     "request_first",
+     "request_handled",
+     "during_delivery"
+    ]
+   },
+   "says": [
+    "cancellation_scope_timer_fence_not_established"
+   ]
   }
  ],
  "refused": {
@@ -23,17 +106,46 @@
    {
     "reason": "a local activity can't run in a cancellation scope",
     "says": "local activity matrix.step was called in a cancellation scope",
-    "where": {"target": ["scope", "inner", "outer"], "step": ["local_activity"]}
+    "where": {
+     "target": [
+      "scope",
+      "inner",
+      "outer",
+      "run_in_scope",
+      "run_in_inner"
+     ],
+     "step": [
+      "local_activity"
+     ]
+    }
    },
    {
     "reason": "a scope can't open in the task that cancels the scope around it",
     "says": "after request_scope_cancellation in the same workflow task",
-    "where": {"target": ["outer"], "moment": ["before_step"]}
+    "where": {
+     "target": [
+      "outer"
+     ],
+     "moment": [
+      "before_step"
+     ]
+    }
    },
    {
     "reason": "a scope can't open in the task that cancels the scope it is in",
     "says": "after request_scope_cancellation in the same workflow task",
-    "where": {"target": ["scope", "inner"], "step": ["open_scope"], "moment": ["before_step"]}
+    "where": {
+     "target": [
+      "scope",
+      "inner"
+     ],
+     "step": [
+      "open_scope"
+     ],
+     "moment": [
+      "before_step"
+     ]
+    }
    }
   ]
  }

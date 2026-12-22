@@ -151,11 +151,21 @@ const flow = defineWorkflow(
       await at.activity(step, 'after');
       seen.push('after');
     };
+    const inScope = input.target === 'run_in_scope' || input.target === 'run_in_inner';
+    const scoped = inScope || (input.target === 'run' && input.step === 'open_scope');
+    // After a cancelled scope, the run's own cancellation interrupts the next root step once.
+    const again = <T,>(call: () => Promise<T>): Promise<T> =>
+      call().catch((error: unknown) => {
+        if (scoped && error instanceof CancelledError && error.scopeId === 'root') {
+          return call();
+        }
+        throw error;
+      });
     const cleanUp = async (): Promise<void> => {
       for (const [index, kind] of input.cleanup.entries()) {
         const label = `cleanup:${index + 1}`;
         if (kind === 'activity') {
-          await ctx.activity(cleanupStep, label, [...seen]);
+          await again(async () => ctx.activity(cleanupStep, label, [...seen]));
         } else if (kind === 'timer') {
           await ctx.sleep(1);
         } else {
@@ -180,10 +190,15 @@ const flow = defineWorkflow(
       }
     };
 
-    if (input.lead) {
-      await ctx.activity(step, 'lead');
+    const lead = async (at: WorkflowContext): Promise<void> => {
+      if (input.lead) {
+        await at.activity(step, 'lead');
+      }
+      seen.push('lead');
+    };
+    if (!inScope) {
+      await lead(ctx);
     }
-    seen.push('lead');
     const cancelled = (at: WorkflowContext, body: (scope: ScopeContext) => Promise<void>): Promise<void> =>
       guard(
         () =>
@@ -198,6 +213,12 @@ const flow = defineWorkflow(
       );
     if (input.target === 'run') {
       await guard(() => work(ctx), true);
+    } else if (inScope) {
+      const body = async (scope: ScopeContext): Promise<void> => {
+        await lead(scope);
+        await work(scope);
+      };
+      await guard(() => ctx.cancellationScope((outer) => (input.target === 'run_in_inner' ? outer.cancellationScope(body) : body(outer))), true);
     } else if (input.target === 'scope') {
       await cancelled(ctx, work);
     } else if (input.target === 'inner') {

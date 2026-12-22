@@ -39,7 +39,8 @@ STEPS = {
     "memo": ("at_once", None, None),
     "search_attribute": ("at_once", None, None),
 }
-TARGETS = ["run", "scope", "inner", "outer"]
+# run_in_scope and run_in_inner cancel the run while the step is in a scope, or in a scope in a scope.
+TARGETS = ["run", "scope", "inner", "outer", "run_in_scope", "run_in_inner"]
 MOMENTS = {
     "before_first_task": "before the run's first task",
     "between_steps": "the step before has finished, and no worker has the next task yet",
@@ -70,9 +71,9 @@ def moments(target: str, step: str) -> list[str]:
     for moment in MOMENTS:
         if moment == "before_first_task" and target != "run":
             continue  # the scope isn't open yet
-        if moment == "before_step" and target == "run":
+        if moment == "before_step" and target.startswith("run"):
             continue  # a workflow can't request its own run's cancellation
-        if moment == "request_handled" and target == "run":
+        if moment == "request_handled" and target.startswith("run"):
             continue  # the Server records the request itself, so this is request_first
         if at_once and moment in ("open", "outcome_first", "request_first", "request_handled", "during_delivery"):
             continue
@@ -81,7 +82,7 @@ def moments(target: str, step: str) -> list[str]:
 
 
 def allowed(case: dict) -> bool:
-    run = case["target"] == "run"
+    run, nested = case["target"].startswith("run"), case["target"].startswith("run_in")
     if run and case["by"] != "client":
         return False
     if not run and (case["by"] == "client" or (case["by"] == "workflow") != (case["moment"] == "before_step")):
@@ -89,7 +90,9 @@ def allowed(case: dict) -> bool:
     if case["look"] == "member" and case["step"] != "group":
         return False
     lost = (case["lost"] or ":").split(":")[1]
-    if run and lost in ("open", "prepare", "deliver") or not run and lost == "deliver-cancellation":
+    if nested and lost == "open":
+        return False  # the scopes are open before the driver can lose anything
+    if run and not nested and lost in ("open", "prepare", "deliver") or not run and lost == "deliver-cancellation":
         return False
     return True
 
@@ -109,7 +112,7 @@ def generate() -> list[dict]:
             for _ in range(60):
                 case = {"target": target, "step": step, "moment": moment}
                 case.update({key: rng.choice(values) for key, values in OTHERS.items()})
-                if target == "run":
+                if target.startswith("run"):
                     case["by"] = "client"
                 elif moment == "before_step":
                     case["by"] = "workflow"

@@ -13,49 +13,52 @@
   "during_delivery": "the step's outcome is recorded while the worker delivers the cancellation"
  },
  "small_set": [
-  "inner.activity.outcome_first",
   "inner.activity.task_running",
   "inner.condition.between_steps",
   "inner.condition.during_delivery",
   "inner.group.request_handled",
   "inner.selection.open",
+  "inner.selection.outcome_first",
   "inner.signal.request_first",
   "inner.timer.before_step",
-  "inner.version.task_running",
+  "inner.version.before_step",
   "outer.activity.before_step",
   "outer.activity.request_handled",
   "outer.condition.outcome_first",
+  "outer.group.request_first",
   "outer.group.task_running",
   "outer.selection.during_delivery",
   "outer.signal.between_steps",
   "outer.timer.open",
-  "outer.timer.request_first",
-  "outer.version.before_step",
+  "outer.version.between_steps",
   "run.activity.before_first_task",
   "run.activity.during_delivery",
-  "run.activity.open",
   "run.condition.before_first_task",
-  "run.condition.open",
-  "run.condition.request_first",
   "run.condition.task_running",
   "run.group.before_first_task",
-  "run.group.between_steps",
-  "run.group.during_delivery",
   "run.group.outcome_first",
-  "run.group.request_first",
   "run.selection.before_first_task",
-  "run.selection.between_steps",
-  "run.selection.outcome_first",
   "run.selection.request_first",
-  "run.selection.task_running",
   "run.signal.before_first_task",
-  "run.signal.during_delivery",
   "run.signal.open",
-  "run.signal.task_running",
   "run.timer.before_first_task",
   "run.timer.between_steps",
-  "run.timer.outcome_first",
   "run.version.before_first_task",
+  "run_in_inner.activity.outcome_first",
+  "run_in_inner.condition.open",
+  "run_in_inner.group.between_steps",
+  "run_in_inner.selection.between_steps",
+  "run_in_inner.signal.during_delivery",
+  "run_in_inner.timer.request_first",
+  "run_in_inner.version.task_running",
+  "run_in_scope.activity.open",
+  "run_in_scope.condition.request_first",
+  "run_in_scope.group.between_steps",
+  "run_in_scope.group.during_delivery",
+  "run_in_scope.selection.task_running",
+  "run_in_scope.signal.task_running",
+  "run_in_scope.timer.outcome_first",
+  "run_in_scope.version.between_steps",
   "scope.activity.between_steps",
   "scope.activity.request_first",
   "scope.condition.before_step",
@@ -6173,6 +6176,2304 @@
    ],
    "lost": "request:open",
    "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.activity.between_steps",
+   "target": "run_in_scope",
+   "step": "activity",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.activity.task_running",
+   "target": "run_in_scope",
+   "step": "activity",
+   "moment": "task_running",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.activity.open",
+   "target": "run_in_scope",
+   "step": "activity",
+   "moment": "open",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.activity.outcome_first",
+   "target": "run_in_scope",
+   "step": "activity",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:deliver-cancellation",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.activity.request_first",
+   "target": "run_in_scope",
+   "step": "activity",
+   "moment": "request_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.activity.during_delivery",
+   "target": "run_in_scope",
+   "step": "activity",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:prepare",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.local_activity.between_steps",
+   "target": "run_in_scope",
+   "step": "local_activity",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.local_activity.task_running",
+   "target": "run_in_scope",
+   "step": "local_activity",
+   "moment": "task_running",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.timer.between_steps",
+   "target": "run_in_scope",
+   "step": "timer",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.timer.task_running",
+   "target": "run_in_scope",
+   "step": "timer",
+   "moment": "task_running",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:prepare",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.timer.open",
+   "target": "run_in_scope",
+   "step": "timer",
+   "moment": "open",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.timer.outcome_first",
+   "target": "run_in_scope",
+   "step": "timer",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:deliver-cancellation",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.timer.request_first",
+   "target": "run_in_scope",
+   "step": "timer",
+   "moment": "request_first",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.timer.during_delivery",
+   "target": "run_in_scope",
+   "step": "timer",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:complete",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.child.between_steps",
+   "target": "run_in_scope",
+   "step": "child",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.child.task_running",
+   "target": "run_in_scope",
+   "step": "child",
+   "moment": "task_running",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:complete",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.child.open",
+   "target": "run_in_scope",
+   "step": "child",
+   "moment": "open",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.child.outcome_first",
+   "target": "run_in_scope",
+   "step": "child",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.child.request_first",
+   "target": "run_in_scope",
+   "step": "child",
+   "moment": "request_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.child.during_delivery",
+   "target": "run_in_scope",
+   "step": "child",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:complete",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.condition.between_steps",
+   "target": "run_in_scope",
+   "step": "condition",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.condition.task_running",
+   "target": "run_in_scope",
+   "step": "condition",
+   "moment": "task_running",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver-cancellation",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.condition.open",
+   "target": "run_in_scope",
+   "step": "condition",
+   "moment": "open",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.condition.outcome_first",
+   "target": "run_in_scope",
+   "step": "condition",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:prepare",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.condition.request_first",
+   "target": "run_in_scope",
+   "step": "condition",
+   "moment": "request_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.condition.during_delivery",
+   "target": "run_in_scope",
+   "step": "condition",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.condition_timeout.between_steps",
+   "target": "run_in_scope",
+   "step": "condition_timeout",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.condition_timeout.task_running",
+   "target": "run_in_scope",
+   "step": "condition_timeout",
+   "moment": "task_running",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:prepare",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.condition_timeout.open",
+   "target": "run_in_scope",
+   "step": "condition_timeout",
+   "moment": "open",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.condition_timeout.outcome_first",
+   "target": "run_in_scope",
+   "step": "condition_timeout",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:prepare",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.condition_timeout.request_first",
+   "target": "run_in_scope",
+   "step": "condition_timeout",
+   "moment": "request_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.condition_timeout.during_delivery",
+   "target": "run_in_scope",
+   "step": "condition_timeout",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.condition_true.between_steps",
+   "target": "run_in_scope",
+   "step": "condition_true",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.condition_true.task_running",
+   "target": "run_in_scope",
+   "step": "condition_true",
+   "moment": "task_running",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.signal.between_steps",
+   "target": "run_in_scope",
+   "step": "signal",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.signal.task_running",
+   "target": "run_in_scope",
+   "step": "signal",
+   "moment": "task_running",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:complete",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.signal.open",
+   "target": "run_in_scope",
+   "step": "signal",
+   "moment": "open",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.signal.outcome_first",
+   "target": "run_in_scope",
+   "step": "signal",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:complete",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.signal.request_first",
+   "target": "run_in_scope",
+   "step": "signal",
+   "moment": "request_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.signal.during_delivery",
+   "target": "run_in_scope",
+   "step": "signal",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.group.between_steps",
+   "target": "run_in_scope",
+   "step": "group",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "nothing",
+   "look": "member",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.group.task_running",
+   "target": "run_in_scope",
+   "step": "group",
+   "moment": "task_running",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "member",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:deliver-cancellation",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.group.open",
+   "target": "run_in_scope",
+   "step": "group",
+   "moment": "open",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.group.outcome_first",
+   "target": "run_in_scope",
+   "step": "group",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "nothing",
+   "look": "member",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.group.request_first",
+   "target": "run_in_scope",
+   "step": "group",
+   "moment": "request_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.group.during_delivery",
+   "target": "run_in_scope",
+   "step": "group",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:complete",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.group_failed.between_steps",
+   "target": "run_in_scope",
+   "step": "group_failed",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.group_failed.task_running",
+   "target": "run_in_scope",
+   "step": "group_failed",
+   "moment": "task_running",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:prepare",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.group_failed.open",
+   "target": "run_in_scope",
+   "step": "group_failed",
+   "moment": "open",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.group_failed.outcome_first",
+   "target": "run_in_scope",
+   "step": "group_failed",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:complete",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.group_failed.request_first",
+   "target": "run_in_scope",
+   "step": "group_failed",
+   "moment": "request_first",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.group_failed.during_delivery",
+   "target": "run_in_scope",
+   "step": "group_failed",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.selection.between_steps",
+   "target": "run_in_scope",
+   "step": "selection",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.selection.task_running",
+   "target": "run_in_scope",
+   "step": "selection",
+   "moment": "task_running",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.selection.open",
+   "target": "run_in_scope",
+   "step": "selection",
+   "moment": "open",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.selection.outcome_first",
+   "target": "run_in_scope",
+   "step": "selection",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.selection.request_first",
+   "target": "run_in_scope",
+   "step": "selection",
+   "moment": "request_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.selection.during_delivery",
+   "target": "run_in_scope",
+   "step": "selection",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver-cancellation",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.open_scope.between_steps",
+   "target": "run_in_scope",
+   "step": "open_scope",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.open_scope.task_running",
+   "target": "run_in_scope",
+   "step": "open_scope",
+   "moment": "task_running",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.open_scope.open",
+   "target": "run_in_scope",
+   "step": "open_scope",
+   "moment": "open",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.open_scope.outcome_first",
+   "target": "run_in_scope",
+   "step": "open_scope",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:prepare",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.open_scope.request_first",
+   "target": "run_in_scope",
+   "step": "open_scope",
+   "moment": "request_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.open_scope.during_delivery",
+   "target": "run_in_scope",
+   "step": "open_scope",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.version.between_steps",
+   "target": "run_in_scope",
+   "step": "version",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.version.task_running",
+   "target": "run_in_scope",
+   "step": "version",
+   "moment": "task_running",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:deliver-cancellation",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.side_effect.between_steps",
+   "target": "run_in_scope",
+   "step": "side_effect",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_scope.side_effect.task_running",
+   "target": "run_in_scope",
+   "step": "side_effect",
+   "moment": "task_running",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:deliver-cancellation",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.memo.between_steps",
+   "target": "run_in_scope",
+   "step": "memo",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.memo.task_running",
+   "target": "run_in_scope",
+   "step": "memo",
+   "moment": "task_running",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:prepare",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_scope.search_attribute.between_steps",
+   "target": "run_in_scope",
+   "step": "search_attribute",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.search_attribute.task_running",
+   "target": "run_in_scope",
+   "step": "search_attribute",
+   "moment": "task_running",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.activity.between_steps",
+   "target": "run_in_inner",
+   "step": "activity",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.activity.task_running",
+   "target": "run_in_inner",
+   "step": "activity",
+   "moment": "task_running",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.activity.open",
+   "target": "run_in_inner",
+   "step": "activity",
+   "moment": "open",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.activity.outcome_first",
+   "target": "run_in_inner",
+   "step": "activity",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:deliver-cancellation",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.activity.request_first",
+   "target": "run_in_inner",
+   "step": "activity",
+   "moment": "request_first",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.activity.during_delivery",
+   "target": "run_in_inner",
+   "step": "activity",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:complete",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.local_activity.between_steps",
+   "target": "run_in_inner",
+   "step": "local_activity",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.local_activity.task_running",
+   "target": "run_in_inner",
+   "step": "local_activity",
+   "moment": "task_running",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:complete",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.timer.between_steps",
+   "target": "run_in_inner",
+   "step": "timer",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.timer.task_running",
+   "target": "run_in_inner",
+   "step": "timer",
+   "moment": "task_running",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:deliver-cancellation",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.timer.open",
+   "target": "run_in_inner",
+   "step": "timer",
+   "moment": "open",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.timer.outcome_first",
+   "target": "run_in_inner",
+   "step": "timer",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.timer.request_first",
+   "target": "run_in_inner",
+   "step": "timer",
+   "moment": "request_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.timer.during_delivery",
+   "target": "run_in_inner",
+   "step": "timer",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:prepare",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.child.between_steps",
+   "target": "run_in_inner",
+   "step": "child",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.child.task_running",
+   "target": "run_in_inner",
+   "step": "child",
+   "moment": "task_running",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:prepare",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.child.open",
+   "target": "run_in_inner",
+   "step": "child",
+   "moment": "open",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.child.outcome_first",
+   "target": "run_in_inner",
+   "step": "child",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver-cancellation",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.child.request_first",
+   "target": "run_in_inner",
+   "step": "child",
+   "moment": "request_first",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.child.during_delivery",
+   "target": "run_in_inner",
+   "step": "child",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:deliver-cancellation",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.condition.between_steps",
+   "target": "run_in_inner",
+   "step": "condition",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.condition.task_running",
+   "target": "run_in_inner",
+   "step": "condition",
+   "moment": "task_running",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:prepare",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.condition.open",
+   "target": "run_in_inner",
+   "step": "condition",
+   "moment": "open",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.condition.outcome_first",
+   "target": "run_in_inner",
+   "step": "condition",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:prepare",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.condition.request_first",
+   "target": "run_in_inner",
+   "step": "condition",
+   "moment": "request_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.condition.during_delivery",
+   "target": "run_in_inner",
+   "step": "condition",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.condition_timeout.between_steps",
+   "target": "run_in_inner",
+   "step": "condition_timeout",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.condition_timeout.task_running",
+   "target": "run_in_inner",
+   "step": "condition_timeout",
+   "moment": "task_running",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver-cancellation",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.condition_timeout.open",
+   "target": "run_in_inner",
+   "step": "condition_timeout",
+   "moment": "open",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.condition_timeout.outcome_first",
+   "target": "run_in_inner",
+   "step": "condition_timeout",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:prepare",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.condition_timeout.request_first",
+   "target": "run_in_inner",
+   "step": "condition_timeout",
+   "moment": "request_first",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.condition_timeout.during_delivery",
+   "target": "run_in_inner",
+   "step": "condition_timeout",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.condition_true.between_steps",
+   "target": "run_in_inner",
+   "step": "condition_true",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.condition_true.task_running",
+   "target": "run_in_inner",
+   "step": "condition_true",
+   "moment": "task_running",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver-cancellation",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.signal.between_steps",
+   "target": "run_in_inner",
+   "step": "signal",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.signal.task_running",
+   "target": "run_in_inner",
+   "step": "signal",
+   "moment": "task_running",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.signal.open",
+   "target": "run_in_inner",
+   "step": "signal",
+   "moment": "open",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.signal.outcome_first",
+   "target": "run_in_inner",
+   "step": "signal",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:prepare",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.signal.request_first",
+   "target": "run_in_inner",
+   "step": "signal",
+   "moment": "request_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.signal.during_delivery",
+   "target": "run_in_inner",
+   "step": "signal",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:deliver-cancellation",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.group.between_steps",
+   "target": "run_in_inner",
+   "step": "group",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "nothing",
+   "look": "member",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.group.task_running",
+   "target": "run_in_inner",
+   "step": "group",
+   "moment": "task_running",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:deliver-cancellation",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.group.open",
+   "target": "run_in_inner",
+   "step": "group",
+   "moment": "open",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.group.outcome_first",
+   "target": "run_in_inner",
+   "step": "group",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "member",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:complete",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.group.request_first",
+   "target": "run_in_inner",
+   "step": "group",
+   "moment": "request_first",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.group.during_delivery",
+   "target": "run_in_inner",
+   "step": "group",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.group_failed.between_steps",
+   "target": "run_in_inner",
+   "step": "group_failed",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.group_failed.task_running",
+   "target": "run_in_inner",
+   "step": "group_failed",
+   "moment": "task_running",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:deliver-cancellation",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.group_failed.open",
+   "target": "run_in_inner",
+   "step": "group_failed",
+   "moment": "open",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.group_failed.outcome_first",
+   "target": "run_in_inner",
+   "step": "group_failed",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:prepare",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.group_failed.request_first",
+   "target": "run_in_inner",
+   "step": "group_failed",
+   "moment": "request_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.group_failed.during_delivery",
+   "target": "run_in_inner",
+   "step": "group_failed",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:complete",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.selection.between_steps",
+   "target": "run_in_inner",
+   "step": "selection",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.selection.task_running",
+   "target": "run_in_inner",
+   "step": "selection",
+   "moment": "task_running",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver-cancellation",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.selection.open",
+   "target": "run_in_inner",
+   "step": "selection",
+   "moment": "open",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.selection.outcome_first",
+   "target": "run_in_inner",
+   "step": "selection",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:complete",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.selection.request_first",
+   "target": "run_in_inner",
+   "step": "selection",
+   "moment": "request_first",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.selection.during_delivery",
+   "target": "run_in_inner",
+   "step": "selection",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:complete",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.open_scope.between_steps",
+   "target": "run_in_inner",
+   "step": "open_scope",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.open_scope.task_running",
+   "target": "run_in_inner",
+   "step": "open_scope",
+   "moment": "task_running",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.open_scope.open",
+   "target": "run_in_inner",
+   "step": "open_scope",
+   "moment": "open",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.open_scope.outcome_first",
+   "target": "run_in_inner",
+   "step": "open_scope",
+   "moment": "outcome_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:complete",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.open_scope.request_first",
+   "target": "run_in_inner",
+   "step": "open_scope",
+   "moment": "request_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.open_scope.during_delivery",
+   "target": "run_in_inner",
+   "step": "open_scope",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.version.between_steps",
+   "target": "run_in_inner",
+   "step": "version",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.version.task_running",
+   "target": "run_in_inner",
+   "step": "version",
+   "moment": "task_running",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver",
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.side_effect.between_steps",
+   "target": "run_in_inner",
+   "step": "side_effect",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.side_effect.task_running",
+   "target": "run_in_inner",
+   "step": "side_effect",
+   "moment": "task_running",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:prepare",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.memo.between_steps",
+   "target": "run_in_inner",
+   "step": "memo",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "run_in_inner.memo.task_running",
+   "target": "run_in_inner",
+   "step": "memo",
+   "moment": "task_running",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.search_attribute.between_steps",
+   "target": "run_in_inner",
+   "step": "search_attribute",
+   "moment": "between_steps",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "run_in_inner.search_attribute.task_running",
+   "target": "run_in_inner",
+   "step": "search_attribute",
+   "moment": "task_running",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:prepare",
+   "worker": "replaced"
   }
  ]
 }
