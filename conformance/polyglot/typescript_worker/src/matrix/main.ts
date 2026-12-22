@@ -4,6 +4,7 @@
 
 import { Worker, type WorkerOptions } from '@durable-workflow/sdk';
 import { connection, queues, required, sdkPin, setting } from '../shared.ts';
+import { childWorkflows } from './children.ts';
 import { sagaActivities, sagaWorkflows } from './sagas.ts';
 import { timerWorkflows } from './timers.ts';
 import { runUpdateClient, updatesWorkflow } from './updates.ts';
@@ -25,7 +26,7 @@ async function runWorker(options: Pick<WorkerOptions, 'taskQueue' | 'workflows' 
 const mode = setting('POLYGLOT_TYPESCRIPT_MODE', 'workflow');
 switch (mode) {
   case 'workflow':
-    await runWorker({ taskQueue: queues.typescriptWorkflow, workflows: [updatesWorkflow, ...timerWorkflows] });
+    await runWorker({ taskQueue: queues.typescriptWorkflow, workflows: [...childWorkflows, ...timerWorkflows, updatesWorkflow] });
     break;
   case 'saga':
     await runWorker({ taskQueue: required('DURABLE_WORKFLOW_TASK_QUEUE'), workflows: sagaWorkflows, activities: sagaActivities });

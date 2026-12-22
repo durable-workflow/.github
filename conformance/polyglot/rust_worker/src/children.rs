@@ -67,7 +67,7 @@ pub fn register(worker: &mut Worker, common_queue: Option<String>) {
         .declare_workflow_signals("sample-app.child-matrix.rust.child", &["child-finish"])
         .expect("declare the child completion signal");
 
-    for child_runtime in ["php", "python", "rust", "go"] {
+    for child_runtime in ["php", "python", "rust", "go", "typescript"] {
         let workflow_type = format!("sample-app.child-matrix.rust.parent-{child_runtime}");
         let child_type = format!("sample-app.child-matrix.{child_runtime}.child");
         let child_queue = common_queue
