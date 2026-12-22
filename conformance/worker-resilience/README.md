@@ -102,7 +102,8 @@ request counts separately, and only a success of the same kind starts its time
 again.
 
 Each case has its own proxy, which answers 401 or 403 before the request
-reaches the Server.
+reaches the Server. Times count from the first refused request, because a poll
+that is already open can take 30 seconds to end.
 
 | Case | What the proxy refuses | Passes when the worker |
 | --- | --- | --- |

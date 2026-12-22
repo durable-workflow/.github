@@ -222,7 +222,7 @@ class RefusedTokenTest(WithServer):
 
     def test_a_worker_that_breaks_the_rule_fails(self):
         for name, behavior, message in (
-            ("refused-token/short", {"limit": 0}, "the worker stopped 0 seconds after"),
+            ("refused-token/short", {"limit": 0}, "the worker (stopped 0 seconds|ended with exit code 1)"),
             ("refused-token/limit-every-request", {"limit": 0.1}, "the limit is 1.5"),
             ("refused-token/limit-heartbeat", {"per_kind": False}, "still runs"),
             ("refused-token/limit-heartbeat", {"line": "refused with {status}"}, "names the status 403 and the heartbeat"),

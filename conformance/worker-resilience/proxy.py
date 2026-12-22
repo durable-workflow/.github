@@ -71,8 +71,9 @@ class TokenRefusal:
         self.seen.setdefault(kind, []).append(time.monotonic())
         return True
 
-    def first(self) -> float | None:
-        return min((times[0] for times in list(self.seen.values())), default=None)
+    def first(self, since: float = 0.0) -> float | None:
+        """When the first request after ``since`` was refused."""
+        return min((at for times in list(self.seen.values()) for at in list(times) if at >= since), default=None)
 
 
 @dataclass
