@@ -18,9 +18,9 @@
       "version": "5.12.1"
     },
     "typescript": {
-      "artifact_sha256": "7cee7f7e3afeaa9eb8bda613740a2c2b8d2e0094b7e546c633b46fe93e18f749",
-      "source_revision": "11e3721fa18528073d7c2535fba4bfc0bebb2142",
-      "version": "0.4.1"
+      "artifact_sha256": "c19cfdfd2a06f0bb324585c90f8a8b8dd0df51b32059ddf28118d7405f721a15",
+      "source_revision": "af939b727ada3cdcb52d2018236b4f5b693b1379",
+      "version": "0.4.2"
     }
   },
   "pairs": {
@@ -57,7 +57,7 @@
           "version": "v1.0.0"
         }
       },
-      "run_id": "01MADN0RZQTV6HCCW49W80BPWK"
+      "run_id": "01MADTSXFQDH4K74S997TVHNPJ"
     },
     "go->python": {
       "attempts": 1,
@@ -88,7 +88,7 @@
           "version": "v1.0.0"
         }
       },
-      "run_id": "01MADN0TK4RC1NTT4B6B1RCTSC"
+      "run_id": "01MADTSZ35TRVK1WZF2P5FHTCT"
     },
     "go->rust": {
       "attempts": 1,
@@ -118,7 +118,7 @@
           "version": "v1.0.0"
         }
       },
-      "run_id": "01MADN0TXN8E84HM87Z99J39JB"
+      "run_id": "01MADTSZE2JHXG59P7ZVXKA9Q9"
     },
     "go->typescript": {
       "attempts": 1,
@@ -139,10 +139,10 @@
       },
       "installed": {
         "consumer": {
-          "installed_sha256": "8bdc282fa8c0884fa3174eac5fa3a9945c441d0fdc19f31a4fe4d2c10e574f54",
-          "source_revision": "11e3721fa18528073d7c2535fba4bfc0bebb2142",
-          "tarball_sha256": "7cee7f7e3afeaa9eb8bda613740a2c2b8d2e0094b7e546c633b46fe93e18f749",
-          "version": "0.4.1"
+          "installed_sha256": "d2e379eaa4feddbdf863ae108f23532b2ec9bbc1324efa33fe2fdae5d1240cf9",
+          "source_revision": "af939b727ada3cdcb52d2018236b4f5b693b1379",
+          "tarball_sha256": "c19cfdfd2a06f0bb324585c90f8a8b8dd0df51b32059ddf28118d7405f721a15",
+          "version": "0.4.2"
         },
         "producer": {
           "module": "go.durable-workflow.com/sdk",
@@ -150,7 +150,7 @@
           "version": "v1.0.0"
         }
       },
-      "run_id": "01MADN0VMQRXZ19TR9R9VRZPQP"
+      "run_id": "01MADTT057NT41B3TKZX6HWBQZ"
     },
     "php->go": {
       "attempts": 1,
@@ -185,7 +185,7 @@
           "version": "3.52.0"
         }
       },
-      "run_id": "01MADN0WG3X2SS4FKN42RN6NMB"
+      "run_id": "01MADTT0Y49E1JZJSJ2FRZZ65B"
     },
     "php->python": {
       "attempts": 1,
@@ -220,7 +220,7 @@
           "version": "3.52.0"
         }
       },
-      "run_id": "01MADN104DASTNQ1JD5HX4JM44"
+      "run_id": "01MADTT480KKG508NCKJKDCPEH"
     },
     "php->rust": {
       "attempts": 1,
@@ -254,7 +254,7 @@
           "version": "3.52.0"
         }
       },
-      "run_id": "01MADN137P5DS3XCX3NJFS64MB"
+      "run_id": "01MADTT71H19MXPNE06J41JTE7"
     },
     "php->typescript": {
       "attempts": 1,
@@ -275,10 +275,10 @@
       },
       "installed": {
         "consumer": {
-          "installed_sha256": "8bdc282fa8c0884fa3174eac5fa3a9945c441d0fdc19f31a4fe4d2c10e574f54",
-          "source_revision": "11e3721fa18528073d7c2535fba4bfc0bebb2142",
-          "tarball_sha256": "7cee7f7e3afeaa9eb8bda613740a2c2b8d2e0094b7e546c633b46fe93e18f749",
-          "version": "0.4.1"
+          "installed_sha256": "d2e379eaa4feddbdf863ae108f23532b2ec9bbc1324efa33fe2fdae5d1240cf9",
+          "source_revision": "af939b727ada3cdcb52d2018236b4f5b693b1379",
+          "tarball_sha256": "c19cfdfd2a06f0bb324585c90f8a8b8dd0df51b32059ddf28118d7405f721a15",
+          "version": "0.4.2"
         },
         "producer": {
           "archive_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
@@ -290,7 +290,7 @@
           "version": "3.52.0"
         }
       },
-      "run_id": "01MADN17T1WEWH5GYJP20W0RZN"
+      "run_id": "01MADTTA7Q5WVTE92TT164XJ31"
     },
     "python->go": {
       "attempts": 1,
@@ -321,7 +321,7 @@
           "version": "2.44.0"
         }
       },
-      "run_id": "01MADN1BFZV0BDVBKD15AZ8MMT"
+      "run_id": "01MADTTCVWFJEEMG0NVX2AX8NB"
     },
     "python->php": {
       "attempts": 1,
@@ -356,7 +356,7 @@
           "version": "2.44.0"
         }
       },
-      "run_id": "01MADN1GVJWJ1S8C3QMYJNC51K"
+      "run_id": "01MADTTE80821RKG0N93PQPEBD"
     },
     "python->rust": {
       "attempts": 1,
@@ -386,7 +386,7 @@
           "version": "2.44.0"
         }
       },
-      "run_id": "01MADN1JF0H7Z5K27BFXXRG0Z5"
+      "run_id": "01MADTTFTCZDMXKPS051Y3Q8Z1"
     },
     "python->typescript": {
       "attempts": 1,
@@ -407,10 +407,10 @@
       },
       "installed": {
         "consumer": {
-          "installed_sha256": "8bdc282fa8c0884fa3174eac5fa3a9945c441d0fdc19f31a4fe4d2c10e574f54",
-          "source_revision": "11e3721fa18528073d7c2535fba4bfc0bebb2142",
-          "tarball_sha256": "7cee7f7e3afeaa9eb8bda613740a2c2b8d2e0094b7e546c633b46fe93e18f749",
-          "version": "0.4.1"
+          "installed_sha256": "d2e379eaa4feddbdf863ae108f23532b2ec9bbc1324efa33fe2fdae5d1240cf9",
+          "source_revision": "af939b727ada3cdcb52d2018236b4f5b693b1379",
+          "tarball_sha256": "c19cfdfd2a06f0bb324585c90f8a8b8dd0df51b32059ddf28118d7405f721a15",
+          "version": "0.4.2"
         },
         "producer": {
           "index_install": true,
@@ -418,7 +418,7 @@
           "version": "2.44.0"
         }
       },
-      "run_id": "01MADN1KGXNDFVPNSJ2FW4J7AX"
+      "run_id": "01MADTTGR43SRHMCCVDSW85P3R"
     },
     "rust->go": {
       "attempts": 1,
@@ -448,7 +448,7 @@
           "version": "5.12.1"
         }
       },
-      "run_id": "01MADN1M79KE1V8A7WJ0Y9GNRF"
+      "run_id": "01MADTTH50XN6E5ZRJ9VD4YPGR"
     },
     "rust->php": {
       "attempts": 1,
@@ -482,7 +482,7 @@
           "version": "5.12.1"
         }
       },
-      "run_id": "01MADN1NPARJHX1TKJA1CTF26V"
+      "run_id": "01MADTTJQMGPB1R3X1YEE791Z8"
     },
     "rust->python": {
       "attempts": 1,
@@ -512,7 +512,7 @@
           "version": "5.12.1"
         }
       },
-      "run_id": "01MADN1QE75H4Z5EYSY9XW5F0T"
+      "run_id": "01MADTTMC9T39D7V5BC9TDCF24"
     },
     "rust->typescript": {
       "attempts": 1,
@@ -533,17 +533,17 @@
       },
       "installed": {
         "consumer": {
-          "installed_sha256": "8bdc282fa8c0884fa3174eac5fa3a9945c441d0fdc19f31a4fe4d2c10e574f54",
-          "source_revision": "11e3721fa18528073d7c2535fba4bfc0bebb2142",
-          "tarball_sha256": "7cee7f7e3afeaa9eb8bda613740a2c2b8d2e0094b7e546c633b46fe93e18f749",
-          "version": "0.4.1"
+          "installed_sha256": "d2e379eaa4feddbdf863ae108f23532b2ec9bbc1324efa33fe2fdae5d1240cf9",
+          "source_revision": "af939b727ada3cdcb52d2018236b4f5b693b1379",
+          "tarball_sha256": "c19cfdfd2a06f0bb324585c90f8a8b8dd0df51b32059ddf28118d7405f721a15",
+          "version": "0.4.2"
         },
         "producer": {
           "checksum": "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a",
           "version": "5.12.1"
         }
       },
-      "run_id": "01MADN1R0484JG9MS51STE4Y56"
+      "run_id": "01MADTTMX7ADB5D86V863NGXYN"
     },
     "typescript->go": {
       "attempts": 1,
@@ -569,13 +569,13 @@
           "version": "v1.0.0"
         },
         "producer": {
-          "installed_sha256": "8bdc282fa8c0884fa3174eac5fa3a9945c441d0fdc19f31a4fe4d2c10e574f54",
-          "source_revision": "11e3721fa18528073d7c2535fba4bfc0bebb2142",
-          "tarball_sha256": "7cee7f7e3afeaa9eb8bda613740a2c2b8d2e0094b7e546c633b46fe93e18f749",
-          "version": "0.4.1"
+          "installed_sha256": "d2e379eaa4feddbdf863ae108f23532b2ec9bbc1324efa33fe2fdae5d1240cf9",
+          "source_revision": "af939b727ada3cdcb52d2018236b4f5b693b1379",
+          "tarball_sha256": "c19cfdfd2a06f0bb324585c90f8a8b8dd0df51b32059ddf28118d7405f721a15",
+          "version": "0.4.2"
         }
       },
-      "run_id": "01MADN1RJBD7CPQ62E5F3ZC990"
+      "run_id": "01MADTTNB3MNVN9T8WSF6KFDQ5"
     },
     "typescript->php": {
       "attempts": 1,
@@ -605,13 +605,13 @@
           "version": "3.52.0"
         },
         "producer": {
-          "installed_sha256": "8bdc282fa8c0884fa3174eac5fa3a9945c441d0fdc19f31a4fe4d2c10e574f54",
-          "source_revision": "11e3721fa18528073d7c2535fba4bfc0bebb2142",
-          "tarball_sha256": "7cee7f7e3afeaa9eb8bda613740a2c2b8d2e0094b7e546c633b46fe93e18f749",
-          "version": "0.4.1"
+          "installed_sha256": "d2e379eaa4feddbdf863ae108f23532b2ec9bbc1324efa33fe2fdae5d1240cf9",
+          "source_revision": "af939b727ada3cdcb52d2018236b4f5b693b1379",
+          "tarball_sha256": "c19cfdfd2a06f0bb324585c90f8a8b8dd0df51b32059ddf28118d7405f721a15",
+          "version": "0.4.2"
         }
       },
-      "run_id": "01MADN1T326WM8JMT5EN478YX0"
+      "run_id": "01MADTTPXE0YZMQJFRH950FSXP"
     },
     "typescript->python": {
       "attempts": 1,
@@ -637,13 +637,13 @@
           "version": "2.44.0"
         },
         "producer": {
-          "installed_sha256": "8bdc282fa8c0884fa3174eac5fa3a9945c441d0fdc19f31a4fe4d2c10e574f54",
-          "source_revision": "11e3721fa18528073d7c2535fba4bfc0bebb2142",
-          "tarball_sha256": "7cee7f7e3afeaa9eb8bda613740a2c2b8d2e0094b7e546c633b46fe93e18f749",
-          "version": "0.4.1"
+          "installed_sha256": "d2e379eaa4feddbdf863ae108f23532b2ec9bbc1324efa33fe2fdae5d1240cf9",
+          "source_revision": "af939b727ada3cdcb52d2018236b4f5b693b1379",
+          "tarball_sha256": "c19cfdfd2a06f0bb324585c90f8a8b8dd0df51b32059ddf28118d7405f721a15",
+          "version": "0.4.2"
         }
       },
-      "run_id": "01MADN1VZ21KZQCSPNWVA4AMBH"
+      "run_id": "01MADTTRH5SGGNQPN43JA6PHW1"
     },
     "typescript->rust": {
       "attempts": 1,
@@ -668,13 +668,13 @@
           "version": "5.12.1"
         },
         "producer": {
-          "installed_sha256": "8bdc282fa8c0884fa3174eac5fa3a9945c441d0fdc19f31a4fe4d2c10e574f54",
-          "source_revision": "11e3721fa18528073d7c2535fba4bfc0bebb2142",
-          "tarball_sha256": "7cee7f7e3afeaa9eb8bda613740a2c2b8d2e0094b7e546c633b46fe93e18f749",
-          "version": "0.4.1"
+          "installed_sha256": "d2e379eaa4feddbdf863ae108f23532b2ec9bbc1324efa33fe2fdae5d1240cf9",
+          "source_revision": "af939b727ada3cdcb52d2018236b4f5b693b1379",
+          "tarball_sha256": "c19cfdfd2a06f0bb324585c90f8a8b8dd0df51b32059ddf28118d7405f721a15",
+          "version": "0.4.2"
         }
       },
-      "run_id": "01MADN1WG2KG9VJFPF8C5TYWAH"
+      "run_id": "01MADTTRZ9J90YE1RQCRJFTPZ6"
     }
   },
   "runtime": {
