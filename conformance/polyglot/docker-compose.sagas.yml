@@ -69,6 +69,19 @@ services:
       <<: *saga-env
       POLYGLOT_GO_MODE: saga
 
+  # The published TypeScript SDK pinned in typescript_worker/package.json.
+  saga-typescript:
+    <<: *saga-worker
+    build:
+      context: ./typescript_worker
+    image: "${COMPOSE_PROJECT_NAME}-typescript-matrix-worker:latest"
+    command: ["node", "src/matrix/main.ts"]
+    environment:
+      <<: *saga-env
+      DURABLE_WORKFLOW_SERVER_URL: http://server:8080
+      DURABLE_WORKFLOW_AUTH_TOKEN: ${SAGA_FIXTURE_TOKEN:?set the disposable fixture token}
+      POLYGLOT_TYPESCRIPT_MODE: saga
+
   smoke:
     init: true
     cpus: 0.5

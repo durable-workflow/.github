@@ -3,7 +3,8 @@
 // POLYGLOT_TYPESCRIPT_MODE selects the role.
 
 import { Worker, type WorkerOptions } from '@durable-workflow/sdk';
-import { connection, queues, sdkPin, setting } from '../shared.ts';
+import { connection, queues, required, sdkPin, setting } from '../shared.ts';
+import { sagaActivities, sagaWorkflows } from './sagas.ts';
 import { timerWorkflows } from './timers.ts';
 import { runUpdateClient, updatesWorkflow } from './updates.ts';
 
@@ -25,6 +26,9 @@ const mode = setting('POLYGLOT_TYPESCRIPT_MODE', 'workflow');
 switch (mode) {
   case 'workflow':
     await runWorker({ taskQueue: queues.typescriptWorkflow, workflows: [updatesWorkflow, ...timerWorkflows] });
+    break;
+  case 'saga':
+    await runWorker({ taskQueue: required('DURABLE_WORKFLOW_TASK_QUEUE'), workflows: sagaWorkflows, activities: sagaActivities });
     break;
   case 'update-client':
     await runUpdateClient(process.argv.slice(2));

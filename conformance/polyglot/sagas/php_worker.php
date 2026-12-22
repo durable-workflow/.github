@@ -127,7 +127,7 @@ $client = new Client(
 
 $worker = Worker::create($client, required('DURABLE_WORKFLOW_TASK_QUEUE'))
     ->register(PhpSagaCompensations::class);
-foreach (['php', 'python', 'rust', 'go'] as $runtime) {
+foreach (['php', 'python', 'rust', 'go', 'typescript'] as $runtime) {
     $worker->registerWorkflow(
         "sample-app.saga.php.compensate-{$runtime}",
         static fn (WorkflowContext $context, string $marker, string $scenario = ''): array => runSaga(
