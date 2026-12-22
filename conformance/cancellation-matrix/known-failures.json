@@ -118,34 +118,6 @@
       "local_activity"
      ]
     }
-   },
-   {
-    "reason": "a scope can't open in the task that cancels the scope around it",
-    "says": "after request_scope_cancellation in the same workflow task",
-    "where": {
-     "target": [
-      "outer"
-     ],
-     "moment": [
-      "before_step"
-     ]
-    }
-   },
-   {
-    "reason": "a scope can't open in the task that cancels the scope it is in",
-    "says": "after request_scope_cancellation in the same workflow task",
-    "where": {
-     "target": [
-      "scope",
-      "inner"
-     ],
-     "step": [
-      "open_scope"
-     ],
-     "moment": [
-      "before_step"
-     ]
-    }
    }
   ],
   "php": [
