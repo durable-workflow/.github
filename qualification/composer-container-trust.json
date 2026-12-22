@@ -1720,7 +1720,7 @@
       ],
       "files": {
         "scripts/ci/connected-php-runtime.sh": {
-          "sha256": "f38ca2cc7e355a8113e2a79f6dd19ecc830dd4f56d4f56b42536cf3410f52285",
+          "sha256": "1fa02239c0a13271cb1991daa2f016b8afcc45c35c64bd773e4f4040782dd3ea",
           "mode": 493
         },
         "scripts/ci/published-cancellation-php.sh": {
