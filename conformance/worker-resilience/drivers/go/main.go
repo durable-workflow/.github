@@ -78,14 +78,15 @@ func main() {
 	); err != nil {
 		panic(err)
 	}
-	// Zero is the SDK's default.
+	// Zero is the SDK's default, here and for the refused token.
 	poll, _ := strconv.Atoi(os.Getenv("POLL_SECONDS"))
+	limit, _ := strconv.Atoi(os.Getenv("REFUSED_LIMIT_SECONDS"))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
 	err := worker.New(&registry, worker.Config{
 		Endpoint: os.Getenv("SERVER_URL"), Token: os.Getenv("TOKEN"), Namespace: "default",
 		TaskQueue: os.Getenv("TASK_QUEUE"), WorkerID: os.Getenv("WORKER_ID"), LocalActivities: true,
-		PollTimeout: seconds(poll),
+		PollTimeout: seconds(poll), RefusedTokenTimeout: seconds(limit),
 	}).Run(ctx)
 	if ctx.Err() == nil {
 		fmt.Println("worker ended:", err)
