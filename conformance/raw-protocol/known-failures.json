@@ -1,10 +1,5 @@
 {
   "schema": "durable-workflow.raw-protocol-known-failures/v1",
   "description": "Scenario orderings that fail on the current Native release because of a Server issue. The gate reports them without failing. Remove an entry when the current release has the fix; the gate fails if a listed ordering starts passing, so the list cannot go stale.",
-  "known_failures": [
-    {
-      "ordering": "worker-registration/register-again-during-activity",
-      "issue": "https://github.com/durable-workflow/server/issues/2033"
-    }
-  ]
+  "known_failures": []
 }

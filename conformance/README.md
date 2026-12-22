@@ -35,6 +35,9 @@ the published Go, PHP, Python, Rust and TypeScript SDKs, and fails when they
 disagree. Its validator checks every blob's framing and every fixture that
 names a published JSON Schema.
 
+The [argument comparison cases](argument-comparison/README.md) say when replay
+counts a step's arguments as changed.
+
 The [worker resilience check](worker-resilience/README.md) runs a worker of
 each published SDK behind a proxy. It refuses requests about one run with every
 final error that the Server gives, and the other run must still complete. It
