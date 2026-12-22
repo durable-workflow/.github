@@ -5,7 +5,7 @@
   "serverImage": "ghcr.io/durable-workflow/server:3.75.0@sha256:91ea6786f5d2f1008458e6c3473c943a437fe32669736046a1f10f0a2b071a89",
   "artifacts": {
     "cli": "2.23.0",
-    "sdk-go": "1.22.1",
+    "sdk-go": "1.23.0",
     "sdk-php": "3.65.2",
     "sdk-python": "2.59.0",
     "sdk-rust": "6.10.1",
