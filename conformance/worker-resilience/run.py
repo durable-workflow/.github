@@ -18,6 +18,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -30,8 +31,8 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, Idle, Refused  # noqa: E402
-from proxy import Fault, Proxy  # noqa: E402
+from cases import CASES, Idle, Refused, RefusedToken, plan  # noqa: E402
+from proxy import Fault, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
 KNOWN_FAILURES = HERE / "known-failures.json"
@@ -42,6 +43,13 @@ IDLE = {"POLL_SECONDS": "30"}
 CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out"}
 # More refused requests than this in one case is a tight loop.
 MOST_REFUSED = 20
+# In seconds: how long a refused token lasts in the ``short`` case, the limit
+# that the workers get, how long the first refused request may take, and how
+# much later than the limit a worker may stop. A worker sends a heartbeat every
+# 45 seconds, so it can notice both that much later.
+SHORT, LIMIT, FIRST, LATE = 20, 30, 60, 90
+# How a line of the worker's log names the kind of request.
+KIND_WORDS = {"workflow-poll": r"workflow.*poll|poll.*workflow", "workflow-completion": "complet", "heartbeat": "heartbeat"}
 
 
 class Failed(Exception):
@@ -157,9 +165,9 @@ class Server:
             time.sleep(1)
         raise RuntimeError("the Server isn't ready after 120 seconds")
 
-    def start(self, workflow_id: str, queue: str, plan: dict) -> None:
+    def start(self, workflow_id: str, queue: str, run_plan: dict) -> None:
         self.expect("POST", "/workflows", {"workflow_id": workflow_id, "workflow_type": "resilience.run",
-                                           "task_queue": queue, "input": [plan]})
+                                           "task_queue": queue, "input": [run_plan]})
 
     def run_status(self, workflow_id: str) -> str:
         return self.expect("GET", f"/workflows/{workflow_id}")["status"]
@@ -256,6 +264,85 @@ def run_refused(case: Refused, queue: str, server: Server, proxy: Proxy, worker:
     return note
 
 
+def stopped(worker: Worker, seconds: float) -> None:
+    """Wait until the worker has ended with an error."""
+    deadline = time.monotonic() + seconds
+    while (code := worker.exit_code()) is None:
+        if time.monotonic() > deadline:
+            raise Failed(f"the worker still runs after {seconds:.0f} seconds")
+        time.sleep(0.25)
+    if code == 0:
+        raise Failed("the worker stopped with exit code 0")
+
+
+def check_error(log: str, case: RefusedToken, token: str) -> None:
+    """The log names the status, and in the same line the kind if only one is refused. It never has the token."""
+    if token in log:
+        raise Failed("the worker's log contains the token")
+    lines = [line for line in log.splitlines() if str(case.status) in line]
+    if not lines:
+        raise Failed(f"the worker's log doesn't name the status {case.status}")
+    if case.kind and not any(re.search(KIND_WORDS[case.kind], line, re.IGNORECASE) for line in lines):
+        raise Failed(f"no line of the worker's log names the status {case.status} and the {case.kind}")
+
+
+def complete(name: str, queue: str, server: Server, worker: Worker) -> None:
+    run = f"{queue}-{name}"
+    server.start(run, queue, plan())
+    wait_for(f"completed {name} run", 60, lambda: server.run_status(run) in CLOSED, worker)
+    if server.run_status(run) != "completed":
+        raise Failed(f"the {name} run is {server.run_status(run)}")
+
+
+def refuse_for_a_while(refusal: TokenRefusal, worker: Worker) -> None:
+    """Refuse requests until ``SHORT`` seconds after the first one. An open poll can delay that one."""
+    began = time.monotonic()
+    refusal.on = True
+    wait_for("refused request", FIRST, lambda: refusal.first(began) is not None, worker)
+    while (passed := time.monotonic() - refusal.first(began)) < SHORT:
+        if worker.exit_code() is not None:
+            raise Failed(f"the worker stopped {passed:.0f} seconds after the first refused request")
+        time.sleep(0.25)
+    refusal.on = False
+
+
+def refuse_twice(queue: str, server: Server, refusal: TokenRefusal, worker: Worker) -> None:
+    refuse_for_a_while(refusal, worker)
+    complete("second", queue, server, worker)
+    # The second run proves that a workflow poll succeeded, so the time starts again.
+    refuse_for_a_while(refusal, worker)
+    complete("third", queue, server, worker)
+
+
+def refuse_until_limit(queue: str, server: Server, refusal: TokenRefusal, worker: Worker) -> None:
+    refusal.on = True
+    if refusal.kind == "workflow-completion":
+        server.start(f"{queue}-second", queue, plan())
+    stopped(worker, FIRST + LIMIT + LATE)
+    if refusal.first() is None:
+        raise Failed("the worker stopped before a request was refused")
+    lasted = time.monotonic() - refusal.first()
+    if not LIMIT - 1 <= lasted <= LIMIT + LATE:
+        raise Failed(f"the worker stopped {lasted:.0f} seconds after the first refused request, the limit is {LIMIT}")
+
+
+def run_refused_token(case: RefusedToken, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    refusal = proxy.token_refusal
+    if case.when == "start":
+        refusal.on = True
+        worker.start()
+        stopped(worker, 30)
+    else:
+        worker.start(REFUSED_LIMIT_SECONDS=str(LIMIT))
+        complete("first", queue, server, worker)
+        (refuse_twice if case.when == "twice" else refuse_until_limit)(queue, server, refusal, worker)
+    check_error(worker.logs(), case, server.token)
+    counts = {kind: len(times) for kind, times in refusal.seen.items()}
+    if max(counts.values()) > 2 * MOST_REFUSED:
+        raise Failed(f"the worker sent refused requests in a tight loop: {counts}")
+    return {"first_run": "goes on" if case.when == "twice" else "stops", "refused_requests": counts}
+
+
 def run_idle(case: Idle, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
     run = f"{queue}-run"
     cleanup = case.plan["mode"] == "cleanup"
@@ -290,12 +377,19 @@ def run_idle(case: Idle, queue: str, server: Server, proxy: Proxy, worker: Worke
 def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix: str) -> dict:
     case = CASES[name]
     queue = f"{prefix}-{sdk}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
-    started = time.monotonic()
     result: dict[str, Any] = {"sdk": sdk, "case": name}
-    with Worker(sdk, tag, queue, case.plan["mode"], proxy, server.token) as worker:
+    if isinstance(case, RefusedToken):
+        # Its own proxy, because it refuses requests that don't name a run.
+        with Proxy(server.port, TokenRefusal(case.status, case.reason, case.kind)) as own:
+            return judge(run_refused_token, result, tag, queue, case, server, own)
+    return judge(run_refused if isinstance(case, Refused) else run_idle, result, tag, queue, case, server, proxy)
+
+
+def judge(run, result: dict, tag: str, queue: str, case: Any, server: Server, proxy: Proxy) -> dict:
+    started = time.monotonic()
+    with Worker(result["sdk"], tag, queue, case.plan["mode"], proxy, server.token) as worker:
         try:
-            result |= {"passed": True, **(run_refused if isinstance(case, Refused) else run_idle)(
-                case, queue, server, proxy, worker)}
+            result |= {"passed": True, **run(case, queue, server, proxy, worker)}
         except (Failed, RuntimeError, OSError) as failure:
             result |= {"passed": False, "failure": str(failure), "log": worker.logs()[-3000:],
                        "requests": {key: value[-20:] for key, value in proxy.requests.copy().items() if key.startswith(queue)}}

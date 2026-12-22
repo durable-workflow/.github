@@ -8,9 +8,11 @@ import json
 import re
 import sys
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -84,7 +86,7 @@ class FakeServer(BaseHTTPRequestHandler):
         pass
 
 
-class ProxyTest(unittest.TestCase):
+class WithServer(unittest.TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeServer)
         self.server.daemon_threads = True
@@ -92,6 +94,8 @@ class ProxyTest(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
+
+class ProxyTest(WithServer):
     def post(self, port: int, path: str, body: dict) -> tuple[int, dict]:
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         self.addCleanup(connection.close)
@@ -120,6 +124,114 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual("local-activity-record",
                          proxy.operation("/api/worker/workflow-tasks/t/local-activities/checkpoint", {}))
         self.assertIsNone(proxy.operation("/api/worker/workflow-tasks/poll", {}))
+
+    def test_refuses_the_token_for_one_kind_of_request(self):
+        refusal = proxy.TokenRefusal(403, "forbidden", "workflow-poll", on=True)
+        with proxy.Proxy(self.server.server_address[1], refusal) as relay:
+            self.assertEqual(200, self.post(relay.port, "/api/worker/activity-tasks/poll", {})[0])
+            self.assertEqual(200, self.post(relay.port, "/api/worker/heartbeat", {})[0])
+            self.assertIsNone(refusal.first())
+            self.assertEqual(403, self.post(relay.port, "/api/worker/workflow-tasks/poll", {})[0])
+            self.assertEqual(["workflow-poll"], list(refusal.seen))
+            refusal.on = False
+            self.assertEqual(200, self.post(relay.port, "/api/worker/workflow-tasks/poll", {})[0])
+
+
+REQUESTS = {"workflow-poll": "workflow-tasks/poll", "workflow-completion": "workflow-tasks/t1/complete",
+            "heartbeat": "heartbeat"}
+
+
+class SimulatedWorker:
+    """Sends every kind of request in turn. ``limit``, ``per_kind`` and ``line`` say how it treats a refused token."""
+
+    def __init__(self, port: int, limit: float, per_kind: bool = True, line: str = "{kind} was refused with {status}"):
+        self.port, self.limit, self.per_kind, self.line = port, limit, per_kind, line
+        self.code, self.log, self.rounds = None, [], 0
+        self.end = threading.Event()
+        self.thread = threading.Thread(target=self.work, daemon=True)
+
+    def start(self, **_):
+        self.thread.start()
+
+    def post(self, path: str) -> int:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            connection.request("POST", f"/api/worker/{path}", "{}")
+            return connection.getresponse().status
+        finally:
+            connection.close()
+
+    def work(self):
+        since: dict[str, float] = {}
+        if self.post("register") != 200:
+            self.log.append("registration was refused with 401 or 403")
+            self.code = 1
+        while self.code is None and not self.end.wait(0.05):
+            answers = {kind: self.post(path) for kind, path in REQUESTS.items()}
+            if not self.per_kind and 200 in answers.values():
+                since.clear()
+            for kind, status in answers.items():
+                if status == 200:
+                    since.pop(kind, None)
+                    continue
+                self.log.append(self.line.format(kind=kind, status=status))
+                if time.monotonic() - since.setdefault(kind, time.monotonic()) >= self.limit:
+                    self.code = 1
+            self.rounds += set(answers.values()) == {200}
+
+    def exit_code(self):
+        return self.code
+
+    def logs(self):
+        return "\n".join(self.log)
+
+
+class SimulatedRuns:
+    """A run completes once the worker has done a round without a refusal."""
+
+    token = "secret-token"
+
+    def __init__(self, worker: SimulatedWorker):
+        self.worker, self.started = worker, {}
+
+    def start(self, run_id: str, *_):
+        self.started[run_id] = self.worker.rounds
+
+    def run_status(self, run_id: str) -> str:
+        return "completed" if self.worker.rounds > self.started[run_id] + 1 else "running"
+
+
+class RefusedTokenTest(WithServer):
+    def judge(self, name: str, **behavior) -> dict:
+        case = cases.CASES[name]
+        refusal = proxy.TokenRefusal(case.status, case.reason, case.kind)
+        times = {"SHORT": 1, "LIMIT": 1.5, "FIRST": 1, "LATE": 1, "MOST_REFUSED": 1000}
+        with mock.patch.multiple(run, **times), proxy.Proxy(self.server.server_address[1], refusal) as relay:
+            worker = SimulatedWorker(relay.port, **{"limit": 1.5, **behavior})
+            try:
+                return run.run_refused_token(case, "q", SimulatedRuns(worker), relay, worker)
+            finally:
+                worker.end.set()
+                worker.thread.join()
+
+    def test_a_worker_that_follows_the_rule_passes_every_case(self):
+        for name, case in cases.CASES.items():
+            if isinstance(case, cases.RefusedToken):
+                with self.subTest(name):
+                    self.assertTrue(self.judge(name)["refused_requests"])
+
+    def test_a_worker_that_breaks_the_rule_fails(self):
+        for name, behavior, message in (
+            ("refused-token/short", {"limit": 0}, "the worker (stopped 0 seconds|ended with exit code 1)"),
+            ("refused-token/limit-every-request", {"limit": 0.1}, "the limit is 1.5"),
+            ("refused-token/limit-heartbeat", {"per_kind": False}, "still runs"),
+            ("refused-token/limit-heartbeat", {"line": "refused with {status}"}, "names the status 403 and the heartbeat"),
+            ("refused-token/limit-heartbeat", {"line": "{kind} refused"}, "doesn't name the status 403"),
+            ("refused-token/limit-heartbeat", {"line": "secret-token {kind} {status}"}, "contains the token"),
+        ):
+            with self.subTest(name, **behavior), self.assertRaisesRegex(run.Failed, message):
+                self.judge(name, **behavior)
+
 
 
 if __name__ == "__main__":

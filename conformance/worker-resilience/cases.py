@@ -26,9 +26,9 @@ REFUSALS = {
                            "lease_owner_mismatch", "task_mismatch", "stale_attempt", "payload_too_large",
                            "unsupported_payload_codec"),
 }
-# These concern the worker itself. It may stop, or register again and go on.
-# Registering again cures the last two, so they are given once.
-WORKER_REFUSALS = ("unauthorized", "forbidden", "stale_worker_registration", "lease_credential_mismatch")
+# These concern the worker's registration. It may stop, or register again and go
+# on. Registering again cures them, so they are given once.
+REGISTRATION_REFUSALS = ("stale_worker_registration", "lease_credential_mismatch")
 
 PLANS = {
     "workflow-completion": {"mode": "none"},
@@ -72,11 +72,39 @@ class Idle:
     renewal_fails: bool = False
 
 
+@dataclass(frozen=True)
+class RefusedToken:
+    """The Server refuses the worker's token, for ``kind`` of request or for all of them.
+
+    ``when`` is ``start``, ``twice`` for two short times with a success in
+    between, or ``limit`` for good, once the worker runs.
+    """
+
+    name: str
+    when: str
+    reason: str = "unauthorized"
+    kind: str | None = None
+
+    @property
+    def status(self) -> int:
+        return NAMES[self.reason]
+
+    @property
+    def plan(self) -> dict:
+        return plan()
+
+
 CASES = {case.name: case for case in (
     *(Refused(f"refused/{operation}/{reason}", operation, reason)
       for operation, reasons in REFUSALS.items() for reason in reasons),
-    *(Refused(f"refused/worker/{reason}", "workflow-completion", reason, may_stop=True,
-              times=1 if "registration" in reason or "lease" in reason else None) for reason in WORKER_REFUSALS),
+    *(Refused(f"refused/worker/{reason}", "workflow-completion", reason, may_stop=True, times=1)
+      for reason in REGISTRATION_REFUSALS),
+    RefusedToken("refused-token/start-unauthorized", "start"),
+    RefusedToken("refused-token/start-forbidden", "start", "forbidden"),
+    RefusedToken("refused-token/short", "twice", kind="workflow-poll"),
+    RefusedToken("refused-token/limit-every-request", "limit"),
+    *(RefusedToken(f"refused-token/limit-{kind}", "limit", "forbidden", kind)
+      for kind in ("workflow-poll", "workflow-completion", "heartbeat")),
     Idle("idle/start-to-close-below-wait", plan(mode="activity", seconds=4, start_to_close=8)),
     Idle("idle/heartbeat-timeout-below-wait", plan(mode="activity", seconds=4, heartbeat_timeout=8)),
     Idle("idle/start-to-close-above-wait", plan(mode="activity", seconds=12, start_to_close=20)),
