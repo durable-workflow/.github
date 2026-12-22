@@ -45,11 +45,9 @@ jobs:
 
       - name: Run every case
         env:
-          SDK: ${{ matrix.sdk }}
-          SERVER_IMAGE: ${{ inputs.image }}
-        run: >-
-          python3 -I conformance/worker-resilience/run.py --sdk "$SDK" --parallel 4
-          ${SERVER_IMAGE:+--image "$SERVER_IMAGE"} --report build/worker-resilience/report.json
+          WORKER_RESILIENCE_SDK: ${{ matrix.sdk }}
+          WORKER_RESILIENCE_IMAGE: ${{ inputs.image }}
+        run: python3 -I conformance/worker-resilience/run.py --parallel 4 --report build/worker-resilience/report.json
 
       - name: Upload the report
         if: always()

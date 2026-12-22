@@ -332,9 +332,11 @@ def summary(results: list[dict], known: dict, versions: dict[str, str], image: s
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--sdk", action="append", choices=SDKS, help="repeatable, default all")
+    parser.add_argument("--sdk", action="append", choices=SDKS, 
+                        help="repeatable, default $WORKER_RESILIENCE_SDK or all")
     parser.add_argument("--case", action="append", help="a case or the start of its name, repeatable, default all")
-    parser.add_argument("--image", default=json.loads(TUPLE.read_text())["serverImage"], help="the Server image")
+    parser.add_argument("--image", help="the Server image, default $WORKER_RESILIENCE_IMAGE or the qualified one",
+                        default=os.environ.get("WORKER_RESILIENCE_IMAGE") or json.loads(TUPLE.read_text())["serverImage"])
     parser.add_argument("--parallel", type=int, default=8, help="how many cases run at the same time")
     parser.add_argument("--prefix", default="worker-resilience", help="how container names start")
     parser.add_argument("--report", type=Path, help="write a JSON report here")
@@ -345,7 +347,8 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(names or ["No case has that name."]))
         return 0 if names else 2
 
-    sdks = args.sdk or list(SDKS)
+    chosen = os.environ.get("WORKER_RESILIENCE_SDK")
+    sdks = args.sdk or ([chosen] if chosen else list(SDKS))
     tags = {sdk: build(sdk) for sdk in sdks}
     known, versions = load_known(), pinned_versions()
     prefix, token = f"{args.prefix}-{secrets.token_hex(3)}", secrets.token_hex(16)
