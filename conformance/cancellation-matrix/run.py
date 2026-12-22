@@ -42,7 +42,9 @@ OWN_ERROR = "replay failed before query: (wrapped|replaced|(workflow |scope )?ca
 # Where an SDK can only do the same thing another way.
 DIALECTS = {
     # A PHP signal only records data: a scope is cancelled by an update, and a signal wait is a condition.
-    "php": {"signals_only_record": True, "opens": {"signal": "ConditionWaitOpened"}},
+    # It gives up on a delivery after 5 seconds and tries again, and the driver can hold one for longer.
+    "php": {"signals_only_record": True, "opens": {"signal": "ConditionWaitOpened"},
+            "gives_up": "Scope boundary authority could not be proved|Cancellation delivery was not proved"},
     # A Go workflow waits for a signal with a signal wait.
     # Its handlers take one struct, and a scope holds no group and no selection.
     "go": {"opens": {"condition": "SignalWaitOpened"}, "update": {"label": "outer"}, "input": [{}], "in_scope": {"group": "timer", "selection": "activity"},
@@ -262,6 +264,14 @@ class Run:
                 proxy.set(polls, False)
         return self.finish(loss, cache)
 
+    def errors(self) -> list[str]:
+        """What the workers logged as errors, except what the driver itself caused."""
+        caused = ["the request was aborted"]
+        if self.case["moment"] == "during_delivery" and "gives_up" in self.dialect:
+            caused.append(self.dialect["gives_up"])
+        lines = [line for worker in self.workers for line in worker.output if line.startswith("error")]
+        return [line for line in lines if not re.search("|".join(caused), line)]
+
     def lose(self, only: tuple[str, ...] = ()) -> dict | None:
         lost = self.case["lost"]
         if lost is None:
@@ -304,7 +314,7 @@ class Run:
             wrong.append(f"the run is {status}, not {expected}")
         for worker in self.workers:
             worker.stop()
-        errors = [line for worker in self.workers for line in worker.output if line.startswith("error") and "the request was aborted" not in line]
+        errors = self.errors()
         if errors:
             wrong.append(f"the worker logged {errors[0][:300]}")
         if not self.replays(wrong):
@@ -420,7 +430,7 @@ class ExitRun(Run):
         self.proxy.open()
         for worker in self.workers:
             worker.stop()
-        errors = [line for worker in self.workers for line in worker.output if line.startswith("error") and "the request was aborted" not in line]
+        errors = self.errors()
         if errors:
             wrong.append(f"the worker logged {errors[0][:300]}")
         self.replays(wrong)
