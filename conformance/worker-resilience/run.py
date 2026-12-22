@@ -43,6 +43,8 @@ IDLE = {"POLL_SECONDS": "30"}
 CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out"}
 # More refused requests than this in one case is a tight loop.
 MOST_REFUSED = 20
+# A Go worker asks for work with every free slot, ten of each kind, while its token is refused.
+POLLERS = {"go": 10}
 # In seconds: how long a refused token lasts in the ``short`` case, the limit
 # that the workers get, how long the first refused request may take, and how
 # much later than the limit a worker may stop. A worker sends a heartbeat every
@@ -338,7 +340,8 @@ def run_refused_token(case: RefusedToken, queue: str, server: Server, proxy: Pro
         (refuse_twice if case.when == "twice" else refuse_until_limit)(queue, server, refusal, worker)
     check_error(worker.logs(), case, server.token)
     counts = {kind: len(times) for kind, times in refusal.seen.items()}
-    if max(counts.values()) > 2 * MOST_REFUSED:
+    # A poller that waits up to ten seconds between its requests sends fewer than 15.
+    if max(counts.values()) > max(2 * MOST_REFUSED, 15 * POLLERS.get(worker.sdk, 1)):
         raise Failed(f"the worker sent refused requests in a tight loop: {counts}")
     return {"first_run": "goes on" if case.when == "twice" else "stops", "refused_requests": counts}
 

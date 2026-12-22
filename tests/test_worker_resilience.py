@@ -144,6 +144,8 @@ REQUESTS = {"workflow-poll": "workflow-tasks/poll", "workflow-completion": "work
 class SimulatedWorker:
     """Sends every kind of request in turn. ``limit``, ``per_kind`` and ``line`` say how it treats a refused token."""
 
+    sdk = "python"
+
     def __init__(self, port: int, limit: float, per_kind: bool = True, line: str = "{kind} was refused with {status}"):
         self.port, self.limit, self.per_kind, self.line = port, limit, per_kind, line
         self.code, self.log, self.rounds = None, [], 0
