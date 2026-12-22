@@ -6,10 +6,11 @@ export DW_WORKER_LEASE_CREDENTIAL=declared
 
 if [[ "${1:-}" == --help ]]; then
   printf '%s\n' 'Usage: scripts/sdk-timers.sh [--unversioned-upgrades|--sdk-upgrades|--sdk-application-upgrades|--sdk-activity-upgrades]' \
-    'Runs completion, worker SIGKILL/cold replay, Server restart and cooperative cancellation for Go/PHP/Python/Rust timers.' \
+    'Runs completion, worker SIGKILL/cold replay, Server restart and cooperative cancellation for Go/PHP/Python/Rust/TypeScript timers.' \
     'Go runs every case except concurrent-timer cancellation and the application, class and package upgrades.' \
+    'TypeScript runs every case except the class, version-introduction and package upgrades.' \
     'Runs each interruption/cancellation case for both one timer and three concurrent deadlines in one original per SDK.' \
-    'Replaces compatible business helpers across all SDKs and checks pinned Python class refusal, restoration and fresh v2 runs.' \
+    'Replaces compatible business helpers across the PHP, Python, Rust and TypeScript SDKs and checks pinned Python class refusal, restoration and fresh v2 runs.' \
     '--unversioned-upgrades instead runs twelve originals introducing versioning into already pending single/concurrent timers.' \
     '--sdk-upgrades instead runs twelve originals across previous/current SDK packages with unchanged application code (requires Python 3).' \
     '--sdk-application-upgrades instead changes both SDK packages and versioned application helpers in twelve originals (requires Python 3).' \
@@ -51,8 +52,8 @@ export DURABLE_WORKFLOW_TIMER_ID="${COMPOSE_PROJECT_NAME}"
 compose=(docker compose --project-directory "$repo_root" -f "$repo_root/docker-compose.yml")
 workers=(php-same-workflow-worker python-workflow-worker rust-workflow-worker)
 if (( !unversioned_only && !sdk_packages_only )); then
-  # The upgrade modes select PHP/Python/Rust baselines; Go joins the main command.
-  workers+=(go-workflow-worker)
+  # The upgrade modes select PHP/Python/Rust baselines; Go and TypeScript join the main command.
+  workers+=(go-workflow-worker typescript-matrix-worker)
 fi
 
 package_json() {
@@ -134,7 +135,7 @@ cleanup() {
   fi
   "${compose[@]}" down --volumes --remove-orphans || return 1
   local suffix image
-  local suffixes=(php-sdk-worker python-workflow-worker rust-workflow-worker go-workflow-worker smoke)
+  local suffixes=(php-sdk-worker python-workflow-worker rust-workflow-worker go-workflow-worker typescript-matrix-worker smoke)
   if (( sdk_packages_only )); then
     for suffix in php-sdk-worker python-workflow-worker rust-workflow-worker; do
       suffixes+=("$suffix-previous" "$suffix-current")
@@ -195,6 +196,7 @@ for name in DURABLE_SERVER_IMAGE DURABLE_WORKFLOW_PHP_SDK_VERSION DURABLE_WORKFL
   printf '%s=%s\n' "$name" "${!name:?resolve exact published artifacts first}"
 done
 printf 'Go SDK (go_worker/go.mod): %s\n' "$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { print $3 }' "$repo_root/go_worker/go.mod")"
+printf 'TypeScript SDK (typescript_worker/package.json): %s\n' "$(node -p 'require(process.argv[1]).dependencies["@durable-workflow/sdk"]' "$repo_root/typescript_worker/package.json")"
 if (( sdk_packages_only )); then
   package_generation current
   "${compose[@]}" build smoke "${workers[@]}"

@@ -3,9 +3,10 @@ set -euo pipefail
 
 if [[ "${1:-}" == --help ]]; then
   printf '%s\n' 'Usage: scripts/sdk-children.sh' \
-    'Runs all sixteen Go/PHP/Python/Rust child directions for completion, typed failure and cold recovery.' \
+    'Runs all twenty-five Go/PHP/Python/Rust/TypeScript child directions for completion, typed failure and cold recovery.' \
     'Runs cooperative cancellation in all nine PHP/Python/Rust child directions.' \
-    'Checks direct TRY_CANCEL and ABANDON and each normal parent-close policy.' \
+    'Checks direct TRY_CANCEL and ABANDON and each normal parent-close policy,' \
+    'with TypeScript in the cases that do not record a TypeScript cleanup.' \
     'Requires original cooperative requester attribution despite forged metadata, duplicates and cold cleanup recovery.' \
     'Also executes all three cancellation clients with operator credentials, rejecting worker and missing credentials.' \
     'Checks actual published Waterline browser cascades for every cancellation direction and access mode.' \
@@ -26,7 +27,7 @@ unset CHILD_BATCH_MODE CHILD_OBSERVER_TOKEN DURABLE_WORKFLOW_CANCELLATION_RESPON
 export CHILD_PROOF_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sdk-children.XXXXXX")"
 compose=(docker compose --project-directory "$repo_root" \
   -f "$repo_root/docker-compose.yml" -f "$repo_root/docker-compose.children.yml")
-workers=(php-same-workflow-worker python-workflow-worker rust-workflow-worker go-workflow-worker)
+workers=(php-same-workflow-worker python-workflow-worker rust-workflow-worker go-workflow-worker typescript-matrix-worker)
 if [[ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ]]; then
   rmdir "$CHILD_PROOF_DIR"
   printf 'Choose a new isolated project. %s already has containers.\n' "$COMPOSE_PROJECT_NAME" >&2
@@ -42,7 +43,7 @@ cleanup() {
   fi
   "${compose[@]}" down --volumes --remove-orphans || return 1
   local suffix image
-  for suffix in php-sdk-worker python-workflow-worker rust-workflow-worker go-workflow-worker smoke; do
+  for suffix in php-sdk-worker python-workflow-worker rust-workflow-worker go-workflow-worker typescript-matrix-worker smoke; do
     image="${COMPOSE_PROJECT_NAME}-${suffix}:latest"
     if docker image inspect "$image" >/dev/null 2>&1; then docker image rm --no-prune "$image" || return 1; fi
   done
@@ -59,6 +60,7 @@ for name in DURABLE_SERVER_IMAGE DURABLE_WORKFLOW_PHP_SDK_VERSION DURABLE_WORKFL
   printf '%s=%s\n' "$name" "${!name:?resolve exact published artifacts first}"
 done
 printf 'Go SDK (go_worker/go.mod): %s\n' "$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { print $3 }' "$repo_root/go_worker/go.mod")"
+printf 'TypeScript SDK (typescript_worker/package.json): %s\n' "$(node -p 'require(process.argv[1]).dependencies["@durable-workflow/sdk"]' "$repo_root/typescript_worker/package.json")"
 (cd "$repo_root" && node --input-type=module -e 'await import("playwright")')
 "${compose[@]}" build smoke "${workers[@]}"
 "${compose[@]}" run --rm --no-deps --user "$CHILD_UID:$CHILD_GID" smoke \

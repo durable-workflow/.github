@@ -118,5 +118,12 @@ class PythonParentGoWorkflow(ParentCloseSignal):
         return (yield from child_result(context, "go", value, behavior, lambda: self.finished))
 
 
+@workflow.defn(name="sample-app.child-matrix.python.parent-typescript")
+class PythonParentTypescriptWorkflow(ParentCloseSignal):
+    def run(self, context, value, behavior="complete"):
+        return (yield from child_result(context, "typescript", value, behavior, lambda: self.finished))
+
+
 CHILD_WORKFLOWS = (PythonChildWorkflow, PythonParentPhpWorkflow,
-                   PythonParentPythonWorkflow, PythonParentRustWorkflow, PythonParentGoWorkflow)
+                   PythonParentPythonWorkflow, PythonParentRustWorkflow, PythonParentGoWorkflow,
+                   PythonParentTypescriptWorkflow)

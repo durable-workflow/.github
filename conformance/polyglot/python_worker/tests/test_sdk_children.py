@@ -184,8 +184,21 @@ class ChildRelationshipTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Missing or repeated child workflow directions"):
                 children.records()
 
+    def test_directions_and_policy_cells_are_complete(self):
+        runtimes = {*children.RUNTIMES, "go", "typescript"}
+        self.assertEqual(len(children.COMPLETION_DIRECTIONS), 25)
+        self.assertEqual(set(children.COMPLETION_DIRECTIONS),
+                         {(parent, child) for parent in runtimes for child in runtimes})
+        self.assertEqual({behavior: len(directions) for behavior, directions in children.POLICY_DIRECTIONS.items()},
+                         {"try_cancel": 9, "abandon": 12, "close-abandon": 16, "close-request_cancel": 16,
+                          "close-request_cancellation": 12, "close-terminate": 16})
+        for behavior, directions in children.POLICY_DIRECTIONS.items():
+            with self.subTest(behavior=behavior):
+                self.assertEqual(len(set(directions)), len(directions))
+                self.assertLessEqual(set(children.DIRECTIONS), set(directions))
+
     def test_recovery_matches_each_runtimes_original_wait_and_signal(self):
-        for runtime in children.RUNTIMES:
+        for runtime in (*children.RUNTIMES, "typescript"):
             signal_wait = runtime == "rust"
             opened_kind = "SignalWaitOpened" if signal_wait else "ConditionWaitOpened"
             resolved_kind = "SignalApplied" if signal_wait else "ConditionWaitSatisfied"

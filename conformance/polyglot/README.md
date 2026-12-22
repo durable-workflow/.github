@@ -54,13 +54,13 @@ different isolated project name.
 | `php_worker/` | PHP SDK workflow and activity worker |
 | `python_worker/` | Python SDK workers and runtime checks |
 | `rust_worker/` | Rust SDK workflow and activity worker |
-| [`child-workflows/`](child-workflows/README.md) | Sixteen Go/PHP/Python/Rust parent-child directions for completion, typed failure and cold recovery; cancellation and parent-close policies in the nine PHP/Python/Rust directions |
-| [`sagas/`](sagas/README.md) | Sixteen Go/PHP/Python/Rust workflow/compensation directions: completion, compensation failure, restart and committed-effect recovery |
+| [`child-workflows/`](child-workflows/README.md) | Twenty-five Go/PHP/Python/Rust/TypeScript parent-child directions for completion, typed failure and cold recovery; cancellation in the nine PHP/Python/Rust directions; parent-close policies in those and the TypeScript directions |
+| [`sagas/`](sagas/README.md) | Twenty-five Go/PHP/Python/Rust/TypeScript workflow/compensation directions: completion, compensation failure, restart and committed-effect recovery |
 | [`schedules/`](schedules/README.md) | PHP- and Python-created automatic schedules dispatched to a Rust workflow worker |
-| [`timers/`](timers/README.md) | Go/PHP/Python/Rust timer completion, worker SIGKILL and cold replay, Server restart and cooperative cancellation |
-| [`updates/`](updates/README.md) | Sixteen Go/PHP/Python/Rust SDK client/update-handler directions, Rust replacement and duplicate requests |
+| [`timers/`](timers/README.md) | Go/PHP/Python/Rust/TypeScript timer completion, worker SIGKILL and cold replay, Server restart and cooperative cancellation |
+| [`updates/`](updates/README.md) | Twenty-five Go/PHP/Python/Rust/TypeScript SDK client/update-handler directions, Rust replacement and duplicate requests |
 | [`namespaces/`](namespaces/README.md) | Published Rust namespace-bound clients/workers, role credentials, denied cross-namespace operations and cold recovery |
-| [`activities/`](activities/README.md) | All nine PHP/Python/Rust SDK directions with retry, activity worker SIGKILL, original deadlines, application progress heartbeats, stale claim refusal and downstream idempotency |
+| [`activities/`](activities/README.md) | All nine PHP/Python/Rust SDK directions with retry, activity worker SIGKILL, original deadlines, application progress heartbeats, stale claim refusal and downstream idempotency; separate [Go](activities/README.md#go-activity-recovery) and [TypeScript](activities/README.md#typescript-activity-recovery) suites |
 | `python_workflow/` | Python-authored workflow examples |
 | `go_worker/` | Go SDK workers: `activity_recovery.go` for the activity-recovery case and `matrix/` for the child, saga, timer, update and TypeScript scenarios. `go.mod` pins the released Go SDK, and the tuple's `sdk-go` names the same version |
 | `typescript_worker/` | TypeScript SDK workers and client for the [TypeScript scenario](#typescript-scenario). `package.json` and `package-lock.json` pin the npm release of `@durable-workflow/sdk`, and the tuple's `sdk-typescript` names the same version |

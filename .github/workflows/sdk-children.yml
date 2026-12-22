@@ -22,9 +22,9 @@ concurrency:
 
 jobs:
   children:
-    name: SDK children (Go/PHP/Python/Rust)
+    name: SDK children (Go/PHP/Python/Rust/TypeScript)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       SDK_CHILDREN_COMPOSE_PROJECT_NAME: conformance-sdk-children-${{ github.run_id }}-${{ github.run_attempt }}
     steps:

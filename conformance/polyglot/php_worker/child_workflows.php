@@ -164,8 +164,20 @@ final class PhpParentGoWorkflow
     }
 }
 
+final class PhpParentTypescriptWorkflow
+{
+    use PhpParentCloseSignal;
+
+    #[Workflow('sample-app.child-matrix.php.parent-typescript')]
+    public function run(WorkflowContext $context, string $value, string $behavior = 'complete'): array
+    {
+        return phpChildResult($context, 'typescript', $value, $behavior);
+    }
+}
+
 function configureChildWorkflows(Worker $worker): void
 {
     $worker->register(PhpChildWorkflow::class, PhpParentPhpWorkflow::class,
-        PhpParentPythonWorkflow::class, PhpParentRustWorkflow::class, PhpParentGoWorkflow::class);
+        PhpParentPythonWorkflow::class, PhpParentRustWorkflow::class, PhpParentGoWorkflow::class,
+        PhpParentTypescriptWorkflow::class);
 }

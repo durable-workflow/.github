@@ -133,6 +133,11 @@ class GoCompensation(SagaWorkflow):
     compensation_runtime = "go"
 
 
+@workflow.defn(name="sample-app.saga.python.compensate-typescript")
+class TypescriptCompensation(SagaWorkflow):
+    compensation_runtime = "typescript"
+
+
 @workflow.defn(name="sample-app.saga.python.restart-compensate-php")
 class PhpCompensationAfterRestart(SagaRestartWorkflow):
     compensation_runtime = "php"
@@ -153,6 +158,11 @@ class GoCompensationAfterRestart(SagaRestartWorkflow):
     compensation_runtime = "go"
 
 
+@workflow.defn(name="sample-app.saga.python.restart-compensate-typescript")
+class TypescriptCompensationAfterRestart(SagaRestartWorkflow):
+    compensation_runtime = "typescript"
+
+
 async def main() -> None:
     async with Client(
         required("DURABLE_WORKFLOW_RUNTIME_URL"),
@@ -164,9 +174,9 @@ async def main() -> None:
             task_queue=required("DURABLE_WORKFLOW_TASK_QUEUE"),
             worker_id=f"sample-saga-python-{socket.gethostname()}-{os.getpid()}",
             workflows=[
-                PhpCompensation, PythonCompensation, RustCompensation, GoCompensation,
+                PhpCompensation, PythonCompensation, RustCompensation, GoCompensation, TypescriptCompensation,
                 PhpCompensationAfterRestart, PythonCompensationAfterRestart, RustCompensationAfterRestart,
-                GoCompensationAfterRestart,
+                GoCompensationAfterRestart, TypescriptCompensationAfterRestart,
             ],
             activities=[undo_first, undo_second],
         )
