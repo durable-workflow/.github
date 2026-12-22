@@ -1,15 +1,18 @@
 # Worker resilience check
 
 This check runs a worker of each published SDK (Go, PHP, Python, Rust and
-TypeScript) against a published Server and asks two questions:
+TypeScript) against a published Server and asks three questions:
 
 - **Refused requests.** The Server refuses a request about one run for good.
   Does the worker go on with the other runs?
 - **Idle worker.** A worker has waited a while when an activity arrives. Does
   the activity get all of its time?
+- **Refused token.** The Server refuses the worker's token. Does the worker
+  keep trying for a while, and stop when that doesn't help?
 
-Both found real bugs: a worker that stopped because of one bad task, and an
-activity that lost the time that its poll had waited. The
+They found real bugs: a worker that stopped because of one bad task, an
+activity that lost the time that its poll had waited, and workers that ended at
+the first refused poll. The
 [Worker resilience workflow](../../.github/workflows/worker-resilience.yml)
 runs the check on pull requests that change it, after merges, and nightly.
 
@@ -50,10 +53,9 @@ Server hands the task out again when its lease ends.
 [`cases.py`](cases.py) lists the final errors for each operation. They are the
 ones that the Server's handlers for these requests return.
 
-The `refused/worker/*` cases refuse the worker itself: its credentials, or its
-registration. It may stop with an error, or register again and complete the
-second run. Hanging without either fails the case. The registration is refused
-once, because registering again cures that.
+The `refused/worker/*` cases refuse the worker's registration, once, because
+registering again cures that. The worker may stop with an error, or register
+again and complete the second run. Hanging without either fails the case.
 
 ## Idle worker
 
@@ -89,6 +91,38 @@ process for the workflow and one for the activity, on two task queues. The
 `activity-admission` cases do that too, because a single PHP process gets the
 activity with the answer to its workflow completion, already admitted.
 
+## Refused token
+
+These cases check the
+[rule for a refused token](https://github.com/durable-workflow/.github/issues/911).
+A worker whose first request gets a 401 or 403 stops. A running worker keeps
+trying with a growing delay, and stops when one kind of request has been
+refused for the limit, 5 minutes unless the program sets another. Each kind of
+request counts separately, and only a success of the same kind starts its time
+again.
+
+Each case has its own proxy, which answers 401 or 403 before the request
+reaches the Server.
+
+| Case | What the proxy refuses | Passes when the worker |
+| --- | --- | --- |
+| `start-unauthorized`, `start-forbidden` | Everything from the start | Stops within 30 s |
+| `short` | Everything for 20 s. Then, after a completed run, the workflow polls for 20 s. | Completes a run after each |
+| `limit-every-request` | Everything, once a run has completed | Stops at the limit |
+| `limit-workflow-poll`, `limit-workflow-completion`, `limit-heartbeat` | Only that kind of request, once a run has completed | Stops at the limit |
+
+A worker that stops must exit with a code other than 0. In every case its log
+must name the status, and never the token. When only one kind is refused, a line
+of the log must name the kind and the status together.
+
+The check sets the limit to 30 seconds with `REFUSED_LIMIT_SECONDS`. In `short`,
+both times together are longer than that, so a worker that doesn't start its
+time again stops too early. A worker may stop up to 90 seconds after the limit,
+because it sends a heartbeat only every 45 seconds.
+
+When an SDK gets the setting, its driver passes `REFUSED_LIMIT_SECONDS` to it.
+Without that, the limit cases keep failing.
+
 ## Known failures
 
 A case that fails because of an open issue goes in
@@ -117,5 +151,6 @@ take one plan:
 
 The activity prints `activity starts` and `activity ends`. The settings come
 from the environment: `SERVER_URL`, `TOKEN`, `TASK_QUEUE`, `WORKER_ID`, `MODE`
-(the plan's), `POLL_SECONDS` (Go and PHP, empty for the default) and `ROLE`
-and `ACTIVITY_QUEUE` (PHP, empty for one process and one queue).
+(the plan's), `POLL_SECONDS` (Go and PHP, empty for the default), `ROLE`
+and `ACTIVITY_QUEUE` (PHP, empty for one process and one queue) and
+`REFUSED_LIMIT_SECONDS` (empty for the SDK's default).

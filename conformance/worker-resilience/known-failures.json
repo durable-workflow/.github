@@ -1,3 +1,19 @@
 {
-  "known_failures": []
+  "known_failures": [
+    {
+      "sdks": ["go", "php", "rust", "typescript"],
+      "cases": ["refused-token/short"],
+      "issue": "https://github.com/durable-workflow/.github/issues/911"
+    },
+    {
+      "sdks": ["go", "php", "python", "rust", "typescript"],
+      "cases": [
+        "refused-token/limit-every-request",
+        "refused-token/limit-workflow-poll",
+        "refused-token/limit-workflow-completion",
+        "refused-token/limit-heartbeat"
+      ],
+      "issue": "https://github.com/durable-workflow/.github/issues/911"
+    }
+  ]
 }

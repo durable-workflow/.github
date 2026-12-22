@@ -1,7 +1,7 @@
 """An HTTP proxy in front of the Server that knows which run a worker request is for.
 
-It passes everything through, except the requests that a case's ``Fault``
-names. It also records how long the poll that delivered an activity was open.
+It passes everything through, except the requests that a case's ``Fault`` or
+``TokenRefusal`` names. It also records how long the poll that delivered an activity was open.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from typing import Any
 
 TASK = re.compile(r"^/api/worker/(workflow|activity)-tasks/([^/]+)/(.+)$")
 POLL = re.compile(r"^/api/worker/(workflow|activity)-tasks/(poll|offers)")
+KIND = re.compile(r"^/api/worker/(?:(register|heartbeat)|(workflow|activity|query)-tasks/(?:poll|offers))$")
 HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host"}
 
 
@@ -46,6 +47,34 @@ def operation(path: str, body: dict) -> str | None:
     return f"{kind}-{action}"
 
 
+def request_kind(path: str, body: dict) -> str:
+    """The kind of a request, for a refusal that isn't about one task."""
+    match = KIND.match(path)
+    if match:
+        return match.group(1) or f"{match.group(2)}-poll"
+    return operation(path, body) or "other"
+
+
+@dataclass
+class TokenRefusal:
+    """Refuses one kind of request while it is on, or every kind if ``kind`` is None."""
+
+    status: int
+    reason: str
+    kind: str | None = None
+    on: bool = False
+    seen: dict[str, list[float]] = field(default_factory=dict)
+
+    def refuses(self, kind: str) -> bool:
+        if not self.on or self.kind not in (None, kind):
+            return False
+        self.seen.setdefault(kind, []).append(time.monotonic())
+        return True
+
+    def first(self) -> float | None:
+        return min((times[0] for times in list(self.seen.values())), default=None)
+
+
 @dataclass
 class Fault:
     """Answers one operation of one workflow. ``times`` is None for every request."""
@@ -60,8 +89,9 @@ class Fault:
 
 
 class Proxy:
-    def __init__(self, server_port: int):
+    def __init__(self, server_port: int, token_refusal: TokenRefusal | None = None):
         self.server_port = server_port
+        self.token_refusal = token_refusal
         self.lock = threading.Lock()
         self.workflows: dict[str, str] = {}  # task ID to workflow ID
         self.faults: list[Fault] = []
@@ -121,6 +151,10 @@ class Proxy:
                         return fault
         return None
 
+    def _refuses_token(self, kind: str) -> bool:
+        with self.lock:
+            return self.token_refusal is not None and self.token_refusal.refuses(kind)
+
     def _learn(self, value: Any, waited: float | None) -> None:
         """Note every task that an answer names, also one carried by a completion's answer.
 
@@ -144,6 +178,10 @@ class Proxy:
         raw = request.rfile.read(int(request.headers.get("Content-Length") or 0))
         path = request.path.split("?", 1)[0]
         body = decode(raw, request.headers.get("Content-Encoding"))
+        if self._refuses_token(request_kind(path, body)):
+            answer = {"reason": self.token_refusal.reason, "message": "Invalid or missing authentication token."}
+            reply(request, self.token_refusal.status, {"Content-Type": "application/json"}, json.dumps(answer).encode())
+            return
         match = TASK.match(path)
         name = operation(path, body)
         with self.lock:
