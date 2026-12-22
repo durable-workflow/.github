@@ -1082,13 +1082,13 @@ for _order in CLOSE_ORDERS:
 
 
 # =====================================================================
-# 14. Worker heartbeats and the stale window (server issue 2034 and pull request 2036)
+# 14. Worker heartbeats, the stale window and registering again (server issues 2033 and 2034, pull request 2036)
 # =====================================================================
 
 scenario(
     "worker-registration",
     "A worker's own heartbeats leave its open polls alone and another process's heartbeat ends them; the current "
-    "registration token still polls after the stale window.",
+    "registration token still polls after the stale window; registering again keeps a running activity's lease.",
     [
         "worker-protocol OpenAPI heartbeatWorker, EmptyPoll and LeaseRegistrationToken",
         "polyglot/worker-protocol#lease-registration-token",
@@ -1202,6 +1202,27 @@ def _(env: Env) -> None:
     answer = aw.poll("activity", 5, expect=range(200, 500))
     a = _leased(env, answer, "an activity poll after the stale window", wid)
     aw.complete_activity(a, "worked")
+    _finish_with_activity(env, w, wid)
+
+
+@ordering("worker-registration", "register-again-during-activity")
+def _(env: Env) -> None:
+    q = env.name("reg")
+    wid = env.name("reg-wf")
+    w = env.worker(q, ["raw.reg"], ["raw.work"], process=PROCESS)
+    env.cp.start("raw.reg", wid, q, [])
+    t = env.turn(w, wid)
+    t.schedule("raw.work", [], start_to_close_timeout=60)
+    t.finish()
+    a = env.activity(w, wid=wid)
+    w.register()
+    # The token rotates; the running activity keeps its attempt and reports with the new token.
+    status, body = w.heartbeat_activity(a, expect=range(200, 500))
+    env.check(body.get("can_continue") is True, f"activity heartbeat after registering again: {status} {body}", wid)
+    again = w.poll_activity(1)
+    env.check(again is None, f"the running activity was offered again: {again}", wid)
+    status, body = w.complete_activity(a, "worked", expect=range(200, 500))
+    env.check(body.get("recorded") is True, f"activity result after registering again: {status} {body}", wid)
     _finish_with_activity(env, w, wid)
 
 

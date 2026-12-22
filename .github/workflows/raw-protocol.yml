@@ -116,9 +116,14 @@ jobs:
           --expect-caught cancellation-scope/result-within-claim
           --expect-caught cancellation-scope/result-after-claim-ends
 
+      # register-again-during-activity is left out: it fails on 3.74.0 too.
       - name: Expect the worker heartbeat and stale window regressions in 3.73.0
         run: >-
           python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.73.0
           --scenario worker-registration
+          --ordering heartbeat-without-identity
+          --ordering heartbeat-same-process
+          --ordering heartbeat-another-process
+          --ordering poll-after-stale-window
           --expect-caught worker-registration/heartbeat-without-identity
           --expect-caught worker-registration/poll-after-stale-window

@@ -63,7 +63,7 @@ Every ordering fails if it sees any of the following:
 | `continue-as-new`: an unapplied instance signal carries to the new run | `signal-after-transition`, `signal-during-transition` |
 | `heartbeat-and-retry`: heartbeats, heartbeat timeout, start-to-close expiry and retry; a stale attempt's result is refused | `steady-heartbeats`, `heartbeat-stops`, `start-to-close-expires` |
 | `terminate-and-cancel`: cancel and terminate close the run; leased work sees `run_closed` | `cancel-pending-activity`, `terminate-pending-activity`, `terminate-leased-task`, `cancel-waiting-timer` |
-| `worker-registration`: a worker's own heartbeats leave its open polls alone, another process's heartbeat ends them; the current registration token still polls after the stale window | `heartbeat-without-identity`, `heartbeat-same-process`, `heartbeat-another-process`, `poll-after-stale-window` |
+| `worker-registration`: a worker's own heartbeats leave its open polls alone, another process's heartbeat ends them; the current registration token still polls after the stale window; registering again keeps a running activity's lease | `heartbeat-without-identity`, `heartbeat-same-process`, `heartbeat-another-process`, `poll-after-stale-window`, `register-again-during-activity` |
 
 Each ordering is a fixed sequence of steps, with no timing races, so a failure reproduces.
 
@@ -100,12 +100,15 @@ Two bugs that TypeScript workers met, which 3.74.0 fixed, are caught on 3.73.0:
 - issue 2034: a heartbeat without a process identity ends the worker's own open polls with `stale_worker_registration` (`worker-registration/heartbeat-without-identity`).
 - pull request 2036: a poll with the current `registration_token` is refused as stale after the worker was silent for longer than the stale window (`worker-registration/poll-after-stale-window`).
 
+Server issue 2033 fails on 3.74.0 and is listed in `known-failures.json`: registering the same `worker_id` again ends the attempt of a running activity, and the activity is leased again as attempt 2 (`worker-registration/register-again-during-activity`).
+
 Docs gaps in worker heartbeats and registration, with what the client assumes:
 
 - No page or spec names a process identity on a heartbeat or a registration. The client sends `process_metrics` with `process_id` (integer), `host` and `process_started_at` (strings) on both. The Server's worker description (`GET /api/workers/{workerId}`) shows these members once a heartbeat has sent them.
 - The docs don't say which heartbeats end an open poll. The client follows [issue 892](https://github.com/durable-workflow/.github/issues/892): the worker's own never do, another process's does. On 3.74.0 the latter holds only for a poll without `registration_token`, so `heartbeat-another-process` leaves the optional token out of its workflow poll.
 - The heartbeat answer isn't described. It carries `stale_after_seconds`, which the client uses as the stale window; the docs give only its default ([`DW_WORKER_STALE_AFTER_SECONDS`](https://durable-workflow.com/docs/polyglot/server-config-reference)).
 - The docs don't say whether a stale registration may poll again with its current token. The client follows issue 892: it may.
+- The Worker Protocol page says that registering again "releases the replaced registration's leases". Issue 892 says a running activity keeps its lease, which the client follows.
 
 Docs gaps, fixed on the docs site:
 
