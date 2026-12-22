@@ -21,6 +21,7 @@ class Worker:
         contracts=None,
         capabilities=("cooperative_cancellation", "update_validation_tasks", "query_tasks", "workflow_updates"),
         manifest_extra=None,
+        process=None,
     ) -> None:
         self.t = transport
         self.worker_id = worker_id
@@ -30,6 +31,7 @@ class Worker:
         self.contracts = contracts
         self.capabilities = list(capabilities)
         self.manifest_extra = manifest_extra or {}
+        self.process = process
         self.token = None
         self.registration = None
 
@@ -53,6 +55,8 @@ class Worker:
         }
         if self.contracts is not None:
             body["workflow_command_contracts"] = self.contracts
+        if self.process is not None:
+            body["process_metrics"] = self.process
         _, data = self.t.post("/worker/register", body, plane="worker")
         self.registration = data
         self.token = data.get("registration_token")
@@ -68,6 +72,25 @@ class Worker:
             expect=range(200, 500),
         )
 
+    def heartbeat(self, process=None, expect=None):
+        """The fleet heartbeat of worker-protocol "Lease Registration Token", with the process identity if there is one.
+
+        The docs name no field for a process identity. `process_metrics` and its members are an assumption, taken
+        from the Server's worker description (README, "Docs gaps").
+        """
+        body = {"worker_id": self.worker_id, "registration_token": self.token}
+        process = process or self.process
+        if process is not None:
+            body["process_metrics"] = process
+        return self.t.post("/worker/heartbeat", body, plane="worker", expect=expect)[1]
+
+    def poll(self, kind, timeout=1, token=True, expect=None, **extra):
+        """One "workflow" or "activity" poll. Returns the whole answer, with its poll_status."""
+        body = {"worker_id": self.worker_id, "task_queue": self.task_queue, "timeout_seconds": timeout, **extra}
+        if token:
+            body["registration_token"] = self.token
+        return self.t.post(f"/worker/{kind}-tasks/poll", body, plane="worker", timeout=timeout + 30, expect=expect)[1]
+
     def _fence(self, task, attempt_key="workflow_task_attempt"):
         body = {"lease_owner": task["lease_owner"], "registration_token": self.token}
         if attempt_key:
@@ -77,10 +100,7 @@ class Worker:
     # ---------------------------------------------------------- workflow tasks
 
     def poll_workflow(self, timeout=1, task_kinds=None):
-        body = {"worker_id": self.worker_id, "task_queue": self.task_queue, "timeout_seconds": timeout}
-        if task_kinds:
-            body["task_kinds"] = task_kinds
-        _, data = self.t.post("/worker/workflow-tasks/poll", body, plane="worker", timeout=timeout + 30)
+        data = self.poll("workflow", timeout, token=False, **({"task_kinds": task_kinds} if task_kinds else {}))
         return data.get("task") if data.get("poll_status") == "leased" else None
 
     def task_history(self, task) -> list[dict]:
@@ -140,13 +160,7 @@ class Worker:
     # ---------------------------------------------------------- activity tasks
 
     def poll_activity(self, timeout=1):
-        body = {
-            "worker_id": self.worker_id,
-            "task_queue": self.task_queue,
-            "timeout_seconds": timeout,
-            "registration_token": self.token,
-        }
-        _, data = self.t.post("/worker/activity-tasks/poll", body, plane="worker", timeout=timeout + 30)
+        data = self.poll("activity", timeout)
         return data.get("task") if data.get("poll_status") == "leased" else None
 
     def _activity_fence(self, task):

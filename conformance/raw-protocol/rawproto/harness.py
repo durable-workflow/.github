@@ -74,6 +74,7 @@ class Env:
         groups=False,
         register=True,
         label="w",
+        process=None,
     ) -> Worker:
         caps = list(BASE_CAPABILITIES)
         manifest = None
@@ -89,6 +90,7 @@ class Env:
             contracts,
             caps,
             manifest_extra=manifest,
+            process=process,
         )
         if register:
             worker.register()

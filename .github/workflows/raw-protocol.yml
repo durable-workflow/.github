@@ -62,7 +62,7 @@ jobs:
         if: ${{ inputs.image }}
         run: python3 -I conformance/raw-protocol/run.py --report raw-protocol-report/report.json
 
-      # 3.74.0 is the current release, and every ordering must pass on it.
+      # 3.74.0 is the current release. Every ordering must pass on it, apart from known-failures.json.
       - name: Run every scenario ordering against 3.74.0
         if: ${{ !inputs.image }}
         run: python3 -I conformance/raw-protocol/run.py --report raw-protocol-report/report.json
@@ -77,7 +77,7 @@ jobs:
           if-no-files-found: ignore
 
   catches:
-    name: Gate catches Server issues 1946 and 1947 on 3.68.0, 1968 and 1969 on 3.69.0, and 1990 and 1991 on 3.70.0
+    name: Gate catches Server issues 1946 and 1947 on 3.68.0, 1968 and 1969 on 3.69.0, 1990 and 1991 on 3.70.0, and 2034 on 3.73.0
     if: ${{ !inputs.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -115,3 +115,15 @@ jobs:
           --expect-caught cancellation-scope/ack-before-claim-ends
           --expect-caught cancellation-scope/result-within-claim
           --expect-caught cancellation-scope/result-after-claim-ends
+
+      # register-again-during-activity is left out: it fails on 3.74.0 too.
+      - name: Expect the worker heartbeat and stale window regressions in 3.73.0
+        run: >-
+          python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.73.0
+          --scenario worker-registration
+          --ordering heartbeat-without-identity
+          --ordering heartbeat-same-process
+          --ordering heartbeat-another-process
+          --ordering poll-after-stale-window
+          --expect-caught worker-registration/heartbeat-without-identity
+          --expect-caught worker-registration/poll-after-stale-window
