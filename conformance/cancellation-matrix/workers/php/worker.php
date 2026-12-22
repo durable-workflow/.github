@@ -41,13 +41,25 @@ final class MatrixCase
     public function run(WorkflowContext $ctx, array $input): array
     {
         $this->input = $input;
-        if ($input['lead']) {
-            $ctx->activity('matrix.step', ['lead']);
-        }
-        $this->seen[] = 'lead';
+        $lead = function () use ($ctx, $input): void {
+            if ($input['lead']) {
+                $ctx->activity('matrix.step', ['lead']);
+            }
+            $this->seen[] = 'lead';
+        };
         $work = fn (): mixed => $this->work($ctx);
+        // The run is cancelled while everything happens in a scope.
+        $inScope = static function () use ($lead, $work): void {
+            $lead();
+            $work();
+        };
+        if (! in_array($input['target'], ['run_in_scope', 'run_in_inner'], true)) {
+            $lead();
+        }
         match ($input['target']) {
             'run' => $this->guard($ctx, $work, true),
+            'run_in_scope' => $this->guard($ctx, static fn (): mixed => $ctx->cancellationScope($inScope), true),
+            'run_in_inner' => $this->guard($ctx, static fn (): mixed => $ctx->cancellationScope(static fn (): mixed => $ctx->cancellationScope($inScope)), true),
             'scope' => $this->cancelled($ctx, $work),
             'inner' => $ctx->cancellationScope(fn (): mixed => $this->cancelled($ctx, $work)),
             'outer' => $this->cancelled($ctx, static fn (): mixed => $ctx->cancellationScope($work)),
@@ -67,9 +79,13 @@ final class MatrixCase
         $history = array_values(array_filter($context->history, static fn (array $event): bool => ($event['event_type'] ?? null) !== 'WorkflowCompleted'));
         $flow = new self();
         $input = $codec->decodeEnvelope($context->task['workflow_arguments'] ?? null);
-        $replay = (new Replayer($codec))->replay($flow->run(...), $history, $input, 'matrix', ['workflow_type' => 'matrix.case',
-            'workflow_id' => $context->workflowId, 'run_id' => $context->runId], allowCancellationScopeAuthoring: true, replayCommittedCancellationScopes: true,
-            cancellationScopes: CancellationScopeCapability::version1WithAbandon());
+        try {
+            $replay = (new Replayer($codec))->replay($flow->run(...), $history, $input, 'matrix', ['workflow_type' => 'matrix.case',
+                'workflow_id' => $context->workflowId, 'run_id' => $context->runId], allowCancellationScopeAuthoring: true, replayCommittedCancellationScopes: true,
+                cancellationScopes: CancellationScopeCapability::version1WithAbandon());
+        } catch (WorkflowCancelled) {
+            return $flow->seen; // the run closed as cancelled
+        }
         $commands = array_map(static fn ($command): string => is_array($command) ? $command['type'] : $command->type, $replay->commands);
         if ($commands !== ['complete_workflow']) {
             throw new LogicException('The replay of the closed run ends with '.json_encode($commands));
@@ -217,6 +233,9 @@ $serve = static function (bool $workflows): never {
     $client = new Client((string) getenv('DW_SERVER_URL'), controlToken: (string) getenv('DW_AUTH_TOKEN'), workerToken: getenv('DW_WORKER_TOKEN') ?: (string) getenv('DW_AUTH_TOKEN'), namespace: 'default');
     $log = static function (string $event, array $context): void {
         if (in_array($event, ['worker.handler_failed', 'worker.fatal_failure', 'worker.task_abandoned', 'worker.claim_aborted'], true)) {
+            if (($context['exception'] ?? null) instanceof WorkflowCancelled) {
+                return; // how a workflow closes its run as cancelled
+            }
             $error = isset($context['exception']) ? $context['exception']->getMessage() : ($context['reason'] ?? '');
             // "task failed" is what the driver looks for when the same task fails again and again.
             echo $event === 'worker.claim_aborted' || str_contains($error, 'it fails') ? 'note ' : 'error task failed ', $event, ' ', substr($error, 0, 400), "\n";
