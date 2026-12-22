@@ -54,10 +54,10 @@ IDENTITIES = {
 # equal the release tag's commit. The adapter scripts are not in the package,
 # so they come from a checkout of that commit.
 TYPESCRIPT = "typescript"
-TYPESCRIPT_REVISION = "9cc3c37dae9a06b2ee7494969b0f22f49d03254b"
-TYPESCRIPT_PACKAGE = ("0.4.4", "68b3fd492df848142cc615ea29b1bac4ded4d648e8fd95a51282bdc13a686ac8")
-TYPESCRIPT_SOURCES = "1ac9c9aacffbbf4d7a166ff280d2c9c38e4ec220740a1dc03604683898b06c9b"
-TYPESCRIPT_INSTALLED = "8142fbe9dd3cc09d8c0d921184c49f360384e5e3ba31bd25e4b75e9c8c1f86b8"
+TYPESCRIPT_REVISION = "74b5c126494bf1b3f5aa01d2ea95ccfcfb70804f"
+TYPESCRIPT_PACKAGE = ("0.4.5", "8c6ae4b3cdfef8911331ea756965b76c8f6e42ad12628204e58c357e5083f10e")
+TYPESCRIPT_SOURCES = "36498a5bf909f158c5580332dd617a94a3f7c7ebc9541b99125bb4c1268dbc37"
+TYPESCRIPT_INSTALLED = "6e7a9a3527fbb050675bba0c7e2cdce198d905a421e0adff41e9a81d1bbaf2ff"
 TYPESCRIPT_ADAPTER = "scripts/conformance/failure_envelope/adapter.ts"
 TYPESCRIPT_ADAPTER_FILES = (TYPESCRIPT_ADAPTER, "scripts/conformance/support.ts")
 IDENTITIES[TYPESCRIPT] = {"version": TYPESCRIPT_PACKAGE[0], "source_revision": TYPESCRIPT_REVISION,
