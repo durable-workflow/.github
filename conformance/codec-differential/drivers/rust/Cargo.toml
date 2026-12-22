@@ -9,7 +9,7 @@ name = "decode"
 path = "src/main.rs"
 
 [dependencies]
-durable-workflow = "=6.8.1"
+durable-workflow = "=6.9.0"
 serde_json = "1"
 
 [profile.release]
