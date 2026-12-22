@@ -1,0 +1,118 @@
+# Worker resilience check
+
+This check runs a worker of each published SDK (Go, PHP, Python, Rust and
+TypeScript) against a published Server and asks two questions:
+
+- **Refused requests.** The Server refuses a request about one run for good.
+  Does the worker go on with the other runs?
+- **Idle worker.** A worker has waited a while when an activity arrives. Does
+  the activity get all of its time?
+
+Both found real bugs: a worker that stopped because of one bad task, and an
+activity that lost the time that its poll had waited. The
+[Worker resilience workflow](../../.github/workflows/worker-resilience.yml)
+runs the check on pull requests that change it, after merges, and nightly.
+
+## Run it
+
+You need Docker and Python 3.11 or newer on Linux.
+
+```sh
+python3 conformance/worker-resilience/run.py
+python3 conformance/worker-resilience/run.py --sdk rust --case idle
+python3 conformance/worker-resilience/run.py --list
+```
+
+It starts the Server from the
+[qualified tuple](../polyglot/qualified-artifact-tuple.json), or the one you
+name with `--image`. A proxy in front of it passes everything through except
+the requests that a case refuses. Each case gets a fresh worker on its own
+task queue.
+
+## Refused requests
+
+One worker handles two runs. The proxy refuses one operation of the first run
+every time the worker tries it. Then the second run starts.
+
+**Passes when** the second run completes, the worker process is still running
+3 seconds later, and it hasn't sent the refused request more than 20 times.
+The report says what became of the first run. That isn't judged, because the
+Server hands the task out again when its lease ends.
+
+| Operation | What the proxy refuses |
+| --- | --- |
+| `workflow-completion` | The completion of the first run's workflow task |
+| `activity-admission` | The request that admits its activity before it starts. TypeScript doesn't send it. |
+| `activity-result` | The result of its activity, also when it carries the next workflow commands |
+| `local-activity-record` | The request that records its local activity: a prepared local activity's own request, or the completion that carries the record |
+| `activity-heartbeat` | The heartbeat that its activity sends |
+
+[`cases.py`](cases.py) lists the final errors for each operation. They are the
+ones that the Server's handlers for these requests return.
+
+The `refused/worker/*` cases refuse the worker itself: its credentials, or its
+registration. It may stop with an error, or register again and complete the
+second run. Hanging without either fails the case. The registration is refused
+once, because registering again cures that.
+
+## Idle worker
+
+The driver waits until one activity poll has been open for 15 seconds, then
+starts the activity. The proxy measures how long the poll that delivered it
+was open. A case where that is less than 14 seconds fails, because it proves
+nothing.
+
+| Case | The activity | Its limit |
+| --- | --- | --- |
+| `start-to-close-below-wait` | Takes 4 s | `start_to_close_timeout` 8 s |
+| `heartbeat-timeout-below-wait` | Takes 4 s and sends no heartbeat | `heartbeat_timeout` 8 s |
+| `start-to-close-above-wait` | Takes 12 s | `start_to_close_timeout` 20 s |
+| `first-renewal-fails` | Takes 4 s, and its first lease renewal gets a 503 | `start_to_close_timeout` 8 s |
+| `cancellation-cleanup` | Starts in the cleanup of a cancelled run, takes 2 s | The Server's 10-second lease during a cleanup |
+
+**Passes when** the activity runs once, to its end, and the run completes. In
+the last case the run must close as cancelled, with the cleanup done.
+
+The activities leave a few seconds of their limits, because starting one takes
+time too. A worker that took the wait off a limit would have nothing left, or
+5 seconds.
+
+The Go and PHP workers poll for 1 and 5 seconds by default. In these cases
+they ask for 30. A PHP process also ends each poll before its next heartbeat
+is due, so the check sets the Server's heartbeat interval to 45 seconds. It also
+polls for workflows, activities and queries in turn, and the Server ends its
+activity poll when another task arrives on the queue. So the check runs one PHP
+process for the workflow and one for the activity, on two task queues. The
+`activity-admission` cases do that too, because a single PHP process gets the
+activity with the answer to its workflow completion, already admitted.
+
+## Known failures
+
+A case that fails because of an open issue goes in
+[`known-failures.json`](known-failures.json) with the SDKs and the issue:
+
+```json
+{"sdks": ["go"], "cases": ["idle/first-renewal-fails"], "issue": "https://github.com/durable-workflow/sdk-go/issues/1"}
+```
+
+It is reported without failing the check. When it passes, the check fails
+until you remove the entry.
+
+## Drivers
+
+Each SDK's worker is a short program in `drivers/<sdk>`. Its lockfile pins the
+published release and the base images are pinned by digest. A driver registers
+the workflow `resilience.run` and the activity `resilience.work`, which both
+take one plan:
+
+| Field | Meaning |
+| --- | --- |
+| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. |
+| `seconds` | How long the activity takes |
+| `heartbeat` | Whether it sends a heartbeat first |
+| `start_to_close`, `heartbeat_timeout` | The activity's timeouts in seconds, 0 for none |
+
+The activity prints `activity starts` and `activity ends`. The settings come
+from the environment: `SERVER_URL`, `TOKEN`, `TASK_QUEUE`, `WORKER_ID`, `MODE`
+(the plan's), `POLL_SECONDS` (Go and PHP, empty for the default) and `ROLE`
+and `ACTIVITY_QUEUE` (PHP, empty for one process and one queue).

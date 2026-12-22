@@ -1,0 +1,205 @@
+"""An HTTP proxy in front of the Server that knows which run a worker request is for.
+
+It passes everything through, except the requests that a case's ``Fault``
+names. It also records how long the poll that delivered an activity was open.
+"""
+
+from __future__ import annotations
+
+import gzip
+import http.client
+import json
+import re
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+TASK = re.compile(r"^/api/worker/(workflow|activity)-tasks/([^/]+)/(.+)$")
+POLL = re.compile(r"^/api/worker/(workflow|activity)-tasks/(poll|offers)")
+HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host"}
+
+
+def operation(path: str, body: dict) -> str | None:
+    """What a worker request about one task does, in the terms of the cases."""
+    match = TASK.match(path)
+    if match is None:
+        return None
+    kind, _, action = match.groups()
+    if action.startswith("local-activities/"):
+        return "local-activity-record"
+    if kind == "workflow" and action == "complete":
+        commands = body.get("commands") or []
+        if any(command.get("type") == "record_local_activity" for command in commands if isinstance(command, dict)):
+            return "local-activity-record"
+        return "workflow-completion"
+    if kind == "activity" and action in ("complete", "continuation/complete"):
+        return "activity-result"
+    if kind == "activity" and action == "admit":
+        return "activity-admission"
+    if kind == "activity" and action == "heartbeat":
+        return "activity-heartbeat"
+    if kind == "activity" and action == "renew-lease":
+        return "lease-renewal"
+    return f"{kind}-{action}"
+
+
+@dataclass
+class Fault:
+    """Answers one operation of one workflow. ``times`` is None for every request."""
+
+    workflow_id: str
+    operation: str
+    status: int
+    body: dict[str, Any]
+    times: int | None = None
+    seen: list[float] = field(default_factory=list)
+    hit: threading.Event = field(default_factory=threading.Event)
+
+
+class Proxy:
+    def __init__(self, server_port: int):
+        self.server_port = server_port
+        self.lock = threading.Lock()
+        self.workflows: dict[str, str] = {}  # task ID to workflow ID
+        self.faults: list[Fault] = []
+        self.open_polls: dict[int, tuple[str, str, float]] = {}  # request to queue, kind and start
+        self.deliveries: dict[str, float] = {}  # workflow ID to how long its activity's poll was open
+        self.requests: dict[str, list[tuple[str, int]]] = {}  # workflow ID to operations and statuses
+        proxy = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            disable_nagle_algorithm = True
+
+            def handle_request(self) -> None:
+                proxy.handle(self)
+
+            do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = handle_request
+
+            def log_message(self, *_: Any) -> None:
+                """The cases print what matters."""
+
+        class Listener(ThreadingHTTPServer):
+            daemon_threads = True
+            request_queue_size = 128
+
+            def handle_error(self, *arguments: Any) -> None:
+                # A worker that stops closes its connections.
+                if not isinstance(sys.exception(), ConnectionError):
+                    super().handle_error(*arguments)
+
+        self.listener = Listener(("0.0.0.0", 0), Handler)
+        self.port = self.listener.server_address[1]
+
+    def __enter__(self) -> Proxy:
+        threading.Thread(target=self.listener.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self.listener.shutdown()
+        self.listener.server_close()
+
+    def add(self, fault: Fault) -> Fault:
+        with self.lock:
+            self.faults.append(fault)
+        return fault
+
+    def longest_open_activity_poll(self, queue: str) -> float:
+        with self.lock:
+            starts = [start for q, kind, start in self.open_polls.values() if q == queue and kind == "activity"]
+        return time.monotonic() - min(starts) if starts else 0.0
+
+    def _fault_for(self, workflow_id: str | None, name: str | None) -> Fault | None:
+        with self.lock:
+            for fault in self.faults:
+                if fault.workflow_id == workflow_id and fault.operation == name:
+                    if fault.times is None or len(fault.seen) < fault.times:
+                        fault.seen.append(time.monotonic())
+                        return fault
+        return None
+
+    def _learn(self, value: Any, waited: float | None) -> None:
+        """Note every task that an answer names, also one carried by a completion's answer.
+
+        ``waited`` is how long the request was open, for an answer that can hand
+        out an activity. Workflow tasks have no ``attempt_number``.
+        """
+        if isinstance(value, list):
+            for item in value:
+                self._learn(item, waited)
+        elif isinstance(value, dict):
+            task, workflow = value.get("task_id"), value.get("workflow_id")
+            if isinstance(task, str) and isinstance(workflow, str):
+                with self.lock:
+                    self.workflows[task] = workflow
+                    if waited is not None and "activity_type" in value and "attempt_number" in value:
+                        self.deliveries.setdefault(workflow, waited)
+            for item in value.values():
+                self._learn(item, waited)
+
+    def handle(self, request: BaseHTTPRequestHandler) -> None:
+        raw = request.rfile.read(int(request.headers.get("Content-Length") or 0))
+        path = request.path.split("?", 1)[0]
+        body = decode(raw, request.headers.get("Content-Encoding"))
+        match = TASK.match(path)
+        name = operation(path, body)
+        with self.lock:
+            workflow = self.workflows.get(match.group(2)) if match else None
+        fault = self._fault_for(workflow, name)
+        if fault is not None:
+            answer = {**fault.body, "task_id": match.group(2)}
+            for key in ("workflow_task_attempt", "activity_attempt_id"):
+                if key in body:
+                    answer[key] = body[key]
+            self._note(workflow, name, fault.status)
+            fault.hit.set()
+            reply(request, fault.status, {"Content-Type": "application/json"}, json.dumps(answer).encode())
+            return
+        poll = POLL.match(path)
+        started = time.monotonic()
+        if poll:
+            with self.lock:
+                self.open_polls[id(request)] = (str(body.get("task_queue")), poll.group(1), started)
+        connection = http.client.HTTPConnection("127.0.0.1", self.server_port, timeout=120)
+        try:
+            headers = {key: value for key, value in request.headers.items() if key.lower() not in HOP_BY_HOP}
+            connection.request(request.command, request.path, raw or None, headers)
+            answer = connection.getresponse()
+            content = answer.read()
+        finally:
+            connection.close()
+            with self.lock:
+                self.open_polls.pop(id(request), None)
+        # A completion's answer can carry the next task. Other answers, such as
+        # history, name activities without handing them out.
+        delivers = poll or path.endswith("/complete")
+        self._learn(decode(content, answer.getheader("Content-Encoding")),
+                    time.monotonic() - started if delivers else None)
+        self._note(workflow, name, answer.status)
+        reply(request, answer.status, dict(answer.getheaders()), content)
+
+    def _note(self, workflow: str | None, name: str | None, status: int) -> None:
+        if workflow is not None and name is not None:
+            with self.lock:
+                self.requests.setdefault(workflow, []).append((name, status))
+
+
+def reply(request: BaseHTTPRequestHandler, status: int, headers: dict[str, str], content: bytes) -> None:
+    request.send_response_only(status)
+    for key, value in headers.items():
+        if key.lower() not in HOP_BY_HOP:
+            request.send_header(key, value)
+    request.send_header("Content-Length", str(len(content)))
+    request.end_headers()
+    request.wfile.write(content)
+
+
+def decode(raw: bytes, encoding: str | None) -> Any:
+    try:
+        value = json.loads(gzip.decompress(raw) if encoding == "gzip" else raw)
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, (dict, list)) else {}

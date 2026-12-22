@@ -1,0 +1,60 @@
+name: Worker resilience
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/worker-resilience.yml
+      - conformance/worker-resilience/**
+      - conformance/polyglot/qualified-artifact-tuple.json
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/worker-resilience.yml
+      - conformance/worker-resilience/**
+      - conformance/polyglot/qualified-artifact-tuple.json
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Server image (tag or digest) to test, empty for the qualified one
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-resilience-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Worker resilience (${{ matrix.sdk }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [go, php, python, rust, typescript]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run every case
+        env:
+          SDK: ${{ matrix.sdk }}
+          SERVER_IMAGE: ${{ inputs.image }}
+        run: >-
+          python3 -I conformance/worker-resilience/run.py --sdk "$SDK" --parallel 4
+          ${SERVER_IMAGE:+--image "$SERVER_IMAGE"} --report build/worker-resilience/report.json
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: worker-resilience-${{ matrix.sdk }}
+          path: build/worker-resilience/report.json
+          if-no-files-found: ignore
