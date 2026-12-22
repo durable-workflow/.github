@@ -63,14 +63,14 @@ passing directions and the open portable cause gap.
 The TypeScript SDK speaks worker protocol 1.20, so its directions run on
 [Native 3.69.0](https://github.com/durable-workflow/server/releases/tag/3.69.0).
 The other four adapters keep the pins above. The TypeScript adapter installs
-`@durable-workflow/sdk@0.4.9`, the npm registry tarball, and runs the
-[TypeScript adapter](https://github.com/durable-workflow/sdk-typescript/tree/v0.4.9/scripts/conformance/failure_envelope)
-from a checkout of the `v0.4.9` tag, because the adapter is not part of the
+`@durable-workflow/sdk@0.5.0`, the npm registry tarball, and runs the
+[TypeScript adapter](https://github.com/durable-workflow/sdk-typescript/tree/v0.5.0/scripts/conformance/failure_envelope)
+from a checkout of the `v0.5.0` tag, because the adapter is not part of the
 package:
 
 ```sh
-npm pack @durable-workflow/sdk@0.4.9
-scripts/conformance/install.sh durable-workflow-sdk-0.4.9.tgz
+npm pack @durable-workflow/sdk@0.5.0
+scripts/conformance/install.sh durable-workflow-sdk-0.5.0.tgz
 ```
 
 Add a `typescript` entry to the adapter JSON with `version`, the registry
