@@ -186,7 +186,7 @@ final class MatrixCase
             case 'activity':
                 return $ctx->activity('matrix.step', ['step']);
             case 'local_activity':
-                return $ctx->localActivity('matrix.step', ['local']);
+                return $ctx->localActivity('matrix.local', ['local']);
             case 'timer':
                 $ctx->sleep($long);
 
@@ -417,6 +417,8 @@ $serve = static function (bool $workflows): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixCase => new MatrixCase()));
         $worker->register(new WorkflowFactory(static fn (): MatrixExit => new MatrixExit()));
         $worker->registerWorkflow('matrix.child', static fn (WorkflowContext $ctx): string => 'child');
+        // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
+        $worker->registerActivity('matrix.local', static fn (ActivityContext $ctx, string $label): string => $label);
     } else {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
         $worker->registerActivity('matrix.cleanup', static fn (ActivityContext $ctx, string $label, array $trace): string => $label);
