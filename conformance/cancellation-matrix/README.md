@@ -1,0 +1,136 @@
+# Cancellation matrix
+
+A generated test of when a cancellation arrives. It cancels a run or a cancellation
+scope at every moment a workflow step has, against a real Server, and checks that the
+workflow sees the cancellation once and finishes its cleanup. The cases, the driver and
+the proxy are shared. Each SDK adds only a small worker.
+
+| File | What it does |
+| --- | --- |
+| `cases.py`, `cases-v1.json` | Generates the cases, always the same ones. `cases.py --check` fails if the file is out of date. |
+| `exits.py`, `exits-v1.json` | The same for a second suite: a cancellation that leaves a scope. See below. |
+| `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
+| `proxy.py` | Sits between a worker and the Server. It holds requests until history shows an event, and loses requests or answers. So each moment is exact, without waiting for luck. |
+| `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
+| `workers/` | One worker for each SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs the pinned TypeScript SDK, starts a Server and runs both suites. |
+
+## Run it
+
+```sh
+python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --token "$TOKEN" \
+  --sdk typescript --worker "node conformance/cancellation-matrix/workers/typescript/worker.mts"
+```
+
+- `--case TEXT` runs only the cases whose ID contains the text. Repeat it for more.
+- `--small` runs the cases that cover each pair of target, step and moment.
+- `--suite exits` runs the second suite.
+- `--report FILE` writes each case with its events, the worker's log and the last requests.
+
+The exit code is 0 if every case passes, fails as listed or is refused as listed. A full
+run also fails if a listed Server issue no longer makes any case fail, so that the list
+can't grow stale.
+
+## A case
+
+```json
+{"id": "scope.child.request_handled", "target": "scope", "step": "child", "moment": "request_handled",
+ "by": "update", "before": "memo", "look": "group", "cleanup": ["activity", "timer", "activity"],
+ "lost": "answer:prepare", "worker": "uncached"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `target` | What is cancelled: the `run`, a `scope`, the `inner` or the `outer` of two nested scopes |
+| `step` | What the workflow waits for or does in the innermost scope |
+| `moment` | When the cancellation comes. `cases-v1.json` explains each one. |
+| `by` | Who asks for it: a `client`, a `signal` or `update` handler, or the `workflow` itself |
+| `before` | A step that records at once, right before the step |
+| `look` | Whether the workflow awaits the whole group or also looks at one member |
+| `cleanup` | The cleanup's steps, in the root scope |
+| `lost` | A request or an answer that is lost once, for example `answer:prepare` |
+| `worker` | With a cache (`cached`), without (`uncached`), or replaced during the cleanup (`replaced`) |
+
+A case with `last` has no step after the wait. The work ends after the request, and the
+workflow must still see the cancellation at that wait, because there is no later one.
+
+Every target, step and moment occur together. The other fields are spread over those cases,
+so that any two values occur together at least once where that is possible.
+
+**A case passes if:**
+1. The run closes as `cancelled`, or as `completed` when only a scope was cancelled.
+2. No workflow task failed, apart from the lost requests.
+3. A new worker without a cache replays the closed run. Its `trace` query shows the
+   cancellation once and each cleanup step once, in order.
+4. History has exactly the cleanup activities of the case.
+
+The run gets 30 seconds for its cleanup. That's less than a workflow task's lease, so a
+worker that sits on a refused task loses the cleanup and fails the case.
+
+## The suite for a cancellation that leaves a scope
+
+When a run is cancelled while it waits in a cancellation scope, the scope's cancellation comes
+first and the run's own second. Where the second one arrives decides whether a plain cleanup after
+the scope runs. There are two orders
+([#904](https://github.com/durable-workflow/.github/issues/904)):
+
+| Order | The run's cancellation arrives | A plain cleanup after the scope |
+| --- | --- | --- |
+| `next_step` | at the first step after the scope | is interrupted at its first call |
+| `scope_exit` | at the exit of the outermost scope | runs |
+
+A run names its order in `cancellation_order` of its `WorkflowStarted`. Without that field it has
+`next_step`. **Each case has the expected result for both orders,** and the driver uses the one that
+the run has. So the suite checks today's Server and SDKs, and the new order as soon as they have it.
+
+Each case has a `place` (outside a scope, in one, in two, or with a shield), how the error `leaves` the scope, how the
+code outside `catches` it, how it `cleans` up and how it `ends`. `exits-v1.json` explains the values.
+The driver checks how the run closed, where the run's cancellation was `delivered`, what the code
+outside `caught`, how many cleanup activities ran (`cleaned`), and the `outcome` that the Server
+recorded for the cleanup.
+
+**Shields.** A shield protects the code inside it from cancellations that come from outside it
+([the rule](https://github.com/durable-workflow/.github/issues/904#issuecomment-7952826165)). 30 cases
+check that at each kind of wait. `held` says whether the code inside went on after the request.
+
+| `place` | `origin` | `held` |
+| --- | --- | --- |
+| `scope_in_shield`: a scope that was opened inside a shield | `run` | yes |
+| `scope_in_shield` | `scope`, by its own request | no |
+| `shield_in_scope`: a shield inside a scope | `run` or `scope` | yes |
+
+The two `scope_in_shield` rows are what a cleanup needs. The third row needs a change in the Server
+first (durable-workflow/server#2054), so it's on the list of known failures for each SDK that waits
+for it.
+
+**Differences between SDKs that the cases state:**
+- With nested scopes, the error names the innermost scope in PHP, Python and Rust. In Go and TypeScript
+  it names the scope whose cancellation was delivered.
+- An error that wraps the cancellation counts as a finished timeout cleanup in Go, because its worker
+  uses `errors.Is`. In PHP, Python, Rust and TypeScript only the cancellation itself does.
+- Go has no cancellation shield. Its sagas compensate without one, and cases with a shield don't run.
+- Only Python records the first error by itself when another one replaces it (`implicit`). That must
+  not count as naming it.
+
+Not covered here: a run that starts in one order and goes on with workers that only know the other.
+
+## Add an SDK
+
+Write a program that takes `DW_SERVER_URL`, `DW_AUTH_TOKEN`, `TASK_QUEUE` and `CACHE_SIZE`
+from the environment, prints `ready` once it runs, and stops on `SIGTERM`. A line that
+starts with `error` fails the case. It registers:
+- the workflow `matrix.case`, which gets the case as its argument, and the query `trace`,
+- the child workflow `matrix.child`, which returns at once,
+- the activities `matrix.step` and `matrix.cleanup`, which return their first argument, and
+  `matrix.failing`, which always fails.
+
+For the suite of `exits.py` it also registers the workflow `matrix.exit`, which prints
+`caught:run`, `caught:scope`, `caught:wrapped` or `caught:replaced` when the code outside the scope
+catches an error. The Go, Python and Rust workers have only this workflow so far.
+
+`workers/typescript/worker.mts` is the shortest one to read. If an SDK can do something only
+in another way, add it to `DIALECTS` in `run.py`. If it can't do it at all, add the cases to
+`refused` in `known-failures.json`, with the words of the refusal.
+
+The PHP worker needs the SDK's autoloader in `SDK_AUTOLOAD`, the TypeScript worker the
+module's path in `SDK_MODULE`. Both default to the installed package beside the worker.

@@ -1,0 +1,5552 @@
+{
+ "schema": "durable-workflow.cancellation-matrix-exits/v1",
+ "tracking_issue": "https://github.com/durable-workflow/.github/issues/904",
+ "fields": {
+  "place": {
+   "root": "the workflow waits outside any scope",
+   "scope": "it waits in a scope",
+   "inner": "it waits in a scope in a scope",
+   "scope_in_shield": "it waits in a scope that was opened inside a cancellation shield",
+   "shield_in_scope": "it waits in a cancellation shield inside a scope"
+  },
+  "origin": {
+   "run": "the run is cancelled",
+   "scope": "only the outermost scope is cancelled",
+   "scope_then_run": "the outermost scope is cancelled, and then the run before the delivery"
+  },
+  "by": {
+   "client": "a client cancels the run",
+   "timeout": "the run reaches its work deadline and has a timeout cleanup"
+  },
+  "leaves": {
+   "same": "the error leaves the scope as it is",
+   "wrapped": "code in the scope wraps it and names it as the cause",
+   "replaced": "code in the scope throws another error that doesn't name it",
+   "implicit": "the same, while the language records the first error by itself (Python's __context__)",
+   "handled": "code in the innermost scope catches it and returns",
+   "handled_outside": "code in the outer scope catches what the inner scope threw, and returns"
+  },
+  "catches": {
+   "type": "code outside the scope catches the SDK's cancellation error",
+   "scope_id": "it catches everything and compares the ID of the scope that its SDK names: the innermost in PHP, Python and Rust, the one whose cancellation was delivered in Go and TypeScript",
+   "any": "it catches everything"
+  },
+  "cleans": {
+   "nothing": "it doesn't clean up",
+   "plain": "it runs two activities",
+   "again": "it runs two activities, and the first one again if that is interrupted",
+   "shield": "it runs two activities in a cancellation shield",
+   "saga": "two compensations of a saga that everything runs in"
+  },
+  "ends": {
+   "same": "then it throws the error it caught",
+   "wrapped": "then it throws an error that names the caught one as its cause",
+   "replaced": "then it throws another error",
+   "returns": "then it returns"
+  },
+  "records": {
+   "true": "a side effect is recorded right before the error leaves the innermost scope"
+  }
+ },
+ "no_shield": [
+  "go"
+ ],
+ "cases": [
+  {
+   "id": "exit.root.run.client.same.type.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "root",
+   "step": "selection",
+   "moment": "during_delivery",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.client.same.type.plain.wrapped",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "wrapped",
+   "records": false,
+   "place": "root",
+   "step": "child",
+   "moment": "request_first",
+   "worker": "replaced",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.client.same.type.plain.replaced",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "replaced",
+   "records": false,
+   "place": "root",
+   "step": "group",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.client.same.type.plain.returns",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "returns",
+   "records": false,
+   "place": "root",
+   "step": "timer",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.timeout.same.type.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "root",
+   "step": "condition",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.timeout.same.type.plain.wrapped",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "wrapped",
+   "records": false,
+   "place": "root",
+   "step": "activity",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "answer:complete",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.timeout.same.type.plain.replaced",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "replaced",
+   "records": false,
+   "place": "root",
+   "step": "timer",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "failed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.timeout.same.type.plain.returns",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "returns",
+   "records": false,
+   "place": "root",
+   "step": "selection",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.client.same.any.nothing.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "nothing",
+   "ends": "same",
+   "records": false,
+   "place": "root",
+   "step": "activity",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.client.same.any.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "root",
+   "step": "child",
+   "moment": "during_delivery",
+   "worker": "cached",
+   "lost": "answer:complete",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.client.same.any.saga.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "saga",
+   "ends": "same",
+   "records": false,
+   "place": "root",
+   "step": "condition",
+   "moment": "during_delivery",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.timeout.same.any.nothing.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "nothing",
+   "ends": "same",
+   "records": false,
+   "place": "root",
+   "step": "timer",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.timeout.same.any.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "root",
+   "step": "group",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.root.run.timeout.same.any.saga.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "saga",
+   "ends": "same",
+   "records": false,
+   "place": "root",
+   "step": "child",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.type.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "activity",
+   "moment": "during_delivery",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.type.again.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "condition",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": "answer:deliver",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.type.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "group",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.scope_id.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "request_first",
+   "worker": "replaced",
+   "lost": "answer:complete",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.scope_id.again.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "child",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.scope_id.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "timer",
+   "moment": "during_delivery",
+   "worker": "uncached",
+   "lost": "answer:deliver",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.any.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "condition",
+   "moment": "during_delivery",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.any.again.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "group",
+   "moment": "during_delivery",
+   "worker": "replaced",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.any.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.type.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "activity",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "answer:deliver",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.type.again.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "timer",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.type.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "activity",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "answer:deliver-cancellation",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.scope_id.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "activity",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.scope_id.again.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "group",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.scope_id.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "condition",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.any.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:deliver",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.any.again.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.any.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "request:deliver-cancellation",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.type.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "child",
+   "moment": "during_delivery",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.type.again.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "activity",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.type.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.scope_id.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "condition",
+   "moment": "during_delivery",
+   "worker": "replaced",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.scope_id.again.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "selection",
+   "moment": "during_delivery",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.scope_id.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "timer",
+   "moment": "during_delivery",
+   "worker": "uncached",
+   "lost": "answer:complete",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.any.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "activity",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.any.again.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:deliver",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.any.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "child",
+   "moment": "during_delivery",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.type.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "condition",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.type.again.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "timer",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.type.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "child",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "answer:deliver",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.scope_id.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.scope_id.again.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:complete",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.scope_id.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "child",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.any.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "condition",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "answer:complete",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.any.again.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "timer",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.any.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "selection",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "answer:complete",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.any.again.wrapped",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "wrapped",
+   "records": false,
+   "place": "scope",
+   "step": "timer",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.any.again.replaced",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "replaced",
+   "records": false,
+   "place": "scope",
+   "step": "child",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.any.again.returns",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "returns",
+   "records": false,
+   "place": "scope",
+   "step": "child",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.any.shield.wrapped",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "wrapped",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "answer:deliver-cancellation",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.any.shield.replaced",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "replaced",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.any.shield.returns",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "returns",
+   "records": false,
+   "place": "scope",
+   "step": "activity",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "request:deliver-cancellation",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.any.again.wrapped",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "wrapped",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.any.again.replaced",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "replaced",
+   "records": false,
+   "place": "inner",
+   "step": "activity",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.any.again.returns",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "returns",
+   "records": false,
+   "place": "inner",
+   "step": "condition",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.any.shield.wrapped",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "wrapped",
+   "records": false,
+   "place": "inner",
+   "step": "condition",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "answer:deliver",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.any.shield.replaced",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "replaced",
+   "records": false,
+   "place": "inner",
+   "step": "condition",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.any.shield.returns",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "returns",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:deliver",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.any.saga.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "saga",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": null,
+   "expected_without_shield": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   },
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.any.nothing.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "nothing",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "child",
+   "moment": "during_delivery",
+   "worker": "replaced",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.any.saga.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "saga",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "activity",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "expected_without_shield": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   },
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.same.any.nothing.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "nothing",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "group",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:complete",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.any.saga.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "saga",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "timer",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "expected_without_shield": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   },
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.any.nothing.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "nothing",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "condition",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:deliver",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.any.saga.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "saga",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "expected_without_shield": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   },
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.same.any.nothing.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "nothing",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "selection",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "answer:complete",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.wrapped.any.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "timer",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.wrapped.any.again.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "child",
+   "moment": "during_delivery",
+   "worker": "cached",
+   "lost": "answer:complete",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.wrapped.any.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "condition",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.wrapped.any.saga.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "saga",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "group",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:deliver",
+   "expected_without_shield": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   },
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.wrapped.any.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.wrapped.any.again.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "activity",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.wrapped.any.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "timer",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.wrapped.any.saga.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "saga",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:deliver-cancellation",
+   "expected_without_shield": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   },
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.wrapped.any.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "selection",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.wrapped.any.again.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "timer",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.wrapped.any.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.wrapped.any.saga.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "saga",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "child",
+   "moment": "during_delivery",
+   "worker": "cached",
+   "lost": "answer:complete",
+   "expected_without_shield": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   },
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.wrapped.any.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "activity",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.wrapped.any.again.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "activity",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.wrapped.any.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "activity",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.wrapped.any.saga.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "saga",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "selection",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "request:deliver-cancellation",
+   "expected_without_shield": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   },
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.wrapped.any.again.wrapped",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "wrapped",
+   "records": false,
+   "place": "scope",
+   "step": "activity",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.wrapped.any.again.replaced",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "replaced",
+   "records": false,
+   "place": "scope",
+   "step": "timer",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "answer:complete",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "failed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.wrapped.any.again.returns",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "returns",
+   "records": false,
+   "place": "scope",
+   "step": "activity",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.replaced.any.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "activity",
+   "moment": "during_delivery",
+   "worker": "cached",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.replaced.any.again.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "group",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.replaced.any.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "timer",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": "answer:complete",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.replaced.any.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "child",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.replaced.any.again.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "condition",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:deliver",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "failed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.replaced.any.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "failed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.replaced.any.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.replaced.any.again.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "during_delivery",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.replaced.any.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "timer",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "answer:complete",
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "not_delivered"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.replaced.any.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "selection",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.replaced.any.again.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "failed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.replaced.any.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "replaced",
+   "catches": "any",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "timer",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "never",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "failed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.implicit.any.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "implicit",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "child",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": "request:deliver-cancellation",
+   "only": [
+    "python"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.implicit.any.again.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "implicit",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "condition",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "only": [
+    "python"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.implicit.any.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "implicit",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "timer",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "answer:deliver-cancellation",
+   "only": [
+    "python"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.implicit.any.again.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "implicit",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "only": [
+    "python"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "failed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "replaced",
+     "cleaned": 2,
+     "outcome": "failed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.handled.type.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "handled",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.handled.type.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "handled",
+   "catches": "type",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "child",
+   "moment": "during_delivery",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.handled.type.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "handled",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "timer",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.timeout.handled.type.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "handled",
+   "catches": "type",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "activity",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.handled.type.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "handled",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "condition",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": "answer:complete",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.handled.type.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "handled",
+   "catches": "type",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.handled.type.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "handled",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "group",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "answer:deliver",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.handled.type.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "handled",
+   "catches": "type",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "activity",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.handled_outside.type.plain.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "handled_outside",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "child",
+   "moment": "during_delivery",
+   "worker": "cached",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.handled_outside.type.shield.same",
+   "origin": "run",
+   "by": "client",
+   "leaves": "handled_outside",
+   "catches": "type",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "timer",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.handled_outside.type.plain.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "handled_outside",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "condition",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.timeout.handled_outside.type.shield.same",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "handled_outside",
+   "catches": "type",
+   "cleans": "shield",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "activity",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.scope.client.same.type.plain.returns",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "returns",
+   "records": false,
+   "place": "scope",
+   "step": "selection",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": "answer:complete",
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null
+    }
+   }
+  },
+  {
+   "id": "exit.scope.scope.client.same.scope_id.plain.returns",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "plain",
+   "ends": "returns",
+   "records": false,
+   "place": "scope",
+   "step": "condition",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null
+    }
+   }
+  },
+  {
+   "id": "exit.inner.scope.client.same.type.plain.returns",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "type",
+   "cleans": "plain",
+   "ends": "returns",
+   "records": false,
+   "place": "inner",
+   "step": "child",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null
+    }
+   }
+  },
+  {
+   "id": "exit.inner.scope.client.same.scope_id.plain.returns",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "scope_id",
+   "cleans": "plain",
+   "ends": "returns",
+   "records": false,
+   "place": "inner",
+   "step": "activity",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null
+    }
+   }
+  },
+  {
+   "id": "exit.scope.scope_then_run.client.same.any.plain.same",
+   "origin": "scope_then_run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "group",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.scope_then_run.client.same.any.again.same",
+   "origin": "scope_then_run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "scope",
+   "step": "timer",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.scope_then_run.client.same.any.plain.same",
+   "origin": "scope_then_run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "condition",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "answer:deliver",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.scope_then_run.client.same.any.again.same",
+   "origin": "scope_then_run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": false,
+   "place": "inner",
+   "step": "child",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.any.plain.same.records",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": true,
+   "place": "scope",
+   "step": "activity",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": "answer:deliver",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.same.any.again.same.records",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": true,
+   "place": "scope",
+   "step": "child",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.wrapped.any.plain.same.records",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": true,
+   "place": "scope",
+   "step": "group",
+   "moment": "during_delivery",
+   "worker": "replaced",
+   "lost": "answer:complete",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope.run.client.wrapped.any.again.same.records",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": true,
+   "place": "scope",
+   "step": "condition",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.any.plain.same.records",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": true,
+   "place": "inner",
+   "step": "timer",
+   "moment": "during_delivery",
+   "worker": "replaced",
+   "lost": "request:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.same.any.again.same.records",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": true,
+   "place": "inner",
+   "step": "selection",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.wrapped.any.plain.same.records",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "plain",
+   "ends": "same",
+   "records": true,
+   "place": "inner",
+   "step": "condition",
+   "moment": "open",
+   "worker": "cached",
+   "lost": "answer:deliver-cancellation",
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 0,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.inner.run.client.wrapped.any.again.same.records",
+   "origin": "run",
+   "by": "client",
+   "leaves": "wrapped",
+   "catches": "any",
+   "cleans": "again",
+   "ends": "same",
+   "records": true,
+   "place": "inner",
+   "step": "activity",
+   "moment": "during_delivery",
+   "worker": "replaced",
+   "lost": null,
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "wrapped",
+     "cleaned": 2,
+     "outcome": "completed"
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.run.client.again.activity",
+   "place": "scope_in_shield",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "activity",
+   "cleans": "again",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.run.client.shield.timer",
+   "place": "scope_in_shield",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "shield",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.run.client.plain.child",
+   "place": "scope_in_shield",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "child",
+   "cleans": "plain",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.run.client.again.condition",
+   "place": "scope_in_shield",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "condition",
+   "cleans": "again",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.run.client.shield.group",
+   "place": "scope_in_shield",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "group",
+   "cleans": "shield",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.run.client.plain.selection",
+   "place": "scope_in_shield",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "selection",
+   "cleans": "plain",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.run.timeout.again.activity",
+   "place": "scope_in_shield",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "activity",
+   "cleans": "again",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.run.timeout.plain.child",
+   "place": "scope_in_shield",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "child",
+   "cleans": "plain",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.run.timeout.again.condition",
+   "place": "scope_in_shield",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "condition",
+   "cleans": "again",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "run",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.scope.client.plain.activity",
+   "place": "scope_in_shield",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "activity",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.scope.client.plain.timer",
+   "place": "scope_in_shield",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.scope.client.plain.child",
+   "place": "scope_in_shield",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "child",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.scope.client.plain.condition",
+   "place": "scope_in_shield",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "condition",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "open",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.scope.client.plain.group",
+   "place": "scope_in_shield",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "group",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "open",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    }
+   }
+  },
+  {
+   "id": "exit.scope_in_shield.scope.client.plain.selection",
+   "place": "scope_in_shield",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "selection",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "open",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": false
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.run.client.again.activity",
+   "place": "shield_in_scope",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "activity",
+   "cleans": "again",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.run.client.shield.timer",
+   "place": "shield_in_scope",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "shield",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "not_delivered",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.run.client.plain.child",
+   "place": "shield_in_scope",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "child",
+   "cleans": "plain",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.run.client.again.condition",
+   "place": "shield_in_scope",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "condition",
+   "cleans": "again",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.run.client.shield.group",
+   "place": "shield_in_scope",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "group",
+   "cleans": "shield",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "not_delivered",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.run.client.plain.selection",
+   "place": "shield_in_scope",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "selection",
+   "cleans": "plain",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "cancelled",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "cancelled",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.run.timeout.again.activity",
+   "place": "shield_in_scope",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "activity",
+   "cleans": "again",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.run.timeout.plain.child",
+   "place": "shield_in_scope",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "child",
+   "cleans": "plain",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 0,
+     "outcome": "completed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.run.timeout.again.condition",
+   "place": "shield_in_scope",
+   "origin": "run",
+   "by": "timeout",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "condition",
+   "cleans": "again",
+   "ends": "same",
+   "moment": "request_first",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "timed_out",
+     "delivered": "step",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "failed",
+     "held": true
+    },
+    "scope_exit": {
+     "status": "timed_out",
+     "delivered": "exit",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": "completed",
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.scope.client.plain.activity",
+   "place": "shield_in_scope",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "activity",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "request_handled",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.scope.client.plain.timer",
+   "place": "shield_in_scope",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "request_handled",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.scope.client.plain.child",
+   "place": "shield_in_scope",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "child",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "request_handled",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.scope.client.plain.condition",
+   "place": "shield_in_scope",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "condition",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "request_handled",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.scope.client.plain.group",
+   "place": "shield_in_scope",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "group",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "request_handled",
+   "worker": "replaced",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    }
+   }
+  },
+  {
+   "id": "exit.shield_in_scope.scope.client.plain.selection",
+   "place": "shield_in_scope",
+   "origin": "scope",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "selection",
+   "cleans": "plain",
+   "ends": "returns",
+   "moment": "request_handled",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "next_step": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    },
+    "scope_exit": {
+     "status": "completed",
+     "delivered": "never",
+     "caught": "scope",
+     "cleaned": 2,
+     "outcome": null,
+     "held": true
+    }
+   }
+  }
+ ]
+}

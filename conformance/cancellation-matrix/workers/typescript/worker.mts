@@ -1,0 +1,426 @@
+// The TypeScript worker of the cancellation matrix. It registers one workflow
+// that follows a case, a child workflow and three activities. See README.md.
+//
+// DW_SERVER_URL, DW_AUTH_TOKEN, TASK_QUEUE and CACHE_SIZE come from the
+// environment. It prints "ready" once it runs, and stops on SIGTERM.
+
+const {
+  ApplicationFailure,
+  CancelledError,
+  defineActivity,
+  defineQuery,
+  defineSignal,
+  defineUpdate,
+  defineWorkflow,
+  implementActivity,
+  withActivityOptions,
+  Worker,
+} = (await import(process.env['SDK_MODULE'] ?? '@durable-workflow/sdk')) as typeof import('@durable-workflow/sdk');
+type WorkflowContext = import('@durable-workflow/sdk').WorkflowContext;
+type ScopeContext = import('@durable-workflow/sdk').ScopeContext;
+
+interface Case {
+  target: 'run' | 'scope' | 'inner' | 'outer';
+  by: 'client' | 'signal' | 'update' | 'workflow';
+  before: 'nothing' | 'side_effect' | 'version' | 'memo' | 'search_attribute';
+  step: string;
+  look: 'group' | 'member';
+  /** Whether the step settles soon by itself, where a clock decides that. */
+  settles: boolean;
+  /** Whether an activity comes before everything else. */
+  lead: boolean;
+  /** Whether the workflow has no step after the one the case is about. */
+  last: boolean;
+  cleanup: string[];
+}
+
+const step = defineActivity<[label: string], string>('matrix.step');
+// It sends no heartbeat, so it never learns that it was cancelled.
+const stopping = withActivityOptions(step, { cancellationPolicy: 'wait_cancellation_completed', retryPolicy: { maxAttempts: 1 } });
+// A worker that is replaced during the cleanup leaves its attempt to the next one.
+const cleanupStep = withActivityOptions(defineActivity<[label: string, trace: string[]], string>('matrix.cleanup'), { retryPolicy: { maxAttempts: 5 } });
+const failing = withActivityOptions(defineActivity<[label: string], string>('matrix.failing'), { retryPolicy: { maxAttempts: 1 } });
+const go = defineSignal<[]>('go');
+const stop = defineSignal<[]>('stop');
+const arrive = defineSignal<[]>('arrive');
+const cancelScope = defineUpdate<[], string>('cancel');
+const trace = defineQuery<[], string[]>('trace');
+
+const child = defineWorkflow('matrix.child', async () => 'child');
+
+const flow = defineWorkflow(
+  'matrix.case',
+  async (ctx, input: Case) => {
+    const seen: string[] = [];
+    let open = false;
+    let scopeToCancel: ScopeContext | undefined;
+    let asked = false;
+    const cancel = (): void => {
+      asked = true;
+      scopeToCancel?.cancel('stop');
+    };
+    ctx.setQueryHandler(trace, () => [...seen]);
+    ctx.setSignalHandler(go, () => {
+      open = true;
+    });
+    ctx.setSignalHandler(stop, cancel);
+    ctx.setUpdateHandler(cancelScope, () => {
+      cancel();
+      return 'asked';
+    });
+    const target = (scope: ScopeContext): void => {
+      scopeToCancel = scope;
+      if (asked) {
+        scope.cancel('stop');
+      }
+    };
+    const long = input.settles ? 8 : 600;
+
+    const run = async (at: WorkflowContext, kind: string): Promise<string> => {
+      switch (kind) {
+        case 'activity':
+          return at.activity(step, 'step');
+        case 'stopping_activity':
+          return at.activity(stopping, 'step');
+        case 'local_activity':
+          return at.localActivity(step, 'local');
+        case 'timer':
+          await at.sleep(long);
+          return 'fired';
+        case 'child':
+          return at.child(child);
+        case 'condition':
+          return String(await at.condition('go', () => open));
+        case 'condition_timeout':
+          return String(await at.condition('never', () => false, { timeout: long }));
+        case 'condition_true':
+          return String(await at.condition('already', () => true));
+        case 'signal':
+          await at.waitForSignal(arrive);
+          return 'arrived';
+        case 'group': {
+          const work = at.activity(step, 'member');
+          if (input.look === 'member') {
+            void work.then(
+              () => seen.push('member:done'),
+              () => seen.push('member:cancelled'),
+            );
+          }
+          await at.all([work, at.sleep(long)]);
+          return 'all';
+        }
+        case 'group_failed':
+          try {
+            await at.all([at.activity(failing, 'member'), at.sleep(600)], { onFailure: 'cancel_remaining' });
+            return 'all';
+          } catch (error) {
+            if (error instanceof CancelledError) {
+              throw error;
+            }
+            return 'failed';
+          }
+        case 'selection': {
+          const won = await at.race({ work: at.activity(step, 'member'), timeout: at.sleep(600) });
+          return won.key;
+        }
+        case 'version':
+          return String(await at.getVersion('matrix-step', 1, 1));
+        case 'side_effect':
+          return at.sideEffect(() => 'noted');
+        case 'memo':
+          at.upsertMemo({ matrix: 'step' });
+          return 'memo';
+        case 'search_attribute':
+          at.upsertSearchAttributes({ MatrixStep: 'step' }, { MatrixStep: 'keyword' });
+          return 'attribute';
+        case 'open_scope':
+          return at.cancellationScope(async (scope) => scope.activity(step, 'step'));
+        default:
+          throw ApplicationFailure.nonRetryable(`no step ${kind}`, 'MatrixCase');
+      }
+    };
+    const before = async (at: WorkflowContext): Promise<void> => {
+      if (input.before === 'side_effect') {
+        await at.sideEffect(() => 'before');
+      } else if (input.before === 'version') {
+        await at.getVersion('matrix-before', 1, 1);
+      } else if (input.before === 'memo') {
+        at.upsertMemo({ matrix: 'before' });
+      } else if (input.before === 'search_attribute') {
+        at.upsertSearchAttributes({ MatrixBefore: 'before' }, { MatrixBefore: 'keyword' });
+      }
+    };
+    const work = async (at: WorkflowContext): Promise<void> => {
+      await before(at);
+      seen.push(`step:${await run(at, input.step)}`);
+      if (input.last) {
+        return;
+      }
+      // Where a cancellation that came too late for the step is seen.
+      await at.activity(step, 'after');
+      seen.push('after');
+    };
+    const inScope = input.target === 'run_in_scope' || input.target === 'run_in_inner';
+    const scoped = inScope || (input.target === 'run' && input.step === 'open_scope');
+    // After a cancelled scope, the run's own cancellation interrupts the next root step once.
+    const again = <T,>(call: () => Promise<T>): Promise<T> =>
+      call().catch((error: unknown) => {
+        if (scoped && error instanceof CancelledError && error.scopeId === 'root') {
+          return call();
+        }
+        throw error;
+      });
+    const cleanUp = async (): Promise<void> => {
+      for (const [index, kind] of input.cleanup.entries()) {
+        const label = `cleanup:${index + 1}`;
+        if (kind === 'activity') {
+          await again(async () => ctx.activity(cleanupStep, label, [...seen]));
+        } else if (kind === 'timer') {
+          await ctx.sleep(1);
+        } else {
+          await ctx.race({ work: ctx.activity(cleanupStep, label, [...seen]), timeout: ctx.sleep(600) });
+        }
+        seen.push(label);
+      }
+    };
+    /** Runs `body`, and the cleanup if it is cancelled. */
+    const guard = async (body: () => Promise<unknown>, rethrow: boolean): Promise<void> => {
+      try {
+        await body();
+      } catch (error) {
+        if (!(error instanceof CancelledError)) {
+          throw error;
+        }
+        seen.push('cancelled');
+        await cleanUp();
+        if (rethrow) {
+          throw error;
+        }
+      }
+    };
+
+    const lead = async (at: WorkflowContext): Promise<void> => {
+      if (input.lead) {
+        await at.activity(step, 'lead');
+      }
+      seen.push('lead');
+    };
+    if (!inScope) {
+      await lead(ctx);
+    }
+    const cancelled = (at: WorkflowContext, body: (scope: ScopeContext) => Promise<void>): Promise<void> =>
+      guard(
+        () =>
+          at.cancellationScope(async (scope) => {
+            target(scope);
+            if (input.by === 'workflow') {
+              scope.cancel('stop');
+            }
+            await body(scope);
+          }),
+        false,
+      );
+    if (input.target === 'run') {
+      await guard(() => work(ctx), true);
+    } else if (inScope) {
+      const body = async (scope: ScopeContext): Promise<void> => {
+        await lead(scope);
+        await work(scope);
+      };
+      await guard(() => ctx.cancellationScope((outer) => (input.target === 'run_in_inner' ? outer.cancellationScope(body) : body(outer))), true);
+    } else if (input.target === 'scope') {
+      await cancelled(ctx, work);
+    } else if (input.target === 'inner') {
+      await ctx.cancellationScope((outer) => cancelled(outer, work));
+    } else {
+      await cancelled(ctx, (outer) => outer.cancellationScope(work) as unknown as Promise<void>);
+    }
+    if (!input.last) {
+      await ctx.activity(cleanupStep, 'end', [...seen]);
+    }
+    return seen;
+  },
+  { signals: [go, stop, arrive], queries: [trace], updates: [cancelScope] },
+);
+
+interface ExitCase {
+  place: 'root' | 'scope' | 'inner' | 'scope_in_shield' | 'shield_in_scope';
+  leaves: 'same' | 'wrapped' | 'replaced' | 'handled' | 'handled_outside';
+  catches: 'type' | 'scope_id' | 'any';
+  cleans: 'nothing' | 'plain' | 'again' | 'shield' | 'saga';
+  ends: 'same' | 'wrapped' | 'replaced' | 'returns';
+  /** Whether a side effect is recorded right before the error leaves the scope. */
+  records: boolean;
+  step: string;
+  settles: boolean;
+}
+
+/** Follows a case of exits.py: a cancellation that leaves a scope. */
+const exitFlow = defineWorkflow(
+  'matrix.exit',
+  async (ctx, input: ExitCase) => {
+    const seen: string[] = [];
+    let open = false;
+    let outermost: ScopeContext | undefined;
+    ctx.setQueryHandler(trace, () => [...seen]);
+    ctx.setSignalHandler(go, () => {
+      open = true;
+    });
+    ctx.setUpdateHandler(cancelScope, () => {
+      outermost?.cancel('stop');
+      return 'asked';
+    });
+    const long = input.settles ? 8 : 600;
+    const wait = async (at: WorkflowContext): Promise<void> => {
+      switch (input.step) {
+        case 'activity':
+          await at.activity(step, 'step');
+          return;
+        case 'timer':
+          await at.sleep(long);
+          return;
+        case 'child':
+          await at.child(child);
+          return;
+        case 'condition':
+          await at.condition('go', () => open);
+          return;
+        case 'group':
+          await at.all([at.activity(step, 'member'), at.sleep(long)]);
+          return;
+        case 'selection':
+          await at.race({ work: at.activity(step, 'member'), timeout: at.sleep(600) });
+          return;
+        default:
+          throw ApplicationFailure.nonRetryable(`no step ${input.step}`, 'MatrixCase');
+      }
+    };
+    /** The innermost scope: what the case does with the cancellation before it leaves. */
+    const inside = async (scope: ScopeContext): Promise<void> => {
+      outermost ??= scope;
+      const waiting = async (): Promise<void> => {
+        await wait(scope);
+        if (input.place.includes('shield')) {
+          await scope.activity(step, 'held');
+          console.log('held');
+        }
+      };
+      try {
+        if (input.place === 'shield_in_scope') {
+          await ctx.cancellationShield(waiting);
+          await scope.activity(step, 'after');
+        } else {
+          await waiting();
+        }
+      } catch (error) {
+        if (input.records) {
+          await ctx.sideEffect(() => 'leaving');
+        }
+        if (input.leaves === 'handled') {
+          return;
+        }
+        if (input.leaves === 'wrapped') {
+          throw new Error('wrapped', { cause: error });
+        }
+        throw input.leaves === 'replaced' ? new Error('replaced') : error;
+      }
+    };
+    const scoped = (): Promise<void> => {
+      if (input.place !== 'inner') {
+        return ctx.cancellationScope(inside);
+      }
+      return ctx.cancellationScope(async (outer) => {
+        outermost = outer;
+        try {
+          await outer.cancellationScope(inside);
+        } catch (error) {
+          if (input.leaves !== 'handled_outside') {
+            throw error;
+          }
+        }
+      });
+    };
+    const main = async (): Promise<void> => {
+      await (input.place === 'root' ? wait(ctx) : input.place === 'scope_in_shield' ? ctx.cancellationShield(scoped) : scoped());
+      // The scope returned, so the run's cancellation arrives here.
+      await ctx.activity(step, 'after');
+    };
+    const caught = (error: unknown): string =>
+      error instanceof CancelledError ? (error.scopeId === 'root' ? 'run' : 'scope') : error instanceof Error && error.cause instanceof CancelledError ? 'wrapped' : 'replaced';
+    const catches = (error: unknown): boolean =>
+      input.catches === 'any' || (error instanceof CancelledError && (input.catches === 'type' || error.scopeId === outermost?.scopeId));
+
+    await ctx.activity(step, 'lead');
+    if (input.cleans === 'saga') {
+      return ctx.saga().run(async (saga) => {
+        saga.addCompensation(cleanupStep, '1', []);
+        saga.addCompensation(cleanupStep, '2', []);
+        await main();
+        return seen;
+      });
+    }
+    try {
+      await main();
+    } catch (error) {
+      if (!catches(error)) {
+        throw error;
+      }
+      seen.push('caught');
+      console.log(`caught:${caught(error)}`);
+      const first = (): Promise<string> => ctx.activity(cleanupStep, '1', []);
+      const both = async (): Promise<void> => {
+        await first();
+        await ctx.activity(cleanupStep, '2', []);
+      };
+      if (input.cleans === 'again') {
+        await first().catch((interrupted: unknown) => {
+          if (interrupted instanceof CancelledError) {
+            return first();
+          }
+          throw interrupted;
+        });
+        await ctx.activity(cleanupStep, '2', []);
+      } else if (input.cleans === 'shield') {
+        await ctx.cancellationShield(both);
+      } else if (input.cleans === 'plain') {
+        await both();
+      }
+      seen.push('cleaned');
+      if (input.ends === 'wrapped') {
+        throw new Error('wrapped', { cause: error });
+      }
+      if (input.ends !== 'returns') {
+        throw input.ends === 'replaced' ? new Error('replaced') : error;
+      }
+    }
+    return seen;
+  },
+  { signals: [go], queries: [trace], updates: [cancelScope] },
+);
+
+const cache = Number(process.env['CACHE_SIZE'] ?? '0');
+const worker = new Worker({
+  endpoint: process.env['DW_SERVER_URL'] as string,
+  token: process.env['DW_AUTH_TOKEN'] as string,
+  taskQueue: process.env['TASK_QUEUE'] as string,
+  workflows: [flow, exitFlow, child],
+  activities: [
+    implementActivity(step, async (_context, label) => label),
+    implementActivity(cleanupStep, async (_context, label) => label),
+    implementActivity(failing, async () => {
+      throw ApplicationFailure.nonRetryable('it fails', 'MatrixFailure');
+    }),
+  ],
+  stickyCacheSize: cache,
+  pollTimeoutSeconds: 2,
+  activityShutdownGraceMs: 0,
+  logger: {
+    warn: (message, fields) => console.error('warn', message, JSON.stringify(fields)),
+    error: (message, fields) => console.error('error', message, JSON.stringify(fields)),
+  },
+});
+const shutdown = new AbortController();
+process.once('SIGTERM', () => shutdown.abort());
+const running = worker.run({ signal: shutdown.signal });
+console.log('ready');
+await running;

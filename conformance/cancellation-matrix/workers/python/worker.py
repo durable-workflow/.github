@@ -1,0 +1,199 @@
+"""The Python worker of the cancellation matrix, for the cases of exits.py. See README.md."""
+
+import asyncio
+import os
+import signal
+
+from durable_workflow import Client, Worker, activity, workflow
+from durable_workflow.errors import CancellationScopeCancelled, WorkflowCancelled
+
+RETRY = {"retry_policy": {"max_attempts": 5}}
+
+
+@activity.defn(name="matrix.step")
+async def step(label):
+    return label
+
+
+@activity.defn(name="matrix.cleanup")
+async def cleanup(label, _trace):
+    return label
+
+
+@workflow.defn(name="matrix.child")
+class Child:
+    def run(self, ctx):
+        return "child"
+        yield
+
+
+@workflow.defn(name="matrix.exit")
+class Exit:
+    def __init__(self):
+        self.ctx = None
+        self.open = False
+
+    @workflow.signal("go")
+    def go(self, *_args):
+        self.open = True
+
+    @workflow.query("trace")
+    def trace(self, *_args):
+        return ["replayed"]
+
+    @workflow.update("cancel")
+    def cancel(self, _target):
+        self.ctx.request_scope_cancellation(self.outermost, "stop")
+        return "asked"
+
+    def wait(self, case):
+        ctx, long = self.ctx, 8 if case["settles"] else 600
+        kind = case["step"]
+        if kind == "activity":
+            yield ctx.schedule_activity("matrix.step", ["step"])
+        elif kind == "timer":
+            yield ctx.start_timer(long)
+        elif kind == "child":
+            yield ctx.start_child_workflow("matrix.child")
+        elif kind == "condition":
+            yield ctx.wait_condition(lambda: self.open, key="go")
+        elif kind == "group":
+            yield [ctx.schedule_activity("matrix.step", ["member"]), ctx.start_timer(long)]
+        elif kind == "selection":
+            yield ctx.select([ctx.schedule_activity("matrix.step", ["member"]), ctx.start_timer(600)])
+        else:
+            raise ValueError(f"no step {kind}")
+
+    def inside(self, scope, case):
+        """The innermost scope: what the case does with the cancellation before it leaves."""
+        self.outermost = self.outermost or scope.scope_id
+        self.innermost = scope.scope_id
+        leaves = case["leaves"]
+        replaced = False
+        try:
+            if case["place"] == "shield_in_scope":
+                with self.ctx.cancellation_shield():
+                    yield from self.waiting(case)
+                yield self.ctx.schedule_activity("matrix.step", ["after"])
+            else:
+                yield from self.waiting(case)
+        except WorkflowCancelled as error:
+            if case["records"]:
+                yield self.ctx.side_effect(lambda: "leaving")
+            if leaves == "handled":
+                return
+            if leaves == "wrapped":
+                raise RuntimeError("wrapped") from error
+            if leaves == "implicit":
+                raise RuntimeError("replaced")  # Python sets __context__ here
+            if leaves != "replaced":
+                raise
+            replaced = True
+        if replaced:
+            raise RuntimeError("replaced")
+
+    def waiting(self, case):
+        yield from self.wait(case)
+        if "shield" in case["place"]:
+            yield self.ctx.schedule_activity("matrix.step", ["held"])
+            print("held", flush=True)
+
+    def outer(self, scope, case):
+        self.outermost = scope.scope_id
+        try:
+            yield from self.ctx.cancellation_scope(lambda scope: self.inside(scope, case))
+        except WorkflowCancelled:
+            if case["leaves"] != "handled_outside":
+                raise
+
+    def main(self, case):
+        ctx, place = self.ctx, case["place"]
+        body = self.outer if place == "inner" else self.inside
+        if place == "root":
+            yield from self.wait(case)
+        elif place == "scope_in_shield":
+            with ctx.cancellation_shield():
+                yield from ctx.cancellation_scope(lambda scope: body(scope, case))
+        else:
+            yield from ctx.cancellation_scope(lambda scope: body(scope, case))
+        # The scope returned, so the run's cancellation arrives here.
+        yield ctx.schedule_activity("matrix.step", ["after"])
+
+    def catches(self, case, error):
+        if case["catches"] == "scope_id":
+            return getattr(error, "scope_id", None) == self.innermost
+        return case["catches"] == "any" or isinstance(error, WorkflowCancelled)
+
+    def clean(self, number):
+        return self.ctx.schedule_activity("matrix.cleanup", [number, []], **RETRY)
+
+    def both(self):
+        yield self.clean("1")
+        yield self.clean("2")
+
+    def run(self, ctx, case):
+        self.ctx, self.outermost, self.innermost = ctx, None, None
+        yield ctx.schedule_activity("matrix.step", ["lead"])
+        if case["cleans"] == "saga":
+            saga = ctx.saga()
+            saga.add_compensation("matrix.cleanup", ["1", []], **RETRY)
+            saga.add_compensation("matrix.cleanup", ["2", []], **RETRY)
+            return (yield from saga.run(lambda _saga: self.main(case)))
+        replaced = False
+        try:
+            yield from self.main(case)
+        except (Exception, WorkflowCancelled) as error:
+            if not self.catches(case, error):
+                raise
+            print(f"caught:{kind_of(error)}", flush=True)
+            if str(error) != "replaced" and kind_of(error) == "replaced":
+                print(f"error: {error!r}", flush=True)
+            if case["cleans"] == "again":
+                try:
+                    yield self.clean("1")
+                except WorkflowCancelled:
+                    yield self.clean("1")
+                yield self.clean("2")
+            elif case["cleans"] == "shield":
+                with ctx.cancellation_shield():
+                    yield from self.both()
+            elif case["cleans"] == "plain":
+                yield from self.both()
+            if case["ends"] == "wrapped":
+                raise RuntimeError("wrapped") from error
+            if case["ends"] == "same":
+                raise
+            replaced = case["ends"] == "replaced"
+        if replaced:
+            raise RuntimeError("replaced")
+        return "returned"
+
+
+def kind_of(error):
+    if isinstance(error, CancellationScopeCancelled):
+        return "scope"
+    if isinstance(error, WorkflowCancelled):
+        return "run"
+    return "wrapped" if isinstance(error.__cause__, WorkflowCancelled) else "replaced"
+
+
+async def main():
+    async with Client(os.environ["DW_SERVER_URL"], token=os.environ["DW_AUTH_TOKEN"]) as client:
+        worker = Worker(
+            client,
+            task_queue=os.environ["TASK_QUEUE"],
+            workflows=[Exit, Child],
+            activities=[step, cleanup],
+            capabilities=["cooperative_cancellation"],
+            poll_timeout=2,
+            sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
+            shutdown_timeout=10,
+        )
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, lambda: asyncio.ensure_future(worker.stop()))
+        running = asyncio.ensure_future(worker.run())
+        print("ready", flush=True)
+        await running
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
