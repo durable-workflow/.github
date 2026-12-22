@@ -62,7 +62,7 @@ jobs:
         if: ${{ inputs.image }}
         run: python3 -I conformance/raw-protocol/run.py --report raw-protocol-report/report.json
 
-      # 3.74.0 is the current release, and every ordering must pass on it.
+      # 3.74.0 is the current release. Every ordering must pass on it, apart from known-failures.json.
       - name: Run every scenario ordering against 3.74.0
         if: ${{ !inputs.image }}
         run: python3 -I conformance/raw-protocol/run.py --report raw-protocol-report/report.json
