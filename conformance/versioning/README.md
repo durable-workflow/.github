@@ -27,4 +27,4 @@ Change the file here first, then copy it to the SDKs:
 | PHP | |
 | Python | `tests/fixtures/shared/patched-cases.json` |
 | Rust | `tests/fixtures/patched-cases.json` |
-| TypeScript | |
+| TypeScript | `test/workflow/fixtures/shared/patched-cases.json` |
