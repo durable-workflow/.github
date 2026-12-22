@@ -2,15 +2,15 @@
   "schema": "durable-workflow.conformance.polyglot-qualified-artifact-tuple",
   "schemaVersion": 1,
   "source": "conformance/polyglot/qualified-artifact-tuple.json",
-  "serverImage": "ghcr.io/durable-workflow/server:3.74.0@sha256:ab0ee33d50f426e328b998ba6d1dd33452319bb39a587b95fe8c7087d571742b",
+  "serverImage": "ghcr.io/durable-workflow/server:3.75.0@sha256:91ea6786f5d2f1008458e6c3473c943a437fe32669736046a1f10f0a2b071a89",
   "artifacts": {
     "cli": "2.23.0",
     "sdk-go": "1.22.1",
     "sdk-php": "3.65.2",
-    "sdk-python": "2.57.2",
+    "sdk-python": "2.58.0",
     "sdk-rust": "6.10.0",
     "sdk-typescript": "0.5.4",
-    "server": "3.74.0",
+    "server": "3.75.0",
     "waterline": "2.25.12",
     "workflow": "2.52.0"
   }

@@ -3,57 +3,6 @@
  "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK.",
  "server": [
   {
-   "issue": "https://github.com/durable-workflow/server/issues/2056",
-   "what": "a step that records at once, before the run's cancellation is delivered",
-   "where": {
-    "target": [
-     "run",
-     "run_in_scope",
-     "run_in_inner"
-    ],
-    "moment": [
-     "before_first_task",
-     "between_steps",
-     "task_running"
-    ],
-    "before": [
-     "version",
-     "memo",
-     "search_attribute"
-    ]
-   },
-   "says": [
-    "cancellation_cleanup_command_not_available",
-    "cancellation_requested"
-   ]
-  },
-  {
-   "issue": "https://github.com/durable-workflow/server/issues/2056",
-   "what": "the same, when it's the step itself",
-   "where": {
-    "target": [
-     "run",
-     "run_in_scope",
-     "run_in_inner"
-    ],
-    "step": [
-     "version",
-     "memo",
-     "search_attribute",
-     "open_scope"
-    ],
-    "moment": [
-     "before_first_task",
-     "between_steps",
-     "task_running"
-    ]
-   },
-   "says": [
-    "cancellation_cleanup_command_not_available",
-    "cancellation_requested"
-   ]
-  },
-  {
    "issue": "https://github.com/durable-workflow/server/issues/2073",
    "what": "a selection in the cleanup of a cancelled run",
    "where": {
@@ -73,31 +22,6 @@
    },
    "says": [
     "development_selection_cancellation_unqualified"
-   ]
-  },
-  {
-   "issue": "https://github.com/durable-workflow/server/issues/2077",
-   "what": "a scope in which a group with cancel_remaining failed",
-   "where": {
-    "step": [
-     "group_failed"
-    ],
-    "target": [
-     "scope",
-     "inner",
-     "outer",
-     "run_in_scope",
-     "run_in_inner"
-    ],
-    "moment": [
-     "outcome_first",
-     "request_first",
-     "request_handled",
-     "during_delivery"
-    ]
-   },
-   "says": [
-    "cancellation_scope_timer_fence_not_established"
    ]
   }
  ],

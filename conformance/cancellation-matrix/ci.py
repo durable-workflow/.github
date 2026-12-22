@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
-IMAGE = "ghcr.io/durable-workflow/server:3.74.0"
+IMAGE = "ghcr.io/durable-workflow/server:3.75.0"
 CONTAINER = "cancellation-matrix-server"
 # The Server lives only as long as this run and listens on the loopback address; the token protects nothing.
 TOKEN = "matrix-token"
