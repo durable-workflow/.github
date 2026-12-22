@@ -108,7 +108,7 @@ that is already open can take 30 seconds to end.
 | Case | What the proxy refuses | Passes when the worker |
 | --- | --- | --- |
 | `start-unauthorized`, `start-forbidden` | Everything from the start | Stops within 30 s |
-| `short` | Everything for 20 s. Then, after a completed run, the workflow polls for 20 s. | Completes a run after each |
+| `short` | The workflow polls for 20 s, and after a completed run for 20 s again | Completes a run after each |
 | `limit-every-request` | Everything, once a run has completed | Stops at the limit |
 | `limit-workflow-poll`, `limit-workflow-completion`, `limit-heartbeat` | Only that kind of request, once a run has completed | Stops at the limit |
 

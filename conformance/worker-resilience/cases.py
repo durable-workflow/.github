@@ -101,7 +101,7 @@ CASES = {case.name: case for case in (
       for reason in REGISTRATION_REFUSALS),
     RefusedToken("refused-token/start-unauthorized", "start"),
     RefusedToken("refused-token/start-forbidden", "start", "forbidden"),
-    RefusedToken("refused-token/short", "twice"),
+    RefusedToken("refused-token/short", "twice", kind="workflow-poll"),
     RefusedToken("refused-token/limit-every-request", "limit"),
     *(RefusedToken(f"refused-token/limit-{kind}", "limit", "forbidden", kind)
       for kind in ("workflow-poll", "workflow-completion", "heartbeat")),

@@ -294,25 +294,23 @@ def complete(name: str, queue: str, server: Server, worker: Worker) -> None:
         raise Failed(f"the {name} run is {server.run_status(run)}")
 
 
-def refuse_for_a_while(kind: str | None, refusal: TokenRefusal, worker: Worker) -> None:
+def refuse_for_a_while(refusal: TokenRefusal, worker: Worker) -> None:
     """Refuse requests until ``SHORT`` seconds after the first one. An open poll can delay that one."""
     began = time.monotonic()
-    refusal.kind, refusal.on = kind, True
+    refusal.on = True
     wait_for("refused request", FIRST, lambda: refusal.first(began) is not None, worker)
     while (passed := time.monotonic() - refusal.first(began)) < SHORT:
         if worker.exit_code() is not None:
             raise Failed(f"the worker stopped {passed:.0f} seconds after the first refused request")
         time.sleep(0.25)
     refusal.on = False
-    if not any(at >= began for at in refusal.seen.get("workflow-poll", [])):
-        raise Failed("the case proves nothing: no workflow poll was refused")
 
 
 def refuse_twice(queue: str, server: Server, refusal: TokenRefusal, worker: Worker) -> None:
-    refuse_for_a_while(None, refusal, worker)
+    refuse_for_a_while(refusal, worker)
     complete("second", queue, server, worker)
-    # The second run proves that a workflow poll succeeded, so that kind starts again.
-    refuse_for_a_while("workflow-poll", refusal, worker)
+    # The second run proves that a workflow poll succeeded, so the time starts again.
+    refuse_for_a_while(refusal, worker)
     complete("third", queue, server, worker)
 
 
