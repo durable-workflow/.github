@@ -16,6 +16,8 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import select
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -105,6 +107,13 @@ class Proxy:
 
     def handle(self, handler: BaseHTTPRequestHandler, body: bytes) -> None:
         path = handler.path
+        # A completion can ask for the next task in the same request. Without that the worker
+        # polls, and the driver decides when it gets a task.
+        if path.endswith("/complete") and b"_poll" in body:
+            request = json.loads(body)
+            for key in ("workflow_poll", "activity_poll"):
+                request.pop(key, None)
+            body = json.dumps(request).encode()
         with self.lock:
             while not self.stopped:
                 held = [gate for gate in self.gates if gate.closed and gate.matches(path)]
@@ -115,7 +124,8 @@ class Proxy:
                 self.lock.wait()
                 for gate in held:
                     gate.waiting -= 1
-            if self.stopped:
+            # A request that the worker gave up while it was held would take a task that nobody answers.
+            if self.stopped or self.gone(handler.connection):
                 handler.close_connection = True
                 return
             loss = next((entry for entry in self.losses if entry["left"] > 0 and entry["path"].search(path)), None)
@@ -152,6 +162,13 @@ class Proxy:
         handler.send_header("Content-Length", str(len(data)))
         handler.end_headers()
         handler.wfile.write(data)
+
+    @staticmethod
+    def gone(connection: socket.socket) -> bool:
+        try:
+            return bool(select.select([connection], [], [], 0)[0]) and connection.recv(1, socket.MSG_PEEK) == b""
+        except OSError:
+            return True
 
     def remember(self, data: bytes, kind: str) -> None:
         try:

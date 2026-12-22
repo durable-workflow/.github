@@ -34,6 +34,14 @@ ROUTES = {
     "deliver-cancellation": r"/deliver-cancellation$",
     "complete": COMPLETE,
 }
+# Shorter than the 60 seconds that a workflow task's lease lasts: a worker that keeps a refused
+# task until then loses the cleanup.
+CLEANUP_SECONDS = 30
+# Where an SDK can only do the same thing another way.
+DIALECTS = {
+    # A PHP signal only records data: a scope is cancelled by an update, and a signal wait is a condition.
+    "php": {"signals_only_record": True, "opens": {"signal": "ConditionWaitOpened"}},
+}
 
 
 class Failed(Exception):
@@ -70,6 +78,7 @@ class Worker:
 class Run:
     def __init__(self, options, case: dict):
         self.options, self.case = options, case
+        self.dialect = DIALECTS.get(options.sdk, {})
         self.cp = ControlPlane(Transport(options.server, options.token))
         self.proxy = Proxy(options.server)
         self.queue = self.id = f"cm-{os.getpid()}-{time.time_ns() // 1000}-{case['id']}"
@@ -109,11 +118,11 @@ class Run:
         """Requests the cancellation, unless the workflow does it itself."""
         by = self.case["by"]
         if by == "client":
-            self.cp.request_cancellation(self.id, "matrix", cleanup_timeout_seconds=120)
-        elif by == "signal":
+            self.cp.request_cancellation(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
+        elif by == "signal" and not self.dialect.get("signals_only_record"):
             self.cp.signal(self.id, "stop")
-        elif by == "update":
-            self.cp.update(self.id, "cancel", wait_for="accepted")
+        elif by in ("signal", "update"):
+            self.cp.update(self.id, "cancel", [self.case["target"]], wait_for="accepted")
 
     def drained(self, gate) -> None:
         """Waits until no poll from before the gate closed is still at the Server."""
@@ -123,6 +132,7 @@ class Run:
     def drive(self) -> list[dict]:
         case, proxy = self.case, self.proxy
         how, opened, settled = STEPS[case["step"]]
+        opened = self.dialect.get("opens", {}).get(case["step"], opened)
         moment = case["moment"]
         settles = moment in ("outcome_first", "request_first", "request_handled", "during_delivery")
         argument = {key: case[key] for key in ("target", "by", "before", "step", "look", "cleanup")}

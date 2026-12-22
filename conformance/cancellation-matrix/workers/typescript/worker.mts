@@ -105,7 +105,7 @@ const flow = defineWorkflow(
         }
         case 'group_failed':
           try {
-            await at.all([at.activity(failing, 'member'), at.sleep(600)], { policy: 'cancel_remaining' });
+            await at.all([at.activity(failing, 'member'), at.sleep(600)], { onFailure: 'cancel_remaining' });
             return 'all';
           } catch (error) {
             if (error instanceof CancelledError) {
