@@ -63,6 +63,10 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_ansi(false).init();
     let client = Client::builder(env("SERVER_URL")).token(Some(env("TOKEN"))).build()?;
     let worker = Worker::new(client, env("TASK_QUEUE")).worker_id(env("WORKER_ID"));
+    let worker = match std::env::var("REFUSED_LIMIT_SECONDS").ok().and_then(|limit| limit.parse().ok()) {
+        Some(limit) => worker.refused_token_timeout(Duration::from_secs(limit)),
+        None => worker,
+    };
     // One worker can't have both.
     let mut worker = if env("MODE") == "local" {
         worker.local_activities(true)

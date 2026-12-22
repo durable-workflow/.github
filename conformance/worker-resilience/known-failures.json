@@ -1,12 +1,12 @@
 {
   "known_failures": [
     {
-      "sdks": ["php", "rust"],
+      "sdks": ["php"],
       "cases": ["refused-token/short"],
       "issue": "https://github.com/durable-workflow/.github/issues/911"
     },
     {
-      "sdks": ["php", "rust"],
+      "sdks": ["php"],
       "cases": [
         "refused-token/limit-every-request",
         "refused-token/limit-workflow-poll",
