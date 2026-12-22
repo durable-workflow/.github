@@ -35,6 +35,12 @@ the published Go, PHP, Python, Rust and TypeScript SDKs, and fails when they
 disagree. Its validator checks every blob's framing and every fixture that
 names a published JSON Schema.
 
+The [worker resilience check](worker-resilience/README.md) runs a worker of
+each published SDK behind a proxy. It refuses requests about one run with every
+final error that the Server gives, and the other run must still complete. It
+also hands an activity to a worker that has waited 15 seconds for one, and the
+activity must get all of its time.
+
 ## Native Server qualification
 
 Native Server is the only Server line. Use its

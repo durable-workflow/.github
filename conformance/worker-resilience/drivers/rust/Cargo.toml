@@ -1,0 +1,18 @@
+[package]
+name = "worker-resilience-rust"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "worker"
+path = "src/main.rs"
+
+[dependencies]
+durable-workflow = "=6.9.3"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tracing-subscriber = "0.3"
+
+[profile.release]
+debug = false

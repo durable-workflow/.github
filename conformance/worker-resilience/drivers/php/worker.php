@@ -1,0 +1,66 @@
+<?php
+
+// The PHP worker for the worker resilience check. See ../../README.md for what
+// each driver has to do.
+
+declare(strict_types=1);
+
+use DurableWorkflow\Client;
+use DurableWorkflow\Exception\WorkflowCancelled;
+use DurableWorkflow\Worker;
+use DurableWorkflow\Worker\ActivityContext;
+use DurableWorkflow\Worker\WorkflowContext;
+
+require_once __DIR__.'/vendor/autoload.php';
+
+$log = static fn (string $line) => fwrite(STDOUT, $line."\n");
+
+$worker = new Worker(
+    new Client(getenv('SERVER_URL'), token: getenv('TOKEN')),
+    getenv('TASK_QUEUE'),
+    workerId: getenv('WORKER_ID'),
+    diagnosticListener: static fn (string $event, array $fields) => $log($event.' '.json_encode($fields)),
+    enableCooperativeCancellation: true,
+);
+
+$role = getenv('ROLE');
+if ($role !== 'activity') {
+    $worker->registerWorkflow('resilience.run', static function (WorkflowContext $context, array $plan): string {
+        switch ($plan['mode']) {
+            case 'activity':
+                return $context->activity('resilience.work', [$plan], array_filter([
+                    'queue' => getenv('ACTIVITY_QUEUE'),
+                    'start_to_close_timeout' => $plan['start_to_close'],
+                    'heartbeat_timeout' => $plan['heartbeat_timeout'],
+                ]));
+            case 'local':
+                return $context->localActivity('resilience.work', [$plan]);
+            case 'cleanup':
+                try {
+                    $context->sleep(3600);
+                } catch (WorkflowCancelled $cancelled) {
+                    $context->cancellationShield(static fn () => $context->activity(
+                        'resilience.work', [$plan], array_filter(['queue' => getenv('ACTIVITY_QUEUE')])));
+                    throw $cancelled;
+                }
+            default:
+                return 'done';
+        }
+    });
+}
+if ($role !== 'workflow') {
+    $worker->registerActivity('resilience.work', static function (ActivityContext $context, array $plan) use ($log): string {
+        $log('activity starts');
+        if ($plan['heartbeat']) {
+            $context->heartbeat(['message' => 'working']);
+        }
+        for ($end = microtime(true) + $plan['seconds']; ($left = $end - microtime(true)) > 0;) {
+            usleep((int) min(1e6 * $left, 1e6));
+        }
+        $log('activity ends');
+
+        return 'done';
+    });
+}
+
+$worker->run(...array_map(intval(...), array_filter([getenv('POLL_SECONDS')])));

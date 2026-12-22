@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+"""Worker resilience check: one bad task or a quiet period must not cost other work.
+
+    run.py [--sdk go] [--case refused/activity-result/run_closed] [--parallel 8]
+           [--image ghcr.io/durable-workflow/server:TAG] [--report FILE]
+
+Starts the Server in Docker, puts a proxy in front of it, and runs each case
+with a fresh worker of each published SDK on its own task queue. See README.md
+for the cases. ``known-failures.json`` lists cases that fail because of an
+open issue. The check fails when one of them starts to pass, so the list can't
+go stale.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import http.client
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+import tomllib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from cases import CASES, Idle, Refused  # noqa: E402
+from proxy import Fault, Proxy  # noqa: E402
+
+DRIVERS = HERE / "drivers"
+KNOWN_FAILURES = HERE / "known-failures.json"
+TUPLE = HERE.parent / "polyglot" / "qualified-artifact-tuple.json"
+SDKS = ("go", "php", "python", "rust", "typescript")
+# Go and PHP poll for 1 and 5 seconds by default, too short to be idle for 15.
+IDLE = {"POLL_SECONDS": "30"}
+CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out"}
+# More refused requests than this in one case is a tight loop.
+MOST_REFUSED = 20
+
+
+class Failed(Exception):
+    """The case's expectation doesn't hold."""
+
+
+def image_tag(sdk: str) -> str:
+    digest = hashlib.sha256()
+    for path in sorted((DRIVERS / sdk).rglob("*")):
+        if path.is_file():
+            digest.update(path.relative_to(DRIVERS).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return f"durable-workflow-worker-resilience-{sdk}:{digest.hexdigest()[:16]}"
+
+
+def pinned_versions() -> dict[str, str]:
+    """The SDK version each driver's lockfile pins."""
+    go = next(line for line in (DRIVERS / "go/go.mod").read_text().splitlines() if "go.durable-workflow.com/sdk " in line)
+    composer = json.loads((DRIVERS / "php/composer.lock").read_text())
+    python = next(line for line in (DRIVERS / "python/requirements.txt").read_text().splitlines()
+                  if line.startswith("durable-workflow=="))
+    cargo = tomllib.loads((DRIVERS / "rust/Cargo.lock").read_text())
+    npm = json.loads((DRIVERS / "typescript/package-lock.json").read_text())
+    return {
+        "go": go.split()[-1].removeprefix("v"),
+        "php": next(p["version"] for p in composer["packages"] if p["name"] == "durable-workflow/sdk"),
+        "python": python.split("==", 1)[1].split()[0],
+        "rust": next(p["version"] for p in cargo["package"] if p["name"] == "durable-workflow"),
+        "typescript": npm["packages"]["node_modules/@durable-workflow/sdk"]["version"],
+    }
+
+
+def load_known(path: Path = KNOWN_FAILURES) -> dict[tuple[str, str], str]:
+    return {(sdk, case): entry["issue"]
+            for entry in json.loads(path.read_text())["known_failures"]
+            for sdk in entry["sdks"] for case in entry["cases"]}
+
+
+def build(sdk: str) -> str:
+    tag = image_tag(sdk)
+    if subprocess.run(["docker", "image", "inspect", tag], capture_output=True).returncode == 0:
+        return tag
+    arguments = [part for name in ("CARGO_BUILD_JOBS", "GOFLAGS") if os.environ.get(name)
+                 for part in ("--build-arg", f"{name}={os.environ[name]}")]
+    print(f"Building {tag}", file=sys.stderr, flush=True)
+    subprocess.run(["docker", "build", "--quiet", *arguments, "--tag", tag, str(DRIVERS / sdk)],
+                   check=True, stdout=subprocess.DEVNULL)
+    return tag
+
+
+class Container:
+    def __init__(self, name: str, *arguments: str):
+        self.name = name
+        subprocess.run(["docker", "run", "--detach", "--name", name, *arguments], check=True, stdout=subprocess.DEVNULL)
+
+    def __enter__(self) -> Container:
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        subprocess.run(["docker", "rm", "--force", self.name], capture_output=True)
+
+    def _inspect(self, template: str) -> str:
+        return subprocess.run(["docker", "inspect", "--format", template, self.name],
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    def port(self) -> int:
+        return int(self._inspect('{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}'))
+
+    def exit_code(self) -> int | None:
+        running, code = self._inspect("{{.State.Running}} {{.State.ExitCode}}").split()
+        return None if running == "true" else int(code)
+
+    def logs(self) -> str:
+        done = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True, errors="replace")
+        return done.stdout + done.stderr
+
+
+class Server:
+    """The Server's control plane."""
+
+    def __init__(self, port: int, token: str):
+        self.port, self.token = port, token
+
+    def request(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        try:
+            connection.request(method, "/api" + path, None if body is None else json.dumps(body), {
+                "Authorization": f"Bearer {self.token}", "Accept": "application/json", "X-Namespace": "default",
+                "Content-Type": "application/json", "X-Durable-Workflow-Control-Plane-Version": "2",
+            })
+            response = connection.getresponse()
+            return response.status, json.loads(response.read() or b"{}")
+        finally:
+            connection.close()
+
+    def expect(self, method: str, path: str, body: dict | None = None) -> dict:
+        # A busy machine can make the Server's SQLite database wait too long.
+        for pause in (1, 2, 4, 8, 0):
+            status, answer = self.request(method, path, body)
+            if status != 503:
+                break
+            time.sleep(pause)
+        if status >= 300:
+            raise RuntimeError(f"{method} {path} answered {status}: {json.dumps(answer)[:500]}")
+        return answer
+
+    def wait_ready(self) -> None:
+        for _ in range(120):
+            try:
+                if self.request("GET", "/ready")[0] == 200:
+                    return
+            except (OSError, http.client.HTTPException, ValueError):
+                pass
+            time.sleep(1)
+        raise RuntimeError("the Server isn't ready after 120 seconds")
+
+    def start(self, workflow_id: str, queue: str, plan: dict) -> None:
+        self.expect("POST", "/workflows", {"workflow_id": workflow_id, "workflow_type": "resilience.run",
+                                           "task_queue": queue, "input": [plan]})
+
+    def run_status(self, workflow_id: str) -> str:
+        return self.expect("GET", f"/workflows/{workflow_id}")["status"]
+
+
+def wait_for(what: str, seconds: float, check, worker: Worker) -> None:
+    deadline = time.monotonic() + seconds
+    while not check():
+        code = worker.exit_code()
+        if code is not None:
+            raise Failed(f"the worker ended with exit code {code} while the case waited for {what}")
+        if time.monotonic() > deadline:
+            raise Failed(f"no {what} within {seconds:.0f} seconds")
+        time.sleep(0.25)
+
+
+class Worker:
+    """One SDK's worker on one task queue."""
+
+    def __init__(self, sdk: str, tag: str, queue: str, mode: str, proxy: Proxy, token: str):
+        self.sdk, self.tag, self.queue, self.proxy = sdk, tag, queue, proxy
+        self.environment = {"SERVER_URL": f"http://127.0.0.1:{proxy.port}", "TOKEN": token, "TASK_QUEUE": queue, "MODE": mode}
+        self.containers: list[Container] = []
+
+    def start(self, name: str = "worker", **environment: str) -> None:
+        settings = {**self.environment, "WORKER_ID": f"{self.queue}-{name}", **environment}
+        self.containers.append(Container(
+            f"{self.queue}-{name}", "--network", "host", "--init", "--memory", "512m", "--pids-limit", "256",
+            *(part for key, value in settings.items() for part in ("--env", f"{key}={value}")), self.tag))
+
+    def start_with_activity_poll(self, **environment: str) -> str:
+        """Start a worker that gets the activity from an activity poll. Returns that poll's task queue.
+
+        One PHP process gets its activity with the answer to the workflow
+        task's completion. It also polls for workflows, activities and queries
+        in turn, and the Server ends its activity poll when a workflow task
+        arrives on the same queue. So PHP runs one process for each, on two
+        queues.
+        """
+        if self.sdk != "php":
+            self.start(**environment)
+            return self.queue
+        activities = f"{self.queue}-activities"
+        self.start("workflow", ROLE="workflow", ACTIVITY_QUEUE=activities, **environment)
+        self.start("activity", ROLE="activity", TASK_QUEUE=activities, **environment)
+        return activities
+
+    def __enter__(self) -> Worker:
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        for container in self.containers:
+            container.__exit__()
+
+    def exit_code(self) -> int | None:
+        return next((code for code in (c.exit_code() for c in self.containers) if code is not None), None)
+
+    def logs(self) -> str:
+        return "".join(container.logs() for container in self.containers)
+
+
+def run_refused(case: Refused, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    first, second = f"{queue}-first", f"{queue}-second"
+    if case.operation == "activity-admission":
+        worker.start_with_activity_poll()
+    else:
+        worker.start()
+    fault = proxy.add(Fault(first, case.operation, case.status, {
+        "reason": case.reason, "message": case.reason, "error": case.reason, "recorded": False,
+    }, times=case.times))
+    server.start(first, queue, case.plan)
+    wait_for(f"{case.operation} request of the first run", 60,
+             lambda: fault.hit.is_set() or server.run_status(first) in CLOSED, worker)
+    if not fault.hit.is_set():
+        if case.operation != "activity-admission":
+            raise Failed(f"the worker never sent the {case.operation} request")
+        return {"first_run": "doesn't send it", "refused_requests": 0}
+    note: dict[str, Any] = {}
+    try:
+        server.start(second, queue, case.plan)
+        wait_for("completed second run", 60, lambda: server.run_status(second) in CLOSED, worker)
+        if server.run_status(second) != "completed":
+            raise Failed(f"the second run is {server.run_status(second)}")
+        time.sleep(3)
+        if worker.exit_code() is not None:
+            raise Failed(f"the worker ended with exit code {worker.exit_code()} after the second run")
+    except Failed as failure:
+        if not case.may_stop or worker.exit_code() is None:
+            raise
+        note["worker"] = str(failure)
+    note |= {"first_run": server.run_status(first), "refused_requests": len(fault.seen)}
+    if len(fault.seen) > MOST_REFUSED:
+        raise Failed(f"the worker sent the refused request {len(fault.seen)} times")
+    return note
+
+
+def run_idle(case: Idle, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    run = f"{queue}-run"
+    cleanup = case.plan["mode"] == "cleanup"
+    fault = None
+    if case.renewal_fails:
+        fault = proxy.add(Fault(run, "lease-renewal", 503, {"reason": "unavailable", "message": "unavailable"}, times=1))
+    activities = worker.start_with_activity_poll(**IDLE)
+    if cleanup:
+        server.start(run, queue, case.plan)
+        wait_for("first workflow task", 60, lambda: ("workflow-completion", 200) in proxy.requests.get(run, []), worker)
+    wait_for(f"activity poll that is open for {case.wait} seconds", 90,
+             lambda: proxy.longest_open_activity_poll(activities) >= case.wait, worker)
+    if cleanup:
+        server.expect("POST", f"/workflows/{run}/request-cancellation", {"cleanup_timeout_seconds": 60})
+    else:
+        server.start(run, queue, case.plan)
+    wait_for("closed run", 90, lambda: server.run_status(run) in CLOSED, worker)
+    status, waited = server.run_status(run), proxy.deliveries.get(run, 0.0)
+    note = {"run": status, "poll_open_seconds": round(waited, 1), "requests": proxy.requests.get(run, [])}
+    if status != ("cancelled" if cleanup else "completed"):
+        raise Failed(f"the run is {status}")
+    if waited < case.wait - 1:
+        raise Failed(f"the case proves nothing: the poll that brought the activity was open for {waited:.1f} seconds")
+    starts, ends = worker.logs().count("activity starts"), worker.logs().count("activity ends")
+    if (starts, ends) != (1, 1):
+        raise Failed(f"the activity started {starts} times and ended {ends} times")
+    if fault is not None:
+        note["renewal_failed"] = fault.hit.is_set()
+    return note
+
+
+def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix: str) -> dict:
+    case = CASES[name]
+    queue = f"{prefix}-{sdk}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
+    started = time.monotonic()
+    result: dict[str, Any] = {"sdk": sdk, "case": name}
+    with Worker(sdk, tag, queue, case.plan["mode"], proxy, server.token) as worker:
+        try:
+            result |= {"passed": True, **(run_refused if isinstance(case, Refused) else run_idle)(
+                case, queue, server, proxy, worker)}
+        except (Failed, RuntimeError, OSError) as failure:
+            result |= {"passed": False, "failure": str(failure), "log": worker.logs()[-3000:],
+                       "requests": {key: value[-20:] for key, value in proxy.requests.copy().items() if key.startswith(queue)}}
+    result["seconds"] = round(time.monotonic() - started, 1)
+    return result
+
+
+def classify(results: list[dict], known: dict[tuple[str, str], str]) -> tuple[list[dict], list[dict]]:
+    """The failures that aren't known, and the known failures that pass."""
+    unexpected = [r for r in results if not r["passed"] and (r["sdk"], r["case"]) not in known]
+    stale = [r for r in results if r["passed"] and (r["sdk"], r["case"]) in known]
+    return unexpected, stale
+
+
+def cell(result: dict | None, known: dict) -> str:
+    if result is None:
+        return ""
+    if result["passed"]:
+        return "worker stopped" if "worker" in result else f"ok ({result.get('first_run', result.get('run'))})"
+    issue = known.get((result["sdk"], result["case"]))
+    return f"[known failure]({issue})" if issue else "**FAILED**"
+
+
+def summary(results: list[dict], known: dict, versions: dict[str, str], image: str) -> str:
+    sdks = [sdk for sdk in SDKS if any(r["sdk"] == sdk for r in results)]
+    cells = {(r["sdk"], r["case"]): r for r in results}
+    lines = ["# Worker resilience", "", f"Server: `{image}`", "",
+             "| Case | " + " | ".join(f"{sdk} {versions[sdk]}" for sdk in sdks) + " |", "| --- " * (len(sdks) + 1) + "|"]
+    lines += [f"| `{name}` | " + " | ".join(cell(cells.get((sdk, name)), known) for sdk in sdks) + " |"
+              for name in dict.fromkeys(r["case"] for r in results)]
+    return "\n".join(lines) + "\n"
+
+
+def run_cases(sdks: list[str], names: list[str], image: str, prefix: str, parallel: int, known: dict) -> list[dict]:
+    """Start the Server and the proxy, and run every case with every SDK."""
+    tags = {sdk: build(sdk) for sdk in sdks}
+    token = secrets.token_hex(16)
+    results = []
+    with Container(f"{prefix}-server", "--memory", "4g", "--publish", "127.0.0.1::8080",
+                   "--tmpfs", "/app/database:mode=1777",
+                   "--env", f"DW_AUTH_TOKEN={token}",
+                   # A PHP worker's polls end before its next heartbeat is due.
+                   "--env", "DW_WORKER_HEARTBEAT_INTERVAL_SECONDS=45", image) as container:
+        server = Server(container.port(), token)
+        server.wait_ready()
+        with Proxy(server.port) as proxy, ThreadPoolExecutor(parallel) as pool:
+            jobs = [pool.submit(run_case, sdk, tags[sdk], name, server, proxy, prefix) for name in names for sdk in sdks]
+            for job in jobs:
+                result = job.result()
+                results.append(result)
+                failed = "known" if (result["sdk"], result["case"]) in known else "FAIL "
+                print(f"{'ok   ' if result['passed'] else failed} {result['sdk']:10} {result['case']} "
+                      f"({result['seconds']}s) {result.get('failure', '')}", flush=True)
+    return results
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--sdk", action="append", choices=SDKS,
+                        help="repeatable, default $WORKER_RESILIENCE_SDK or all")
+    parser.add_argument("--case", action="append", help="a case or the start of its name, repeatable, default all")
+    parser.add_argument("--image", help="the Server image, default $WORKER_RESILIENCE_IMAGE or the qualified one",
+                        default=os.environ.get("WORKER_RESILIENCE_IMAGE") or json.loads(TUPLE.read_text())["serverImage"])
+    parser.add_argument("--parallel", type=int, default=8, help="how many cases run at the same time")
+    parser.add_argument("--prefix", default="worker-resilience", help="how container names start")
+    parser.add_argument("--report", type=Path, help="write a JSON report here")
+    parser.add_argument("--list", action="store_true", help="list the cases")
+    args = parser.parse_args(argv)
+    names = [name for name in CASES if not args.case or name.startswith(tuple(args.case))]
+    if args.list or not names:
+        print("\n".join(names or ["No case has that name."]))
+        return 0 if names else 2
+
+    chosen = os.environ.get("WORKER_RESILIENCE_SDK")
+    sdks = args.sdk or ([chosen] if chosen else list(SDKS))
+    known, versions = load_known(), pinned_versions()
+    results = run_cases(sdks, names, args.image, f"{args.prefix}-{secrets.token_hex(3)}", args.parallel, known)
+    unexpected, stale = classify(results, known)
+    for result in unexpected:
+        print(f"\n--- {result['sdk']} {result['case']}: {result['failure']}\n{result['requests']}\n{result['log']}")
+    for result in stale:
+        print(f"{result['sdk']} {result['case']} passes: remove it from known-failures.json")
+    text = summary(results, known, versions, args.image)
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+            handle.write(text)
+    if args.report:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(json.dumps({"image": args.image, "versions": versions, "results": results}, indent=2) + "\n")
+    return 1 if unexpected or stale else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

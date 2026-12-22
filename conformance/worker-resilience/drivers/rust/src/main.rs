@@ -1,0 +1,75 @@
+//! The Rust worker for the worker resilience check. See ../../README.md for
+//! what each driver has to do.
+
+use std::time::Duration;
+
+use durable_workflow::{ActivityContext, ActivityOptions, Client, Error, Result, Worker, WorkflowContext, json};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Plan {
+    mode: String,
+    seconds: u64,
+    heartbeat: bool,
+    start_to_close: u64,
+    heartbeat_timeout: u64,
+}
+
+fn env(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
+}
+
+async fn run(ctx: WorkflowContext, plan: Plan) -> Result<String> {
+    match plan.mode.as_str() {
+        "activity" => {
+            let mut options = ActivityOptions::new();
+            if plan.start_to_close > 0 {
+                options = options.start_to_close_timeout(Duration::from_secs(plan.start_to_close));
+            }
+            if plan.heartbeat_timeout > 0 {
+                options = options.heartbeat_timeout(Duration::from_secs(plan.heartbeat_timeout));
+            }
+            ctx.activity_with_options("resilience.work", options, json!([plan])).await?;
+        }
+        "local" => {
+            ctx.local_activity("resilience.work", json!([plan])).await?;
+        }
+        "cleanup" => {
+            let slept = ctx.sleep(Duration::from_secs(3600)).await;
+            if let Err(cancelled @ Error::CooperativeCancellationRequested(_)) = slept {
+                let _shield = ctx.cancellation_shield()?;
+                ctx.activity("resilience.work", json!([plan])).await?;
+                return Err(cancelled);
+            }
+            slept?;
+        }
+        _ => {}
+    }
+    Ok("done".to_owned())
+}
+
+async fn work(ctx: ActivityContext, plan: Plan) -> Result<String> {
+    println!("activity starts");
+    if plan.heartbeat {
+        ctx.heartbeat(json!({"message": "working"})).await?;
+    }
+    tokio::time::sleep(Duration::from_secs(plan.seconds)).await;
+    println!("activity ends");
+    Ok("done".to_owned())
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt().with_ansi(false).init();
+    let client = Client::builder(env("SERVER_URL")).token(Some(env("TOKEN"))).build()?;
+    let worker = Worker::new(client, env("TASK_QUEUE")).worker_id(env("WORKER_ID"));
+    // One worker can't have both.
+    let mut worker = if env("MODE") == "local" {
+        worker.local_activities(true)
+    } else {
+        worker.cooperative_cancellation(true)
+    };
+    worker.register_typed_workflow("resilience.run", run);
+    worker.register_typed_activity("resilience.work", work);
+    worker.run().await
+}
