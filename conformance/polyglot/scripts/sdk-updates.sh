@@ -6,8 +6,8 @@ export DW_WORKER_LEASE_CREDENTIAL=declared
 
 if [[ "${1:-}" == --help ]]; then
   printf '%s\n' 'Usage: scripts/sdk-updates.sh [--validators]' \
-    'Runs sixteen Go/PHP/Python/Rust client/update-handler directions, state mutation and queries, committed snapshots, all-worker replacement, duplicate requests, handler failure and validator refusal.' \
-    'Use --validators to resolve the validator-capable published tuple and run authored approvals from all four clients and rejections from the PHP, Python and Rust clients against the PHP, Python and Rust validators.' \
+    'Runs the twenty-five Go/PHP/Python/Rust/TypeScript client/update-handler directions, state mutation and queries, committed snapshots, all-worker replacement, duplicate requests, handler failure and validator refusal.' \
+    'Use --validators to resolve the validator-capable published tuple and run authored approvals from all five clients and rejections from the PHP, Python and Rust clients against the PHP, Python, Rust and TypeScript validators.' \
     'SDK_UPDATES_FINISH_RACE_REPETITIONS=0..20 adds Rust signal completion during update replay.' \
     'Requires Docker Compose and exact assignments from scripts/resolve-current-artifacts.sh.' \
     'SDK_UPDATES_COMPOSE_PROJECT_NAME selects an isolated project. All project resources are removed on exit.'
@@ -34,7 +34,10 @@ export COMPOSE_PROJECT_NAME="${SDK_UPDATES_COMPOSE_PROJECT_NAME:-conformance-sdk
 export DURABLE_WORKFLOW_UPDATE_ID="$COMPOSE_PROJECT_NAME"
 compose=(docker compose --project-directory "$repo_root" \
   -f "$repo_root/docker-compose.yml")
-workers=(php-same-workflow-worker python-workflow-worker rust-workflow-worker go-workflow-worker)
+workers=(php-same-workflow-worker python-workflow-worker rust-workflow-worker go-workflow-worker typescript-matrix-worker)
+runtimes=(php python rust go typescript)
+# Native admits updates to the Go workflow without calling its validator (see updates/README.md).
+validator_targets=(php python rust typescript)
 if [[ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ]]; then
   printf 'Choose a new isolated project. %s already has containers.\n' "$COMPOSE_PROJECT_NAME" >&2
   exit 2
@@ -46,7 +49,7 @@ cleanup() {
   # Explicitly started services can belong to profiles that were never enabled.
   "${compose[@]}" --profile '*' down --volumes --remove-orphans || return 1
   local suffix image
-  for suffix in php-sdk-worker python-workflow-worker rust-workflow-worker go-workflow-worker smoke; do
+  for suffix in php-sdk-worker python-workflow-worker rust-workflow-worker go-workflow-worker typescript-matrix-worker smoke; do
     image="${COMPOSE_PROJECT_NAME}-${suffix}:latest"
     if docker image inspect "$image" >/dev/null 2>&1; then docker image rm --no-prune "$image" || return 1; fi
   done
@@ -60,6 +63,7 @@ for name in DURABLE_SERVER_IMAGE DURABLE_WORKFLOW_PHP_SDK_VERSION DURABLE_WORKFL
   printf '%s=%s\n' "$name" "${!name:?resolve exact published artifacts first}"
 done
 printf 'Go SDK (go_worker/go.mod): %s\n' "$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { print $3 }' "$repo_root/go_worker/go.mod")"
+printf 'TypeScript SDK (typescript_worker/package.json): %s\n' "$(node -p 'require(process.argv[1]).dependencies["@durable-workflow/sdk"]' "$repo_root/typescript_worker/package.json")"
 "${compose[@]}" build smoke "${workers[@]}"
 "${compose[@]}" pull --policy always server
 "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server "${workers[@]}"
@@ -87,6 +91,8 @@ client() {
       rust-workflow-worker polyglot-rust-worker "${arguments[@]}" ;;
     go) "${compose[@]}" exec -T -e POLYGLOT_GO_MODE=update-client \
       go-workflow-worker /polyglot-go-worker "${arguments[@]}" ;;
+    typescript) "${compose[@]}" exec -T -e POLYGLOT_TYPESCRIPT_MODE=update-client \
+      typescript-matrix-worker node src/matrix/main.ts "${arguments[@]}" ;;
   esac
 }
 
@@ -94,44 +100,43 @@ DURABLE_WORKFLOW_UPDATE_RUNS="$(observer start)"
 export DURABLE_WORKFLOW_UPDATE_RUNS
 printf '%s\n' "$DURABLE_WORKFLOW_UPDATE_RUNS"
 export DURABLE_WORKFLOW_UPDATE_RESULTS=''
-for direction in php:php php:python php:rust php:go python:php python:python python:rust python:go \
-  rust:php rust:python rust:rust rust:go go:php go:python go:rust go:go; do
-  caller=${direction%:*}
-  target=${direction#*:}
-  if ! result="$(client "$caller" "$target" "${COMPOSE_PROJECT_NAME}-${caller}-${target}")"; then
-    printf 'SDK client %s failed:\n%s\n' "$direction" "$result" >&2
-    exit 1
-  fi
-  DURABLE_WORKFLOW_UPDATE_RESULTS+="${result}"$'\n'
+for caller in "${runtimes[@]}"; do
+  for target in "${runtimes[@]}"; do
+    if ! result="$(client "$caller" "$target" "${COMPOSE_PROJECT_NAME}-${caller}-${target}")"; then
+      printf 'SDK client %s:%s failed:\n%s\n' "$caller" "$target" "$result" >&2
+      exit 1
+    fi
+    DURABLE_WORKFLOW_UPDATE_RESULTS+="${result}"$'\n'
+  done
 done
 observer matrix
 if [[ $POLYGLOT_UPDATE_VALIDATORS == 1 ]]; then
   export DURABLE_WORKFLOW_VALIDATOR_APPROVALS='' DURABLE_WORKFLOW_VALIDATOR_REJECTIONS=''
-  # Native admits updates to the Go workflow without calling its validator (see updates/README.md).
-  for caller in php python rust go; do
-    for target in php python rust; do
+  for caller in "${runtimes[@]}"; do
+    for target in "${validator_targets[@]}"; do
       result="$(client "$caller" "$target" "${COMPOSE_PROJECT_NAME}-approve-${caller}-${target}" validated-echo)"
       DURABLE_WORKFLOW_VALIDATOR_APPROVALS+="${result}"$'\n'
-      # The Go client's refusal error omits the validator message and update identity.
-      [[ $caller != go ]] || continue
+      # The refusal errors of the Go and TypeScript clients omit fields this check compares (see updates/README.md).
+      [[ $caller != go && $caller != typescript ]] || continue
       result="$(client "$caller" "$target" "${COMPOSE_PROJECT_NAME}-reject-${caller}-${target}" validated-echo reject)"
       DURABLE_WORKFLOW_VALIDATOR_REJECTIONS+="${result}"$'\n'
     done
   done
   observer validator_approvals
   observer validator_rejections
-  for target in php python rust; do
+  for target in "${validator_targets[@]}"; do
     case "$target" in
       php) worker=php-same-workflow-worker ;;
       python) worker=python-workflow-worker ;;
       rust) worker=rust-workflow-worker ;;
+      typescript) worker=typescript-matrix-worker ;;
     esac
     worker_logs="$("${compose[@]}" logs --no-color "$worker")"
     if [[ $worker_logs == *"Rejected update reached echo handler"* ]]; then
       printf 'Rejected update reached the %s handler.\n' "$target" >&2
       exit 1
     fi
-    for caller in php python rust go; do
+    for caller in "${runtimes[@]}"; do
       request_id="${COMPOSE_PROJECT_NAME}-approve-${caller}-${target}"
       if [[ $worker_logs != *"Echo validator approved $request_id"* ]]; then
         printf 'Missing validator approval for %s.\n' "$request_id" >&2
@@ -139,18 +144,22 @@ if [[ $POLYGLOT_UPDATE_VALIDATORS == 1 ]]; then
       fi
     done
   done
-  printf 'All twelve approvals reached the validator, and no refused request reached a handler.\n'
+  printf 'All twenty approvals reached the validator, and no refused request reached a handler.\n'
 fi
 observer snapshot
 
-export DURABLE_WORKFLOW_STATE_RESULTS=''
-for caller in php python rust go; do
-  case "$caller" in php) delta=1 ;; python) delta=2 ;; rust) delta=3 ;; go) delta=4 ;; esac
-  for target in php python rust go; do
-    result="$(client "$caller" "$target" "${COMPOSE_PROJECT_NAME}-increment-${caller}-${target}" increment "$delta")"
-    DURABLE_WORKFLOW_STATE_RESULTS+="${result}"$'\n'
+increments() {
+  local caller target delta
+  for caller in "${runtimes[@]}"; do
+    case "$caller" in php) delta=1 ;; python) delta=2 ;; rust) delta=3 ;; go) delta=4 ;; typescript) delta=6 ;; esac
+    for target in "${runtimes[@]}"; do
+      client "$caller" "$target" "${COMPOSE_PROJECT_NAME}-increment-${caller}-${target}" increment "$delta" || return 1
+    done
   done
-done
+}
+
+DURABLE_WORKFLOW_STATE_RESULTS="$(increments)"
+export DURABLE_WORKFLOW_STATE_RESULTS
 observer state_matrix
 
 "${compose[@]}" kill --signal SIGKILL "${workers[@]}"
@@ -164,14 +173,8 @@ printf '%s\n' "$DURABLE_WORKFLOW_STATE_QUEUED"
 observer replacement
 observer state_replacement
 observer failure
-export DURABLE_WORKFLOW_STATE_DUPLICATES=''
-for caller in php python rust go; do
-  case "$caller" in php) delta=1 ;; python) delta=2 ;; rust) delta=3 ;; go) delta=4 ;; esac
-  for target in php python rust go; do
-    result="$(client "$caller" "$target" "${COMPOSE_PROJECT_NAME}-increment-${caller}-${target}" increment "$delta")"
-    DURABLE_WORKFLOW_STATE_DUPLICATES+="${result}"$'\n'
-  done
-done
+DURABLE_WORKFLOW_STATE_DUPLICATES="$(increments)"
+export DURABLE_WORKFLOW_STATE_DUPLICATES
 observer state_duplicates
 "${compose[@]}" exec -T --user 1000:1000 -e POLYGLOT_RUST_MODE=validator-refusal \
   rust-workflow-worker polyglot-rust-worker

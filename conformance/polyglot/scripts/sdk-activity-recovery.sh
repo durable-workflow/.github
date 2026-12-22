@@ -2,20 +2,23 @@
 set -euo pipefail
 
 if [[ "${1:-}" == --help ]]; then
-  printf '%s\n' 'Usage: scripts/sdk-activity-recovery.sh [--external-effects | --go] [--result-dir DIR]' \
+  printf '%s\n' 'Usage: scripts/sdk-activity-recovery.sh [--external-effects | --go | --typescript] [--result-dir DIR]' \
     'Runs retry, activity-worker SIGKILL, total deadline expiry, retry exhaustion and application progress heartbeats in all nine PHP/Python/Rust SDK directions.' \
     'Requires Docker Compose and exact assignments from scripts/resolve-current-artifacts.sh.' \
     '--external-effects runs all nine directions through a separate idempotent downstream service and actual activity worker SIGKILL.' \
     '--go runs retry, worker loss, total deadline and retry exhaustion in both directions between Go and PHP, Python, and Rust.' \
+    '--typescript runs the same four cases from TypeScript to TypeScript and in both directions between TypeScript and Go, PHP, Python and Rust.' \
     'SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME selects an isolated project. All task resources are removed.'
   exit 0
 fi
 result_dir=""
 external_effects=false
 go_suite=false
+typescript_suite=false
 case "${1:-}" in
   --external-effects) external_effects=true; shift ;;
   --go) go_suite=true; shift ;;
+  --typescript) typescript_suite=true; shift ;;
   ""|--result-dir) ;;
   *) printf 'Unknown activity recovery option: %s\n' "$1" >&2; exit 2 ;;
 esac
@@ -36,8 +39,8 @@ scenarios=(retry worker-loss total-deadline retry-exhaustion progress-heartbeat)
 if $external_effects; then
   export ACTIVITY_RECOVERY_SUITE=external-effects
   scenarios=(external-effects)
-elif $go_suite; then
-  export ACTIVITY_RECOVERY_SUITE=go
+elif $go_suite || $typescript_suite; then
+  # The TypeScript suite also runs the Go worker.
   export DURABLE_WORKFLOW_GO_SDK_VERSION
   DURABLE_WORKFLOW_GO_SDK_VERSION=$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { print $3 }' \
     "$repo_root/go_worker/go.mod")
@@ -45,8 +48,22 @@ elif $go_suite; then
     printf 'Missing released Go SDK pin in go_worker/go.mod.\n' >&2
     exit 2
   fi
-  directions=(go:php php:go go:python python:go go:rust rust:go)
   scenarios=(retry worker-loss total-deadline retry-exhaustion)
+  if $go_suite; then
+    export ACTIVITY_RECOVERY_SUITE=go
+    directions=(go:php php:go go:python python:go go:rust rust:go)
+  else
+    export ACTIVITY_RECOVERY_SUITE=typescript
+    export DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION
+    DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION=$(jq -er '.dependencies["@durable-workflow/sdk"]' \
+      "$repo_root/typescript_worker/package.json")
+    if [[ ! "$DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      printf 'Missing released TypeScript SDK pin in typescript_worker/package.json.\n' >&2
+      exit 2
+    fi
+    directions=(typescript:typescript typescript:go go:typescript typescript:php php:typescript \
+      typescript:python python:typescript typescript:rust rust:typescript)
+  fi
 fi
 compose=(docker compose --project-directory "$repo_root" -f "$repo_root/docker-compose.yml" \
   -f "$repo_root/docker-compose.activity-recovery.yml")
@@ -55,8 +72,14 @@ workers=(recovery-workflow-php recovery-workflow-python recovery-workflow-rust \
   recovery-activity-php recovery-activity-python recovery-activity-rust)
 build_services=(smoke php-same-workflow-worker rust-workflow-worker)
 images=(php-sdk-worker rust-workflow-worker smoke)
-if $go_suite; then
-  compose+=(--profile go)
+if $typescript_suite; then
+  compose+=(--profile typescript)
+  workers+=(recovery-workflow-typescript recovery-activity-typescript)
+  build_services+=(recovery-workflow-typescript)
+  images+=(typescript-recovery-worker)
+fi
+if $go_suite; then compose+=(--profile go); fi
+if $go_suite || $typescript_suite; then
   workers+=(recovery-workflow-go recovery-activity-go)
   build_services+=(recovery-workflow-go)
   images+=(go-recovery-worker)
@@ -113,7 +136,7 @@ observer() {
     -e ACTIVITY_RECOVERY_CASE -e ACTIVITY_RECOVERY_WORKFLOW -e ACTIVITY_RECOVERY_ACTIVITY \
     -e ACTIVITY_RECOVERY_SCENARIO -e ACTIVITY_RECOVERY_RUNNER_COMMIT \
     -e ACTIVITY_RECOVERY_SUITE -e ACTIVITY_EFFECTS_URL=http://recovery-effects:8080 \
-    -e DURABLE_WORKFLOW_GO_SDK_VERSION \
+    -e DURABLE_WORKFLOW_GO_SDK_VERSION -e DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION \
     smoke python /app/scripts/sdk_activity_recovery.py "$@"
 }
 snapshot() {
@@ -159,7 +182,7 @@ for direction in "${directions[@]}"; do
     if [[ "$scenario" == progress-heartbeat ]]; then
       snapshot "$("${compose[@]}" ps -q "$activity_service")" > "$result_dir/proof/$ACTIVITY_RECOVERY_CASE.progress-container-after.json"
     fi
-    if ! $go_suite; then
+    if ! $go_suite && ! $typescript_suite; then
       ACTIVITY_RECOVERY_CLAIM="$(jq -c .claim "$result_dir/proof/$ACTIVITY_RECOVERY_CASE.first.json")"
       export ACTIVITY_RECOVERY_CLAIM
       "${compose[@]}" run --rm --no-deps --user "$ACTIVITY_RECOVERY_UID:$ACTIVITY_RECOVERY_GID" -T \
@@ -176,7 +199,7 @@ for direction in "${directions[@]}"; do
     if [[ "$scenario" == total-deadline || "$scenario" == retry-exhaustion ]]; then
       if [[ "$scenario" == retry-exhaustion ]]; then observer release; fi
       observer terminal
-      if ! $go_suite; then
+      if ! $go_suite && ! $typescript_suite; then
         ACTIVITY_RECOVERY_CLAIM="$(jq -c .claim "$result_dir/proof/$ACTIVITY_RECOVERY_CASE.second.json")"
         export ACTIVITY_RECOVERY_CLAIM
         "${compose[@]}" run --rm --no-deps --user "$ACTIVITY_RECOVERY_UID:$ACTIVITY_RECOVERY_GID" -T \

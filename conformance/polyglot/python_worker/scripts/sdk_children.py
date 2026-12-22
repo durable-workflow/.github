@@ -21,7 +21,25 @@ DIRECTIONS = tuple((parent, child) for parent in RUNTIMES for child in RUNTIMES)
 # parent-close phases keep the nine PHP/Python/Rust directions.
 GO_DIRECTIONS = (("go", "go"), *(("go", runtime) for runtime in RUNTIMES),
                  *((runtime, "go") for runtime in RUNTIMES))
-COMPLETION_DIRECTIONS = DIRECTIONS + GO_DIRECTIONS
+# TypeScript does the same, and also starts children under every parent-close
+# policy. Its SDK does not expose the committed cancellation context that the
+# cleanup markers record, so no TypeScript parent or child runs a cleanup.
+TYPESCRIPT_PARENTS = tuple(("typescript", runtime) for runtime in RUNTIMES)
+TYPESCRIPT_CHILDREN = tuple((runtime, "typescript") for runtime in RUNTIMES)
+TYPESCRIPT_PAIRS = (("typescript", "typescript"), *TYPESCRIPT_PARENTS, *TYPESCRIPT_CHILDREN)
+TYPESCRIPT_DIRECTIONS = (*TYPESCRIPT_PAIRS, ("typescript", "go"), ("go", "typescript"))
+COMPLETION_DIRECTIONS = DIRECTIONS + GO_DIRECTIONS + TYPESCRIPT_DIRECTIONS
+POLICY_DIRECTIONS = {
+    # The parent and the child both clean up.
+    "try_cancel": DIRECTIONS,
+    # Only the parent cleans up.
+    "abandon": DIRECTIONS + TYPESCRIPT_CHILDREN,
+    "close-abandon": DIRECTIONS + TYPESCRIPT_PAIRS,
+    "close-request_cancel": DIRECTIONS + TYPESCRIPT_PAIRS,
+    # Only the child cleans up.
+    "close-request_cancellation": DIRECTIONS + TYPESCRIPT_PARENTS,
+    "close-terminate": DIRECTIONS + TYPESCRIPT_PAIRS,
+}
 PARENT_EVENTS = {"WorkflowStarted", "ChildWorkflowScheduled", "ChildRunStarted",
                  "ChildRunCompleted", "ChildRunFailed", "ChildRunCancelled", "ChildRunTerminated",
                  "WorkflowCompleted", "WorkflowFailed", "WorkflowCancelled", "WorkflowTerminated"}
@@ -797,9 +815,9 @@ async def child_lifecycle_policies(client):
         emit(scenario=f"child-policy-{behavior}", **record,
              parent_events=parent_history["events"], child_events=child_history["events"])
 
-    for behavior in ("try_cancel", "abandon", "close-abandon", "close-request_cancel", "close-request_cancellation", "close-terminate"):
+    for behavior, directions in POLICY_DIRECTIONS.items():
         async with asyncio.TaskGroup() as group:
-            for parent, child in DIRECTIONS:
+            for parent, child in directions:
                 group.create_task(verify_direction(parent, child, behavior))
 
 

@@ -113,6 +113,24 @@ Success cases complete once from attempt two. Terminal cases retain one
 workflow failure carrying the actual activity diagnostic. The PHP, Python
 and Rust suite also covers progress heartbeats and obsolete reports.
 
+## TypeScript activity recovery
+
+Run the same four cases against the published TypeScript SDK pinned in
+`typescript_worker/package.json`:
+
+```bash
+while IFS= read -r assignment; do export "$assignment"; done \
+  < <(scripts/resolve-current-artifacts.sh)
+scripts/sdk-activity-recovery.sh --typescript --result-dir /tmp/typescript-activity-recovery
+```
+
+The 36 cases cover nine directions: TypeScript to TypeScript, and to and from
+Go, PHP, Python and Rust. The checks are those of the Go suite. An uncaught
+`ActivityFailure` keeps the recorded activity message in the workflow failure,
+so the TypeScript workflow handles neither the deadline nor the exhaustion.
+Progress heartbeats and obsolete reports stay in the PHP, Python and Rust
+suite.
+
 ## Application progress and heartbeat timeout
 
 This case explicitly enables the published cooperative worker mode and

@@ -77,7 +77,7 @@ async fn main() -> Result<()> {
         Err(Error::WorkerLoop("planned saga failure".to_string()))
     });
 
-    for language in ["rust", "php", "python", "go"] {
+    for language in ["rust", "php", "python", "go", "typescript"] {
         let workflow_type = format!("sample-app.saga.rust.compensate-{language}");
         worker.register_workflow(
             workflow_type.clone(),
