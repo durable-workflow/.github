@@ -149,6 +149,11 @@ class Proxy:
         try:
             headers = {key: value for key, value in handler.headers.items() if key.lower() not in HOP}
             connection.request(handler.command, path, body=body or None, headers=headers)
+            if not self.answered(connection.sock, handler.connection):
+                # The worker dropped the request, so the Server has to see that too. A poll left
+                # open would take a task that nobody answers.
+                handler.close_connection = True
+                return
             answer = connection.getresponse()
             data = answer.read()
         except OSError:
@@ -171,6 +176,19 @@ class Proxy:
         handler.send_header("Content-Length", str(len(data)))
         handler.end_headers()
         handler.wfile.write(data)
+
+    def answered(self, server: socket.socket, worker: socket.socket) -> bool:
+        """Waits for the Server's answer; false if the worker gives up first."""
+        watched, deadline = [server, worker], time.monotonic() + 90
+        while time.monotonic() < deadline:
+            ready = select.select(watched, [], [], 1)[0]
+            if server in ready:
+                return True
+            if worker in ready:
+                if self.gone(worker):
+                    return False
+                watched = [server]
+        raise TimeoutError("the Server didn't answer")
 
     @staticmethod
     def gone(connection: socket.socket) -> bool:

@@ -24,7 +24,8 @@ FIELDS = {
         "root": "the workflow waits outside any scope",
         "scope": "it waits in a scope",
         "inner": "it waits in a scope in a scope",
-        "shielded": "it waits in a scope, and the scope is in a cancellation shield",
+        "scope_in_shield": "it waits in a scope that was opened inside a cancellation shield",
+        "shield_in_scope": "it waits in a cancellation shield inside a scope",
     },
     "origin": {
         "run": "the run is cancelled",
@@ -45,7 +46,7 @@ FIELDS = {
     },
     "catches": {
         "type": "code outside the scope catches the SDK's cancellation error",
-        "scope_id": "it catches everything and compares the scope's ID",
+        "scope_id": "it catches everything and compares the ID of the scope that its SDK names: the innermost in PHP, Python and Rust, the one whose cancellation was delivered in Go and TypeScript",
         "any": "it catches everything",
     },
     "cleans": {
@@ -74,6 +75,7 @@ LOOKS_THROUGH_CAUSES = ["go"]
 # shield don't run. https://github.com/durable-workflow/.github/issues/904
 NO_SHIELD = ["go"]
 STEPS = 2
+SHIELDED = ["scope_in_shield", "shield_in_scope"]
 
 
 def expected(case: dict, order: str, shield: bool = True) -> dict:
@@ -82,15 +84,22 @@ def expected(case: dict, order: str, shield: bool = True) -> dict:
     `delivered`: where the run's cancellation arrived: at a `step`, at the scope's `exit` or `never`.
     `caught`: what the code outside the scope caught first.
     `cleaned`: how many cleanup activities ran.
+    `held`: whether the code inside the shield went on after the request.
     `outcome`: what the Server recorded about the cleanup, with exceptions for single SDKs.
     """
     place, leaves, cleans, ends = case["place"], case["leaves"], case["cleans"], case["ends"]
+    if place in SHIELDED:
+        # Held back, the run's cancellation doesn't reach a scope inside the shield, so it arrives
+        # after both. The scope around a shield gets its own at its first step after the shield.
+        held = place == "shield_in_scope" or case["origin"] == "run"
+        like = {**case, "place": "root" if place == "scope_in_shield" and held else "scope"}
+        return {**expected(like, order, shield), "held": held}
     if cleans == "saga" and not shield:
         cleans = "plain"
     cancels_run = case["origin"] != "scope"
     in_scope = place != "root"
     named = leaves in ("same", "wrapped")
-    exits = order == "scope_exit" and in_scope and place != "shielded" and named and case["origin"] == "run"
+    exits = order == "scope_exit" and in_scope and named and case["origin"] == "run"
     handled = leaves.startswith("handled")
     caught = "run" if not in_scope or handled else {"same": "scope", "wrapped": "wrapped"}.get(leaves, "replaced")
     if not cancels_run:
@@ -146,7 +155,6 @@ def combinations() -> list[dict]:
     add(place="scope", by=both, leaves="implicit", cleans=["plain", "again"])
     add(place=places, by=both, leaves="handled", catches="type", cleans=["plain", "shield"])
     add(place="inner", by=both, leaves="handled_outside", catches="type", cleans=["plain", "shield"])
-    add(place="shielded", by=both, cleans=["plain", "again"])
     add(place=places, origin="scope", catches=["type", "scope_id"], ends="returns")
     add(place=places, origin="scope_then_run", cleans=["plain", "again"])
     add(place=places, leaves=["same", "wrapped"], cleans=["plain", "again"], records=True)
@@ -176,11 +184,32 @@ def generate() -> list[dict]:
         covered |= seen
         name = [best["place"], best["origin"], best["by"], best["leaves"], best["catches"], best["cleans"], best["ends"], *(["records"] if best["records"] else [])]
         only = {"only": ["python"]} if best["leaves"] == "implicit" else {}
-        if best["cleans"] == "shield" or best["place"] == "shielded":
+        if best["cleans"] == "shield":
             only = {"except": NO_SHIELD}
         elif best["cleans"] == "saga" and best["place"] != "root":
             only = {"expected_without_shield": {order: expected(best, order, shield=False) for order in ("next_step", "scope_exit")}}
         cases.append({"id": "exit." + ".".join(name), **best, **only, "expected": {order: expected(best, order) for order in ("next_step", "scope_exit")}})
+    return cases
+
+
+def shields() -> list[dict]:
+    """What a shield holds back, at every wait: https://github.com/durable-workflow/.github/issues/904#issuecomment-7952826165"""
+    base = {"leaves": "same", "catches": "any", "records": False}
+    cases = []
+    for place, origin, by in itertools.product(SHIELDED, ["run", "scope"], ["client", "timeout"]):
+        for number, step in enumerate(WAITS):
+            if by == "timeout" and (origin == "scope" or step not in ("activity", "child", "condition")):
+                continue  # the other waits end by themselves before the work deadline
+            held = place == "shield_in_scope" or origin == "run"
+            case = {
+                "place": place, "origin": origin, "by": by, **base, "step": step,
+                "cleans": "plain" if origin == "scope" else ["again", "shield", "plain"][number % 3],
+                "ends": "returns" if origin == "scope" else "same",
+                # A held cancellation leaves the wait alone, so the driver ends it after the request.
+                "moment": "open" if not held else "request_first" if origin == "run" else "request_handled", "worker": WORKERS[(number + number // 3) % 3], "lost": None,
+            }
+            cases.append({"id": ".".join(["exit", place, origin, by, case["cleans"], step]), **case, "except": NO_SHIELD,
+                          "expected": {order: expected(case, order) for order in ("next_step", "scope_exit")}})
     return cases
 
 
@@ -190,7 +219,7 @@ def document() -> dict:
         "tracking_issue": "https://github.com/durable-workflow/.github/issues/904",
         "fields": FIELDS,
         "no_shield": NO_SHIELD,
-        "cases": generate(),
+        "cases": [*generate(), *shields()],
     }
 
 

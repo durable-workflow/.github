@@ -85,7 +85,8 @@ final class MatrixCase
         try {
             $replay = (new Replayer($codec))->replay($flow->run(...), $history, $input, 'matrix', ['workflow_type' => 'matrix.case',
                 'workflow_id' => $context->workflowId, 'run_id' => $context->runId], allowCancellationScopeAuthoring: true, replayCommittedCancellationScopes: true,
-                cancellationScopes: CancellationScopeCapability::version1WithAbandon());
+                cancellationScopes: CancellationScopeCapability::version1WithAbandon(),
+                localActivityExecutor: static fn () => throw new LogicException('A closed run must not run a local activity.'));
         } catch (WorkflowCancelled) {
             return $flow->seen; // the run closed as cancelled
         }
@@ -242,7 +243,7 @@ final class MatrixExit
 {
     private const RETRY = ['retry_policy' => ['max_attempts' => 5]];
 
-    private ?string $outermost = null;
+    private ?string $innermost = null;
 
     /** @param array<string, mixed> $case */
     #[Workflow('matrix.exit')]
@@ -259,7 +260,7 @@ final class MatrixExit
         } catch (Throwable $error) {
             $caught = self::kind($error);
             if (! ($case['catches'] === 'any' || $case['catches'] === 'type' && $error instanceof WorkflowCancelled
-                || $case['catches'] === 'scope_id' && $error instanceof WorkflowCancelled && ($error->context?->scopeId ?? null) === $this->outermost)) {
+                || $case['catches'] === 'scope_id' && $error instanceof WorkflowCancelled && ($error->context?->scopeId ?? null) === $this->innermost)) {
                 throw $error;
             }
             echo "caught:{$caught}\n";
@@ -321,7 +322,7 @@ final class MatrixExit
         $body = fn (CancellationScope $scope): mixed => $case['place'] === 'inner' ? $this->outer($ctx, $scope, $case) : $this->inside($ctx, $scope, $case);
         match ($case['place']) {
             'root' => $this->wait($ctx, $case),
-            'shielded' => $ctx->cancellationShield(static fn (): mixed => $ctx->cancellationScope($body)),
+            'scope_in_shield' => $ctx->cancellationShield(static fn (): mixed => $ctx->cancellationScope($body)),
             default => $ctx->cancellationScope($body),
         };
         // The scope returned, so the run's cancellation arrives here.
@@ -333,7 +334,7 @@ final class MatrixExit
     /** @param array<string, mixed> $case */
     private function outer(WorkflowContext $ctx, CancellationScope $scope, array $case): void
     {
-        $this->outermost = $scope->id;
+        $this->innermost = $scope->id;
         try {
             $ctx->cancellationScope(fn (CancellationScope $inner): mixed => $this->inside($ctx, $inner, $case));
         } catch (Throwable $error) {
@@ -346,9 +347,21 @@ final class MatrixExit
     /** The innermost scope: what the case does with the cancellation before it leaves. @param array<string, mixed> $case */
     private function inside(WorkflowContext $ctx, CancellationScope $scope, array $case): void
     {
-        $this->outermost ??= $scope->id;
-        try {
+        $this->innermost = $scope->id;
+        $waiting = function () use ($ctx, $case): void {
             $this->wait($ctx, $case);
+            if (str_contains($case['place'], 'shield')) {
+                $ctx->activity('matrix.step', ['held']);
+                echo "held\n";
+            }
+        };
+        try {
+            if ($case['place'] === 'shield_in_scope') {
+                $ctx->cancellationShield($waiting);
+                $ctx->activity('matrix.step', ['after']);
+            } else {
+                $waiting();
+            }
         } catch (WorkflowCancelled $error) {
             if ($case['records']) {
                 $ctx->sideEffect(static fn (): string => 'leaving');

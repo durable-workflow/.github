@@ -67,10 +67,16 @@ class Exit:
     def inside(self, scope, case):
         """The innermost scope: what the case does with the cancellation before it leaves."""
         self.outermost = self.outermost or scope.scope_id
+        self.innermost = scope.scope_id
         leaves = case["leaves"]
         replaced = False
         try:
-            yield from self.wait(case)
+            if case["place"] == "shield_in_scope":
+                with self.ctx.cancellation_shield():
+                    yield from self.waiting(case)
+                yield self.ctx.schedule_activity("matrix.step", ["after"])
+            else:
+                yield from self.waiting(case)
         except WorkflowCancelled as error:
             if case["records"]:
                 yield self.ctx.side_effect(lambda: "leaving")
@@ -86,6 +92,12 @@ class Exit:
         if replaced:
             raise RuntimeError("replaced")
 
+    def waiting(self, case):
+        yield from self.wait(case)
+        if "shield" in case["place"]:
+            yield self.ctx.schedule_activity("matrix.step", ["held"])
+            print("held", flush=True)
+
     def outer(self, scope, case):
         self.outermost = scope.scope_id
         try:
@@ -99,7 +111,7 @@ class Exit:
         body = self.outer if place == "inner" else self.inside
         if place == "root":
             yield from self.wait(case)
-        elif place == "shielded":
+        elif place == "scope_in_shield":
             with ctx.cancellation_shield():
                 yield from ctx.cancellation_scope(lambda scope: body(scope, case))
         else:
@@ -109,7 +121,7 @@ class Exit:
 
     def catches(self, case, error):
         if case["catches"] == "scope_id":
-            return getattr(error, "scope_id", None) == self.outermost
+            return getattr(error, "scope_id", None) == self.innermost
         return case["catches"] == "any" or isinstance(error, WorkflowCancelled)
 
     def clean(self, number):
@@ -120,7 +132,7 @@ class Exit:
         yield self.clean("2")
 
     def run(self, ctx, case):
-        self.ctx, self.outermost = ctx, None
+        self.ctx, self.outermost, self.innermost = ctx, None, None
         yield ctx.schedule_activity("matrix.step", ["lead"])
         if case["cleans"] == "saga":
             saga = ctx.saga()

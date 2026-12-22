@@ -66,9 +66,25 @@ async fn wait(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     }
 }
 
+async fn waiting(ctx: &WorkflowContext, scope: &WorkflowContext, case: &Value) -> Result<()> {
+    let within = is(case, "place", "shield_in_scope");
+    {
+        let _shield = if within { Some(ctx.cancellation_shield()?) } else { None };
+        wait(scope, case).await?;
+        if within || is(case, "place", "scope_in_shield") {
+            scope.activity("matrix.step", json!(["held"])).await?;
+            println!("held");
+        }
+    }
+    if within {
+        scope.activity("matrix.step", json!(["after"])).await?;
+    }
+    Ok(())
+}
+
 /// The innermost scope: what the case does with the cancellation before it leaves.
 async fn inside(ctx: &WorkflowContext, scope: &WorkflowContext, case: &Value) -> Result<()> {
-    match wait(scope, case).await {
+    match waiting(ctx, scope, case).await {
         Err(error) if cancelled(&error) => {
             if case["records"] == json!(true) {
                 ctx.side_effect(|| "leaving".to_string())?;
@@ -84,18 +100,19 @@ async fn inside(ctx: &WorkflowContext, scope: &WorkflowContext, case: &Value) ->
     }
 }
 
-async fn in_scope(ctx: &WorkflowContext, case: &Value, outermost: &mut Option<String>) -> Result<()> {
+async fn in_scope(ctx: &WorkflowContext, case: &Value, innermost: &mut Option<String>) -> Result<()> {
     let outer = ctx.open_cancellation_scope(false).await?;
     let id = outer.id().to_string();
     if let Ok(mut scopes) = SCOPES.lock() {
         scopes.get_or_insert_with(HashMap::new).insert(ctx.workflow_identity()?.run_id.unwrap_or_default(), id.clone());
     }
-    *outermost = Some(id);
+    *innermost = Some(id);
     if !is(case, "place", "inner") {
         return inside(ctx, outer.context(), case).await;
     }
     let result = {
         let inner = outer.context().open_cancellation_scope(false).await?;
+        *innermost = Some(inner.id().to_string());
         inside(ctx, inner.context(), case).await
     };
     match result {
@@ -104,12 +121,12 @@ async fn in_scope(ctx: &WorkflowContext, case: &Value, outermost: &mut Option<St
     }
 }
 
-async fn follow(ctx: &WorkflowContext, case: &Value, outermost: &mut Option<String>) -> Result<Value> {
+async fn follow(ctx: &WorkflowContext, case: &Value, innermost: &mut Option<String>) -> Result<Value> {
     if is(case, "place", "root") {
         wait(ctx, case).await?;
     } else {
-        let _shield = if is(case, "place", "shielded") { Some(ctx.cancellation_shield()?) } else { None };
-        in_scope(ctx, case, outermost).await?;
+        let _shield = if is(case, "place", "scope_in_shield") { Some(ctx.cancellation_shield()?) } else { None };
+        in_scope(ctx, case, innermost).await?;
     }
     // The scope returned, so the run's cancellation arrives here.
     ctx.activity("matrix.step", json!(["after"])).await?;
@@ -126,20 +143,20 @@ async fn clean(ctx: &WorkflowContext, label: &str) -> Result<()> {
 
 async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     ctx.activity("matrix.step", json!(["lead"])).await?;
-    let mut outermost = None;
+    let mut innermost = None;
     if is(&case, "cleans", "saga") {
         let mut saga = ctx.saga();
         saga.add_compensation_with_options("matrix.cleanup", retried(), json!(["1"]))?;
         saga.add_compensation_with_options("matrix.cleanup", retried(), json!(["2"]))?;
-        let outcome = follow(&ctx, &case, &mut outermost).await;
+        let outcome = follow(&ctx, &case, &mut innermost).await;
         return saga.finish(outcome).await;
     }
-    let error = match follow(&ctx, &case, &mut outermost).await {
+    let error = match follow(&ctx, &case, &mut innermost).await {
         Err(error) => error,
         done => return done,
     };
     let caught = kind(&error);
-    let same_scope = matches!(&error, Error::CancellationScopeRequested(scoped) if outermost.as_deref() == Some(scoped.context.scope_id()));
+    let same_scope = matches!(&error, Error::CancellationScopeRequested(scoped) if innermost.as_deref() == Some(scoped.context.scope_id()));
     let catches = match case["catches"].as_str().unwrap_or_default() {
         "any" => caught != "other",
         "type" => cancelled(&error),

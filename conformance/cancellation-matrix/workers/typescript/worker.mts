@@ -244,7 +244,7 @@ const flow = defineWorkflow(
 );
 
 interface ExitCase {
-  place: 'root' | 'scope' | 'inner' | 'shielded';
+  place: 'root' | 'scope' | 'inner' | 'scope_in_shield' | 'shield_in_scope';
   leaves: 'same' | 'wrapped' | 'replaced' | 'handled' | 'handled_outside';
   catches: 'type' | 'scope_id' | 'any';
   cleans: 'nothing' | 'plain' | 'again' | 'shield' | 'saga';
@@ -298,8 +298,20 @@ const exitFlow = defineWorkflow(
     /** The innermost scope: what the case does with the cancellation before it leaves. */
     const inside = async (scope: ScopeContext): Promise<void> => {
       outermost ??= scope;
-      try {
+      const waiting = async (): Promise<void> => {
         await wait(scope);
+        if (input.place.includes('shield')) {
+          await scope.activity(step, 'held');
+          console.log('held');
+        }
+      };
+      try {
+        if (input.place === 'shield_in_scope') {
+          await ctx.cancellationShield(waiting);
+          await scope.activity(step, 'after');
+        } else {
+          await waiting();
+        }
       } catch (error) {
         if (input.records) {
           await ctx.sideEffect(() => 'leaving');
@@ -329,7 +341,7 @@ const exitFlow = defineWorkflow(
       });
     };
     const main = async (): Promise<void> => {
-      await (input.place === 'root' ? wait(ctx) : input.place === 'shielded' ? ctx.cancellationShield(scoped) : scoped());
+      await (input.place === 'root' ? wait(ctx) : input.place === 'scope_in_shield' ? ctx.cancellationShield(scoped) : scoped());
       // The scope returned, so the run's cancellation arrives here.
       await ctx.activity(step, 'after');
     };

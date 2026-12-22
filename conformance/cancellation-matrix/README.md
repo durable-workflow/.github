@@ -11,7 +11,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `exits.py`, `exits-v1.json` | The same for a second suite: a cancellation that leaves a scope. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
 | `proxy.py` | Sits between a worker and the Server. It holds requests until history shows an event, and loses requests or answers. So each moment is exact, without waiting for luck. |
-| `known-failures.json` | Cases that the current Server fails, each with its issue, and cases that an SDK refuses on purpose. |
+| `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `workers/` | One worker for each SDK. |
 
 ## Run it
@@ -82,13 +82,29 @@ A run names its order in `cancellation_order` of its `WorkflowStarted`. Without 
 `next_step`. **Each case has the expected result for both orders,** and the driver uses the one that
 the run has. So the suite checks today's Server and SDKs, and the new order as soon as they have it.
 
-Each case has a `place` (outside a scope, in one, in two), how the error `leaves` the scope, how the
+Each case has a `place` (outside a scope, in one, in two, or with a shield), how the error `leaves` the scope, how the
 code outside `catches` it, how it `cleans` up and how it `ends`. `exits-v1.json` explains the values.
 The driver checks how the run closed, where the run's cancellation was `delivered`, what the code
 outside `caught`, how many cleanup activities ran (`cleaned`), and the `outcome` that the Server
 recorded for the cleanup.
 
+**Shields.** A shield protects the code inside it from cancellations that come from outside it
+([the rule](https://github.com/durable-workflow/.github/issues/904#issuecomment-7952826165)). 30 cases
+check that at each kind of wait. `held` says whether the code inside went on after the request.
+
+| `place` | `origin` | `held` |
+| --- | --- | --- |
+| `scope_in_shield`: a scope that was opened inside a shield | `run` | yes |
+| `scope_in_shield` | `scope`, by its own request | no |
+| `shield_in_scope`: a shield inside a scope | `run` or `scope` | yes |
+
+The two `scope_in_shield` rows are what a cleanup needs. The third row needs a change in the Server
+first (durable-workflow/server#2054), so it's on the list of known failures for each SDK that waits
+for it.
+
 **Differences between SDKs that the cases state:**
+- With nested scopes, the error names the innermost scope in PHP, Python and Rust. In Go and TypeScript
+  it names the scope whose cancellation was delivered.
 - An error that wraps the cancellation counts as a finished timeout cleanup in Go, because its worker
   uses `errors.Is`. In PHP, Python, Rust and TypeScript only the cancellation itself does.
 - Go has no cancellation shield. Its sagas compensate without one, and cases with a shield don't run.

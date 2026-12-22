@@ -38,6 +38,7 @@ ROUTES = {
 # Shorter than the 60 seconds that a workflow task's lease lasts: a worker that keeps a refused
 # task until then loses the cleanup.
 CLEANUP_SECONDS = 30
+OWN_ERROR = "replay failed before query: (wrapped|replaced|(workflow |scope )?cancellation)"
 # Where an SDK can only do the same thing another way.
 DIALECTS = {
     # A PHP signal only records data: a scope is cancelled by an update, and a signal wait is a condition.
@@ -46,8 +47,9 @@ DIALECTS = {
     # Its handlers take one struct, and a scope holds no group and no selection.
     "go": {"opens": {"condition": "SignalWaitOpened"}, "update": {"label": "outer"}, "input": [{}], "in_scope": {"group": "timer", "selection": "activity"},
            "unanswered": "Go query could not replay workflow history"},
-    # `unanswered`: Go and Python don't answer a query of a closed run whose workflow ended with an error.
-    "python": {"unanswered": "replay failed before query: (wrapped|replaced)"},
+    # `unanswered`: Go, Python and Rust don't answer a query of a closed run whose workflow ended with an error.
+    "python": {"unanswered": OWN_ERROR},
+    "rust": {"unanswered": OWN_ERROR},
 }
 
 
@@ -121,7 +123,8 @@ class Run:
                 return found
             if any(worker.process.poll() not in (None, 0) and not worker.stopped for worker in self.workers):
                 raise Failed(f"the worker ended while waiting for {what}")
-            failures = [line for worker in self.workers for line in worker.output if "task failed" in line]
+            # While a shield holds a cancellation back, the Server offers tasks that have nothing to do.
+            failures = [line for worker in self.workers for line in worker.output if "task failed" in line and "WaitingForHistory" not in line]
             # A worker gives up a request that the driver holds, and sends it again. That's no failed task.
             if self.proxy.holding():
                 self.excused = len(failures)
@@ -171,7 +174,7 @@ class Run:
         settles = moment in ("outcome_first", "request_first", "request_handled", "during_delivery")
         argument = self.argument(settles)
         polls = proxy.gate(POLL, closed=False)
-        completes = proxy.gate(COMPLETE, "matrix.case", closed=False)
+        completes = proxy.gate(COMPLETE, self.workflow, closed=False)
         self.deliveries = deliveries = proxy.gate(DELIVERY, closed=False)
         lead = proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "lead")
         results = [
@@ -271,7 +274,9 @@ class Run:
     def finish(self, loss: dict | None, cache: int) -> list[dict]:
         if self.case["worker"] == "replaced":
             self.wait("the cleanup", lambda: self.cleaning() or self.closed())
-            self.workers[-1].stop()
+            # A worker that stops waits for its activities, so nothing may hold their results.
+            self.proxy.open()
+            self.workers[-1].stop(35)
             self.start_worker(cache)
         self.wait("the run to close", self.closed, 60)
         self.lost = loss is None or loss["seen"] > 0
@@ -315,13 +320,23 @@ class Run:
             wrong.append(f"history has {len(scheduled)} cleanup activities, not {steps}")
         return wrong
 
+    def answer(self) -> dict | None:
+        try:
+            return self.cp.query(self.id, "trace", self.dialect.get("input", []), timeout=30)[1]
+        except ProtocolError as error:
+            # The PHP worker is several processes. The Server refuses a query at once while only
+            # those without the workflow are registered.
+            if error.reason != "query_worker_incompatible":
+                raise
+            return None
+
     def replays(self, wrong: list[str]) -> bool:
         """A fresh worker without a cache replays the closed run and answers from its state."""
         self.start_worker(0)
         try:
-            answer = self.cp.query(self.id, "trace", self.dialect.get("input", []), timeout=30)[1]
+            answer = self.wait("a worker that answers the query", self.answer, 10)
             self.trace = avro.decode_envelope(answer.get("result_envelope") or answer["result"]) if not isinstance(answer.get("result"), list) else answer["result"]
-        except (ProtocolError, OSError, KeyError) as error:
+        except (Failed, ProtocolError, OSError, KeyError) as error:
             self.trace = []
             wrong.append(f"the closed run can't be replayed: {str(error)[:300]}")
             return False
@@ -382,6 +397,7 @@ class ExitRun(Run):
     def shown(self, events: list[dict]) -> dict:
         """What the finished run shows, as exits.py expects it."""
         deliveries = [e["payload"] for e in events if e["event_type"] == "CooperativeCancellationDelivered"]
+        interrupted = {payload.get("sequence") for payload in deliveries}
         kinds = ["exit" if payload.get("call_kind") == "cancellation_scope" else "step" for payload in deliveries]
         ends = {"WorkflowCompleted": "completed", "WorkflowCancelled": "cancelled", "WorkflowTimedOut": "timed_out", "WorkflowFailed": "failed"}
         end = next(e for e in reversed(events) if e["event_type"] in ends)
@@ -392,8 +408,11 @@ class ExitRun(Run):
             "status": ends[end["event_type"]],
             "delivered": " and ".join(kinds) or "never",
             "caught": " and ".join(sorted({line.strip()[7:] for worker in self.workers for line in worker.output if line.strip().startswith("caught:")})) or None,
-            "cleaned": sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.cleanup" for e in events),
+            # A cleanup that ended before its interruption was recorded gave the workflow no result.
+            "cleaned": sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.cleanup"
+                           and e["payload"].get("sequence") not in interrupted for e in events),
             "outcome": outcome,
+            "held": any(line.strip() == "held" for worker in self.workers for line in worker.output),
         }
 
     def check(self, events: list[dict]) -> list[str]:
@@ -485,8 +504,9 @@ def main() -> int:
         cases = [case for case in cases if any(part in case["id"] for part in options.case)]
     known = json.loads((HERE / "known-failures.json").read_text())
     if options.suite == "exits":
-        known = {"server": [], "refused": {}}
-    refused = known["refused"].get(options.sdk, [])
+        failing, refused = known["exits"].get(options.sdk, []), []
+    else:
+        failing, refused = known["server"], known["refused"].get(options.sdk, [])
     results = []
     with ThreadPoolExecutor(options.parallel) as pool:
         for result in pool.map(lambda case: run_case(options, case), cases):
@@ -500,7 +520,7 @@ def main() -> int:
             # A listed failure also has to look like its issue: the case can fail for another reason too.
             said = " ".join([*result["wrong"], *result.get("worker", []), json.dumps(result.get("debug"))])
             result["known"] = [
-                entry["issue"] for entry in known["server"] if matches(entry, case) and any(code in said for code in entry["says"])
+                entry["issue"] for entry in failing if matches(entry, case) and any(code in said for code in entry["says"])
             ] if result["wrong"] else []
             if result["wrong"] and not result["known"]:
                 print(f"FAIL {result['id']} ({result['seconds']} s)", flush=True)
@@ -510,7 +530,7 @@ def main() -> int:
     listed = sum(bool(result["known"]) for result in results)
     print(f"{len(results) - bad - listed} of {len(results)} cases passed, {listed} failed as known, {sum('refused' in r for r in results)} of the passed ones are refused on purpose")
     if len(cases) == complete:
-        for entry in known["server"]:
+        for entry in failing:
             if not any(entry["issue"] in result["known"] for result in results):
                 print(f"every case of {entry['issue']} passes: remove it from known-failures.json")
                 bad += 1
