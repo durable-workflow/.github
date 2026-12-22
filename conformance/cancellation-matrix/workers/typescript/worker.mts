@@ -1,0 +1,239 @@
+// The TypeScript worker of the cancellation matrix. It registers one workflow
+// that follows a case, a child workflow and three activities. See README.md.
+//
+// DW_SERVER_URL, DW_AUTH_TOKEN, TASK_QUEUE and CACHE_SIZE come from the
+// environment. It prints "ready" once it runs, and stops on SIGTERM.
+
+const {
+  ApplicationFailure,
+  CancelledError,
+  defineActivity,
+  defineQuery,
+  defineSignal,
+  defineUpdate,
+  defineWorkflow,
+  implementActivity,
+  withActivityOptions,
+  Worker,
+} = (await import(process.env['SDK_MODULE'] ?? '@durable-workflow/sdk')) as typeof import('@durable-workflow/sdk');
+type WorkflowContext = import('@durable-workflow/sdk').WorkflowContext;
+type ScopeContext = import('@durable-workflow/sdk').ScopeContext;
+
+interface Case {
+  target: 'run' | 'scope' | 'inner' | 'outer';
+  by: 'client' | 'signal' | 'update' | 'workflow';
+  before: 'nothing' | 'side_effect' | 'version' | 'memo' | 'search_attribute';
+  step: string;
+  look: 'group' | 'member';
+  /** Whether the step settles soon by itself, where a clock decides that. */
+  settles: boolean;
+  /** Whether an activity comes before everything else. */
+  lead: boolean;
+  cleanup: string[];
+}
+
+const step = defineActivity<[label: string], string>('matrix.step');
+// A worker that is replaced during the cleanup leaves its attempt to the next one.
+const cleanupStep = withActivityOptions(defineActivity<[label: string, trace: string[]], string>('matrix.cleanup'), { retryPolicy: { maxAttempts: 5 } });
+const failing = withActivityOptions(defineActivity<[label: string], string>('matrix.failing'), { retryPolicy: { maxAttempts: 1 } });
+const go = defineSignal<[]>('go');
+const stop = defineSignal<[]>('stop');
+const arrive = defineSignal<[]>('arrive');
+const cancelScope = defineUpdate<[], string>('cancel');
+const trace = defineQuery<[], string[]>('trace');
+
+const child = defineWorkflow('matrix.child', async () => 'child');
+
+const flow = defineWorkflow(
+  'matrix.case',
+  async (ctx, input: Case) => {
+    const seen: string[] = [];
+    let open = false;
+    let scopeToCancel: ScopeContext | undefined;
+    let asked = false;
+    const cancel = (): void => {
+      asked = true;
+      scopeToCancel?.cancel('stop');
+    };
+    ctx.setQueryHandler(trace, () => [...seen]);
+    ctx.setSignalHandler(go, () => {
+      open = true;
+    });
+    ctx.setSignalHandler(stop, cancel);
+    ctx.setUpdateHandler(cancelScope, () => {
+      cancel();
+      return 'asked';
+    });
+    const target = (scope: ScopeContext): void => {
+      scopeToCancel = scope;
+      if (asked) {
+        scope.cancel('stop');
+      }
+    };
+    const long = input.settles ? 8 : 600;
+
+    const run = async (at: WorkflowContext, kind: string): Promise<string> => {
+      switch (kind) {
+        case 'activity':
+          return at.activity(step, 'step');
+        case 'local_activity':
+          return at.localActivity(step, 'local');
+        case 'timer':
+          await at.sleep(long);
+          return 'fired';
+        case 'child':
+          return at.child(child);
+        case 'condition':
+          return String(await at.condition('go', () => open));
+        case 'condition_timeout':
+          return String(await at.condition('never', () => false, { timeout: long }));
+        case 'condition_true':
+          return String(await at.condition('already', () => true));
+        case 'signal':
+          await at.waitForSignal(arrive);
+          return 'arrived';
+        case 'group': {
+          const work = at.activity(step, 'member');
+          if (input.look === 'member') {
+            void work.then(
+              () => seen.push('member:done'),
+              () => seen.push('member:cancelled'),
+            );
+          }
+          await at.all([work, at.sleep(long)]);
+          return 'all';
+        }
+        case 'group_failed':
+          try {
+            await at.all([at.activity(failing, 'member'), at.sleep(600)], { policy: 'cancel_remaining' });
+            return 'all';
+          } catch (error) {
+            if (error instanceof CancelledError) {
+              throw error;
+            }
+            return 'failed';
+          }
+        case 'selection': {
+          const won = await at.race({ work: at.activity(step, 'member'), timeout: at.sleep(600) });
+          return won.key;
+        }
+        case 'version':
+          return String(await at.getVersion('matrix-step', 1, 1));
+        case 'side_effect':
+          return at.sideEffect(() => 'noted');
+        case 'memo':
+          at.upsertMemo({ matrix: 'step' });
+          return 'memo';
+        case 'search_attribute':
+          at.upsertSearchAttributes({ MatrixStep: 'step' }, { MatrixStep: 'keyword' });
+          return 'attribute';
+        case 'open_scope':
+          return at.cancellationScope(async (scope) => scope.activity(step, 'step'));
+        default:
+          throw ApplicationFailure.nonRetryable(`no step ${kind}`, 'MatrixCase');
+      }
+    };
+    const before = async (at: WorkflowContext): Promise<void> => {
+      if (input.before === 'side_effect') {
+        await at.sideEffect(() => 'before');
+      } else if (input.before === 'version') {
+        await at.getVersion('matrix-before', 1, 1);
+      } else if (input.before === 'memo') {
+        at.upsertMemo({ matrix: 'before' });
+      } else if (input.before === 'search_attribute') {
+        at.upsertSearchAttributes({ MatrixBefore: 'before' }, { MatrixBefore: 'keyword' });
+      }
+    };
+    const work = async (at: WorkflowContext): Promise<void> => {
+      await before(at);
+      seen.push(`step:${await run(at, input.step)}`);
+      // Where a cancellation that came too late for the step is seen.
+      await at.activity(step, 'after');
+      seen.push('after');
+    };
+    const cleanUp = async (): Promise<void> => {
+      for (const [index, kind] of input.cleanup.entries()) {
+        const label = `cleanup:${index + 1}`;
+        if (kind === 'activity') {
+          await ctx.activity(cleanupStep, label, [...seen]);
+        } else if (kind === 'timer') {
+          await ctx.sleep(1);
+        } else {
+          await ctx.race({ work: ctx.activity(cleanupStep, label, [...seen]), timeout: ctx.sleep(600) });
+        }
+        seen.push(label);
+      }
+    };
+    /** Runs `body`, and the cleanup if it is cancelled. */
+    const guard = async (body: () => Promise<unknown>, rethrow: boolean): Promise<void> => {
+      try {
+        await body();
+      } catch (error) {
+        if (!(error instanceof CancelledError)) {
+          throw error;
+        }
+        seen.push('cancelled');
+        await cleanUp();
+        if (rethrow) {
+          throw error;
+        }
+      }
+    };
+
+    if (input.lead) {
+      await ctx.activity(step, 'lead');
+    }
+    seen.push('lead');
+    const cancelled = (at: WorkflowContext, body: (scope: ScopeContext) => Promise<void>): Promise<void> =>
+      guard(
+        () =>
+          at.cancellationScope(async (scope) => {
+            target(scope);
+            if (input.by === 'workflow') {
+              scope.cancel('stop');
+            }
+            await body(scope);
+          }),
+        false,
+      );
+    if (input.target === 'run') {
+      await guard(() => work(ctx), true);
+    } else if (input.target === 'scope') {
+      await cancelled(ctx, work);
+    } else if (input.target === 'inner') {
+      await ctx.cancellationScope((outer) => cancelled(outer, work));
+    } else {
+      await cancelled(ctx, (outer) => outer.cancellationScope(work) as unknown as Promise<void>);
+    }
+    await ctx.activity(cleanupStep, 'end', [...seen]);
+    return seen;
+  },
+  { signals: [go, stop, arrive], queries: [trace], updates: [cancelScope] },
+);
+
+const cache = Number(process.env['CACHE_SIZE'] ?? '0');
+const worker = new Worker({
+  endpoint: process.env['DW_SERVER_URL'] as string,
+  token: process.env['DW_AUTH_TOKEN'] as string,
+  taskQueue: process.env['TASK_QUEUE'] as string,
+  workflows: [flow, child],
+  activities: [
+    implementActivity(step, async (_context, label) => label),
+    implementActivity(cleanupStep, async (_context, label) => label),
+    implementActivity(failing, async () => {
+      throw ApplicationFailure.nonRetryable('it fails', 'MatrixFailure');
+    }),
+  ],
+  stickyCacheSize: cache,
+  pollTimeoutSeconds: 2,
+  activityShutdownGraceMs: 0,
+  logger: {
+    warn: (message, fields) => console.error('warn', message, JSON.stringify(fields)),
+    error: (message, fields) => console.error('error', message, JSON.stringify(fields)),
+  },
+});
+const shutdown = new AbortController();
+process.once('SIGTERM', () => shutdown.abort());
+const running = worker.run({ signal: shutdown.signal });
+console.log('ready');
+await running;

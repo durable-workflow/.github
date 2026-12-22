@@ -1,0 +1,367 @@
+"""Runs the cancellation matrix with one SDK's worker against a real Server."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import signal
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol")]
+
+from cases import STEPS  # noqa: E402
+from proxy import Proxy  # noqa: E402
+from rawproto import avro  # noqa: E402
+from rawproto.client import ControlPlane  # noqa: E402
+from rawproto.http import ProtocolError, Transport  # noqa: E402
+
+CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out", "continued"}
+POLL = r"/workflow-tasks/poll$"
+COMPLETE = r"/workflow-tasks/[^/]+/complete$"
+DELIVERY = r"/workflow-tasks/[^/]+/(deliver-cancellation|cancellation-scopes/prepare)$"
+ROUTES = {
+    "open": r"/cancellation-scopes/open$",
+    "prepare": r"/cancellation-scopes/prepare$",
+    "deliver": r"/cancellation-scopes/deliver$",
+    "deliver-cancellation": r"/deliver-cancellation$",
+    "complete": COMPLETE,
+}
+
+
+class Failed(Exception):
+    pass
+
+
+class Worker:
+    def __init__(self, command: list[str], url: str, token: str, queue: str, cache: int):
+        env = {**os.environ, "DW_SERVER_URL": url, "DW_AUTH_TOKEN": token, "TASK_QUEUE": queue, "CACHE_SIZE": str(cache)}
+        env.pop("GH_TOKEN", None)
+        self.output: list[str] = []
+        self.process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.ready = threading.Event()
+        threading.Thread(target=self.read, daemon=True).start()
+        if not self.ready.wait(60):
+            raise Failed(f"the worker didn't start: {self.output[-5:]}")
+
+    def read(self) -> None:
+        for line in self.process.stdout:
+            self.output.append(line.rstrip())
+            if line.strip() == "ready":
+                self.ready.set()
+
+    def stop(self, wait: float = 15) -> None:
+        if self.process.poll() is None:
+            self.process.send_signal(signal.SIGTERM)
+            try:
+                self.process.wait(wait)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+
+
+class Run:
+    def __init__(self, options, case: dict):
+        self.options, self.case = options, case
+        self.cp = ControlPlane(Transport(options.server, options.token))
+        self.proxy = Proxy(options.server)
+        self.queue = self.id = f"cm-{os.getpid()}-{time.time_ns() // 1000}-{case['id']}"
+        self.workers: list[Worker] = []
+        self.run_id = ""
+
+    def start_worker(self, cache: int) -> Worker:
+        worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache)
+        self.workers.append(worker)
+        return worker
+
+    def events(self) -> list[dict]:
+        return self.cp.history(self.id, self.run_id)
+
+    def wait(self, what: str, check, seconds: float = 30):
+        deadline = time.monotonic() + seconds
+        while True:
+            found = check()
+            if found:
+                return found
+            if any(worker.process.poll() not in (None, 0) for worker in self.workers):
+                raise Failed(f"the worker ended while waiting for {what}")
+            failures = [line for worker in self.workers for line in worker.output if "task failed" in line]
+            if len(failures) > 3 and len(set(failures[-3:])) == 1:
+                raise Failed(f"the same task fails again and again while waiting for {what}: {failures[-1][-230:]}")
+            if time.monotonic() > deadline:
+                raise Failed(f"timed out waiting for {what}")
+            time.sleep(0.05)
+
+    def recorded(self, event_type: str, count: int = 1) -> bool:
+        return sum(event["event_type"] == event_type for event in self.events()) >= count
+
+    def held(self, gate) -> bool:
+        return gate.waiting > 0
+
+    def request(self) -> None:
+        """Requests the cancellation, unless the workflow does it itself."""
+        by = self.case["by"]
+        if by == "client":
+            self.cp.request_cancellation(self.id, "matrix", cleanup_timeout_seconds=120)
+        elif by == "signal":
+            self.cp.signal(self.id, "stop")
+        elif by == "update":
+            self.cp.update(self.id, "cancel", wait_for="accepted")
+
+    def drained(self, gate) -> None:
+        """Waits until no poll from before the gate closed is still at the Server."""
+        time.sleep(self.options.poll_seconds + 0.5)
+        self.wait("the worker's next poll", lambda: self.held(gate))
+
+    def drive(self) -> list[dict]:
+        case, proxy = self.case, self.proxy
+        how, opened, settled = STEPS[case["step"]]
+        moment = case["moment"]
+        settles = moment in ("outcome_first", "request_first", "request_handled", "during_delivery")
+        argument = {key: case[key] for key in ("target", "by", "before", "step", "look", "cleanup")}
+        argument.update(settles=settles, lead=moment != "before_first_task")
+        polls = proxy.gate(POLL, closed=False)
+        completes = proxy.gate(COMPLETE, "matrix.case", closed=False)
+        deliveries = proxy.gate(DELIVERY, closed=False)
+        lead = proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "lead")
+        results = [
+            proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "step"),
+            proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "member"),
+            proxy.gate(r"/activity-tasks/[^/]+/fail$", "matrix.failing"),
+            proxy.gate(COMPLETE, "matrix.child"),
+        ]
+        # The step after it never finishes: a cancellation that missed the step must arrive here.
+        proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "after")
+        cache = 100 if case["worker"] == "cached" else 0
+
+        def settle() -> None:
+            if how == "release":
+                for gate in results:
+                    proxy.set(gate, False)
+            elif how == "signal":
+                self.cp.signal(self.id, "go" if case["step"] == "condition" else "arrive")
+            self.wait(f"the step's {settled}", lambda: self.recorded(settled, count))
+
+        self.run_id = self.cp.start("matrix.case", self.id, self.queue, [argument])["run_id"]
+        if moment == "before_first_task":
+            self.request()
+            loss = self.lose()
+            self.start_worker(cache)
+            return self.finish(loss, cache)
+        self.start_worker(cache)
+        self.wait("the lead step", lambda: self.recorded("ActivityScheduled"))
+        self.wait("the lead's result", lambda: self.held(lead))
+        # From here on the step's own events count: the lead adds one of each activity event.
+        count = 2 if settled == "ActivityCompleted" else 1
+        if moment == "between_steps":
+            proxy.set(polls, True)
+            self.drained(polls)
+            proxy.set(lead, False)
+            self.wait("the lead's outcome", lambda: self.recorded("ActivityCompleted"))
+            self.request()
+            loss = self.lose()
+            proxy.set(polls, False)
+        elif moment == "task_running":
+            proxy.set(completes, True)
+            proxy.set(lead, False)
+            self.wait("the task's completion", lambda: self.held(completes))
+            self.request()
+            loss = self.lose()
+            proxy.set(completes, False)
+        elif moment == "before_step":
+            loss = self.lose()
+            proxy.set(lead, False)
+        else:
+            early = self.lose(("open",))
+            proxy.set(lead, False)
+            self.wait(f"the step's {opened}", lambda: self.recorded(opened, 2 if opened == "ActivityScheduled" else 1))
+            loss = early or self.lose()
+            if moment == "open":
+                self.request()
+            elif moment == "request_handled":
+                proxy.set(completes, True)
+                self.request()
+                self.wait("the task's completion", lambda: self.held(completes))
+                proxy.set(polls, True)
+                self.drained(polls)
+                proxy.set(completes, False)
+                self.wait("the scope's request", lambda: self.recorded("CancellationScopeRequested"))
+                settle()
+                proxy.set(polls, False)
+            elif moment == "during_delivery":
+                proxy.set(deliveries, True)
+                self.request()
+                self.wait("the delivery", lambda: self.held(deliveries))
+                settle()
+                proxy.set(deliveries, False)
+            else:
+                proxy.set(polls, True)
+                self.drained(polls)
+                first, second = (settle, self.request) if moment == "outcome_first" else (self.request, settle)
+                first()
+                second()
+                proxy.set(polls, False)
+        return self.finish(loss, cache)
+
+    def lose(self, only: tuple[str, ...] = ()) -> dict | None:
+        lost = self.case["lost"]
+        if lost is None:
+            return None
+        what, route = lost.split(":")
+        if only and route not in only:
+            return None
+        return self.proxy.lose(ROUTES[route], what)
+
+    def finish(self, loss: dict | None, cache: int) -> list[dict]:
+        if self.case["worker"] == "replaced":
+            self.wait("the cleanup", lambda: self.cleaning() or self.closed())
+            self.workers[-1].stop()
+            self.start_worker(cache)
+        self.wait("the run to close", self.closed, 60)
+        self.lost = loss is None or loss["seen"] > 0
+        return self.events()
+
+    def cleaning(self) -> bool:
+        return any(e["event_type"] == "ActivityScheduled" and self.activity(e) == "matrix.cleanup" for e in self.events())
+
+    @staticmethod
+    def activity(event: dict) -> str | None:
+        payload = event["payload"]
+        return payload.get("activity_type") or (payload.get("activity") or {}).get("activity_type")
+
+    def closed(self) -> bool:
+        return self.cp.describe(self.id).get("status") in CLOSED
+
+    def check(self, events: list[dict]) -> list[str]:
+        """What is wrong with the finished run."""
+        case, wrong = self.case, []
+        self.proxy.open()
+        status = self.cp.describe(self.id).get("status")
+        expected = "cancelled" if case["target"] == "run" else "completed"
+        if status != expected:
+            wrong.append(f"the run is {status}, not {expected}")
+        for worker in self.workers:
+            worker.stop()
+        errors = [line for worker in self.workers for line in worker.output if line.startswith("error") and "the request was aborted" not in line]
+        if errors:
+            wrong.append(f"the worker logged {errors[0][:300]}")
+        # A fresh worker without a cache replays the closed run and answers from its state.
+        self.start_worker(0)
+        try:
+            answer = self.cp.query(self.id, "trace", timeout=30)[1]
+            self.trace = avro.decode_envelope(answer.get("result_envelope") or answer["result"]) if not isinstance(answer.get("result"), list) else answer["result"]
+        except (ProtocolError, OSError, KeyError) as error:
+            self.trace = []
+            wrong.append(f"the closed run can't be replayed: {str(error)[:300]}")
+            return wrong
+        if self.trace.count("cancelled") != 1:
+            wrong.append(f"the workflow saw the cancellation {self.trace.count('cancelled')} times: {self.trace}")
+        cleanups = [entry for entry in self.trace if entry.startswith("cleanup:")]
+        if cleanups != [f"cleanup:{n + 1}" for n in range(len(case["cleanup"]))]:
+            wrong.append(f"the cleanup ran as {cleanups}")
+        scheduled = [e for e in events if e["event_type"] == "ActivityScheduled" and self.activity(e) == "matrix.cleanup"]
+        steps = sum(kind != "timer" for kind in case["cleanup"]) + (case["target"] != "run")
+        if len(scheduled) != steps:
+            wrong.append(f"history has {len(scheduled)} cleanup activities, not {steps}")
+        return wrong
+
+    def close(self) -> None:
+        for worker in self.workers:
+            worker.stop(5)
+        self.proxy.close()
+
+
+def run_case(options, case: dict) -> dict:
+    started = time.monotonic()
+    result = {"id": case["id"], "events": [], "trace": []}
+    run = Run(options, case)
+    try:
+        run.lost, run.trace = True, []
+        events = run.drive()
+        result["wrong"] = run.check(events)
+        result["trace"] = run.trace
+        if not run.lost:
+            result["note"] = f"nothing to lose: {case['lost']}"
+    except Failed as error:
+        result["wrong"] = [str(error)]
+        try:
+            result["debug"] = run.cp.t.get(f"/workflows/{run.id}/debug")[1].get("latest_workflow_task_failure")
+            result["status"] = run.cp.describe(run.id).get("status")
+            events = run.events()
+        except (ProtocolError, OSError):
+            events = []
+        try:
+            run.cp.terminate(run.id)
+        except (ProtocolError, OSError):
+            pass
+    finally:
+        run.close()
+    result["events"] = [event["event_type"] + (f":{Run.activity(event)}" if Run.activity(event) else "") for event in events]
+    if result["wrong"]:
+        result["worker"] = [line for worker in run.workers for line in worker.output if line != "ready"][-6:]
+        result["requests"] = run.proxy.log[-14:]
+    result["seconds"] = round(time.monotonic() - started, 1)
+    return result
+
+
+def matches(entry: dict, case: dict) -> bool:
+    return all(case[key] in values for key, values in entry["where"].items())
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", default=os.environ.get("DW_SERVER_URL", "http://127.0.0.1:8080"))
+    parser.add_argument("--token", default=os.environ.get("DW_AUTH_TOKEN", ""))
+    parser.add_argument("--worker", type=shlex.split, required=True, help="the command that starts the SDK's worker")
+    parser.add_argument("--sdk", required=True, help="the SDK's name in known-failures.json")
+    parser.add_argument("--case", action="append", help="run only cases whose ID contains this (repeatable)")
+    parser.add_argument("--small", action="store_true", help="run the small set")
+    parser.add_argument("--parallel", type=int, default=8)
+    parser.add_argument("--poll-seconds", type=float, default=2, help="how long the worker's polls last")
+    parser.add_argument("--report", type=Path)
+    options = parser.parse_args()
+    document = json.loads((HERE / "cases-v1.json").read_text())
+    cases = document["cases"]
+    if options.small:
+        cases = [case for case in cases if case["id"] in document["small_set"]]
+    if options.case:
+        cases = [case for case in cases if any(part in case["id"] for part in options.case)]
+    known = json.loads((HERE / "known-failures.json").read_text())
+    refused = known["refused"].get(options.sdk, [])
+    results = []
+    with ThreadPoolExecutor(options.parallel) as pool:
+        for result in pool.map(lambda case: run_case(options, case), cases):
+            results.append(result)
+            case = next(case for case in cases if case["id"] == result["id"])
+            refusals = [entry for entry in refused if matches(entry, case)]
+            if refusals:
+                said = [entry["reason"] for entry in refusals if any(entry["says"] in line for line in result.get("worker", []))]
+                result["refused"] = said
+                result["wrong"] = [] if said else [f"not refused, although {refusals[0]['reason']}"]
+            result["known"] = [entry["issue"] for entry in known["server"] if matches(entry, case)] if result["wrong"] else []
+            if result["wrong"] and not result["known"]:
+                print(f"FAIL {result['id']} ({result['seconds']} s)", flush=True)
+                for line in result["wrong"]:
+                    print(f"     {line}", flush=True)
+    bad = sum(bool(result["wrong"]) and not result["known"] for result in results)
+    listed = sum(bool(result["known"]) for result in results)
+    print(f"{len(results) - bad - listed} of {len(results)} cases passed, {listed} failed as known, {sum('refused' in r for r in results)} of the passed ones are refused on purpose")
+    if len(cases) == len(document["cases"]):
+        for entry in known["server"]:
+            if not any(entry["issue"] in result["known"] for result in results):
+                print(f"every case of {entry['issue']} passes: remove it from known-failures.json")
+                bad += 1
+    if options.report:
+        options.report.write_text(json.dumps(results, indent=1) + "\n")
+    return 1 if bad or not results else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
