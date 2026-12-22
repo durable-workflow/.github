@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   timers:
-    name: SDK timers (Go/PHP/Python/Rust)
+    name: SDK timers (Go/PHP/Python/Rust/TypeScript)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

@@ -57,7 +57,7 @@ different isolated project name.
 | [`child-workflows/`](child-workflows/README.md) | Sixteen Go/PHP/Python/Rust parent-child directions for completion, typed failure and cold recovery; cancellation and parent-close policies in the nine PHP/Python/Rust directions |
 | [`sagas/`](sagas/README.md) | Sixteen Go/PHP/Python/Rust workflow/compensation directions: completion, compensation failure, restart and committed-effect recovery |
 | [`schedules/`](schedules/README.md) | PHP- and Python-created automatic schedules dispatched to a Rust workflow worker |
-| [`timers/`](timers/README.md) | Go/PHP/Python/Rust timer completion, worker SIGKILL and cold replay, Server restart and cooperative cancellation |
+| [`timers/`](timers/README.md) | Go/PHP/Python/Rust/TypeScript timer completion, worker SIGKILL and cold replay, Server restart and cooperative cancellation |
 | [`updates/`](updates/README.md) | Twenty-five Go/PHP/Python/Rust/TypeScript SDK client/update-handler directions, Rust replacement and duplicate requests |
 | [`namespaces/`](namespaces/README.md) | Published Rust namespace-bound clients/workers, role credentials, denied cross-namespace operations and cold recovery |
 | [`activities/`](activities/README.md) | All nine PHP/Python/Rust SDK directions with retry, activity worker SIGKILL, original deadlines, application progress heartbeats, stale claim refusal and downstream idempotency |

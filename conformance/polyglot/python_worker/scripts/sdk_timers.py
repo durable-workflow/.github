@@ -1,4 +1,4 @@
-"""Exercise published PHP/Python/Rust workflow timers through the public API."""
+"""Exercise published Go/PHP/Python/Rust/TypeScript workflow timers through the public API."""
 
 from __future__ import annotations
 
@@ -62,6 +62,14 @@ APPLICATION_CHANGE_ID = "sample-timer-application"
 GO_SCENARIOS = {
     "completion", "concurrent", "worker-restart", "server-restart", "cancellation",
     "concurrent-worker-restart", "concurrent-server-restart",
+}
+# TypeScript also cancels a timer group, and its getVersion records the numbered
+# range of the application upgrade. The class, version-introduction and package
+# upgrades select PHP, Python and Rust.
+TYPESCRIPT_SCENARIOS = {
+    *GO_SCENARIOS, "concurrent-cancellation",
+    "application-upgrade", "application-upgrade-fresh",
+    "concurrent-application-upgrade", "concurrent-application-upgrade-fresh",
 }
 
 
@@ -198,13 +206,26 @@ def package_upgrade_metadata(runtime: str, scenario: str, history: dict) -> dict
             "original_worker_id": original["worker_id"], "worker_id": current["worker_id"]}
 
 
+def replaced_runtimes(scenario: str | None) -> tuple[str, ...]:
+    """The runtimes whose workers a replacement retires and awaits.
+
+    The main command replaces the TypeScript worker with the others, also for
+    the Python class cases. The separate upgrade commands do not start it.
+    """
+    if scenario in TYPESCRIPT_SCENARIOS or scenario in CLASS_UPGRADE_SCENARIOS:
+        return (*RUNTIMES, "typescript")
+    return RUNTIMES
+
+
 def required_timer_types(runtime: str, sdk_packages: bool, scenario: str | None = None) -> set[str]:
     if sdk_packages:
         if scenario in SDK_APPLICATION_UPGRADE_SCENARIOS:
             return {f"polyglot.{runtime}.upgrade-timer", f"polyglot.{runtime}.upgrade-concurrent-timers"}
         return {f"polyglot.{runtime}.timer", f"polyglot.{runtime}.concurrent-timers"}
-    types = {f"polyglot.{runtime}.upgrade-timer", f"polyglot.{runtime}.upgrade-concurrent-timers",
-             f"polyglot.{runtime}.unversioned-upgrade-timer", f"polyglot.{runtime}.unversioned-upgrade-concurrent-timers"}
+    types = {f"polyglot.{runtime}.upgrade-timer", f"polyglot.{runtime}.upgrade-concurrent-timers"}
+    if runtime != "typescript":
+        types.update({f"polyglot.{runtime}.unversioned-upgrade-timer",
+                      f"polyglot.{runtime}.unversioned-upgrade-concurrent-timers"})
     if runtime == "python":
         types.update({"polyglot.python.class-upgrade-timer", "polyglot.python.class-upgrade-concurrent-timers"})
     return types
@@ -216,7 +237,7 @@ def ready_snapshot(roster, scenario: str | None = None):
         "DURABLE_WORKFLOW_TIMER_SDK_VERSIONS") else {}
     if scenario in SDK_APPLICATION_UPGRADE_SCENARIOS and not expected_versions:
         raise RuntimeError("SDK/application readiness requires selected SDK package versions.")
-    for runtime in RUNTIMES:
+    for runtime in replaced_runtimes(scenario):
         matches = active_workers(roster, runtime)
         if len(matches) > 1:
             raise RuntimeError(f"Ambiguous active worker definitions for {runtime}.")
@@ -247,8 +268,9 @@ async def ready_workers(client: Client, scenario: str) -> None:
 def retirement_snapshot() -> list[dict]:
     record = json.loads(required("DURABLE_WORKFLOW_TIMER_WORKERS"))
     workers = record.get("workers", [])
+    runtimes = replaced_runtimes(record.get("scenario"))
     if (record.get("phase") != "workers_ready" or record.get("project") != required("DURABLE_WORKFLOW_TIMER_ID")
-            or len(workers) != len(RUNTIMES) or {worker.get("runtime") for worker in workers} != set(RUNTIMES)):
+            or len(workers) != len(runtimes) or {worker.get("runtime") for worker in workers} != set(runtimes)):
         raise RuntimeError("Invalid owned worker retirement snapshot.")
     for worker in workers:
         if (worker.get("namespace") != required("DURABLE_WORKFLOW_NAMESPACE")
@@ -823,6 +845,8 @@ async def main(phase: str, scenario: str) -> None:
         runtimes = ("python",) if scenario in CLASS_UPGRADE_SCENARIOS else RUNTIMES
         if scenario in GO_SCENARIOS:
             runtimes += ("go",)
+        if scenario in TYPESCRIPT_SCENARIOS:
+            runtimes += ("typescript",)
         if phase == "diagnose":
             workers = []
             for suffix in ("", "?status=stale"):

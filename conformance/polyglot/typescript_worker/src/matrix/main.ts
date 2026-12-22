@@ -4,6 +4,7 @@
 
 import { Worker, type WorkerOptions } from '@durable-workflow/sdk';
 import { connection, queues, sdkPin, setting } from '../shared.ts';
+import { timerWorkflows } from './timers.ts';
 import { runUpdateClient, updatesWorkflow } from './updates.ts';
 
 async function runWorker(options: Pick<WorkerOptions, 'taskQueue' | 'workflows' | 'activities'>): Promise<void> {
@@ -23,7 +24,7 @@ async function runWorker(options: Pick<WorkerOptions, 'taskQueue' | 'workflows' 
 const mode = setting('POLYGLOT_TYPESCRIPT_MODE', 'workflow');
 switch (mode) {
   case 'workflow':
-    await runWorker({ taskQueue: queues.typescriptWorkflow, workflows: [updatesWorkflow] });
+    await runWorker({ taskQueue: queues.typescriptWorkflow, workflows: [updatesWorkflow, ...timerWorkflows] });
     break;
   case 'update-client':
     await runUpdateClient(process.argv.slice(2));

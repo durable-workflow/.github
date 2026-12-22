@@ -364,8 +364,8 @@ class WorkerRosterEvidenceTest(unittest.IsolatedAsyncioTestCase):
                                                "DURABLE_WORKFLOW_TIMER_ID": "owned-project"})
         environment.start()
         self.addCleanup(environment.stop)
-        self.workers = [self.worker(runtime) for runtime in timers.RUNTIMES]
-        self.snapshot = {"phase": "workers_ready", "project": "owned-project", "workers": [
+        self.workers = [self.worker(runtime) for runtime in (*timers.RUNTIMES, "typescript")]
+        self.snapshot = {"phase": "workers_ready", "scenario": "application-upgrade", "project": "owned-project", "workers": [
             {"worker_id": worker.worker_id, "namespace": worker.namespace, "runtime": worker.runtime,
              "task_queue": worker.task_queue, "workflow_definition_fingerprints": copy.deepcopy(
                  worker.raw["workflow_definition_fingerprints"])} for worker in self.workers]}
@@ -373,8 +373,9 @@ class WorkerRosterEvidenceTest(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def worker(runtime):
         types_ = [f"polyglot.{runtime}.upgrade-timer", f"polyglot.{runtime}.upgrade-concurrent-timers"]
-        types_ += [f"polyglot.{runtime}.unversioned-upgrade-timer",
-                   f"polyglot.{runtime}.unversioned-upgrade-concurrent-timers"]
+        if runtime != "typescript":
+            types_ += [f"polyglot.{runtime}.unversioned-upgrade-timer",
+                       f"polyglot.{runtime}.unversioned-upgrade-concurrent-timers"]
         if runtime == "python":
             types_ += ["polyglot.python.class-upgrade-timer", "polyglot.python.class-upgrade-concurrent-timers"]
         return types.SimpleNamespace(worker_id=f"owned-{runtime}", namespace="default", runtime=runtime,
@@ -401,6 +402,19 @@ class WorkerRosterEvidenceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.list_workers.await_count, 2)
         self.assertEqual(emit.call_args.kwargs["workers"], self.snapshot["workers"])
 
+    async def test_main_command_replaces_typescript_and_the_upgrade_commands_do_not(self):
+        without_typescript = types.SimpleNamespace(workers=self.workers[:-1])
+        for scenario in ("application-upgrade", "concurrent-class-replacement"):
+            with self.subTest(scenario=scenario):
+                self.assertIsNone(timers.ready_snapshot(without_typescript, scenario))
+        selected = timers.ready_snapshot(types.SimpleNamespace(workers=self.workers), "unversioned-upgrade")
+        self.assertEqual([worker["runtime"] for worker in selected], list(timers.RUNTIMES))
+        snapshot = {**self.snapshot, "workers": self.snapshot["workers"][:-1]}
+        client = self.client()
+        with self.assertRaisesRegex(RuntimeError, "Invalid owned worker"):
+            await self.retire(client, snapshot)
+        client.deregister_worker.assert_not_awaited()
+
     async def test_ready_refuses_ambiguous_current_definitions(self):
         client = self.client(before=[*self.workers, copy.deepcopy(self.workers[1])])
         with self.assertRaisesRegex(RuntimeError, "Ambiguous"), patch.object(timers, "emit") as emit:
@@ -413,7 +427,7 @@ class WorkerRosterEvidenceTest(unittest.IsolatedAsyncioTestCase):
                 foreign = copy.deepcopy(self.workers[1])
                 setattr(foreign, field, value)
                 self.assertIsNone(timers.ready_snapshot(types.SimpleNamespace(
-                    workers=[self.workers[0], foreign, self.workers[2]])))
+                    workers=[self.workers[0], foreign, *self.workers[2:]]), "application-upgrade"))
 
     async def test_retirement_removes_only_the_captured_owned_cohort(self):
         foreign = self.worker("python")
