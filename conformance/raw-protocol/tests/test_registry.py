@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent.parent
 
 class RegistryTest(unittest.TestCase):
     def test_every_scenario_has_at_least_two_orderings(self):
-        self.assertGreaterEqual(len(SCENARIOS), 13)
+        self.assertGreaterEqual(len(SCENARIOS), 15)
         for scenario in SCENARIOS.values():
             with self.subTest(scenario=scenario.name):
                 self.assertGreaterEqual(len(scenario.orderings), 2)

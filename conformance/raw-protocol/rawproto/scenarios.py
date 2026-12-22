@@ -1081,6 +1081,130 @@ for _order in CLOSE_ORDERS:
     ordering("terminate-and-cancel", _order)(lambda env, _o=_order: _close_run(env, _o))
 
 
+# =====================================================================
+# 14. Worker heartbeats and the stale window (server issue 2034 and pull request 2036)
+# =====================================================================
+
+scenario(
+    "worker-registration",
+    "A worker's own heartbeats leave its open polls alone and another process's heartbeat ends them; the current "
+    "registration token still polls after the stale window.",
+    [
+        "worker-protocol OpenAPI heartbeatWorker, EmptyPoll and LeaseRegistrationToken",
+        "polyglot/worker-protocol#lease-registration-token",
+        "polyglot/namespace-auth-workers#worker-registration-contract",
+        "polyglot/server-config-reference (DW_WORKER_STALE_AFTER_SECONDS)",
+        "durable-workflow/.github issue 892, for what the docs leave out",
+    ],
+)
+
+PROCESS = {"process_id": 4101, "host": "raw-host", "process_started_at": "2026-01-01T00:00:00Z"}
+OTHER_PROCESS = {"process_id": 4202, "host": "raw-host", "process_started_at": "2026-01-01T00:01:00Z"}
+
+
+def _open_poll(env: Env, w, kind: str, token: bool = True):
+    return env.background(f"{kind} poll", lambda: w.poll(kind, 20, token))
+
+
+def _beat_while_open(env: Env, w, polls: dict) -> None:
+    """Send the worker's own heartbeats while its polls are open. No poll may end."""
+    time.sleep(0.5)
+    for i in range(3):
+        w.heartbeat()
+        time.sleep(0.5)
+        for kind, poll in polls.items():
+            if poll.done():
+                status = poll.result().get("poll_status")
+                raise ScenarioFailure(f"the open {kind} poll ended with {status!r} after the worker's heartbeat {i + 1}")
+
+
+def _leased(env: Env, answer: dict, what: str, wid: str) -> dict:
+    task = answer.get("task") or {}
+    env.check(
+        answer.get("poll_status") == "leased" and task.get("workflow_id", wid) == wid,
+        f"{what} answered {answer.get('poll_status')!r} {answer.get('reason')!r} instead of leasing the task",
+        wid,
+    )
+    return task
+
+
+def _finish_with_activity(env: Env, w, wid: str) -> None:
+    t = env.turn(w, wid)
+    t.complete_workflow({"result": _result(t.history.first("ActivityCompleted")["payload"])})
+    t.finish()
+    h = env.check_run(wid, "completed", {"result": "worked"})
+    env.check(len(h.of("ActivityStarted")) == 1, f"attempts {len(h.of('ActivityStarted'))}, expected 1", wid)
+
+
+def _open_polls_run(env: Env, process) -> None:
+    q = env.name("reg")
+    wid = env.name("reg-wf")
+    w = env.worker(q, ["raw.reg"], ["raw.work"], process=process)
+    polls = {kind: _open_poll(env, w, kind) for kind in ("workflow", "activity")}
+    _beat_while_open(env, w, polls)
+    env.cp.start("raw.reg", wid, q, [])
+    t = Turn(env, w, _leased(env, polls["workflow"].result(), "the open workflow poll", wid))
+    t.schedule("raw.work", [], start_to_close_timeout=60)
+    t.finish()
+    a = _leased(env, polls["activity"].result(), "the open activity poll", wid)
+    w.complete_activity(a, "worked")
+    _finish_with_activity(env, w, wid)
+
+
+@ordering("worker-registration", "heartbeat-without-identity")
+def _(env: Env) -> None:
+    _open_polls_run(env, None)
+
+
+@ordering("worker-registration", "heartbeat-same-process")
+def _(env: Env) -> None:
+    _open_polls_run(env, PROCESS)
+
+
+@ordering("worker-registration", "heartbeat-another-process")
+def _(env: Env) -> None:
+    q = env.name("reg")
+    wid = env.name("reg-wf")
+    w = env.worker(q, ["raw.reg"], process=PROCESS)
+    # The poll leaves out the registration token, which is optional on a workflow poll. The docs don't say what
+    # another process's heartbeat does to a poll that carries it (README, "Docs gaps").
+    poll = _open_poll(env, w, "workflow", token=False)
+    _beat_while_open(env, w, {"workflow": poll})
+    w.heartbeat(OTHER_PROCESS)
+    status = poll.result().get("poll_status")
+    env.check(status == "stale_worker_registration", f"the poll of the replaced process ended with {status!r}")
+    # OpenAPI EmptyPoll: "register again before polling".
+    w.register()
+    env.cp.start("raw.reg", wid, q, [])
+    t = env.turn(w, wid)
+    t.complete_workflow("done")
+    t.finish()
+    env.check_run(wid, "completed", "done")
+
+
+@ordering("worker-registration", "poll-after-stale-window")
+def _(env: Env) -> None:
+    q = env.name("reg")
+    wid = env.name("reg-wf")
+    w = env.worker(q, ["raw.reg"])
+    # The activity poll needs its own silent worker, because the workflow poll is contact from the first one.
+    aw = env.worker(q, [], ["raw.work"], label="a")
+    w.heartbeat()
+    window = aw.heartbeat()["stale_after_seconds"]
+    time.sleep(window + 1)
+    pollers = {p["worker_id"]: p["is_stale"] for p in env.cp.task_queue(q)["pollers"]}
+    env.check(pollers == {w.worker_id: True, aw.worker_id: True}, f"not stale after {window + 1}s: {pollers}")
+    env.cp.start("raw.reg", wid, q, [])
+    answer = w.poll("workflow", 5, expect=range(200, 500))
+    t = Turn(env, w, _leased(env, answer, "a workflow poll after the stale window", wid))
+    t.schedule("raw.work", [], start_to_close_timeout=60)
+    t.finish()
+    answer = aw.poll("activity", 5, expect=range(200, 500))
+    a = _leased(env, answer, "an activity poll after the stale window", wid)
+    aw.complete_activity(a, "worked")
+    _finish_with_activity(env, w, wid)
+
+
 def run_one(base_url, token, namespace, scenario_name, ordering_name, verbose=False) -> dict:
     env = Env(base_url, token, namespace, verbose)
     started = time.monotonic()
