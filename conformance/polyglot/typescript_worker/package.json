@@ -6,6 +6,6 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@durable-workflow/sdk": "0.4.5"
+    "@durable-workflow/sdk": "0.4.6"
   }
 }
