@@ -273,9 +273,9 @@ dependencies = [
 
 [[package]]
 name = "durable-workflow"
-version = "6.9.0"
+version = "6.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a3e01c5e7bb57b7e9ea9fab91178a4cec8644b547ba0abbb60752fa0b5717e3"
+checksum = "e849f3afe5f2979b0bd263493733f4356240b03074df63d7e7cab28fce85d500"
 dependencies = [
  "apache-avro",
  "base64",
