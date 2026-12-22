@@ -5,11 +5,11 @@
   "serverImage": "ghcr.io/durable-workflow/server:3.74.0@sha256:ab0ee33d50f426e328b998ba6d1dd33452319bb39a587b95fe8c7087d571742b",
   "artifacts": {
     "cli": "2.23.0",
-    "sdk-go": "1.21.4",
+    "sdk-go": "1.21.5",
     "sdk-php": "3.64.2",
-    "sdk-python": "2.56.5",
+    "sdk-python": "2.56.6",
     "sdk-rust": "6.9.3",
-    "sdk-typescript": "0.5.0",
+    "sdk-typescript": "0.5.1",
     "server": "3.74.0",
     "waterline": "2.25.12",
     "workflow": "2.52.0"
