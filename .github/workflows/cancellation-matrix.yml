@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       image:
-        description: Server image (tag or digest) to test
-        required: true
-        default: ghcr.io/durable-workflow/server:3.74.0
+        description: Server image (tag or digest) to test, empty for the default in ci.py
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,12 +31,8 @@ jobs:
     name: Cancellation matrix (TypeScript)
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      IMAGE: ${{ inputs.image || 'ghcr.io/durable-workflow/server:3.74.0' }}
-      # A throwaway Server on the runner; the token protects nothing.
-      TOKEN: matrix-token
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -44,43 +40,17 @@ jobs:
         with:
           node-version: 24.22.1
 
-      - name: Check that the generated cases are current
-        run: |
-          python3 -I conformance/cancellation-matrix/cases.py --check
-          python3 -I conformance/cancellation-matrix/exits.py --check
-
-      - name: Install the pinned SDK beside the worker
-        working-directory: conformance/cancellation-matrix/workers/typescript
-        run: |
-          version=$(jq -r '.artifacts["sdk-typescript"]' ../../../polyglot/qualified-artifact-tuple.json)
-          npm install --no-save --no-package-lock --ignore-scripts "@durable-workflow/sdk@$version"
-
-      - name: Start the Server
-        run: |
-          docker run -d --name server --tmpfs /dw:mode=1777 -p 127.0.0.1:8080:8080 \
-            -e DW_AUTH_DRIVER=token -e DW_AUTH_TOKEN="$TOKEN" -e DB_DATABASE=/dw/database.sqlite "$IMAGE"
-          timeout 60 sh -c 'until curl -fs http://127.0.0.1:8080/api/ready; do sleep 1; done'
-
       - name: Run the cases
-        run: >-
-          python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --token "$TOKEN"
-          --sdk typescript --worker "node conformance/cancellation-matrix/workers/typescript/worker.mts"
-          --report cases.json ${{ github.event_name == 'pull_request' && '--small' || '' }}
+        env:
+          MATRIX_IMAGE: ${{ inputs.image }}
+          MATRIX_SMALL: ${{ github.event_name == 'pull_request' }}
+        run: python3 -I conformance/cancellation-matrix/ci.py
 
-      - name: Run the cases for a cancellation that leaves a scope
-        if: success() || failure()
-        run: >-
-          python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --token "$TOKEN"
-          --sdk typescript --worker "node conformance/cancellation-matrix/workers/typescript/worker.mts"
-          --suite exits --report exits.json
-
-      - name: Keep the report
+      - name: Keep the reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: cancellation-matrix-report
-          path: |
-            cases.json
-            exits.json
+          name: cancellation-matrix-reports
+          path: build/cancellation-matrix/*.json
           retention-days: 14
           if-no-files-found: ignore

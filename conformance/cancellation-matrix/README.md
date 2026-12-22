@@ -13,6 +13,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `proxy.py` | Sits between a worker and the Server. It holds requests until history shows an event, and loses requests or answers. So each moment is exact, without waiting for luck. |
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `workers/` | One worker for each SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs the pinned TypeScript SDK, starts a Server and runs both suites. |
 
 ## Run it
 
