@@ -64,6 +64,7 @@ Every ordering fails if it sees any of the following:
 | `heartbeat-and-retry`: heartbeats, heartbeat timeout, start-to-close expiry and retry; a stale attempt's result is refused | `steady-heartbeats`, `heartbeat-stops`, `start-to-close-expires` |
 | `terminate-and-cancel`: cancel and terminate close the run; leased work sees `run_closed` | `cancel-pending-activity`, `terminate-pending-activity`, `terminate-leased-task`, `cancel-waiting-timer` |
 | `worker-registration`: a worker's own heartbeats leave its open polls alone, another process's heartbeat ends them; the current registration token still polls after the stale window; registering again keeps a running activity's lease | `heartbeat-without-identity`, `heartbeat-same-process`, `heartbeat-another-process`, `poll-after-stale-window`, `register-again-during-activity` |
+| `duplicate-start`: a start with the ID of an open run is refused, or returns that run with `use-existing`; the run keeps its input, its worker can follow the history, and it completes | `refused-while-activity-pending`, `refused-while-timer-pending`, `refused-before-first-turn`, `refused-while-first-task-leased`, `refused-while-paging-history`, `refused-while-last-task-leased`, `existing-returned-while-activity-pending`, `existing-returned-while-first-task-leased` |
 
 Each ordering is a fixed sequence of steps, with no timing races, so a failure reproduces.
 
@@ -109,6 +110,17 @@ Docs gaps in worker heartbeats and registration ([docs issue 934](https://github
 - The heartbeat answer isn't described. It carries `stale_after_seconds`, which the client uses as the stale window; the docs give only its default ([`DW_WORKER_STALE_AFTER_SECONDS`](https://durable-workflow.com/docs/polyglot/server-config-reference)).
 - The docs don't say whether a stale registration may poll again with its current token. The client follows issue 892: it may.
 - The Worker Protocol page says that registering again "releases the replaced registration's leases". Issue 892 says a running activity keeps its lease, which the client follows.
+
+`duplicate-start` passes on 3.74.0. A refused start adds a `StartRejected` event to the open run, and `use-existing` adds a second `StartAccepted`. Neither wakes the run or takes a step sequence.
+
+Docs gaps in duplicate starts, with what the client assumes:
+
+- No protocol page or spec says what a worker does with an event type it doesn't know. [History events](https://durable-workflow.com/docs/polyglot/history-events) asks a replayer to ignore unknown payload members only. The client looks up the event types it needs and passes over all others.
+- The protocol pages don't say that replay passes over `StartRejected` and a later `StartAccepted`. Only the Go SDK page says so, for `StartRejected`. The client takes neither for a step, because their documented payloads have no `sequence`.
+- `StartRejected` and `StartAccepted` can appear anywhere in an open run's history, also between a step's events. The docs don't warn about this. The client expects no fixed position.
+- History events says that `StartAccepted` gives no workflow task and doesn't say it for `StartRejected`. The client assumes that neither does.
+- [Starting a workflow](https://durable-workflow.com/docs/defining-workflows/starting-workflows#duplicate-policy) mentions the event of a refused start, but not the one that `use-existing` adds to the returned run.
+- The docs don't say whether history pages of a claim can hold events recorded after the claim. They can on 3.74.0: a page fetched after the refusal ends with `StartRejected`, past the `last_history_sequence` that came with the task. The client reads until there is no page token and checks only that the sequence is contiguous.
 
 Docs gaps, fixed on the docs site:
 

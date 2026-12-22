@@ -1226,6 +1226,134 @@ def _(env: Env) -> None:
     _finish_with_activity(env, w, wid)
 
 
+# =====================================================================
+# 15. Starting a workflow ID whose run is open
+# =====================================================================
+
+scenario(
+    "duplicate-start",
+    "A start with the ID of an open run is refused, or returns that run with use-existing; either way the run keeps "
+    "its input, its worker can follow the history, and the run completes.",
+    [
+        "defining-workflows/starting-workflows#duplicate-policy",
+        "defining-workflows/starting-workflows#what-the-server-records-and-refuses",
+        "polyglot/history-events#start-and-close",
+        "polyglot/workflow-task-commands#step-sequences",
+    ],
+)
+
+
+def _duplicate_start(env: Env, wid: str, q: str, run_id: str, policy: str | None) -> None:
+    """Start the open run's ID again with other input. No policy means the default, which refuses."""
+    if policy == "use-existing":
+        body = env.cp.start("raw.dup", wid, q, ["duplicate"], duplicate_policy=policy)
+        env.check(body.get("outcome") == "returned_existing_active", f"use-existing gave {body.get('outcome')}", wid)
+        env.check(body.get("run_id") == run_id, f"use-existing returned run {body.get('run_id')}", wid)
+    else:
+        try:
+            body = env.cp.start("raw.dup", wid, q, ["duplicate"])
+        except ProtocolError as exc:
+            if exc.status != 409 or exc.reason != "instance_already_started":
+                raise
+        else:
+            raise ScenarioFailure(f"the duplicate start was not refused: {body.get('outcome')}", env.diagnose(wid))
+    env.check(env.describe(wid).get("run_id") == run_id, "the workflow ID now names another run", wid)
+
+
+def _follow(env: Env, t: Turn, steps: int, recorded: tuple | None) -> None:
+    """Check that the claimed history is one a replayer can follow, with `steps` finished steps.
+
+    `recorded` is the (event type, outcome) the duplicate start left on the run, if it came before this task.
+    """
+    h, wid = t.history, t.wid
+    sequences = [e["sequence"] for e in h.events]
+    env.check(sequences == list(range(1, len(h) + 1)), f"the worker's history is not contiguous: {sequences}", wid)
+    env.check(t.args == ["original"], f"the task carries input {t.args!r}", wid)
+    # workflow-task-commands "Step sequences": replay matches each step by the sequence on its event.
+    scheduled = [e["payload"].get("sequence") for e in h.of("ActivityScheduled", "TimerScheduled")]
+    finished = [e["payload"].get("sequence") for e in h.of("ActivityCompleted", "TimerFired")]
+    expected = list(range(1, steps + 1))
+    env.check(scheduled == finished == expected, f"steps scheduled {scheduled}, finished {finished}", wid)
+    if recorded:
+        event_type, outcome = recorded
+        found = h.of(event_type, outcome=outcome)
+        env.check(len(found) == 1, f"{len(found)} {event_type} events with outcome {outcome}, expected 1", wid)
+        # The docs give the event no step sequence, so it can't be taken for a step.
+        env.check("sequence" not in found[0]["payload"], f"{event_type} carries a step sequence", wid)
+
+
+def _duplicate_run(env: Env, moment: str, policy: str | None = None, first_step: str = "activity") -> None:
+    q = env.name("dup")
+    wid = env.name("dup-wf")
+    w = env.worker(q, ["raw.dup"], ["raw.step"])
+    run_id = env.cp.start("raw.dup", wid, q, ["original"])["run_id"]
+    if policy == "use-existing":
+        event = ("StartAccepted", "returned_existing_active")
+    else:
+        event = ("StartRejected", "rejected_duplicate")
+    recorded = None
+
+    def at(now: str) -> None:
+        nonlocal recorded
+        if now == moment:
+            _duplicate_start(env, wid, q, run_id, policy)
+            recorded = event
+
+    at("before-first-turn")
+    t = env.turn(w, wid)
+    _follow(env, t, 0, recorded)
+    at("first-task-leased")
+    if first_step == "timer":
+        t.timer(4)
+    else:
+        t.schedule("raw.step", ["one"], start_to_close_timeout=60)
+    t.finish()
+    a = env.activity(w, wid=wid) if first_step == "activity" else None
+    at("run-waiting")
+    # The docs name no workflow task for either event, so only the step wakes the run (README, "Docs gaps").
+    env.no_turn(w, 1.0)
+    if a:
+        w.complete_activity(a, "one")
+    if moment == "paging-history":
+        # The claim brings the first page, the start is refused, and the worker fetches the other pages.
+        task = _leased(env, w.poll("workflow", 15, history_page_size=2), "the workflow poll", wid)
+        env.check(bool(task.get("next_history_page_token")), "the history came in one page", wid)
+        at("paging-history")
+        t = Turn(env, w, task)
+        # Whether pages of this claim include the new event is not documented, so only later tasks are checked for it.
+        _follow(env, t, 1, None)
+    else:
+        t = env.turn(w, wid)
+        _follow(env, t, 1, recorded)
+    t.schedule("raw.step", ["two"], start_to_close_timeout=60)
+    t.finish()
+    a = env.activity(w, wid=wid)
+    w.complete_activity(a, "two")
+    t = env.turn(w, wid)
+    _follow(env, t, 2, recorded)
+    at("last-task-leased")
+    results = [_result(e["payload"]) for e in t.history.of("ActivityCompleted")]
+    t.complete_workflow({"input": t.args, "steps": results})
+    t.finish()
+    steps = ["one", "two"] if first_step == "activity" else ["two"]
+    h = env.check_run(wid, "completed", {"input": ["original"], "steps": steps})
+    env.check(len(h.of(event[0], outcome=event[1])) == 1, f"the run's history lacks {event[0]} {event[1]}", wid)
+
+
+DUPLICATE_ORDERS = {
+    "refused-while-activity-pending": ("run-waiting",),
+    "refused-while-timer-pending": ("run-waiting", None, "timer"),
+    "refused-before-first-turn": ("before-first-turn",),
+    "refused-while-first-task-leased": ("first-task-leased",),
+    "refused-while-paging-history": ("paging-history",),
+    "refused-while-last-task-leased": ("last-task-leased",),
+    "existing-returned-while-activity-pending": ("run-waiting", "use-existing"),
+    "existing-returned-while-first-task-leased": ("first-task-leased", "use-existing"),
+}
+for _order, _case in DUPLICATE_ORDERS.items():
+    ordering("duplicate-start", _order)(lambda env, _c=_case: _duplicate_run(env, *_c))
+
+
 def run_one(base_url, token, namespace, scenario_name, ordering_name, verbose=False) -> dict:
     env = Env(base_url, token, namespace, verbose)
     started = time.monotonic()
