@@ -23,6 +23,7 @@ use DurableWorkflow\Worker\CancellationScope;
 use DurableWorkflow\Worker\CancellationScopeCapability;
 use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\Replayer;
+use DurableWorkflow\Worker\ScopedCancellationContext;
 use DurableWorkflow\Worker\WorkflowContext;
 use DurableWorkflow\Worker\WorkflowFactory;
 use DurableWorkflow\Exception\WorkflowCancelled;
@@ -64,7 +65,9 @@ final class MatrixCase
             'inner' => $ctx->cancellationScope(fn (): mixed => $this->cancelled($ctx, $work)),
             'outer' => $this->cancelled($ctx, static fn (): mixed => $ctx->cancellationScope($work)),
         };
-        $ctx->activity('matrix.cleanup', ['end', $this->seen], ['retry_policy' => ['max_attempts' => 5]]);
+        if (! $input['last']) {
+            $ctx->activity('matrix.cleanup', ['end', $this->seen], ['retry_policy' => ['max_attempts' => 5]]);
+        }
 
         return $this->seen;
     }
@@ -165,6 +168,9 @@ final class MatrixCase
             default => null,
         };
         $this->seen[] = 'step:'.$this->step($ctx, $this->input['step']);
+        if ($this->input['last']) {
+            return;
+        }
         // Where a cancellation that came too late for the step is seen.
         $ctx->activity('matrix.step', ['after']);
         $this->seen[] = 'after';
@@ -174,6 +180,8 @@ final class MatrixCase
     {
         $long = $this->input['settles'] ? 8 : 600;
         switch ($kind) {
+            case 'stopping_activity': // it sends no heartbeat, so it never learns that it was cancelled
+                return $ctx->activity('matrix.step', ['step'], ['cancellation_policy' => 'wait_cancellation_completed', 'retry_policy' => ['max_attempts' => 1]]);
             case 'activity':
                 return $ctx->activity('matrix.step', ['step']);
             case 'local_activity':
@@ -229,6 +237,155 @@ final class MatrixCase
     }
 }
 
+/** Follows a case of exits.py: a cancellation that leaves a scope. */
+final class MatrixExit
+{
+    private const RETRY = ['retry_policy' => ['max_attempts' => 5]];
+
+    private ?string $outermost = null;
+
+    /** @param array<string, mixed> $case */
+    #[Workflow('matrix.exit')]
+    public function run(WorkflowContext $ctx, array $case): string
+    {
+        $ctx->activity('matrix.step', ['lead']);
+        if ($case['cleans'] === 'saga') {
+            $saga = $ctx->saga()->addCompensation('matrix.cleanup', ['1', []], self::RETRY)->addCompensation('matrix.cleanup', ['2', []], self::RETRY);
+
+            return $saga->run(fn (): string => $this->main($ctx, $case));
+        }
+        try {
+            return $this->main($ctx, $case);
+        } catch (Throwable $error) {
+            $caught = self::kind($error);
+            if (! ($case['catches'] === 'any' || $case['catches'] === 'type' && $error instanceof WorkflowCancelled
+                || $case['catches'] === 'scope_id' && $error instanceof WorkflowCancelled && ($error->context?->scopeId ?? null) === $this->outermost)) {
+                throw $error;
+            }
+            echo "caught:{$caught}\n";
+            if ($caught === 'replaced' && $error->getMessage() !== 'replaced') {
+                echo 'error: ', $error->getMessage(), "\n";
+            }
+            $first = static fn (): mixed => $ctx->activity('matrix.cleanup', ['1', []], self::RETRY);
+            $second = static fn (): mixed => $ctx->activity('matrix.cleanup', ['2', []], self::RETRY);
+            $both = static function () use ($first, $second): void {
+                $first();
+                $second();
+            };
+            if ($case['cleans'] === 'again') {
+                try {
+                    $first();
+                } catch (WorkflowCancelled) {
+                    $first();
+                }
+                $second();
+            } elseif ($case['cleans'] === 'shield') {
+                $ctx->cancellationShield($both);
+            } elseif ($case['cleans'] === 'plain') {
+                $both();
+            }
+
+            return match ($case['ends']) {
+                'returns' => 'returned',
+                'wrapped' => throw new RuntimeException('wrapped', 0, $error),
+                'replaced' => throw new RuntimeException('replaced'),
+                default => throw $error,
+            };
+        }
+    }
+
+    /** @return list<string> */
+    #[Query('trace')]
+    public function trace(QueryContext $context): array
+    {
+        return ['replayed'];
+    }
+
+    #[Signal('go')]
+    public function go(): void
+    {
+    }
+
+    #[Update('cancel')]
+    public function cancel(QueryContext $context, string $target): string
+    {
+        $opened = array_column(array_column($context->events('CancellationScopeOpened'), 'payload'), 'scope_id');
+        $context->requestScopeCancellation($opened[0], 'stop');
+
+        return 'asked';
+    }
+
+    /** @param array<string, mixed> $case */
+    private function main(WorkflowContext $ctx, array $case): string
+    {
+        $body = fn (CancellationScope $scope): mixed => $case['place'] === 'inner' ? $this->outer($ctx, $scope, $case) : $this->inside($ctx, $scope, $case);
+        match ($case['place']) {
+            'root' => $this->wait($ctx, $case),
+            'shielded' => $ctx->cancellationShield(static fn (): mixed => $ctx->cancellationScope($body)),
+            default => $ctx->cancellationScope($body),
+        };
+        // The scope returned, so the run's cancellation arrives here.
+        $ctx->activity('matrix.step', ['after']);
+
+        return 'after';
+    }
+
+    /** @param array<string, mixed> $case */
+    private function outer(WorkflowContext $ctx, CancellationScope $scope, array $case): void
+    {
+        $this->outermost = $scope->id;
+        try {
+            $ctx->cancellationScope(fn (CancellationScope $inner): mixed => $this->inside($ctx, $inner, $case));
+        } catch (Throwable $error) {
+            if ($case['leaves'] !== 'handled_outside') {
+                throw $error;
+            }
+        }
+    }
+
+    /** The innermost scope: what the case does with the cancellation before it leaves. @param array<string, mixed> $case */
+    private function inside(WorkflowContext $ctx, CancellationScope $scope, array $case): void
+    {
+        $this->outermost ??= $scope->id;
+        try {
+            $this->wait($ctx, $case);
+        } catch (WorkflowCancelled $error) {
+            if ($case['records']) {
+                $ctx->sideEffect(static fn (): string => 'leaving');
+            }
+            match ($case['leaves']) {
+                'handled' => null,
+                'wrapped' => throw new RuntimeException('wrapped', 0, $error),
+                'replaced' => throw new RuntimeException('replaced'),
+                default => throw $error,
+            };
+        }
+    }
+
+    /** @param array<string, mixed> $case */
+    private function wait(WorkflowContext $ctx, array $case): void
+    {
+        $long = $case['settles'] ? 8 : 600;
+        match ($case['step']) {
+            'activity' => $ctx->activity('matrix.step', ['step']),
+            'timer' => $ctx->sleep($long),
+            'child' => $ctx->childWorkflow('matrix.child'),
+            'condition' => $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'go'),
+            'group' => $ctx->all([$ctx->deferActivity('matrix.step', ['member']), $ctx->deferTimer($long)]),
+            'selection' => $ctx->select(['work' => $ctx->deferActivity('matrix.step', ['member']), 'timeout' => $ctx->deferTimer(600)]),
+        };
+    }
+
+    private static function kind(Throwable $error): string
+    {
+        if ($error instanceof WorkflowCancelled) {
+            return $error->context instanceof ScopedCancellationContext ? 'scope' : 'run';
+        }
+
+        return $error->getPrevious() instanceof WorkflowCancelled ? 'wrapped' : 'replaced';
+    }
+}
+
 $serve = static function (bool $workflows): never {
     $client = new Client((string) getenv('DW_SERVER_URL'), controlToken: (string) getenv('DW_AUTH_TOKEN'), workerToken: getenv('DW_WORKER_TOKEN') ?: (string) getenv('DW_AUTH_TOKEN'), namespace: 'default');
     $log = static function (string $event, array $context): void {
@@ -238,13 +395,14 @@ $serve = static function (bool $workflows): never {
             }
             $error = isset($context['exception']) ? $context['exception']->getMessage() : ($context['reason'] ?? '');
             // "task failed" is what the driver looks for when the same task fails again and again.
-            echo $event === 'worker.claim_aborted' || str_contains($error, 'it fails') ? 'note ' : 'error task failed ', $event, ' ', substr($error, 0, 400), "\n";
+            echo $event === 'worker.claim_aborted' || preg_match('/it fails|^(wrapped|replaced)$/', $error) === 1 ? 'note ' : 'error task failed ', $event, ' ', substr($error, 0, 400), "\n";
         }
     };
     $worker = new Worker($client, (string) getenv('TASK_QUEUE'), enableCooperativeCancellation: true, parallelGroupPolicies: ['cancel_remaining'],
         stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log);
     if ($workflows) {
         $worker->register(new WorkflowFactory(static fn (): MatrixCase => new MatrixCase()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixExit => new MatrixExit()));
         $worker->registerWorkflow('matrix.child', static fn (WorkflowContext $ctx): string => 'child');
     } else {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);

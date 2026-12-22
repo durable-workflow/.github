@@ -29,10 +29,14 @@ interface Case {
   settles: boolean;
   /** Whether an activity comes before everything else. */
   lead: boolean;
+  /** Whether the workflow has no step after the one the case is about. */
+  last: boolean;
   cleanup: string[];
 }
 
 const step = defineActivity<[label: string], string>('matrix.step');
+// It sends no heartbeat, so it never learns that it was cancelled.
+const stopping = withActivityOptions(step, { cancellationPolicy: 'wait_cancellation_completed', retryPolicy: { maxAttempts: 1 } });
 // A worker that is replaced during the cleanup leaves its attempt to the next one.
 const cleanupStep = withActivityOptions(defineActivity<[label: string, trace: string[]], string>('matrix.cleanup'), { retryPolicy: { maxAttempts: 5 } });
 const failing = withActivityOptions(defineActivity<[label: string], string>('matrix.failing'), { retryPolicy: { maxAttempts: 1 } });
@@ -76,6 +80,8 @@ const flow = defineWorkflow(
       switch (kind) {
         case 'activity':
           return at.activity(step, 'step');
+        case 'stopping_activity':
+          return at.activity(stopping, 'step');
         case 'local_activity':
           return at.localActivity(step, 'local');
         case 'timer':
@@ -147,6 +153,9 @@ const flow = defineWorkflow(
     const work = async (at: WorkflowContext): Promise<void> => {
       await before(at);
       seen.push(`step:${await run(at, input.step)}`);
+      if (input.last) {
+        return;
+      }
       // Where a cancellation that came too late for the step is seen.
       await at.activity(step, 'after');
       seen.push('after');
@@ -226,10 +235,155 @@ const flow = defineWorkflow(
     } else {
       await cancelled(ctx, (outer) => outer.cancellationScope(work) as unknown as Promise<void>);
     }
-    await ctx.activity(cleanupStep, 'end', [...seen]);
+    if (!input.last) {
+      await ctx.activity(cleanupStep, 'end', [...seen]);
+    }
     return seen;
   },
   { signals: [go, stop, arrive], queries: [trace], updates: [cancelScope] },
+);
+
+interface ExitCase {
+  place: 'root' | 'scope' | 'inner' | 'shielded';
+  leaves: 'same' | 'wrapped' | 'replaced' | 'handled' | 'handled_outside';
+  catches: 'type' | 'scope_id' | 'any';
+  cleans: 'nothing' | 'plain' | 'again' | 'shield' | 'saga';
+  ends: 'same' | 'wrapped' | 'replaced' | 'returns';
+  /** Whether a side effect is recorded right before the error leaves the scope. */
+  records: boolean;
+  step: string;
+  settles: boolean;
+}
+
+/** Follows a case of exits.py: a cancellation that leaves a scope. */
+const exitFlow = defineWorkflow(
+  'matrix.exit',
+  async (ctx, input: ExitCase) => {
+    const seen: string[] = [];
+    let open = false;
+    let outermost: ScopeContext | undefined;
+    ctx.setQueryHandler(trace, () => [...seen]);
+    ctx.setSignalHandler(go, () => {
+      open = true;
+    });
+    ctx.setUpdateHandler(cancelScope, () => {
+      outermost?.cancel('stop');
+      return 'asked';
+    });
+    const long = input.settles ? 8 : 600;
+    const wait = async (at: WorkflowContext): Promise<void> => {
+      switch (input.step) {
+        case 'activity':
+          await at.activity(step, 'step');
+          return;
+        case 'timer':
+          await at.sleep(long);
+          return;
+        case 'child':
+          await at.child(child);
+          return;
+        case 'condition':
+          await at.condition('go', () => open);
+          return;
+        case 'group':
+          await at.all([at.activity(step, 'member'), at.sleep(long)]);
+          return;
+        case 'selection':
+          await at.race({ work: at.activity(step, 'member'), timeout: at.sleep(600) });
+          return;
+        default:
+          throw ApplicationFailure.nonRetryable(`no step ${input.step}`, 'MatrixCase');
+      }
+    };
+    /** The innermost scope: what the case does with the cancellation before it leaves. */
+    const inside = async (scope: ScopeContext): Promise<void> => {
+      outermost ??= scope;
+      try {
+        await wait(scope);
+      } catch (error) {
+        if (input.records) {
+          await ctx.sideEffect(() => 'leaving');
+        }
+        if (input.leaves === 'handled') {
+          return;
+        }
+        if (input.leaves === 'wrapped') {
+          throw new Error('wrapped', { cause: error });
+        }
+        throw input.leaves === 'replaced' ? new Error('replaced') : error;
+      }
+    };
+    const scoped = (): Promise<void> => {
+      if (input.place !== 'inner') {
+        return ctx.cancellationScope(inside);
+      }
+      return ctx.cancellationScope(async (outer) => {
+        outermost = outer;
+        try {
+          await outer.cancellationScope(inside);
+        } catch (error) {
+          if (input.leaves !== 'handled_outside') {
+            throw error;
+          }
+        }
+      });
+    };
+    const main = async (): Promise<void> => {
+      await (input.place === 'root' ? wait(ctx) : input.place === 'shielded' ? ctx.cancellationShield(scoped) : scoped());
+      // The scope returned, so the run's cancellation arrives here.
+      await ctx.activity(step, 'after');
+    };
+    const caught = (error: unknown): string =>
+      error instanceof CancelledError ? (error.scopeId === 'root' ? 'run' : 'scope') : error instanceof Error && error.cause instanceof CancelledError ? 'wrapped' : 'replaced';
+    const catches = (error: unknown): boolean =>
+      input.catches === 'any' || (error instanceof CancelledError && (input.catches === 'type' || error.scopeId === outermost?.scopeId));
+
+    await ctx.activity(step, 'lead');
+    if (input.cleans === 'saga') {
+      return ctx.saga().run(async (saga) => {
+        saga.addCompensation(cleanupStep, '1', []);
+        saga.addCompensation(cleanupStep, '2', []);
+        await main();
+        return seen;
+      });
+    }
+    try {
+      await main();
+    } catch (error) {
+      if (!catches(error)) {
+        throw error;
+      }
+      seen.push('caught');
+      console.log(`caught:${caught(error)}`);
+      const first = (): Promise<string> => ctx.activity(cleanupStep, '1', []);
+      const both = async (): Promise<void> => {
+        await first();
+        await ctx.activity(cleanupStep, '2', []);
+      };
+      if (input.cleans === 'again') {
+        await first().catch((interrupted: unknown) => {
+          if (interrupted instanceof CancelledError) {
+            return first();
+          }
+          throw interrupted;
+        });
+        await ctx.activity(cleanupStep, '2', []);
+      } else if (input.cleans === 'shield') {
+        await ctx.cancellationShield(both);
+      } else if (input.cleans === 'plain') {
+        await both();
+      }
+      seen.push('cleaned');
+      if (input.ends === 'wrapped') {
+        throw new Error('wrapped', { cause: error });
+      }
+      if (input.ends !== 'returns') {
+        throw input.ends === 'replaced' ? new Error('replaced') : error;
+      }
+    }
+    return seen;
+  },
+  { signals: [go], queries: [trace], updates: [cancelScope] },
 );
 
 const cache = Number(process.env['CACHE_SIZE'] ?? '0');
@@ -237,7 +391,7 @@ const worker = new Worker({
   endpoint: process.env['DW_SERVER_URL'] as string,
   token: process.env['DW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
-  workflows: [flow, child],
+  workflows: [flow, exitFlow, child],
   activities: [
     implementActivity(step, async (_context, label) => label),
     implementActivity(cleanupStep, async (_context, label) => label),

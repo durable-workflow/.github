@@ -39,6 +39,9 @@ STEPS = {
     "memo": ("at_once", None, None),
     "search_attribute": ("at_once", None, None),
 }
+# An activity that has to stop before the cancellation is delivered, and that ends by itself
+# without having noticed it. It has only the moment `stop_held`.
+STOPPING = {"stopping_activity": ("release", "ActivityScheduled", "ActivityCancelled")}
 # run_in_scope and run_in_inner cancel the run while the step is in a scope, or in a scope in a scope.
 TARGETS = ["run", "scope", "inner", "outer", "run_in_scope", "run_in_inner"]
 MOMENTS = {
@@ -51,7 +54,11 @@ MOMENTS = {
     "request_first": "the request is recorded, then the step's outcome, then a worker takes the task",
     "request_handled": "the workflow has asked for the scope's cancellation in its own task, then the step's outcome is recorded, then a worker takes the task",
     "during_delivery": "the step's outcome is recorded while the worker delivers the cancellation",
+    "stop_held": "the step is open, and the Server holds the delivery until the activity has stopped; then the activity ends by itself",
 }
+# At these moments the step's outcome comes after the request. The cancellation still belongs at the
+# step, because the workflow may have no later step: those cases run a second time without one.
+LAST = ("request_first", "during_delivery")
 OTHERS = {
     "by": ["signal", "update"],
     "before": ["nothing", "side_effect", "version", "memo", "search_attribute"],
@@ -71,6 +78,8 @@ def moments(target: str, step: str) -> list[str]:
     for moment in MOMENTS:
         if moment == "before_first_task" and target != "run":
             continue  # the scope isn't open yet
+        if moment == "stop_held":
+            continue
         if moment == "before_step" and target.startswith("run"):
             continue  # a workflow can't request its own run's cancellation
         if moment == "request_handled" and target.startswith("run"):
@@ -105,28 +114,37 @@ def pairs(case: dict) -> set:
 def generate() -> list[dict]:
     rng = random.Random(886)
     covered: set = set()
-    cases = []
+    cases: list[dict] = []
+
+    def add(target: str, step: str, moment: str, last: bool = False) -> None:
+        best, gain = None, -1
+        for _ in range(60):
+            case = {"target": target, "step": step, "moment": moment}
+            case.update({key: rng.choice(values) for key, values in OTHERS.items()})
+            if target.startswith("run"):
+                case["by"] = "client"
+            elif moment == "before_step":
+                case["by"] = "workflow"
+            if len(cases) % 2 == 0:
+                case["lost"] = None  # so that half the cases run without a fault
+            if step != "group":
+                case["look"] = "group"
+            if not allowed(case):
+                continue
+            new = len(pairs(case) - covered)
+            if new > gain:
+                best, gain = case, new
+        covered.update(pairs(best))
+        cases.append({"id": f"{target}.{step}.{moment}{'.last' if last else ''}", **best, **({"last": True} if last else {})})
+
     for target, step in itertools.product(TARGETS, STEPS):
         for moment in moments(target, step):
-            best, gain = None, -1
-            for _ in range(60):
-                case = {"target": target, "step": step, "moment": moment}
-                case.update({key: rng.choice(values) for key, values in OTHERS.items()})
-                if target.startswith("run"):
-                    case["by"] = "client"
-                elif moment == "before_step":
-                    case["by"] = "workflow"
-                if len(cases) % 2 == 0:
-                    case["lost"] = None  # so that half the cases run without a fault
-                if step != "group":
-                    case["look"] = "group"
-                if not allowed(case):
-                    continue
-                new = len(pairs(case) - covered)
-                if new > gain:
-                    best, gain = case, new
-            covered |= pairs(best)
-            cases.append({"id": f"{target}.{step}.{moment}", **best})
+            add(target, step, moment)
+    for step, moment in itertools.product(STEPS, LAST):
+        if moment in moments("run", step):
+            add("run", step, moment, last=True)
+    for target, step in itertools.product(TARGETS, STOPPING):
+        add(target, step, "stop_held")
     return cases
 
 
@@ -139,7 +157,7 @@ def small(cases: list[dict]) -> list[str]:
         case = max((c for c in cases if c["step"] in SMALL_STEPS), key=lambda c: len(want(c) & left))
         chosen.append(case["id"])
         left -= want(case)
-    return sorted(chosen)
+    return sorted([*chosen, "run.activity.request_first.last", "run.stopping_activity.stop_held"])
 
 
 SMALL_STEPS = ("activity", "timer", "condition", "signal", "group", "selection", "version")

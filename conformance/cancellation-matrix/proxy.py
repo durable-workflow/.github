@@ -45,6 +45,7 @@ class Proxy:
         self.tasks: dict[str, str] = {}
         self.log: list[str] = []
         self.stopped = False
+        self.held_tasks = 0
         proxy = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -85,6 +86,11 @@ class Proxy:
             gate.closed = closed
             self.lock.notify_all()
 
+    def holding(self) -> bool:
+        """Whether a workflow task's request waits at a gate."""
+        with self.lock:
+            return self.held_tasks > 0
+
     def open(self) -> None:
         """Opens every gate."""
         with self.lock:
@@ -119,11 +125,14 @@ class Proxy:
                 held = [gate for gate in self.gates if gate.closed and gate.matches(path)]
                 if not held:
                     break
+                task = "/workflow-tasks/" in path and not path.endswith("/poll")
+                self.held_tasks += task
                 for gate in held:
                     gate.waiting += 1
                 self.lock.wait()
                 for gate in held:
                     gate.waiting -= 1
+                self.held_tasks -= task
             # A request that the worker gave up while it was held would take a task that nobody answers.
             if self.stopped or self.gone(handler.connection):
                 handler.close_connection = True
@@ -190,4 +199,5 @@ class Proxy:
             value = avro.decode_envelope(arguments)
         except Exception:  # noqa: BLE001 - only used to match a rule
             return ""
-        return str(value[0]) if isinstance(value, list) and value else ""
+        first = value[0] if isinstance(value, list) and value else ""
+        return str(first.get("label", "")) if isinstance(first, dict) else str(first)

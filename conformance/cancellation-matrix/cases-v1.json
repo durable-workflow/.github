@@ -10,7 +10,8 @@
   "outcome_first": "the step's outcome is recorded, then the request, then a worker takes the task",
   "request_first": "the request is recorded, then the step's outcome, then a worker takes the task",
   "request_handled": "the workflow has asked for the scope's cancellation in its own task, then the step's outcome is recorded, then a worker takes the task",
-  "during_delivery": "the step's outcome is recorded while the worker delivers the cancellation"
+  "during_delivery": "the step's outcome is recorded while the worker delivers the cancellation",
+  "stop_held": "the step is open, and the Server holds the delivery until the activity has stopped; then the activity ends by itself"
  },
  "small_set": [
   "inner.activity.task_running",
@@ -33,6 +34,7 @@
   "outer.version.between_steps",
   "run.activity.before_first_task",
   "run.activity.during_delivery",
+  "run.activity.request_first.last",
   "run.condition.before_first_task",
   "run.condition.task_running",
   "run.group.before_first_task",
@@ -41,6 +43,7 @@
   "run.selection.request_first",
   "run.signal.before_first_task",
   "run.signal.open",
+  "run.stopping_activity.stop_held",
   "run.timer.before_first_task",
   "run.timer.between_steps",
   "run.version.before_first_task",
@@ -8474,6 +8477,444 @@
    ],
    "lost": "request:prepare",
    "worker": "replaced"
+  },
+  {
+   "id": "run.activity.request_first.last",
+   "target": "run",
+   "step": "activity",
+   "moment": "request_first",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached",
+   "last": true
+  },
+  {
+   "id": "run.activity.during_delivery.last",
+   "target": "run",
+   "step": "activity",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:complete",
+   "worker": "uncached",
+   "last": true
+  },
+  {
+   "id": "run.timer.request_first.last",
+   "target": "run",
+   "step": "timer",
+   "moment": "request_first",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached",
+   "last": true
+  },
+  {
+   "id": "run.timer.during_delivery.last",
+   "target": "run",
+   "step": "timer",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver-cancellation",
+   "worker": "uncached",
+   "last": true
+  },
+  {
+   "id": "run.child.request_first.last",
+   "target": "run",
+   "step": "child",
+   "moment": "request_first",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached",
+   "last": true
+  },
+  {
+   "id": "run.child.during_delivery.last",
+   "target": "run",
+   "step": "child",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached",
+   "last": true
+  },
+  {
+   "id": "run.condition.request_first.last",
+   "target": "run",
+   "step": "condition",
+   "moment": "request_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached",
+   "last": true
+  },
+  {
+   "id": "run.condition.during_delivery.last",
+   "target": "run",
+   "step": "condition",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:complete",
+   "worker": "uncached",
+   "last": true
+  },
+  {
+   "id": "run.condition_timeout.request_first.last",
+   "target": "run",
+   "step": "condition_timeout",
+   "moment": "request_first",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached",
+   "last": true
+  },
+  {
+   "id": "run.condition_timeout.during_delivery.last",
+   "target": "run",
+   "step": "condition_timeout",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver-cancellation",
+   "worker": "replaced",
+   "last": true
+  },
+  {
+   "id": "run.signal.request_first.last",
+   "target": "run",
+   "step": "signal",
+   "moment": "request_first",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached",
+   "last": true
+  },
+  {
+   "id": "run.signal.during_delivery.last",
+   "target": "run",
+   "step": "signal",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:complete",
+   "worker": "replaced",
+   "last": true
+  },
+  {
+   "id": "run.group.request_first.last",
+   "target": "run",
+   "step": "group",
+   "moment": "request_first",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached",
+   "last": true
+  },
+  {
+   "id": "run.group.during_delivery.last",
+   "target": "run",
+   "step": "group",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "version",
+   "look": "member",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:deliver-cancellation",
+   "worker": "uncached",
+   "last": true
+  },
+  {
+   "id": "run.group_failed.request_first.last",
+   "target": "run",
+   "step": "group_failed",
+   "moment": "request_first",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached",
+   "last": true
+  },
+  {
+   "id": "run.group_failed.during_delivery.last",
+   "target": "run",
+   "step": "group_failed",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "request:complete",
+   "worker": "uncached",
+   "last": true
+  },
+  {
+   "id": "run.selection.request_first.last",
+   "target": "run",
+   "step": "selection",
+   "moment": "request_first",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced",
+   "last": true
+  },
+  {
+   "id": "run.selection.during_delivery.last",
+   "target": "run",
+   "step": "selection",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:complete",
+   "worker": "uncached",
+   "last": true
+  },
+  {
+   "id": "run.open_scope.request_first.last",
+   "target": "run",
+   "step": "open_scope",
+   "moment": "request_first",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached",
+   "last": true
+  },
+  {
+   "id": "run.open_scope.during_delivery.last",
+   "target": "run",
+   "step": "open_scope",
+   "moment": "during_delivery",
+   "by": "client",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:complete",
+   "worker": "cached",
+   "last": true
+  },
+  {
+   "id": "run.stopping_activity.stop_held",
+   "target": "run",
+   "step": "stopping_activity",
+   "moment": "stop_held",
+   "by": "client",
+   "before": "nothing",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "uncached"
+  },
+  {
+   "id": "scope.stopping_activity.stop_held",
+   "target": "scope",
+   "step": "stopping_activity",
+   "moment": "stop_held",
+   "by": "signal",
+   "before": "side_effect",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "answer:open",
+   "worker": "cached"
+  },
+  {
+   "id": "inner.stopping_activity.stop_held",
+   "target": "inner",
+   "step": "stopping_activity",
+   "moment": "stop_held",
+   "by": "update",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "replaced"
+  },
+  {
+   "id": "outer.stopping_activity.stop_held",
+   "target": "outer",
+   "step": "stopping_activity",
+   "moment": "stop_held",
+   "by": "update",
+   "before": "version",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "selection",
+    "timer",
+    "activity"
+   ],
+   "lost": "answer:deliver",
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_scope.stopping_activity.stop_held",
+   "target": "run_in_scope",
+   "step": "stopping_activity",
+   "moment": "stop_held",
+   "by": "client",
+   "before": "search_attribute",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "timer",
+    "activity"
+   ],
+   "lost": null,
+   "worker": "cached"
+  },
+  {
+   "id": "run_in_inner.stopping_activity.stop_held",
+   "target": "run_in_inner",
+   "step": "stopping_activity",
+   "moment": "stop_held",
+   "by": "client",
+   "before": "memo",
+   "look": "group",
+   "cleanup": [
+    "activity",
+    "activity"
+   ],
+   "lost": "request:deliver",
+   "worker": "uncached"
   }
  ]
 }

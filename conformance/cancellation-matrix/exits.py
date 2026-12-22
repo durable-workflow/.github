@@ -1,0 +1,213 @@
+"""Generates the cases for a run that is cancelled while it waits in a cancellation scope.
+
+They are about what happens when the cancellation leaves the scope, in both orders that
+https://github.com/durable-workflow/.github/issues/904 describes:
+
+- `next_step`: the run's own cancellation arrives at the first step after the scope.
+- `scope_exit`: it arrives at the exit of the outermost scope.
+
+A run says in its `WorkflowStarted` which order it has (`cancellation_order`; without it,
+`next_step`). Every case has the expected result for both.
+"""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import random
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+FIELDS = {
+    "place": {
+        "root": "the workflow waits outside any scope",
+        "scope": "it waits in a scope",
+        "inner": "it waits in a scope in a scope",
+        "shielded": "it waits in a scope, and the scope is in a cancellation shield",
+    },
+    "origin": {
+        "run": "the run is cancelled",
+        "scope": "only the outermost scope is cancelled",
+        "scope_then_run": "the outermost scope is cancelled, and then the run before the delivery",
+    },
+    "by": {
+        "client": "a client cancels the run",
+        "timeout": "the run reaches its work deadline and has a timeout cleanup",
+    },
+    "leaves": {
+        "same": "the error leaves the scope as it is",
+        "wrapped": "code in the scope wraps it and names it as the cause",
+        "replaced": "code in the scope throws another error that doesn't name it",
+        "implicit": "the same, while the language records the first error by itself (Python's __context__)",
+        "handled": "code in the innermost scope catches it and returns",
+        "handled_outside": "code in the outer scope catches what the inner scope threw, and returns",
+    },
+    "catches": {
+        "type": "code outside the scope catches the SDK's cancellation error",
+        "scope_id": "it catches everything and compares the scope's ID",
+        "any": "it catches everything",
+    },
+    "cleans": {
+        "nothing": "it doesn't clean up",
+        "plain": "it runs two activities",
+        "again": "it runs two activities, and the first one again if that is interrupted",
+        "shield": "it runs two activities in a cancellation shield",
+        "saga": "two compensations of a saga that everything runs in",
+    },
+    "ends": {
+        "same": "then it throws the error it caught",
+        "wrapped": "then it throws an error that names the caught one as its cause",
+        "replaced": "then it throws another error",
+        "returns": "then it returns",
+    },
+    "records": {"true": "a side effect is recorded right before the error leaves the innermost scope"},
+}
+WAITS = ["activity", "timer", "child", "condition", "group", "selection"]
+MOMENTS = ["open", "request_first", "during_delivery"]
+WORKERS = ["cached", "uncached", "replaced"]
+LOST = [None, "request:deliver-cancellation", "answer:deliver-cancellation", "answer:deliver", "answer:complete"]
+# Its worker marks a failure as the end of a finished timeout cleanup if the cancellation is
+# anywhere in the error's causes. The other SDKs do that only for the error itself.
+LOOKS_THROUGH_CAUSES = ["go"]
+# These have no cancellation shield, so their sagas compensate without one, and the cases with a
+# shield don't run. https://github.com/durable-workflow/.github/issues/904
+NO_SHIELD = ["go"]
+STEPS = 2
+
+
+def expected(case: dict, order: str, shield: bool = True) -> dict:
+    """What the finished run shows.
+
+    `delivered`: where the run's cancellation arrived: at a `step`, at the scope's `exit` or `never`.
+    `caught`: what the code outside the scope caught first.
+    `cleaned`: how many cleanup activities ran.
+    `outcome`: what the Server recorded about the cleanup, with exceptions for single SDKs.
+    """
+    place, leaves, cleans, ends = case["place"], case["leaves"], case["cleans"], case["ends"]
+    if cleans == "saga" and not shield:
+        cleans = "plain"
+    cancels_run = case["origin"] != "scope"
+    in_scope = place != "root"
+    named = leaves in ("same", "wrapped")
+    exits = order == "scope_exit" and in_scope and place != "shielded" and named and case["origin"] == "run"
+    handled = leaves.startswith("handled")
+    caught = "run" if not in_scope or handled else {"same": "scope", "wrapped": "wrapped"}.get(leaves, "replaced")
+    if not cancels_run:
+        return {"status": "completed", "delivered": "never", "caught": caught, "cleaned": STEPS, "outcome": None}
+    # The run's cancellation interrupts the first call of the cleanup.
+    pending = in_scope and not handled and not exits
+    interrupted = pending and cleans == "plain"
+    cleaned = 0 if interrupted or cleans == "nothing" else STEPS
+    if exits:
+        delivered = "exit"
+    elif not in_scope or handled or cleans in ("plain", "again"):
+        delivered = "step"
+    else:
+        delivered = "never"  # no unshielded step comes after the scope
+    result = {"status": "cancelled" if case["by"] == "client" else "timed_out", "delivered": delivered, "caught": caught, "cleaned": cleaned}
+    if case["by"] == "client":
+        result["outcome"] = "completed" if delivered != "never" else "not_delivered"
+        return result
+    own = caught == "run" or exits and leaves in ("same", "wrapped")  # the caught error is, or carries, the run's
+    if interrupted or ends == "returns":
+        result["outcome"] = "completed"
+    elif own and ends == "same" and leaves != "wrapped":
+        result["outcome"] = "completed"
+    elif own and ends in ("same", "wrapped"):
+        result["outcome"] = {"default": "failed", **{sdk: "completed" for sdk in LOOKS_THROUGH_CAUSES}}
+    else:
+        result["outcome"] = "failed"
+    return result
+
+
+def combinations() -> list[dict]:
+    base = {"origin": "run", "by": "client", "leaves": "same", "catches": "any", "cleans": "plain", "ends": "same", "records": False}
+    found: list[dict] = []
+
+    def add(**fields) -> None:
+        names = list(fields)
+        for values in itertools.product(*(value if isinstance(value, list) else [value] for value in fields.values())):
+            case = {**base, **dict(zip(names, values))}
+            if case["cleans"] in ("saga", "nothing"):
+                case.update(ends="same", catches="any")
+            if case not in found:
+                found.append(case)
+
+    both, places, ends = ["client", "timeout"], ["scope", "inner"], ["same", "wrapped", "replaced", "returns"]
+    add(place="root", by=both, catches="type", ends=ends)
+    add(place="root", by=both, cleans=["nothing", "shield", "saga"])
+    add(place=places, by=both, catches=["type", "scope_id", "any"], cleans=["plain", "again", "shield"])
+    add(place=places, by="timeout", cleans=["again", "shield"], ends=ends)
+    add(place=places, by=both, cleans=["saga", "nothing"])
+    add(place=places, by=both, leaves="wrapped", cleans=["plain", "again", "shield", "saga"])
+    add(place="scope", by="timeout", leaves="wrapped", cleans="again", ends=ends)
+    add(place=places, by=both, leaves="replaced", cleans=["plain", "again", "shield"])
+    add(place="scope", by=both, leaves="implicit", cleans=["plain", "again"])
+    add(place=places, by=both, leaves="handled", catches="type", cleans=["plain", "shield"])
+    add(place="inner", by=both, leaves="handled_outside", catches="type", cleans=["plain", "shield"])
+    add(place="shielded", by=both, cleans=["plain", "again"])
+    add(place=places, origin="scope", catches=["type", "scope_id"], ends="returns")
+    add(place=places, origin="scope_then_run", cleans=["plain", "again"])
+    add(place=places, leaves=["same", "wrapped"], cleans=["plain", "again"], records=True)
+    return found
+
+
+def generate() -> list[dict]:
+    """Spreads the waits, moments, workers and losses over the combinations, so that their pairs with the other fields differ."""
+    rng = random.Random(904)
+    covered: set = set()
+    cases = []
+    for number, base in enumerate(combinations()):
+        best, gain, seen = None, -1, set()
+        for _ in range(60):
+            case = {**base, "step": rng.choice(WAITS), "moment": rng.choice(MOMENTS), "worker": rng.choice(WORKERS), "lost": rng.choice(LOST) if number % 2 else None}
+            if case["by"] == "timeout":
+                case["moment"] = "open"  # the work deadline decides when the request comes
+            if case["origin"] != "run":
+                case["moment"] = "open"
+            if (case["origin"] == "scope" or case["place"] == "root") and case["lost"] == "answer:deliver":
+                continue
+            if case["origin"] == "scope" and "deliver-cancellation" in (case["lost"] or ""):
+                continue
+            pairs = set(itertools.combinations([(key, str(value)) for key, value in case.items()], 2))
+            if len(pairs - covered) > gain:
+                best, gain, seen = case, len(pairs - covered), pairs
+        covered |= seen
+        name = [best["place"], best["origin"], best["by"], best["leaves"], best["catches"], best["cleans"], best["ends"], *(["records"] if best["records"] else [])]
+        only = {"only": ["python"]} if best["leaves"] == "implicit" else {}
+        if best["cleans"] == "shield" or best["place"] == "shielded":
+            only = {"except": NO_SHIELD}
+        elif best["cleans"] == "saga" and best["place"] != "root":
+            only = {"expected_without_shield": {order: expected(best, order, shield=False) for order in ("next_step", "scope_exit")}}
+        cases.append({"id": "exit." + ".".join(name), **best, **only, "expected": {order: expected(best, order) for order in ("next_step", "scope_exit")}})
+    return cases
+
+
+def document() -> dict:
+    return {
+        "schema": "durable-workflow.cancellation-matrix-exits/v1",
+        "tracking_issue": "https://github.com/durable-workflow/.github/issues/904",
+        "fields": FIELDS,
+        "no_shield": NO_SHIELD,
+        "cases": generate(),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--check", action="store_true", help="fail if exits-v1.json is not what this script writes")
+    args = parser.parse_args()
+    path = HERE / "exits-v1.json"
+    text = json.dumps(document(), indent=1) + "\n"
+    if args.check:
+        if path.read_text() != text:
+            print("exits-v1.json is out of date; run exits.py")
+            return 1
+        return 0
+    path.write_text(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
