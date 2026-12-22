@@ -402,7 +402,12 @@ class ExitRun(Run):
         if origin != "scope":
             self.cp.request_cancellation(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
         if origin == "scope_then_run":
+            # The first cleanup step runs until the run's cancellation interrupts it. Otherwise it could
+            # finish first, for example while a lost delivery is repeated.
+            cleanup = self.proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.cleanup")
             self.proxy.set(self.deliveries, False)
+            self.wait("the delivery of the run's cancellation", lambda: self.recorded("CooperativeCancellationDelivered"))
+            self.proxy.set(cleanup, False)
 
     def shown(self, events: list[dict]) -> dict:
         """What the finished run shows, as exits.py expects it."""
