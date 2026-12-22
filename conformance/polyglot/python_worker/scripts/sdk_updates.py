@@ -11,17 +11,19 @@ from urllib.parse import quote
 
 from durable_workflow import Client, UpdateFailed, UpdateRejected, serializer
 
-RUNTIMES = ("php", "python", "rust", "go")
+RUNTIMES = ("php", "python", "rust", "go", "typescript")
 DIRECTIONS = tuple((caller, runtime) for caller in RUNTIMES for runtime in RUNTIMES)
-STATE_DELTAS = {"php": 1, "python": 2, "rust": 3, "go": 4}
-VALIDATOR_NAMES = {"php": "PHP", "python": "Python", "rust": "Rust", "go": "Go"}
+# The queued increment adds 5.
+STATE_DELTAS = {"php": 1, "python": 2, "rust": 3, "go": 4, "typescript": 6}
+VALIDATOR_NAMES = {"php": "PHP", "python": "Python", "rust": "Rust", "go": "Go", "typescript": "TypeScript"}
 # The Go client's refusal error carries the reason code and HTTP status, but not
-# the validator message or the refused update identity this check compares.
+# the validator message or the refused update identity this check compares. The
+# TypeScript client's error carries both, but neither the run ID nor the HTTP status.
 REJECTION_CALLERS = ("php", "python", "rust")
 # Go SDK v0.35.0 sends query contracts only for protected queries. Native then
 # treats the contract of a Go workflow that declares a query as not durable and
 # admits its updates without calling the Go validator.
-VALIDATOR_TARGETS = ("php", "python", "rust")
+VALIDATOR_TARGETS = ("php", "python", "rust", "typescript")
 VALIDATOR_APPROVALS = tuple((caller, runtime) for caller in RUNTIMES for runtime in VALIDATOR_TARGETS)
 
 

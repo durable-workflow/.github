@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   sagas:
-    name: SDK sagas (Go/PHP/Python/Rust)
+    name: SDK sagas (Go/PHP/Python/Rust/TypeScript)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:

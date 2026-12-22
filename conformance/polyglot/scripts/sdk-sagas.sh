@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   printf '%s\n' 'Usage: scripts/sdk-sagas.sh [--effects-only]' \
-    'Runs the sixteen Go/PHP/Python/Rust workflow/compensation saga directions: completed compensation,' \
+    'Runs the twenty-five Go/PHP/Python/Rust/TypeScript workflow/compensation saga directions: completed compensation,' \
     'terminal compensation failure, parent worker restart before compensation, and a compensation' \
     'worker SIGKILL after it commits a downstream effect.' \
     '--effects-only runs only the committed-effect recovery.' \
@@ -54,7 +54,7 @@ cleanup() {
     "${compose[@]}" logs --tail 15 --no-color >&2 || true
   fi
   "${compose[@]}" down --volumes --remove-orphans --rmi local >&2 || result=1
-  for image in php-sdk-worker go-workflow-worker; do
+  for image in php-sdk-worker go-workflow-worker typescript-matrix-worker; do
     image="$COMPOSE_PROJECT_NAME-$image:latest"
     if docker image inspect "$image" >/dev/null 2>&1; then
       docker image rm --no-prune "$image" >&2 || result=1
@@ -71,14 +71,16 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-runtimes=(php python rust go)
-declare -A workers=([php]=php-same-workflow-worker [python]=saga-python [rust]=rust-workflow-worker [go]=saga-go)
-"${compose[@]}" build smoke "${workers[php]}" "${workers[rust]}" "${workers[go]}" >&2
+runtimes=(php python rust go typescript)
+declare -A workers=([php]=php-same-workflow-worker [python]=saga-python [rust]=rust-workflow-worker [go]=saga-go
+  [typescript]=saga-typescript)
+"${compose[@]}" build smoke "${workers[php]}" "${workers[rust]}" "${workers[go]}" "${workers[typescript]}" >&2
 "${compose[@]}" up -d --wait --wait-timeout 150 --no-build server recovery-effects "${workers[@]}" >&2
 go_sdk=$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { print $3 }' go_worker/go.mod)
-printf 'Runner %s with Server %s and SDKs Go %s, PHP %s, Python %s, Rust %s\n' \
+typescript_sdk=$(jq -er '.dependencies["@durable-workflow/sdk"]' typescript_worker/package.json)
+printf 'Runner %s with Server %s and SDKs Go %s, PHP %s, Python %s, Rust %s, TypeScript %s\n' \
   "$(git rev-parse HEAD)" "$DURABLE_SERVER_IMAGE" "$go_sdk" "$DURABLE_WORKFLOW_PHP_SDK_VERSION" \
-  "$DURABLE_WORKFLOW_PYTHON_SDK_VERSION" "$DURABLE_WORKFLOW_RUST_SDK_VERSION" >&2
+  "$DURABLE_WORKFLOW_PYTHON_SDK_VERSION" "$DURABLE_WORKFLOW_RUST_SDK_VERSION" "$typescript_sdk" >&2
 
 client() {
   "${compose[@]}" run -T --rm --no-deps smoke python "/app/sagas/$1" "${@:2}"

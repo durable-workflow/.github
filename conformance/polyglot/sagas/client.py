@@ -10,7 +10,7 @@ from itertools import product
 from durable_workflow import Client, WorkflowFailed, serializer
 
 
-RUNTIMES = ("php", "python", "rust", "go")
+RUNTIMES = ("php", "python", "rust", "go", "typescript")
 
 
 def workflow_input(workflow_runtime: str, marker: str, *scenario: str) -> list:

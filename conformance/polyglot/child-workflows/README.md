@@ -12,13 +12,14 @@ while IFS= read -r assignment; do export "$assignment"; done \
 SDK_CHILDREN_COMPOSE_PROJECT_NAME=conformance-sdk-children scripts/sdk-children.sh
 ```
 
-It builds the existing Go, PHP, Python and Rust workers from the frozen
-published tuple and the Go SDK pinned in `go_worker/go.mod`, starts an isolated
-native Server/MySQL stack and runs all sixteen parent/child directions through
+It builds the existing Go, PHP, Python, Rust and TypeScript workers from the
+frozen published tuple, the Go SDK pinned in `go_worker/go.mod` and the
+TypeScript SDK pinned in `typescript_worker/package.json`, starts an isolated
+native Server/MySQL stack and runs all twenty-five parent/child directions through
 completion, typed child failure, and cold recovery. For recovery, every child
-waits for a declared signal. The runner records all four workers exiting after
+waits for a declared signal. The runner records all five workers exiting after
 SIGKILL, then records the signal acknowledged for each child while the workers
-are absent. Four replacement containers must resolve those exact signals
+are absent. Five replacement containers must resolve those exact signals
 against the original child waits. Each pair keeps its original parent, child,
 and relationship identities with one schedule, start, and completion. Results
 and failures must match the persisted parent and child histories.
@@ -31,18 +32,18 @@ shape them:
 
 - A Go workflow handler takes exactly one input struct. Starts of a Go parent
   and calls into a Go child pass one `{"value", "behavior"}` record, and a Go
-  parent sends the same record to a PHP, Python or Rust child, which unwraps it.
+  parent sends the same record to a PHP, Python, Rust or TypeScript child, which
+  unwraps it.
 - `workflow.CallChildWorkflow` starts the child on the parent's task queue. The
-  Go parent of a PHP, Python or Rust child therefore starts on that runtime's
-  queue (`polyglot-php`, `polyglot-python` or `polyglot-rust`), where a second
+  Go parent of a PHP, Python, Rust or TypeScript child therefore starts on that runtime's
+  queue (`polyglot-php`, `polyglot-python`, `polyglot-rust` or `polyglot-typescript`), where a second
   Go worker in the same process registers only that parent. The Server routes
   each task to the worker that registered its workflow type.
 
 The Go child waits for `child-finish` through `workflow.AwaitCondition`, so it
 records `ConditionWaitOpened` like the PHP and Python children.
 
-The later phases keep the nine PHP/Python/Rust directions. They are not
-applicable to Go, for these reasons:
+The later phases are not applicable to Go, for these reasons:
 
 | Phase | Why Go is not applicable |
 | --- | --- |
@@ -50,6 +51,34 @@ applicable to Go, for these reasons:
 | Direct `TRY_CANCEL` and `ABANDON` | These cases end in the same cooperative parent cleanup. |
 | Normal parent close with `abandon`, `request_cancel`, `request_cancellation` or `terminate` | `workflow.ChildWorkflowOptions` has no parent-close policy, and `workflow.Select` races one activity against one timer, so a Go parent cannot race a child against a signal. |
 | Operator and denied-credential cancellation clients | They request cancellation of the nine cooperative directions above. |
+
+### TypeScript directions
+
+The nine TypeScript directions (TypeScript to TypeScript, and to and from Go,
+PHP, Python and Rust) run the completion, typed failure and cold recovery
+phases. The child waits for `child-finish` through `ctx.condition`, so it
+records `ConditionWaitOpened`. The parent starts its child with `ctx.child` on
+the queue of the child's runtime.
+
+TypeScript also runs these policy cases with PHP, Python, Rust and itself:
+
+| Case | Added directions |
+| --- | --- |
+| Direct `ABANDON` | PHP, Python and Rust parent with a TypeScript child |
+| Normal parent close with `abandon`, `request_cancel` or `terminate` | All seven |
+| Normal parent close with `request_cancellation` | TypeScript parent with a PHP, Python or Rust child |
+
+These cases are not applicable to TypeScript:
+
+| Case | Why TypeScript is not applicable |
+| --- | --- |
+| Cooperative cancellation with `WAIT_CANCELLATION_COMPLETED`, worker loss during cleanup, and the CLI, API and Waterline cascade checks | The cleanup markers must carry the committed cancellation context (root request, lineage, requester, source and cleanup deadline) and the remaining cleanup time. `@durable-workflow/sdk` 0.5.4 has a cancellation shield, but its `CancelledError` carries only the scope, reason and cause, and no other API returns the context. |
+| Direct `TRY_CANCEL` | Parent and child both record that cleanup. |
+| Direct `ABANDON` with a TypeScript parent | The parent records that cleanup. |
+| Normal parent close with `request_cancellation` and a TypeScript child | The child records that cleanup. |
+| Operator and denied-credential cancellation clients | They request cancellation of the nine cooperative directions. `requestCancellation` in the TypeScript client also returns the request ID without the request time or cleanup deadline that the check compares. |
+
+### Cancellation and parent close
 
 All nine PHP/Python/Rust directions also use cooperative cancellation with
 `WAIT_CANCELLATION_COMPLETED` and `RequestCancellation`. Each request gets one
@@ -104,7 +133,7 @@ runs must show Cancelled under the original root budget. The browser checks
 also reject unhandled errors and horizontal overflow. Browser time is outside
 the 30-second cleanup measurement.
 
-Each parent and child pairing also covers direct `TRY_CANCEL` and `ABANDON`.
+Each PHP/Python/Rust pairing also covers direct `TRY_CANCEL` and `ABANDON`.
 With `TRY_CANCEL`, the original parent finishes cleanup while the child still
 has its original shielded cleanup timer open. With `ABANDON`, the child keeps
 its original wait and returns its own result after the completion signal.
@@ -117,7 +146,9 @@ open. The child either keeps running (`abandon`), closes immediately as
 Cancelled (`request_cancel`), completes cooperative cleanup under the recorded
 parent-close origin (`request_cancellation`), or closes as Terminated
 (`terminate`). These 36 normal parent-close cases and 18 direct cancellation
-cases add 54 original pairs to the same published-artifact experiment.
+cases add 54 original pairs to the same published-artifact experiment. The
+[TypeScript cases](#typescript-directions) add 24 parent-close pairs and three
+direct `ABANDON` pairs.
 
 The command prints the tuple, digest, UTC interval, results and original
 identities. Its exit trap removes the task stack, volumes and fixture images on
@@ -144,8 +175,8 @@ Report the executed directions and exact tuple on the owning issue.
 ## Run the authoring examples manually
 
 This example runs a parent and child in every PHP, Python, and Rust direction
-against one isolated, published Server. The Go directions run only in the
-automated command above. It needs a Composer install of
+against one isolated, published Server. The Go and TypeScript directions run
+only in the automated command above. It needs a Composer install of
 `durable-workflow/sdk` two directories above the PHP worker, the Python SDK,
 and the Rust lockfile in `rust_worker`. It is a focused service-mode experiment, not
 an embedded Laravel example or a replacement for the Server's broader child

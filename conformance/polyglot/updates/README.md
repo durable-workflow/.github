@@ -1,6 +1,6 @@
 # Published SDK workflow updates
 
-Run all sixteen Go/PHP/Python/Rust client/update-handler directions from
+Run all twenty-five Go/PHP/Python/Rust/TypeScript client/update-handler directions from
 `conformance/polyglot` with Docker Compose and Node.js:
 
 ```bash
@@ -17,11 +17,11 @@ SDK_UPDATES_COMPOSE_PROJECT_NAME=conformance-update-validators scripts/sdk-updat
 ```
 
 This mode resolves and prints the validator-capable published tuple. From
-every Go/PHP/Python/Rust client to the PHP, Python and Rust workers, the
-authored echo validator approves the original input and the handler returns
-its recorded result. From the PHP, Python and Rust clients, a second input
-must return the SDK's typed
-pre-acceptance rejection for the original run. Its
+every Go/PHP/Python/Rust/TypeScript client to the PHP, Python, Rust and
+TypeScript workers, the authored echo validator approves the original input
+and the handler returns its recorded result. From the PHP, Python and Rust
+clients, a second input must return the SDK's typed pre-acceptance rejection
+for the original run. Its
 history must contain one `UpdateRejected` audit event and no acceptance,
 application or completion for that request. Worker logs confirm the approval
 and detect an invalid input entering the handler. The validated update
@@ -30,9 +30,10 @@ still exercises acceptance with workers offline, replacement and duplicate
 recovery on the same tuple.
 
 The checked-in tuple pins published Server, PHP/Python SDK packages and Rust
-crate versions, and `go_worker/go.mod` pins the published Go SDK. The command
+crate versions, `go_worker/go.mod` pins the published Go SDK and
+`typescript_worker/package.json` the published TypeScript SDK. The command
 builds the existing workers, starts an isolated MySQL and native Server stack,
-and exercises each of the four client languages against each of the four
+and exercises each of the five client languages against each of the five
 handler languages. These are client-to-handler directions.
 The Server's existing update experiment separately covers its embedded probe,
 PHP process boundary, Python SDK surface fixtures, validators and diagnostics.
@@ -41,11 +42,11 @@ The Rust worker's registration includes handler argument contracts and declared
 signals that Server records when starting a run.
 
 Each call checks the named handler's result through the real SDK client and
-persisted `UpdateAccepted`/`UpdateCompleted` history. It then kills all three
+persisted `UpdateAccepted`/`UpdateCompleted` history. It then kills all five
 workers, accepts an update while those processes are absent, starts replacements,
 and requires the same update/run identities and one completion. Repeating the
 request returns that original completion. A failed Rust handler must persist a
-failed update while leaving its workflow live. All three original workflows
+failed update while leaving its workflow live. All five original workflows
 finish once after a signal.
 
 Set `SDK_UPDATES_FINISH_RACE_REPETITIONS` to run up to twenty additional Rust
@@ -75,13 +76,13 @@ its persisted completion. This exercises the immutable state snapshot that a
 stateful handler uses to reconstruct its input and prior signal deliveries.
 The Rust workflow consumes these three signals before waiting for completion.
 
-All sixteen client/handler directions also increment workflow state. Each original
-run accumulates three changes and records their request identities in order.
+All twenty-five client/handler directions also increment workflow state. Each original
+run accumulates five changes and records their request identities in order.
 Queries must return this accumulated value without adding workflow history.
 After all workers are killed, another increment and its duplicate are admitted
 for each run. Fresh workers must recover the prior state, apply that increment
 once and return the original accepted identity. Repeating the earlier completed
-updates through all three clients returns their original results, while queries
+updates through all five clients returns their original results, while queries
 retain the latest state. Each final workflow result must contain that same state.
 The queued mutation recovery check allows 90 seconds for the normal 60-second
 task lease to expire after SIGKILL. It repeats only the same accepted request,
@@ -97,7 +98,10 @@ replay rebuilds that state from the recorded updates. PHP reconstructs state thr
 the documented committed-history context. Rust reconstructs a typed workflow
 instance and queries its detached replayed state. PHP and Rust update handlers
 apply the current request after recovering earlier applied updates. Server
-records the new application when it commits the handler's completion. These
+records the new application when it commits the handler's completion. TypeScript
+registers `echo`, `validated-echo` (with its validator) and `increment` with
+`ctx.setUpdateHandler` and `counter` with `ctx.setQueryHandler`. Its handlers
+change local variables of the workflow function, which replay rebuilds. These
 authoring surfaces share the same durable outcome.
 
 ### Go cells
@@ -111,7 +115,8 @@ with one `{"request": <workflow ID>}` record. The Go client
 (`POLYGLOT_GO_MODE=update-client`) submits through `client.StartUpdate` with
 the request ID and reads `UpdateHandle.Result`.
 
-The Go client approves updates through the PHP, Python and Rust validators.
+The Go client approves updates through the PHP, Python, Rust and TypeScript
+validators.
 These validator cells are not applicable to Go:
 
 | Cell | Reason |
@@ -119,8 +124,22 @@ These validator cells are not applicable to Go:
 | Any client to the Go validator | Go SDK v0.35.0 sends query contracts only for protected queries. `polyglot.go.updates` declares the `counter` query without a contract, so Native does not treat its workflow contract as durable. Native then admits `validated-echo` without calling the registered Go validator, and a refused input reaches the handler. |
 | Validator refusal from the Go client | The Go client's `*client.Error` carries the `update_validator_rejected` code and HTTP 422, but not the validator message or the refused update ID that this check compares with the `UpdateRejected` audit event. |
 
+### TypeScript cells
+
+TypeScript runs as a client and as a handler in the same phases as Go, and the
+other four clients also exercise its validator, with approvals from every client
+and refusals from the PHP, Python and Rust clients. The TypeScript client
+(`POLYGLOT_TYPESCRIPT_MODE=update-client`) submits through `WorkflowHandle.update`
+with the request ID and prints the result it returns.
+
+This validator cell is not applicable to TypeScript:
+
+| Cell | Reason |
+| --- | --- |
+| Validator refusal from the TypeScript client | `WorkflowUpdateFailedError` in `@durable-workflow/sdk` 0.5.4 carries the workflow ID, update ID, `update_validator_rejected` reason and validator message, but not the run ID or the HTTP status that this check compares. |
+
 The queued echo, committed snapshot, handler failure and finish race stay
-Rust-only, as before.
+Rust-only.
 
 The installed Rust crate must return `UnsupportedUpdateValidators` for a
 registration contract with an empty validator name. Rust SDK 4.25.0 and later

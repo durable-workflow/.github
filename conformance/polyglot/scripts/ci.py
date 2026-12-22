@@ -104,8 +104,8 @@ def experiment(arguments: list[str]) -> int:
 
 
 def cleanup_activity_recovery(arguments: list[str]) -> int:
-    if len(arguments) != 1 or arguments[0] not in {"go", "external-effects"}:
-        raise Usage("cleanup-activity-recovery takes go or external-effects")
+    if len(arguments) != 1 or arguments[0] not in {"go", "typescript", "external-effects"}:
+        raise Usage("cleanup-activity-recovery takes go, typescript or external-effects")
     profile = arguments[0]
     project = os.environ["COMPOSE_PROJECT_NAME"]
     environment = dict(os.environ, ACTIVITY_RECOVERY_UID=str(os.getuid()), ACTIVITY_RECOVERY_GID=str(os.getgid()))
@@ -113,8 +113,10 @@ def cleanup_activity_recovery(arguments: list[str]) -> int:
                     "-f", str(ROOT / "docker-compose.activity-recovery.yml"), "--profile", profile,
                     "down", "--volumes", "--remove-orphans"], check=True, env=environment)
     images = ["php-sdk-worker", "rust-workflow-worker", "smoke"]
-    if profile == "go":
+    if profile in {"go", "typescript"}:
         images.append("go-recovery-worker")
+    if profile == "typescript":
+        images.append("typescript-recovery-worker")
     subprocess.run(["docker", "image", "rm", "--no-prune", *(f"{project}-{image}:latest" for image in images)],
                    env=environment)
     return 0

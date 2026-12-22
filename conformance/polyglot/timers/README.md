@@ -1,6 +1,6 @@
 # Published SDK durable timers
 
-Run Go, PHP, Python and Rust timer workflows against the published Server with:
+Run Go, PHP, Python, Rust and TypeScript timer workflows against the published Server with:
 
 ```bash
 while IFS= read -r assignment; do export "$assignment"; done \
@@ -11,8 +11,8 @@ SDK_TIMERS_COMPOSE_PROJECT_NAME=conformance-sdk-timers scripts/sdk-timers.sh
 Run it from `conformance/polyglot` with Docker Compose and Node.js. The
 checked-in artifact tuple selects exact published packages and images. The
 experiment builds workers from those packages, starts a disposable MySQL and native
-Server stack, and checks forty-seven originals: seven for Go, twelve each for
-PHP/Rust and sixteen for Python. The shared cases cover:
+Server stack, and checks fifty-nine originals: seven for Go, twelve each for
+PHP, Rust and TypeScript, and sixteen for Python. The shared cases cover:
 
 - Normal completion after the original 30-second deadline, with exactly one
   scheduled timer, matching fire and completed result.
@@ -107,8 +107,28 @@ The remaining cases are not applicable to Go:
 | Class replacement | This is a Python definition-fingerprint case. |
 | SDK package upgrades | `sdk-upgrade-baselines.json` selects PHP, Python and Rust packages only. Go's cross-release replay runs in sdk-go's own release assets. |
 
+### TypeScript cases
+
+TypeScript runs all eight shared interruption and cancellation cases and the
+four application-upgrade cases with the SDK pinned in
+`typescript_worker/package.json`. `polyglot.typescript.timer` awaits
+`ctx.sleep`, and `polyglot.typescript.concurrent-timers` awaits three sleeps
+with `ctx.all`, authored in the order 60, 30 and 45 seconds. A cancelled sleep
+or group throws `CancelledError`, and letting it escape closes the run as
+cancelled. The upgrade workflows call `ctx.getVersion` with
+`sample-timer-application` and the range 1..1 in revision one, 1..2 in revision
+two. The TypeScript worker is replaced with the others, including during the
+Python class cases.
+
+The remaining cases are not applicable to TypeScript:
+
+| Case | Why TypeScript is not applicable |
+| --- | --- |
+| Class replacement | This is a Python definition-fingerprint case. |
+| Version introduction, SDK package and SDK/application upgrades | These separate commands select PHP, Python and Rust only. |
+
 Every start also checks the public API's `waiting` status. The Python SDK is the
-observer and control client. Go, PHP, Python and Rust author and execute their own
+observer and control client. Go, PHP, Python, Rust and TypeScript author and execute their own
 timer workflows. Timers have no remote activity or cross-language timer-worker
 direction to multiply into a workflow/activity matrix.
 
@@ -121,7 +141,7 @@ operator attention or a process supervisor.
 
 The runner prints the exact tuple, Server digest, timestamps, per-language
 results and persisted timer events. Record the command, runner commit,
-UTC interval and forty scenario outcomes in the owning GitHub issue. Its exit
+UTC interval and fifty-nine scenario outcomes in the owning GitHub issue. Its exit
 trap removes the isolated Compose stack, volumes and task worker images on
 success or failure. Shared published base images are preserved.
 If interrupted externally, repeat the removal with the same project name:
@@ -160,9 +180,9 @@ range -1..2 before their timers, then use 45 seconds or `[75, 45, 60]`. All old 
 fresh results preserve scalar types and complete once. Registration ownership,
 replacement readiness, cleanup, the pending window of 20 seconds and result
 observations of 120 seconds follow the main command. This mode has its own ordinary
-CI job and does not extend the main forty-original experiment.
+CI job and does not extend the main fifty-nine-original experiment.
 
-Report these twelve outcomes separately from the forty above in
+Report these twelve outcomes separately from the fifty-nine above in
 [the SDK audit](https://github.com/durable-workflow/.github/issues/122).
 Include the exact runner commit, artifact tuple and original outcomes. Keep
 observer source tests distinct from actual installed-package replay. Build-ID
@@ -222,7 +242,7 @@ SDK_TIMERS_COMPOSE_PROJECT_NAME=conformance-sdk-application-timers \
 This separate twelve-original experiment changes both the installed SDK and
 the versioned application helper. It reuses the same previous-package baseline
 file and current tuple as the package-only command. It does not change the
-ordinary artifact tuple or add cases to the existing forty-original command.
+ordinary artifact tuple or add cases to the existing fifty-nine-original command.
 
 Each SDK starts single and concurrent timers on the previous package and
 application revision one. That helper records version 1 with authored range

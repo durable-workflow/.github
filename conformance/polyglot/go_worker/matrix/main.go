@@ -27,7 +27,7 @@ import (
 	"go.durable-workflow.com/sdk/workflow"
 )
 
-var peerRuntimes = []string{"php", "python", "rust"}
+var peerRuntimes = []string{"php", "python", "rust", "typescript"}
 
 func required(name string) string {
 	value := strings.TrimSpace(os.Getenv(name))
