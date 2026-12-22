@@ -11,7 +11,7 @@ use DurableWorkflow\Worker;
 use DurableWorkflow\Worker\ActivityContext;
 use DurableWorkflow\Worker\WorkflowContext;
 
-require __DIR__.'/vendor/autoload.php';
+require_once __DIR__.'/vendor/autoload.php';
 
 $log = static fn (string $line) => fwrite(STDOUT, $line."\n");
 
@@ -43,9 +43,9 @@ if ($role !== 'activity') {
                         'resilience.work', [$plan], array_filter(['queue' => getenv('ACTIVITY_QUEUE')])));
                     throw $cancelled;
                 }
+            default:
+                return 'done';
         }
-
-        return 'done';
     });
 }
 if ($role !== 'workflow') {

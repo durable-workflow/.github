@@ -298,7 +298,7 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
                 case, queue, server, proxy, worker)}
         except (Failed, RuntimeError, OSError) as failure:
             result |= {"passed": False, "failure": str(failure), "log": worker.logs()[-3000:],
-                       "requests": {key: value[-20:] for key, value in list(proxy.requests.items()) if key.startswith(queue)}}
+                       "requests": {key: value[-20:] for key, value in proxy.requests.copy().items() if key.startswith(queue)}}
     result["seconds"] = round(time.monotonic() - started, 1)
     return result
 
@@ -310,29 +310,51 @@ def classify(results: list[dict], known: dict[tuple[str, str], str]) -> tuple[li
     return unexpected, stale
 
 
+def cell(result: dict | None, known: dict) -> str:
+    if result is None:
+        return ""
+    if result["passed"]:
+        return "worker stopped" if "worker" in result else f"ok ({result.get('first_run', result.get('run'))})"
+    issue = known.get((result["sdk"], result["case"]))
+    return f"[known failure]({issue})" if issue else "**FAILED**"
+
+
 def summary(results: list[dict], known: dict, versions: dict[str, str], image: str) -> str:
     sdks = [sdk for sdk in SDKS if any(r["sdk"] == sdk for r in results)]
     cells = {(r["sdk"], r["case"]): r for r in results}
     lines = ["# Worker resilience", "", f"Server: `{image}`", "",
              "| Case | " + " | ".join(f"{sdk} {versions[sdk]}" for sdk in sdks) + " |", "| --- " * (len(sdks) + 1) + "|"]
-    for name in dict.fromkeys(r["case"] for r in results):
-        row = []
-        for sdk in sdks:
-            result = cells.get((sdk, name))
-            if result is None:
-                row.append("")
-            elif result["passed"]:
-                row.append("worker stopped" if "worker" in result else f"ok ({result.get('first_run', result.get('run'))})")
-            else:
-                issue = known.get((sdk, name))
-                row.append(f"[known failure]({issue})" if issue else "**FAILED**")
-        lines.append(f"| `{name}` | " + " | ".join(row) + " |")
+    lines += [f"| `{name}` | " + " | ".join(cell(cells.get((sdk, name)), known) for sdk in sdks) + " |"
+              for name in dict.fromkeys(r["case"] for r in results)]
     return "\n".join(lines) + "\n"
+
+
+def run_cases(sdks: list[str], names: list[str], image: str, prefix: str, parallel: int, known: dict) -> list[dict]:
+    """Start the Server and the proxy, and run every case with every SDK."""
+    tags = {sdk: build(sdk) for sdk in sdks}
+    token = secrets.token_hex(16)
+    results = []
+    with Container(f"{prefix}-server", "--memory", "4g", "--publish", "127.0.0.1::8080",
+                   "--tmpfs", "/app/database:mode=1777",
+                   "--env", f"DW_AUTH_TOKEN={token}",
+                   # A PHP worker's polls end before its next heartbeat is due.
+                   "--env", "DW_WORKER_HEARTBEAT_INTERVAL_SECONDS=45", image) as container:
+        server = Server(container.port(), token)
+        server.wait_ready()
+        with Proxy(server.port) as proxy, ThreadPoolExecutor(parallel) as pool:
+            jobs = [pool.submit(run_case, sdk, tags[sdk], name, server, proxy, prefix) for name in names for sdk in sdks]
+            for job in jobs:
+                result = job.result()
+                results.append(result)
+                failed = "known" if (result["sdk"], result["case"]) in known else "FAIL "
+                print(f"{'ok   ' if result['passed'] else failed} {result['sdk']:10} {result['case']} "
+                      f"({result['seconds']}s) {result.get('failure', '')}", flush=True)
+    return results
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--sdk", action="append", choices=SDKS, 
+    parser.add_argument("--sdk", action="append", choices=SDKS,
                         help="repeatable, default $WORKER_RESILIENCE_SDK or all")
     parser.add_argument("--case", action="append", help="a case or the start of its name, repeatable, default all")
     parser.add_argument("--image", help="the Server image, default $WORKER_RESILIENCE_IMAGE or the qualified one",
@@ -349,26 +371,8 @@ def main(argv: list[str] | None = None) -> int:
 
     chosen = os.environ.get("WORKER_RESILIENCE_SDK")
     sdks = args.sdk or ([chosen] if chosen else list(SDKS))
-    tags = {sdk: build(sdk) for sdk in sdks}
     known, versions = load_known(), pinned_versions()
-    prefix, token = f"{args.prefix}-{secrets.token_hex(3)}", secrets.token_hex(16)
-    results = []
-    with Container(f"{prefix}-server", "--memory", "4g", "--publish", "127.0.0.1::8080",
-                   "--tmpfs", "/app/database:mode=1777",
-                   "--env", f"DW_AUTH_TOKEN={token}",
-                   # A PHP worker's polls end before its next heartbeat is due.
-                   "--env", "DW_WORKER_HEARTBEAT_INTERVAL_SECONDS=45", args.image) as container:
-        server = Server(container.port(), token)
-        server.wait_ready()
-        with Proxy(server.port) as proxy, ThreadPoolExecutor(args.parallel) as pool:
-            jobs = [pool.submit(run_case, sdk, tags[sdk], name, server, proxy, prefix) for name in names for sdk in sdks]
-            for job in jobs:
-                result = job.result()
-                results.append(result)
-                key = (result["sdk"], result["case"])
-                mark = "ok   " if result["passed"] else "known" if key in known else "FAIL "
-                print(f"{mark} {result['sdk']:10} {result['case']} ({result['seconds']}s) {result.get('failure', '')}", flush=True)
-
+    results = run_cases(sdks, names, args.image, f"{args.prefix}-{secrets.token_hex(3)}", args.parallel, known)
     unexpected, stale = classify(results, known)
     for result in unexpected:
         print(f"\n--- {result['sdk']} {result['case']}: {result['failure']}\n{result['requests']}\n{result['log']}")

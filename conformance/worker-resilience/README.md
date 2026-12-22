@@ -73,6 +73,9 @@ nothing.
 **Passes when** the activity runs once, to its end, and the run completes. In
 the last case the run must close as cancelled, with the cleanup done.
 
+Go and TypeScript don't renew a lease that early. For them,
+`first-renewal-fails` is the same as the first case.
+
 The activities leave a few seconds of their limits, because starting one takes
 time too. A worker that took the wait off a limit would have nothing left, or
 5 seconds.
