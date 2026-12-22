@@ -46,4 +46,5 @@ await new Worker({
     }),
   ],
   logger: console,
+  ...(process.env.REFUSED_LIMIT_SECONDS && { refusedTokenTimeout: Number(process.env.REFUSED_LIMIT_SECONDS) }),
 }).run();
