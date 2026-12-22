@@ -84,7 +84,7 @@ final class MatrixCase
         $input = $codec->decodeEnvelope($context->task['workflow_arguments'] ?? null);
         try {
             $replay = (new Replayer($codec))->replay($flow->run(...), $history, $input, 'matrix', ['workflow_type' => 'matrix.case',
-                'workflow_id' => $context->workflowId, 'run_id' => $context->runId], allowCancellationScopeAuthoring: true, replayCommittedCancellationScopes: true,
+                'workflow_id' => $context->workflowId, 'run_id' => $context->runId], allowCancellationScopeAuthoring: true, replayCommittedCancellationScopes: true, prepareCancellationScopeDelivery: true,
                 cancellationScopes: CancellationScopeCapability::version1WithAbandon(),
                 localActivityExecutor: static fn () => throw new LogicException('A closed run must not run a local activity.'));
         } catch (WorkflowCancelled) {
