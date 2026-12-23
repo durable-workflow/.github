@@ -1,7 +1,7 @@
 # Worker resilience check
 
 This check runs a worker of each published SDK (Go, PHP, Python, Rust and
-TypeScript) against a published Server and asks seven questions:
+TypeScript) against a published Server and asks eight questions:
 
 - **Refused requests.** The Server refuses a request about one run for good.
   Does the worker go on with the other runs?
@@ -12,6 +12,9 @@ TypeScript) against a published Server and asks seven questions:
 - **Stopping worker.** The Server is away when a worker that was asked to stop
   has finished its activity. Does the result arrive, and does the worker say so
   when it doesn't?
+- **Lost connection.** The connection breaks, for example because the Server
+  restarts, or the Server comes back with an empty database. Does the worker go
+  on?
 - **Early signal.** A signal arrives before the workflow comes to its wait for
   it. Does the workflow get it?
 - **Open condition.** Signals and updates arrive while a condition is still
@@ -157,6 +160,35 @@ only when the worker's own limit for a request ends.
 
 The check sets the time to stop to 20 seconds with `SHUTDOWN_SECONDS`, and the
 worker must have ended 30 seconds later. The Rust SDK always takes 25 seconds.
+
+## Lost connection
+
+A restart of the Server, or of a proxy in front of it, breaks the requests that
+are on their way. The worker completes one run first. Then its own proxy breaks
+the next two requests of each kind, and two runs with an activity start, one
+after the other.
+
+| Case | What happens to the request |
+| --- | --- |
+| `connection/reset` | The connection is reset before the Server gets the request |
+| `connection/broken-answer` | The Server handles the request, and the connection is reset in the middle of the answer |
+| `connection/bad-gateway` | The proxy answers 502 with an HTML page |
+
+**Passes when** both runs complete within 3 minutes each, and the worker still
+runs 3 seconds later. The time is that long because a task whose answer got lost
+can come back only when its lease ends.
+
+One broken request isn't enough. Some HTTP clients repeat a request on their own
+when a connection that they used before is gone, and that hides the fault.
+
+PHP runs with Guzzle 7, which Laravel applications have. It reports a reset
+connection as another kind of error than Guzzle 8 does.
+
+`connection/empty-server` replaces the Server by one with an empty database, as
+`docker compose down -v` and `up` do. The new Server doesn't know the worker and
+refuses its polls with `worker_not_registered`. The worker has to register again.
+**Passes when** a new run on the new Server completes within 2 minutes and the
+worker still runs 3 seconds later.
 
 ## Early signal
 

@@ -515,16 +515,16 @@
         },
         {
             "name": "durable-workflow/sdk",
-            "version": "3.67.1",
+            "version": "3.68.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/durable-workflow/sdk-php.git",
-                "reference": "8cb76dac892ab4727d2168c95f3e8effc5c7f66c"
+                "reference": "356272cfcf831ef619a7dbd09a96ff382262668e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/8cb76dac892ab4727d2168c95f3e8effc5c7f66c",
-                "reference": "8cb76dac892ab4727d2168c95f3e8effc5c7f66c",
+                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/356272cfcf831ef619a7dbd09a96ff382262668e",
+                "reference": "356272cfcf831ef619a7dbd09a96ff382262668e",
                 "shasum": ""
             },
             "require": {
@@ -577,7 +577,7 @@
                         "laravel": "^12.77.0|^13.46.0",
                         "symfony": "^6.4|^7.0|^8.0"
                     },
-                    "product-train": "3.67.1",
+                    "product-train": "3.68.0",
                     "payload-codecs": [
                         "avro"
                     ],
@@ -646,8 +646,8 @@
                 "issues": "https://github.com/durable-workflow/sdk-php/issues",
                 "source": "https://github.com/durable-workflow/sdk-php"
             },
-            "time": "2026-12-23T04:21:13+00:00",
-            "published-time": "2026-12-23T04:38:37+00:00"
+            "time": "2026-12-23T06:03:05+00:00",
+            "published-time": "2026-12-23T06:16:52+00:00"
         },
         {
             "name": "durable-workflow/waterline",
