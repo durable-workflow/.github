@@ -25,6 +25,16 @@ class ContinuedRuns(unittest.TestCase):
         self.assertEqual(events, [(kind, int(sequence) if sequence else None) for kind, sequence in table])
         self.assertLess(events.index(("CancellationScopeOpened", 2)), events.index(("SignalApplied", 1)))
 
+    def test_a_step_is_open_after_each_event_that_the_readme_names(self):
+        export = json.loads((FOLDER / "changed-options.json").read_text(encoding="utf-8"))
+        kinds = [event["type"] for event in export["history_events"]]
+        self.assertEqual(len(kinds), 14)
+        self.assertEqual(
+            [kinds[position - 1] for position in (3, 6, 9, 12)],
+            ["ActivityScheduled", "ChildWorkflowScheduled", "TimerScheduled", "TimerScheduled"],
+        )
+        self.assertEqual(kinds[-1], "WorkflowCompleted")
+
 
 if __name__ == "__main__":
     unittest.main()
