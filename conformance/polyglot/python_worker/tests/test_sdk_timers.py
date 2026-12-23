@@ -506,6 +506,11 @@ class BoundClassEvidenceTest(unittest.IsolatedAsyncioTestCase):
                 self.case(concurrent)
                 await self.fenced()
 
+    async def test_the_refused_task_may_wait_for_its_next_attempt(self):
+        self.case()
+        self.debug["pending_workflow_tasks"] = [{"task_id": "original-resume"}]
+        await self.fenced()
+
     async def test_same_definition_cannot_masquerade_as_a_class_refusal(self):
         self.case()
         self.worker.raw["workflow_definition_fingerprints"]["polyglot.python.class-upgrade-timer"] = "sha256:" + "a" * 64
@@ -525,7 +530,7 @@ class BoundClassEvidenceTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "exact blocked binding failure"):
             await self.fenced()
         self.case()
-        self.debug["pending_workflow_tasks"] = [{"task_id": "automatic-successor"}]
+        self.debug["pending_workflow_tasks"] = [{"task_id": "another-task"}]
         with self.assertRaisesRegex(RuntimeError, "exact blocked binding failure"):
             await self.fenced()
 
@@ -551,29 +556,25 @@ class BoundClassEvidenceTest(unittest.IsolatedAsyncioTestCase):
                                "run_id": fixture.execution.run_id,
                                "blocked_task": {"task_id": "original-resume"}}
                     if version == 1:
-                        fixture.history["events"].insert(-1, event("RepairRequested",
-                            task_id="original-resume", outcome="repair_dispatched"))
-                        fixture.history["events"][-1]["payload"]["task"] = {
-                            "id": "original-resume", "attempt_count": 2, "repair_count": 1}
+                        fixture.history["events"][-1]["payload"]["task"] = {"id": "original-resume", "attempt_count": 3}
                     with patch.object(timers, "original_entry_refusal", return_value=refusal):
                         await fixture.verify()
                         fixture.result["application_revision"] = "v2" if version == 1 else "v1"
                         with self.assertRaises(RuntimeError):
                             await fixture.verify()
 
-    def test_repair_requires_same_task_exact_claims_and_one_repair(self):
+    def test_restoration_requires_the_same_task_again_and_no_repair(self):
         self.case()
         original = {"workflow_id": self.fixture.execution.workflow_id,
                     "run_id": self.fixture.execution.run_id, "blocked_task": {"task_id": "original-resume"}}
-        for field, value in (("id", "new-task"), ("attempt_count", 1), ("attempt_count", 3),
-                             ("repair_count", 0), ("repair_count", 2), ("repair_count", True)):
-            with self.subTest(field=field, value=value):
-                task = {"id": "original-resume", "attempt_count": 2, "repair_count": 1, field: value}
-                history = {"events": [event("RepairRequested", task_id="original-resume", outcome="repair_dispatched"),
-                                      event("WorkflowCompleted", task=task)]}
+        good = {"id": "original-resume", "attempt_count": 2}
+        for task, repairs in (({**good, "id": "new-task"}, []), ({**good, "attempt_count": 1}, []),
+                              ({**good, "attempt_count": True}, []), (good, [event("RepairRequested")])):
+            with self.subTest(task=task, repairs=len(repairs)):
+                history = {"events": [*repairs, event("WorkflowCompleted", task=task)]}
                 with patch.object(timers, "original_entry_refusal", return_value=original), \
                         self.assertRaisesRegex(RuntimeError, "same original task"):
-                    timers.check_class_entry_repair(history, self.fixture.execution, self.fixture.scenario)
+                    timers.check_class_entry_restored(history, self.fixture.execution, self.fixture.scenario)
 
 
 class TimerEvidenceTest(unittest.IsolatedAsyncioTestCase):

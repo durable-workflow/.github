@@ -197,13 +197,12 @@ golden output.
    and implemented in [Server #1501](https://github.com/durable-workflow/server/pull/1501).
    Embedded PHP uses its explicit replay hold. The run exposes
    `workflow_replay_blocked` liveness, and the failed task exposes
-   `replay_blocked: true`. Background `TaskRepair` excludes it from
-   the ordinary automatic `TaskRepairPolicy`; each new attempt requires
-   explicit repair. For a decode fault, `workflow_replay_blocked` describes
+   `replay_blocked: true`. The Server tries the task again by itself, with
+   pauses that grow to five minutes. For a decode fault, `workflow_replay_blocked` describes
    task eligibility. Its cause remains `payload_type_mismatch` in operator
    and replay reports.
 4. Deploy the compatible worker or restore the original external object
-   behind the same reference, then use the supported retry or repair path.
+   behind the same reference. A repair tries the task at once.
    Require the original run to complete with the recovered payload bytes
    and the expected history. Apply the claimed-update refusal separately
    using the existing update argument fixture.
