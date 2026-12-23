@@ -17,6 +17,14 @@
   "after": "the race has ended, and the workflow waits in an activity",
   "unheard": "the local activity has ended, and the worker sends its outcome with the next step before it hears of the cancellation"
  },
+ "cleanups": {
+  "group": "a group of an activity and a timer",
+  "selection": "a race of an activity and a timer",
+  "child": "a child workflow",
+  "scope": "a cancellation scope with an activity, without a shield",
+  "condition": "a condition that a signal meets",
+  "limit": "a condition that ends by its time limit"
+ },
  "cases": [
   {
    "id": "race.condition.before",
@@ -158,6 +166,90 @@
    "id": "race.locals.unheard",
    "race": "locals",
    "moment": "unheard"
+  },
+  {
+   "id": "race.condition.open.group.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "group",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.group.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "group",
+   "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.selection.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "selection",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.selection.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "selection",
+   "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.child.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "child",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.child.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "child",
+   "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.scope.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "scope",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.scope.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "scope",
+   "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.condition.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "condition",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.condition.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "condition",
+   "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.limit.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "limit",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.limit.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "limit",
+   "worker": "replaced"
   }
  ]
 }

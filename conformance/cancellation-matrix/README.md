@@ -138,6 +138,13 @@ history, once, because the activity really ran:
   that request and cancels first. Behind a cancellation the Server refuses a condition as the next step
   (`local_condition`, `local_failing`), and it must keep the outcome all the same.
 
+The cases that end in `.same` or `.replaced` are about the cleanup of a cancelled run. It may use every step except
+continue-as-new. Here it takes one step before its activity: a group, a race, a child workflow, a scope, a condition
+that a signal meets, or a condition that ends by its time limit. A scope that a cleanup opens starts open, although
+the run is cancelled. With `.replaced`, the worker stops while this step is open, and a new one goes on from history.
+
+At the end of a run that the driver cancelled, history must have the driver's reason. All suites check that.
+
 PHP and Python have no race of signals, and Python has no group of conditions.
 
 ## Add an SDK

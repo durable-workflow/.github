@@ -189,6 +189,36 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     }
 }
 
+/// The step that a cleanup takes before its activity.
+async fn tidy(ctx: &WorkflowContext, kind: &str) -> Result<()> {
+    let call = || ParallelOperation::activity("matrix.step", json!(["tidy"]));
+    match kind {
+        "nothing" => Ok(()),
+        "group" => ctx.parallel(vec![call(), ParallelOperation::timer(Duration::from_secs(3))]).await.map(|_| ()),
+        "selection" => ctx.select(vec![call(), ParallelOperation::timer(Duration::from_secs(600))]).await.map(|_| ()),
+        "child" => {
+            let queue = env::var("TASK_QUEUE").unwrap_or_default();
+            ctx.start_child_workflow("matrix.child", ChildWorkflowOptions::new(queue), json!([])).await.map(|_| ())
+        }
+        "scope" => {
+            let scope = ctx.open_cancellation_scope(false).await?;
+            scope.context().activity("matrix.step", json!(["tidy"])).await.map(|_| ())
+        }
+        "condition" => {
+            let state = ctx.clone();
+            ctx.wait_condition(ConditionWaitOptions::new("tidy", "v1"), move || Ok(!state.signals("go")?.is_empty())).await.map(|_| ())
+        }
+        "limit" => {
+            let options = ConditionWaitOptions::new("tidy", "v1").timeout(Duration::from_secs(6));
+            match ctx.wait_condition(options, || Ok(false)).await? {
+                true => Err(Error::WorkerLoop("a condition that is false was met".into())),
+                false => Ok(()),
+            }
+        }
+        _ => Err(Error::WorkerLoop(format!("no cleanup {kind}"))),
+    }
+}
+
 async fn race(ctx: WorkflowContext, case: Value) -> Result<Value> {
     let is_open = |key: &str| {
         let state = ctx.clone();
@@ -226,6 +256,7 @@ async fn race(ctx: WorkflowContext, case: Value) -> Result<Value> {
         Err(error) => Err(error),
     };
     if outcome.as_ref().is_err_and(cancelled) {
+        tidy(&ctx, case["cleanup"].as_str().unwrap_or_default()).await?;
         clean(&ctx, "1").await?;
     }
     outcome

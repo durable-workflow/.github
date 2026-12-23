@@ -220,9 +220,35 @@ class Race:
                 yield races[case["race"]]()
             yield ctx.schedule_activity("matrix.step", ["after"])
         except WorkflowCancelled:
+            yield from self.tidy(ctx, case["cleanup"])
             yield ctx.schedule_activity("matrix.cleanup", ["1", []], **RETRY)
             raise
         return "returned"
+
+    def tidy(self, ctx, kind):
+        """The step that the cleanup takes before its activity."""
+
+        def call():
+            return ctx.schedule_activity("matrix.step", ["tidy"])
+
+        def scoped(_scope):
+            yield call()
+
+        if kind == "group":
+            yield [call(), ctx.start_timer(3)]
+        elif kind == "selection":
+            yield ctx.select([call(), ctx.start_timer(600)])
+        elif kind == "child":
+            yield ctx.start_child_workflow("matrix.child")
+        elif kind == "scope":
+            yield from ctx.cancellation_scope(scoped)
+        elif kind == "condition":
+            yield ctx.wait_condition(lambda: self.open, key="tidy")
+        elif kind == "limit":
+            if (yield ctx.wait_condition(lambda: False, key="tidy", timeout=6)):
+                raise RuntimeError("a condition that is false was met")
+        elif kind != "nothing":
+            raise ValueError(f"no cleanup {kind}")
 
 
 def kind_of(error):

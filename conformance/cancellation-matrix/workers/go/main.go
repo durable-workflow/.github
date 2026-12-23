@@ -211,7 +211,8 @@ func kindOf(err error) string {
 }
 
 type raceCase struct {
-	Race string `json:"race"`
+	Race    string `json:"race"`
+	Cleanup string `json:"cleanup"`
 }
 
 var (
@@ -222,6 +223,45 @@ var (
 )
 
 type wentKey struct{}
+
+// tidy is the step that a cleanup takes before its activity.
+func tidy(ctx workflow.Context, kind string, isOpen func(string) (workflow.ConditionOptions, func() bool)) error {
+	call := func(ctx workflow.Context) (string, error) { return workflow.CallActivity(ctx, step, labelled{"tidy"}) }
+	switch kind {
+	case "nothing":
+		return nil
+	case "group":
+		_, err := workflow.Parallel(ctx, call, func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, 3*time.Second) })
+		return err
+	case "selection":
+		work, err := workflow.PrepareActivity(step, labelled{"tidy"})
+		if err != nil {
+			return err
+		}
+		_, err = workflow.Select(ctx, work, workflow.PrepareTimer(600*time.Second))
+		return err
+	case "child":
+		_, err := workflow.CallChildWorkflow(ctx, child, empty{})
+		return err
+	case "scope":
+		return workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
+			_, err := call(ctx)
+			return err
+		})
+	case "condition":
+		options, predicate := isOpen("tidy")
+		_, err := workflow.AwaitCondition(ctx, options, predicate)
+		return err
+	case "limit":
+		options := workflow.ConditionOptions{Key: "tidy", Revision: "v1", Timeout: 6 * time.Second}
+		met, err := workflow.AwaitCondition(ctx, options, func() bool { return false })
+		if met {
+			return errors.New("a condition that is false was met")
+		}
+		return err
+	}
+	return errors.New("no cleanup " + kind)
+}
 
 func race(ctx workflow.Context, input raceCase) (string, error) {
 	went := false
@@ -288,6 +328,9 @@ func race(ctx workflow.Context, input raceCase) (string, error) {
 	}
 	var cancelled *workflow.CancellationError
 	if errors.As(err, &cancelled) {
+		if failed := tidy(ctx, input.Cleanup, isOpen); failed != nil {
+			return "", failed
+		}
 		if _, failed := workflow.CallActivityWithOptions(ctx, cleanup, labelled{"1"}, workflow.ActivityOptions{RetryPolicy: &workflow.ActivityRetryPolicy{MaxAttempts: 5}}); failed != nil {
 			return "", failed
 		}

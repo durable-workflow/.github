@@ -406,7 +406,7 @@ const other = defineSignal<[]>('other');
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing' }) => {
+  async (ctx, input: { race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' }) => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -435,11 +435,24 @@ const raceFlow = defineWorkflow(
         await ctx.condition('held', isOpen);
       },
     };
+    // The step that the cleanup takes before its activity.
+    const tidy = {
+      nothing: async () => undefined,
+      group: () => ctx.all([ctx.activity(step, 'tidy'), ctx.sleep(3)]),
+      selection: () => ctx.race({ work: ctx.activity(step, 'tidy'), timeout: ctx.sleep(600) }),
+      child: () => ctx.child(child),
+      scope: () => ctx.cancellationScope((scope) => scope.activity(step, 'tidy')),
+      condition: () => ctx.condition('tidy', isOpen),
+      limit: async () => {
+        if (await ctx.condition('tidy', () => false, { timeout: 6 })) throw new Error('a condition that is false was met');
+      },
+    };
     try {
       await races[input.race]();
       await ctx.activity(step, 'after');
     } catch (error) {
       if (error instanceof CancelledError) {
+        await tidy[input.cleanup]();
         await ctx.activity(cleanupStep, '1', []);
       }
       throw error;

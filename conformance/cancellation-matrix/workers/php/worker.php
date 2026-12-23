@@ -423,11 +423,29 @@ final class MatrixRace
             };
             $ctx->activity('matrix.step', ['after']);
         } catch (WorkflowCancelled $cancelled) {
+            $this->tidy($ctx, $case['cleanup']);
             $ctx->activity('matrix.cleanup', ['1', []], ['retry_policy' => ['max_attempts' => 5]]);
             throw $cancelled;
         }
 
         return 'returned';
+    }
+
+    /** The step that the cleanup takes before its activity. */
+    private function tidy(WorkflowContext $ctx, string $kind): void
+    {
+        $met = match ($kind) {
+            'nothing' => null,
+            'group' => $ctx->all([$ctx->deferActivity('matrix.step', ['tidy']), $ctx->deferTimer(3)]),
+            'selection' => $ctx->select(['work' => $ctx->deferActivity('matrix.step', ['tidy']), 'timeout' => $ctx->deferTimer(600)]),
+            'child' => $ctx->childWorkflow('matrix.child'),
+            'scope' => $ctx->cancellationScope(static fn (): mixed => $ctx->activity('matrix.step', ['tidy'])),
+            'condition' => $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'tidy'),
+            'limit' => $ctx->waitCondition(static fn (): bool => false, 'tidy', 6),
+        };
+        if ($kind === 'limit' && $met) {
+            throw new RuntimeException('a condition that is false was met');
+        }
     }
 
     private function localFirst(WorkflowContext $ctx, bool $fails): bool

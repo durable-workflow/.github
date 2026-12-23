@@ -490,7 +490,8 @@ class RaceRun(Run):
         race, moment, proxy = self.case["race"], self.case["moment"], self.proxy
         child = proxy.gate(COMPLETE, "matrix.child", closed=race in ("child", "children"))
         after = proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "after")
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": race}])["run_id"]
+        cleanup = self.case.get("cleanup")
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": race, "cleanup": cleanup or "nothing"}])["run_id"]
         local = race.startswith("local")
         completion = proxy.gate(COMPLETE, self.workflow, closed=moment == "unheard")
         if local and moment in ("after", "unheard"):
@@ -518,10 +519,35 @@ class RaceRun(Run):
                 if race in ("condition", "conditions", "signal"):
                     self.cp.signal(self.id, "arrive" if race == "signal" else "go", self.dialect.get("input", []))
                 self.wait("the activity after the race", lambda: self.held(after))
-            self.request()
+            if cleanup:
+                self.clean(cleanup)
+            else:
+                self.request()
         self.wait("the run to close", self.closed, CLEANUP_SECONDS + 30)
         self.release.unlink(missing_ok=True)
         return self.events()
+
+    def clean(self, kind: str) -> None:
+        """Cancels the run and follows the step of its cleanup, for some cases with a new worker in the middle of it."""
+        proxy = self.proxy
+        held = proxy.gate(COMPLETE, "matrix.child") if kind == "child" else proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "tidy")
+        polls = proxy.gate(POLL, closed=False)
+        self.request()
+        if kind in ("condition", "limit"):
+            self.wait("the cleanup's condition", lambda: self.recorded("ConditionWaitOpened", 2))
+        else:
+            self.wait("the cleanup's step", lambda: self.held(held))
+        if self.case["worker"] == "replaced":
+            # The old worker ends the step, but gets no workflow task any more.
+            proxy.set(polls, True)
+            self.drained(polls)
+            proxy.set(held, False)
+            self.workers[-1].stop(35)
+            proxy.set(polls, False)
+            self.start_worker(0)
+        proxy.set(held, False)
+        if kind == "condition":
+            self.cp.signal(self.id, "go", self.dialect.get("input", []))
 
     def ran(self) -> list[str]:
         """The local activities whose code has started."""
@@ -617,7 +643,7 @@ def run_case(options, case: dict) -> dict:
 
 
 def matches(entry: dict, case: dict) -> bool:
-    return all(case[key] in values for key, values in entry["where"].items())
+    return all(case.get(key) in values for key, values in entry["where"].items())
 
 
 def main() -> int:
