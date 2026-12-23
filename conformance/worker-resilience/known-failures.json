@@ -1,6 +1,6 @@
 {
   "known_failures": [
-    {"sdks": ["php"], "cases": ["signal/beside-open-condition"], "issue": "https://github.com/durable-workflow/sdk-php/issues/858"},
+    {"sdks": ["typescript"], "cases": ["signal/beside-open-condition"], "issue": "https://github.com/durable-workflow/sdk-typescript/issues/175"},
     {"sdks": ["typescript"], "cases": ["update/earlier-condition"], "issue": "https://github.com/durable-workflow/server/issues/2141"},
     {"sdks": ["typescript"], "cases": ["value/changed-side-effect", "value/changed-argument"], "issue": "https://github.com/durable-workflow/sdk-typescript/issues/182"}
   ]
