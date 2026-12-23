@@ -1,32 +1,20 @@
-# Durable Workflow
+# .github
 
-[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=durable-workflow_.github&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=durable-workflow_.github)
+What the [Durable Workflow](https://github.com/durable-workflow) repositories
+share. If you want to use Durable Workflow, start with the
+[Server](https://github.com/durable-workflow/server#try-it) or the
+[documentation](https://durable-workflow.com/).
 
-Durable Workflow is a durable execution platform for Go, PHP, Python, Rust, and
-TypeScript. It supports embedded Laravel applications, self-hosted Server deployments, and its SDKs.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): how to contribute to any of the repositories
+- [`SECURITY.md`](SECURITY.md): how to report a security problem
+- [`conformance/`](conformance/): tests that every SDK runs against the Server, so
+  that all five behave alike
+- [`regression-corpus/`](regression-corpus/): recorded workflow histories that
+  every new version still has to replay
+- [`qualification/`](qualification/): which GitHub Actions our workflows may use
+- [`sdk-metrics/`](sdk-metrics/): names and units of the metrics that the SDKs report
+- [`visual-evidence/`](visual-evidence/): browser checks for the Rust SDK's site
+- [`profile/`](profile/): the text on the organization's page
 
-## Project coordination
-
-GitHub issues record accepted work, priority, decisions, and blockers. Pull
-requests contain implementation and review, repository Actions run ordinary
-checks and publication, and releases identify published artifacts. There is no
-separate work tracker or cross-repository lifecycle controller.
-
-Organization-wide working rules are in [`AGENTS.md`](AGENTS.md), and contributor
-guidance is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
-
-## Shared contracts
-
-- [`qualification/`](qualification/) defines the reviewed GitHub Actions and
-  workflow trust policy used by repository CI.
-- [`conformance/`](conformance/) describes product experiments used to qualify
-  releases and important compatibility changes.
-- [`regression-corpus/`](regression-corpus/) defines the shared evidence format
-  for replay and payload-codec regressions.
-- [`sdk-metrics/`](sdk-metrics/) defines the shared client and worker recorder
-  names, types, units and tags, with SDK adoption tracked separately.
-- [`visual-evidence/`](visual-evidence/) contains the bounded browser-evidence
-  contract used by the Rust SDK documentation workflow.
-
-Historical tags and GitHub Releases remain available as immutable release
-history. They are not active project state.
+Work is planned in GitHub issues. The releases in this repository are records from
+July and August 2026; nothing is published here now.
