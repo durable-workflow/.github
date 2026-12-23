@@ -2,4 +2,4 @@ module github.com/durable-workflow/.github/conformance/worker-resilience/drivers
 
 go 1.26
 
-require go.durable-workflow.com/sdk v1.24.0
+require go.durable-workflow.com/sdk v1.25.0
