@@ -8,10 +8,11 @@ the affected package and version, steps to reproduce, and the expected impact.
 Keep vulnerability details out of public issues and pull requests until a fix
 and disclosure are coordinated.
 
-## Security maintainer
+## Who handles it
 
-Richard McDaniel (@rmcdaniel) is the sole maintainer and security maintainer of Durable Workflow.
+Richard McDaniel (@rmcdaniel) maintains Durable Workflow and handles its security reports. That
+means confirming the problem, writing and testing the fix, and agreeing with you on when to
+publish it.
 
-His security responsibilities include reviewing vulnerability reports, assessing security issues, developing and reviewing fixes, adding security regression tests, and coordinating security updates and disclosures.
-
-These responsibilities cover the Durable Workflow repositories he maintains, including the core workflow runtime, orchestration server, Waterline, Go/PHP/Python/Rust SDKs, and command-line tooling.
+This covers the Server with Waterline, the Go, PHP, Python, Rust and TypeScript SDKs, the `dw`
+command line and the `workflow` package for Laravel.
