@@ -5,7 +5,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.4",
-        "durable-workflow/sdk": "3.69.0",
+        "durable-workflow/sdk": "3.69.1",
         "guzzlehttp/guzzle": "^7.8"
     },
     "config": {
