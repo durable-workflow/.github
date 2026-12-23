@@ -266,7 +266,8 @@ class Run:
 
     def errors(self) -> list[str]:
         """What the workers logged as errors, except what the driver itself caused."""
-        caused = ["the request was aborted"]
+        # A held answer outlasts the time that a stopping worker has.
+        caused = ["the request was aborted", "the request was given up"]
         if self.case["moment"] == "during_delivery" and "gives_up" in self.dialect:
             caused.append(self.dialect["gives_up"])
         lines = [line for worker in self.workers for line in worker.output if line.startswith("error")]
