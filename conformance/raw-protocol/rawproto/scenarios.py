@@ -239,15 +239,15 @@ def _signal_handler_run(env: Env, order: str) -> None:
         env.cp.start("raw.signal", wid, q, [])
     else:
         env.cp.start("raw.signal", wid, q, [])
-        if order in ("signal-before-registration", "terminal-command-with-undelivered-signal"):
+        if order == "signal-before-registration":
             env.cp.signal(wid, "stop", ["now"])
         w.register()
     t = env.turn(w, wid)
-    if order == "signal-while-first-task-leased":
+    if order in ("signal-while-first-task-leased", "terminal-command-with-undelivered-signal"):
         env.cp.signal(wid, "stop", ["now"])
     if order == "terminal-command-with-undelivered-signal":
-        # The first task's history already holds SignalReceived, but the worker completes the run without
-        # handling it. features/signals: "eligible signals ... get a delivery turn before successful
+        # The signal arrived after the task was handed out, so the worker completes the run without
+        # knowing of it. features/signals: "eligible signals ... get a delivery turn before successful
         # closure". The Server defers the closure, reports the open run status, and leases a delivery turn;
         # the worker decides again with the signal delivered.
         t.complete_workflow({"stopped": "before-delivery"})
@@ -487,19 +487,21 @@ def _applied_total(h: History) -> int:
 
 def _update_decide(turn: Turn) -> None:
     h = turn.history
-    update_id = turn.task.get("workflow_update_id")
-    if update_id:
-        accepted = h.first("UpdateAccepted", update_id=update_id)
-        args = avro.decode_envelope(accepted["payload"]["arguments"])
-        total = _applied_total(h) + args[0]
-        turn.add({"type": "complete_update", "update_id": update_id, "result": avro.envelope(total)})
-        return
+    total = _applied_total(h)
+    answered = {event["payload"]["update_id"] for event in h.of("UpdateCompleted")}
+    # The Server applies everything that has arrived when it hands out a task. The task ends only with an
+    # answer for each update, and the answers come before every other command.
+    for event in h.of("UpdateApplied"):
+        update_id = event["payload"]["update_id"]
+        if update_id not in answered:
+            accepted = h.first("UpdateAccepted", update_id=update_id)
+            total += avro.decode_envelope(accepted["payload"]["arguments"])[0]
+            turn.add({"type": "complete_update", "update_id": update_id, "result": avro.envelope(total)})
+    done = h.first("ActivityCompleted")
     if not h.has("ActivityScheduled"):
         turn.schedule("raw.slow", [], start_to_close_timeout=60)
-        return
-    done = h.first("ActivityCompleted")
-    if done and h.has("UpdateCompleted"):
-        turn.complete_workflow({"total": _applied_total(h), "activity": _result(done["payload"])})
+    elif done and h.has("UpdateApplied"):
+        turn.complete_workflow({"total": total, "activity": _result(done["payload"])})
 
 
 def _update_step(env: Env, w, wid) -> Turn | None:
