@@ -66,6 +66,9 @@ HISTORY_SIGNALS, HISTORY_SECONDS = 110, 30
 # How long a run may take after its requests lost their connections. The Server hands
 # out a task again when its lease ends, and that can take a minute each time.
 CONNECTION_SECONDS = 180
+# How long a worker may take to register with a new Server and complete a run. Its next
+# heartbeat can be 45 seconds away.
+EMPTY_SERVER_SECONDS = 120
 SIGNAL_INPUT = {"reason": "now"}
 # How a line of the worker's log names the kind of request.
 KIND_WORDS = {"workflow-poll": r"workflow.*poll|poll.*workflow", "workflow-completion": "complet", "heartbeat": "heartbeat"}
@@ -338,10 +341,10 @@ def check_error(log: str, case: RefusedToken, token: str) -> None:
         raise Failed(f"no line of the worker's log names the status {case.status} and the {case.kind}")
 
 
-def complete(name: str, queue: str, server: Server, worker: Worker) -> None:
+def complete(name: str, queue: str, server: Server, worker: Worker, seconds: float = 60) -> None:
     run = f"{queue}-{name}"
     server.start(run, queue, plan())
-    wait_for(f"completed {name} run", 60, lambda: server.run_status(run) in CLOSED, worker)
+    wait_for(f"completed {name} run", seconds, lambda: server.run_status(run) in CLOSED, worker)
     if server.run_status(run) != "completed":
         raise Failed(f"the {name} run is {server.run_status(run)}")
 
@@ -493,7 +496,7 @@ def run_empty_server(case: EmptyServer, sdk: str, tag: str, queue: str, token: s
                     if empty.request("GET", f"/workflows/{queue}-first")[0] != 404:
                         raise Failed("the case proves nothing: the new Server knows the first run")
                     proxy.server_port = empty.port
-                    complete("second", queue, empty, worker)
+                    complete("second", queue, empty, worker, EMPTY_SERVER_SECONDS)
                     time.sleep(3)
                     if worker.exit_code() is not None:
                         raise Failed(f"the worker ended with exit code {worker.exit_code()} after the second run")

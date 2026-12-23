@@ -187,8 +187,8 @@ connection as another kind of error than Guzzle 8 does.
 `connection/empty-server` replaces the Server by one with an empty database, as
 `docker compose down -v` and `up` do. The new Server doesn't know the worker and
 refuses its polls with `worker_not_registered`. The worker has to register again.
-**Passes when** a new run on the new Server completes and the worker still runs
-3 seconds later.
+**Passes when** a new run on the new Server completes within 2 minutes and the
+worker still runs 3 seconds later.
 
 ## Early signal
 
