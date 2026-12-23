@@ -4,7 +4,7 @@ import asyncio
 import logging
 import os
 
-from durable_workflow import Client, Worker, activity, workflow
+from durable_workflow import ActivityFailure, Client, Worker, activity, workflow
 from durable_workflow.errors import WorkflowCancelled
 
 
@@ -21,6 +21,11 @@ async def work(plan):
 @activity.defn(name="resilience.echo")
 async def echo(items):
     return items
+
+
+@activity.defn(name="resilience.reserve")
+async def reserve(plan):
+    raise ActivityFailure("SoldOut", "sold out", non_retryable=True)
 
 
 @workflow.defn(name="resilience.run")
@@ -78,6 +83,10 @@ class Run:
             yield ctx.start_timer(5)
             if items != ["book", "pen"]:
                 raise ValueError(f"the list holds {items}")
+        if plan["mode"] == "failure-before-step":
+            charge = ctx.schedule_activity("resilience.work", [plan])
+            yield ctx.schedule_activity("resilience.reserve", [plan])
+            yield charge
         if plan["mode"] == "changed-argument":
             items = ["book"]
             echoed = ctx.schedule_activity("resilience.echo", [items])
@@ -104,7 +113,7 @@ async def main():
             return await read_history(client)
         await Worker(
             client, task_queue=os.environ["TASK_QUEUE"], worker_id=os.environ["WORKER_ID"],
-            workflows=[Run], activities=[work, echo], capabilities=["cooperative_cancellation"],
+            workflows=[Run], activities=[work, echo, reserve], capabilities=["cooperative_cancellation"],
             **({"refused_token_timeout": float(limit)} if (limit := os.environ.get("REFUSED_LIMIT_SECONDS")) else {}),
             **({"shutdown_timeout": float(limit)} if (limit := os.environ.get("SHUTDOWN_SECONDS")) else {}),
         ).run()

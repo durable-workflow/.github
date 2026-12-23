@@ -287,9 +287,10 @@ class StoppedWorker:
 class StopTest(unittest.TestCase):
     NAMED = "lost the result of resilience.work of q-run"
 
-    def judge(self, name: str, code: int | None, events: str, line: str = "") -> dict:
+    def judge(self, name: str, code: int | None, events: str, line: str = "", took: float = 0.1) -> dict:
         case = cases.CASES[name]
-        relay = mock.Mock(outage=proxy.Outage(case.hanging, case.seconds, began=1.0, reports=2))
+        relay = mock.Mock(outage=proxy.Outage(case.hanging, case.seconds, began=1.0, reports=2),
+                          times=[(1.0, took, "/api/worker/activity-tasks/a/complete 200")])
         worker = StoppedWorker(code, events, line)
         with mock.patch.multiple(run, STOP=0, STOP_LATE=0), mock.patch.object(run, "wait_for"):
             return run.run_stop(case, "q", worker, relay, worker)
@@ -310,6 +311,13 @@ class StopTest(unittest.TestCase):
         ):
             with self.subTest(message), self.assertRaisesRegex(run.Failed, message):
                 self.judge(name, code, events, line)
+
+    def test_a_slow_server_is_named(self):
+        with self.assertRaisesRegex(run.Failed, "The Server took 13 seconds"):
+            self.judge("stop/hanging-for-3-seconds", 255, "ActivityCompleted", took=13.4)
+        with self.assertRaises(run.Failed) as failure:
+            self.judge("stop/hanging-for-3-seconds", 255, "ActivityCompleted")
+        self.assertNotIn("The Server took", str(failure.exception))
 
 
 class SignalledWorker(StoppedWorker):

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use durable_workflow::{
-    ActivityContext, ActivityOptions, Client, ConditionWaitOptions, Error, ParallelOperation, Result, Worker,
+    ActivityContext, ActivityError, ActivityOptions, Client, ConditionWaitOptions, Error, ParallelOperation, Result, Worker,
     WorkflowContext, WorkflowHistoryOptions, json,
 };
 use serde::{Deserialize, Serialize};
@@ -80,6 +80,11 @@ async fn run(ctx: WorkflowContext, plan: Plan) -> Result<String> {
             ctx.wait_condition(ConditionWaitOptions::new("all", "v1"), move || Ok(signals.signals("go")?.len() >= plan.signals))
                 .await?;
         }
+        "failure-before-step" => {
+            let charge = ctx.activity("resilience.work", json!([plan]));
+            ctx.activity("resilience.reserve", json!([plan])).await?;
+            charge.await?;
+        }
         "changed-side-effect" => {
             let mut items: Vec<String> = ctx.side_effect(|| vec!["book".to_owned()])?;
             items.push("pen".to_owned());
@@ -114,6 +119,10 @@ async fn work(ctx: ActivityContext, plan: Plan) -> Result<String> {
     Ok("done".to_owned())
 }
 
+async fn reserve(_ctx: ActivityContext, _plan: Plan) -> Result<String> {
+    Err(ActivityError::new("SoldOut", "sold out").non_retryable(true).into())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_ansi(false).init();
@@ -135,6 +144,7 @@ async fn main() -> Result<()> {
     worker.register_typed_workflow("resilience.run", run);
     worker.declare_workflow_signals("resilience.run", &["go", "halt"])?;
     worker.register_typed_activity("resilience.work", work);
+    worker.register_typed_activity("resilience.reserve", reserve);
     // The time that it gets to stop is fixed at 25 seconds.
     worker.run_until(durable_workflow::stop_signal()).await
 }

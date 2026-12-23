@@ -2,12 +2,14 @@
 // for what each driver has to do.
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { ApplicationFailure } from '@durable-workflow/sdk';
 import { Client } from '@durable-workflow/sdk/client';
 import { implementActivity, Worker } from '@durable-workflow/sdk/worker';
 import { CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow } from '@durable-workflow/sdk/workflow';
 
 const work = defineActivity('resilience.work');
 const echo = defineActivity('resilience.echo');
+const reserve = defineActivity('resilience.reserve');
 
 const go = defineSignal('go');
 const halt = defineSignal('halt');
@@ -73,6 +75,12 @@ const run = defineWorkflow('resilience.run', async (ctx, plan) => {
       if (items.join() !== 'book,pen') throw new Error(`the list holds ${items}`);
       break;
     }
+    case 'failure-before-step': {
+      const charge = ctx.activity(work, plan);
+      await ctx.activity(reserve, plan);
+      await charge;
+      break;
+    }
     case 'changed-argument': {
       const items = ['book'];
       const echoed = ctx.activity(echo, items);
@@ -121,6 +129,9 @@ await new Worker({
       await sleep(plan.seconds * 1000);
       console.log('activity ends');
       return 'done';
+    }),
+    implementActivity(reserve, async () => {
+      throw ApplicationFailure.nonRetryable('sold out', 'SoldOut');
     }),
     implementActivity(echo, async (_ctx, items) => items),
   ],
