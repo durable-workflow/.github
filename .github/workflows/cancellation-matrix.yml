@@ -75,8 +75,8 @@ jobs:
       - name: Run the cases
         env:
           MATRIX_IMAGE: ${{ inputs.image }}
-          SDK: ${{ matrix.sdk }}
-        run: python3 -I conformance/cancellation-matrix/ci.py "$SDK"
+          MATRIX_SDK: ${{ matrix.sdk }}
+        run: python3 -I conformance/cancellation-matrix/ci.py
 
       - name: Keep the report
         if: always()

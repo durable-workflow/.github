@@ -1,9 +1,10 @@
 """Runs the cancellation matrix the way CI does, with a pinned SDK and a throwaway Server.
 
-python3 -I conformance/cancellation-matrix/ci.py [go|php|python|rust|typescript]
+python3 -I conformance/cancellation-matrix/ci.py
 
-TypeScript, the default, runs all suites. The other SDKs run races-v1.json.
+TypeScript runs all suites. The other SDKs run races-v1.json.
 
+MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
 MATRIX_SMALL  `true` runs the small set of cases.py. The other suites always run whole.
 """
@@ -73,7 +74,7 @@ def start_server(image: str) -> str:
 
 
 def main() -> int:
-    sdk = sys.argv[1] if len(sys.argv) > 1 else "typescript"
+    sdk = os.environ.get("MATRIX_SDK") or "typescript"
     for generator in ("cases.py", "exits.py"):
         subprocess.run([sys.executable, "-I", str(HERE / generator), "--check"], check=True)
     reports = Path("build/cancellation-matrix").resolve()
