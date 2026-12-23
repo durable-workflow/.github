@@ -15,11 +15,10 @@ const childQueues: Record<Runtime, string> = {
   typescript: queues.typescriptWorkflow,
 };
 
-type ParentClosePolicy = 'abandon' | 'request_cancel' | 'request_cancellation' | 'terminate';
+type ParentClosePolicy = 'abandon' | 'request_cancellation' | 'terminate';
 
 const closePolicies: Record<string, ParentClosePolicy> = {
   'close-abandon': 'abandon',
-  'close-request_cancel': 'request_cancel',
   'close-request_cancellation': 'request_cancellation',
   'close-terminate': 'terminate',
 };

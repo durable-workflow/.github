@@ -7,7 +7,7 @@ const ACTIVITY: &str = "sample-app.rust.namespace.echo";
 const SIGNAL: &str = "namespace-finish";
 const QUEUE: &str = "shared-namespace-queue";
 const FAILURE_WORKFLOW: &str = "sample-app.rust.namespace.failure";
-const CANCEL_WORKFLOW: &str = "sample-app.rust.namespace.cancel";
+const TERMINATE_WORKFLOW: &str = "sample-app.rust.namespace.terminate";
 const QUERY: &str = "namespace-principal";
 
 fn required(name: &str) -> String {
@@ -57,11 +57,11 @@ pub async fn worker(client: Client) -> Result<()> {
     worker.register_workflow(FAILURE_WORKFLOW, |_ctx, _input| async move {
         Err(Error::Codec("principal-fixture-failure".into()))
     });
-    worker.register_workflow(CANCEL_WORKFLOW, |ctx, _input| async move {
+    worker.register_workflow(TERMINATE_WORKFLOW, |ctx, _input| async move {
         ctx.wait_signal(SIGNAL).await?;
-        Err(Error::Codec("terminal cancellation fixture unexpectedly resumed".into()))
+        Err(Error::Codec("termination fixture unexpectedly resumed".into()))
     });
-    worker.declare_workflow_signals(CANCEL_WORKFLOW, &[SIGNAL])?;
+    worker.declare_workflow_signals(TERMINATE_WORKFLOW, &[SIGNAL])?;
     worker.run().await
 }
 
@@ -97,10 +97,10 @@ pub async fn call(client: Client) -> Result<()> {
     let mut record = json!({"scenario": format!("rust-namespace-{phase}"),
                            "namespace": namespace, "workflow_id": id});
     match phase.as_str() {
-        "start" | "start-failure" | "start-cancel" => {
+        "start" | "start-failure" | "start-terminate" => {
             let workflow = match phase.as_str() {
                 "start-failure" => FAILURE_WORKFLOW,
-                "start-cancel" => CANCEL_WORKFLOW,
+                "start-terminate" => TERMINATE_WORKFLOW,
                 _ => WORKFLOW,
             };
             let handle = client
@@ -122,18 +122,18 @@ pub async fn call(client: Client) -> Result<()> {
             record["run_id"] = json!(run_id);
             record["result"] = result;
         }
-        "cancel" => {
+        "terminate" => {
             // Field assignment builds on every SDK major (#[non_exhaustive] from 6.0.0).
             let mut options = WorkflowCommandOptions::default();
-            options.reason = Some("principal-fixture-cancel".into());
-            options.request_id = Some(format!("principal-cancel-{id}"));
-            let result = client.cancel_workflow(&id, options).await?;
-            check(result.workflow_id == id, "terminal cancellation changed workflow identity")?;
+            options.reason = Some("principal-fixture-terminate".into());
+            options.request_id = Some(format!("principal-terminate-{id}"));
+            let result = client.terminate_workflow(&id, options).await?;
+            check(result.workflow_id == id, "termination changed workflow identity")?;
             record["run_id"] = json!(result.run_id);
             record["acknowledgment"] = result.raw;
         }
-        "verify-failed" | "verify-cancelled" => {
-            let expected = if phase == "verify-failed" { "failed" } else { "cancelled" };
+        "verify-failed" | "verify-terminated" => {
+            let expected = if phase == "verify-failed" { "failed" } else { "terminated" };
             let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
             let description = loop {
                 let description = client.describe_workflow(&id).await?;

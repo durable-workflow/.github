@@ -89,7 +89,6 @@ async fn run_workflow_worker(client: Client) -> Result<()> {
     let mut worker = Worker::new(client, rust_queue.clone())
         .worker_id(worker_id.clone())
         .recover_transient_outages(true)
-        .cooperative_cancellation(env_value("POLYGLOT_TIMER_COOPERATIVE", "0") == "1")
         .poll_timeout(Duration::from_secs(poll_timeout));
 
     updates::register(&mut worker);

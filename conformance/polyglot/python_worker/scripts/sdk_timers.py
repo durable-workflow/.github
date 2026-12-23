@@ -394,8 +394,8 @@ async def pending(client: Client, runtime: str, scenario: str) -> None:
     emit(phase="pending", runtime=runtime, scenario=scenario, workflow_id=workflow_id,
          run_id=execution.run_id, status=execution.status, **observation)
     if CONCURRENT_SCENARIOS.get(scenario, scenario) == "cancellation":
-        first = await handle.request_cancellation(reason="timer conformance", cleanup_timeout_seconds=20)
-        duplicate = await handle.request_cancellation(reason="duplicate request", cleanup_timeout_seconds=60)
+        first = await handle.cancel(reason="timer conformance", cleanup_timeout_seconds=20)
+        duplicate = await handle.cancel(reason="duplicate request", cleanup_timeout_seconds=60)
         original, repeated = first["cancellation_request"], duplicate["cancellation_request"]
         if (first["duplicate"] or not duplicate["duplicate"]
                 or original["request_id"] != repeated["request_id"]

@@ -18,7 +18,7 @@ class GatewayForwardingChecks(unittest.TestCase):
         received = self.received
 
         class Upstream(BaseHTTPRequestHandler):
-            discovery_status = 401
+            discovery_status = 200
 
             def log_message(self, *_):
                 pass
@@ -80,8 +80,8 @@ class GatewayForwardingChecks(unittest.TestCase):
             ("/api/worker/workflow-tasks/task/complete", {"lease_owner": "original-worker", "commands": [
                 {"type": "complete_workflow", "result": {"codec": "avro", "blob": "opaque-result"}}]}),
             ("/api/worker/activity-tasks/task/complete", {"activity_attempt_id": "original-attempt", "result": {"codec": "avro", "blob": "opaque-activity"}}),
-            ("/api/workflows/original/cancel", {"reason": "original-reason", "request_id": "original-request"}),
-            ("/api/workflows/original/runs/original-run/request-cancellation", {"reason": "cleanup", "cleanup_timeout_seconds": 30}),
+            ("/api/workflows/original/terminate", {"reason": "original-reason", "request_id": "original-request"}),
+            ("/api/workflows/original/runs/original-run/cancel", {"reason": "cleanup", "cleanup_timeout_seconds": 30}),
         ):
             actual = self.send(path, body)
             self.assertEqual(actual["path"], path)
@@ -95,32 +95,11 @@ class GatewayForwardingChecks(unittest.TestCase):
         self.assertNotIn("fixture-real-secret", text)
         rows = [json.loads(line) for line in text.splitlines()]
         self.assertEqual(len(rows), 6)
-        self.assertEqual({row["kind"] for row in rows}, {"start", "signal", "workflow-task-complete", "activity-complete", "cancel", "cooperative-cancel"})
+        self.assertEqual({row["kind"] for row in rows}, {"start", "signal", "workflow-task-complete", "activity-complete", "cancel", "terminate"})
         self.assertTrue(all(row["status"] == 201 for row in rows))
         self.assertTrue(all(row["authorization_present"] is True for row in rows))
 
-    def test_refused_discovery_keeps_forged_headers_and_no_authorization(self):
-        connection = http.client.HTTPConnection(*self.gateway.server_address, timeout=3)
-        try:
-            connection.request("GET", "/api/cluster/info", headers={"X-Namespace": "default"})
-            response = connection.getresponse()
-            self.assertEqual(401, response.status)
-            self.assertEqual({"reason": "unauthorized"}, json.loads(response.read()))
-        finally:
-            connection.close()
-        actual = self.received[-1]
-        self.assertIsNone(actual["headers"].get("Authorization"))
-        for key, value in HEADERS.items():
-            self.assertEqual(value, actual["headers"][key])
-        receipt = json.loads(Path(self.temp.name, "gateway.jsonl").read_text())
-        self.assertEqual("discovery", receipt["kind"])
-        self.assertEqual(401, receipt["status"])
-        self.assertEqual("unauthorized", receipt["response_reason"])
-        self.assertFalse(receipt["authorization_present"])
-        self.assertEqual({}, receipt["body_fields"])
-
     def test_successful_discovery_does_not_enter_the_mutation_receipts(self):
-        self.upstream.RequestHandlerClass.discovery_status = 200
         connection = http.client.HTTPConnection(*self.gateway.server_address, timeout=3)
         try:
             connection.request("GET", "/api/cluster/info", headers={"X-Namespace": "default"})

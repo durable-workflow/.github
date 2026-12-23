@@ -132,9 +132,7 @@ observer and control client. Go, PHP, Python, Rust and TypeScript author and exe
 timer workflows. Timers have no remote activity or cross-language timer-worker
 direction to multiply into a workflow/activity matrix.
 
-The timer runner enables each worker's cooperative cancellation capability and
-protocol 1.20 with `POLYGLOT_TIMER_COOPERATIVE=1`. Ordinary polyglot commands keep
-their existing capability selection. The long-running Rust workflow worker uses
+The long-running Rust workflow worker uses
 `recover_transient_outages(true)` to remain alive during the Server
 restart with capped retry backoff. Its startup and permanent errors still require
 operator attention or a process supervisor.

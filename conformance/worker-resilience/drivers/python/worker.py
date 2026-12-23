@@ -129,7 +129,7 @@ async def main():
             return await read_history(client)
         await Worker(
             client, task_queue=os.environ["TASK_QUEUE"], worker_id=os.environ["WORKER_ID"],
-            workflows=[Run], activities=[work, echo, reserve], capabilities=["cooperative_cancellation"],
+            workflows=[Run], activities=[work, echo, reserve],
             **({"refused_token_timeout": float(limit)} if (limit := os.environ.get("REFUSED_LIMIT_SECONDS")) else {}),
             **({"shutdown_timeout": float(limit)} if (limit := os.environ.get("SHUTDOWN_SECONDS")) else {}),
         ).run()

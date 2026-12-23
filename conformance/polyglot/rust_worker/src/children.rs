@@ -83,7 +83,6 @@ pub fn register(worker: &mut Worker, common_queue: Option<String>) {
                 if let Some(policy) = behavior.as_str().and_then(|value| value.strip_prefix("close-")) {
                     let policy = match policy {
                         "abandon" => ParentClosePolicy::Abandon,
-                        "request_cancel" => ParentClosePolicy::RequestCancel,
                         "request_cancellation" => ParentClosePolicy::RequestCancellation,
                         "terminate" => ParentClosePolicy::Terminate,
                         _ => return Err(Error::Codec("Unknown parent-close policy.".into())),

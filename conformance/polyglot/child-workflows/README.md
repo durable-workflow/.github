@@ -49,7 +49,7 @@ The later phases are not applicable to Go, for these reasons:
 | --- | --- |
 | Cooperative cancellation with `WAIT_CANCELLATION_COMPLETED`, worker loss during cleanup, and the CLI, API and Waterline cascade checks | `*workflow.CancellationError` carries the request ID, reason, request time and cleanup deadline only. The cleanup markers must carry the committed cancellation context (root request, lineage, requester and source), and the Go SDK has no cancellation shield. |
 | Direct `TRY_CANCEL` and `ABANDON` | These cases end in the same cooperative parent cleanup. |
-| Normal parent close with `abandon`, `request_cancel`, `request_cancellation` or `terminate` | `workflow.ChildWorkflowOptions` has no parent-close policy, and `workflow.Select` races one activity against one timer, so a Go parent cannot race a child against a signal. |
+| Normal parent close with `abandon`, `request_cancellation` or `terminate` | `workflow.ChildWorkflowOptions` has no parent-close policy, and `workflow.Select` races one activity against one timer, so a Go parent cannot race a child against a signal. |
 | Operator and denied-credential cancellation clients | They request cancellation of the nine cooperative directions above. |
 
 ### TypeScript directions
@@ -65,7 +65,7 @@ TypeScript also runs these policy cases with PHP, Python, Rust and itself:
 | Case | Added directions |
 | --- | --- |
 | Direct `ABANDON` | PHP, Python and Rust parent with a TypeScript child |
-| Normal parent close with `abandon`, `request_cancel` or `terminate` | All seven |
+| Normal parent close with `abandon` or `terminate` | All seven |
 | Normal parent close with `request_cancellation` | TypeScript parent with a PHP, Python or Rust child |
 
 These cases are not applicable to TypeScript:
@@ -119,8 +119,7 @@ worker loss, cold cleanup replay and CLI/API cascade checks.
 
 Before the operator requests, all three SDKs must reject a worker credential
 with HTTP 403 `forbidden`, and a missing credential with HTTP 401 `unauthorized`.
-The missing credential is refused during capability discovery, before a
-cancellation POST. Actual gateway receipts and unchanged durable histories
+Actual gateway receipts and unchanged durable histories
 are required for both refusals.
 
 The same command inspects the published Waterline image through a connected
@@ -142,12 +141,11 @@ intact.
 
 For normal parent completion, each pairing starts a child and holds it at its
 original wait. A signal then lets the parent complete with that child still
-open. The child either keeps running (`abandon`), closes immediately as
-Cancelled (`request_cancel`), completes cooperative cleanup under the recorded
+open. The child either keeps running (`abandon`), completes cooperative cleanup under the recorded
 parent-close origin (`request_cancellation`), or closes as Terminated
-(`terminate`). These 36 normal parent-close cases and 18 direct cancellation
-cases add 54 original pairs to the same published-artifact experiment. The
-[TypeScript cases](#typescript-directions) add 24 parent-close pairs and three
+(`terminate`). These 27 normal parent-close cases and 18 direct cancellation
+cases add 45 original pairs to the same published-artifact experiment. The
+[TypeScript cases](#typescript-directions) add 17 parent-close pairs and three
 direct `ABANDON` pairs.
 
 The command prints the tuple, digest, UTC interval, results and original

@@ -133,11 +133,9 @@ suite.
 
 ## Application progress and heartbeat timeout
 
-This case explicitly enables the published cooperative worker mode and
-protocol 1.20 before starting its activity. PHP uses
-`enableCooperativeCancellation: true`, Python advertises
-`cooperative_cancellation`, and Rust uses `.cooperative_cancellation(true)`.
-These workers observe attempt authority independently of application
+Before this case starts its activity, the runner turns on the option that stops
+an activity by force: `activityProcesses: true` in PHP, `activity_processes=True`
+in Python and `.drop_cancelled_activities(true)` in Rust. These workers observe attempt authority independently of application
 heartbeats and stop the expired callback. Releasing the retry's final gate
 must not let the expired callback resume application code. The first four scenarios retain
 their ordinary worker mode. The runner changes modes between cases, then

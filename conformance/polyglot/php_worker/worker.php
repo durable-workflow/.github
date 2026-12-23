@@ -931,7 +931,6 @@ function runStandaloneWorker(): void
         throw new RuntimeException('Expected --mode=workflow, --mode=activity, --mode=query, or --mode=replay-fixtures.');
     }
 
-    $cooperative = getenv('POLYGLOT_TIMER_COOPERATIVE') === '1';
     $client = new Client(
         $serverUrl,
         token: $token,
@@ -965,7 +964,7 @@ function runStandaloneWorker(): void
         }
         : null;
     $worker = new Worker($client, $taskQueue, $workerId,
-        diagnosticListener: $diagnosticListener, enableCooperativeCancellation: $cooperative);
+        diagnosticListener: $diagnosticListener);
     configureWorkflows($worker, $client->payloadCodec());
     fwrite(STDOUT, sprintf(
         "polyglot php worker starting: id=%s queue=%s types=[%s]\n",

@@ -190,7 +190,7 @@ class ChildRelationshipTest(unittest.TestCase):
         self.assertEqual(set(children.COMPLETION_DIRECTIONS),
                          {(parent, child) for parent in runtimes for child in runtimes})
         self.assertEqual({behavior: len(directions) for behavior, directions in children.POLICY_DIRECTIONS.items()},
-                         {"try_cancel": 9, "abandon": 12, "close-abandon": 16, "close-request_cancel": 16,
+                         {"try_cancel": 9, "abandon": 12, "close-abandon": 16,
                           "close-request_cancellation": 12, "close-terminate": 16})
         for behavior, directions in children.POLICY_DIRECTIONS.items():
             with self.subTest(behavior=behavior):

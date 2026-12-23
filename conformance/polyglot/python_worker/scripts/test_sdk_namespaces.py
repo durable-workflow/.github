@@ -169,7 +169,7 @@ class NamespaceHistoryChecks(unittest.TestCase):
         worker = {"type": "auth:runtime-token", "id": f"fixture-{namespace}-worker", "label": "Worker"}
         events = [{"event_type": "WorkflowStarted", "payload": {"workflow_run_id": "original"}, "principal": operator}]
         waiting = None
-        if terminal == "WorkflowCancelled":
+        if terminal == "WorkflowTerminated":
             events.append({"event_type": "SignalWaitOpened", "payload": {"signal_wait_id": "original-wait"}, "principal": None})
             waiting = {"history": {"events": copy.deepcopy(events)}}
         events.append({"event_type": terminal, "payload": {"message": "principal-fixture-failure"},
@@ -177,11 +177,11 @@ class NamespaceHistoryChecks(unittest.TestCase):
         return {"events": events}, namespace, {"run_id": "original"}, terminal, waiting
 
     def test_real_operation_actor_shapes_pass(self):
-        for terminal in ("WorkflowFailed", "WorkflowCancelled"):
+        for terminal in ("WorkflowFailed", "WorkflowTerminated"):
             self.assertEqual(verify_operation_history(*self.operation_fixture(terminal))["event_type"], terminal)
 
     def test_operation_cannot_change_run_actor_or_terminal_boundary(self):
-        for terminal in ("WorkflowFailed", "WorkflowCancelled"):
+        for terminal in ("WorkflowFailed", "WorkflowTerminated"):
             fixture = self.operation_fixture(terminal)
             for mutation in ("run", "actor", "missing", "duplicate", "wrong-status"):
                 changed = copy.deepcopy(fixture)
@@ -199,9 +199,9 @@ class NamespaceHistoryChecks(unittest.TestCase):
                 with self.subTest(terminal=terminal, mutation=mutation), self.assertRaises(RuntimeError):
                     verify_operation_history(*changed)
 
-    def test_terminal_cancel_cannot_rewrite_wait_or_resume(self):
+    def test_termination_cannot_rewrite_wait_or_resume(self):
         for mutation in ("wait", "signal", "applied"):
-            fixture = self.operation_fixture("WorkflowCancelled")
+            fixture = self.operation_fixture("WorkflowTerminated")
             if mutation == "wait":
                 fixture[0]["events"][1]["payload"]["signal_wait_id"] = "replacement"
             else:
@@ -244,7 +244,7 @@ class NamespaceHistoryChecks(unittest.TestCase):
                 verify_query_receipt(*fixture)
 
     def test_anonymous_terminal_actors_cannot_be_null_named_or_forged(self):
-        for terminal in ("WorkflowFailed", "WorkflowCancelled"):
+        for terminal in ("WorkflowFailed", "WorkflowTerminated"):
             fixture = self.operation_fixture(terminal)
             for row in fixture[0]["events"]:
                 if row.get("principal") is not None:
@@ -275,7 +275,7 @@ class NamespaceHistoryChecks(unittest.TestCase):
                 verify_query_receipt(*changed, anonymous=True)
 
     def test_anonymous_transport_requires_all_actual_operations_without_credentials(self):
-        kinds = ["start"] * 3 + ["signal", "activity-complete", "query", "cancel"] + ["workflow-task-complete"] * 5
+        kinds = ["start"] * 3 + ["signal", "activity-complete", "query", "terminate"] + ["workflow-task-complete"] * 5
         receipts = [{"kind": kind, "namespace": "default", "status": 200, "headers": HEADERS,
                      "body_fields": BODY_FIELDS, "authorization_present": False, "commands": []} for kind in kinds]
         receipts[-1]["commands"] = ["complete_workflow"]

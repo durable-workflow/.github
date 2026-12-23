@@ -155,12 +155,7 @@ async fn main() -> Result<()> {
         Some(limit) => worker.refused_token_timeout(Duration::from_secs(limit)),
         None => worker,
     };
-    // One worker can't have both.
-    let mut worker = if env("MODE") == "local" {
-        worker.local_activities(true)
-    } else {
-        worker.cooperative_cancellation(true)
-    };
+    let mut worker = worker.local_activities(env("MODE") == "local");
     worker.register_typed_workflow("resilience.run", run);
     worker.declare_workflow_signals("resilience.run", &["go", "halt"])?;
     worker.register_update("resilience.run", "add", |_ctx, _input| async { Ok(json!(1)) });

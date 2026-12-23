@@ -164,11 +164,11 @@ def verify_operation_history(history, namespace, started, terminal, waiting=None
     if waiting is not None:
         before = waiting["history"]["events"]
         if before != history["events"][:len(before)]:
-            raise RuntimeError("Terminal cancellation rewrote the original wait history.")
+            raise RuntimeError("Termination rewrote the original wait history.")
         one(history, "SignalWaitOpened")
         if any(row["event_type"] in {"SignalReceived", "SignalApplied", "WorkflowCompleted", "WorkflowFailed"}
                for row in history["events"]):
-            raise RuntimeError("Terminal cancellation resumed the fixture workflow.")
+            raise RuntimeError("Termination resumed the fixture workflow.")
     if anonymous:
         verify_principals(history, namespace, anonymous=True)
     return terminals[0]
@@ -331,7 +331,7 @@ def verify_anonymous_transport(receipts):
     if not successful or any(row.get("authorization_present") is not False or row["headers"] != HEADERS
                              or row["body_fields"] != BODY_FIELDS for row in successful):
         raise RuntimeError("Anonymous execution supplied credentials or bypassed the forged metadata matrix.")
-    for kind, count in (("start", 3), ("signal", 1), ("activity-complete", 1), ("query", 1), ("cancel", 1)):
+    for kind, count in (("start", 3), ("signal", 1), ("activity-complete", 1), ("query", 1), ("terminate", 1)):
         if sum(row["kind"] == kind for row in successful) != count:
             raise RuntimeError("An actual anonymous principal operation is missing or duplicated.")
     commands = [command for row in successful for command in row["commands"]]
@@ -381,20 +381,20 @@ async def inspect_operations(phase, *, anonymous=False):
     for namespace in (("default",) if anonymous else NAMESPACES):
         client = Client(os.environ["DURABLE_WORKFLOW_SERVER_URL"], token=None if anonymous else "test-token", namespace=namespace)
         try:
-            cancelled_id = f"principal-cancel-{namespace}"
+            terminated_id = f"principal-terminate-{namespace}"
             if phase == "operations-park":
                 deadline = asyncio.get_running_loop().time() + 90
                 while asyncio.get_running_loop().time() < deadline:
-                    description, history = await observe(client, cancelled_id)
+                    description, history = await observe(client, terminated_id)
                     if description.status == "waiting" and any(row["event_type"] == "SignalWaitOpened" for row in history["events"]):
                         one(history, "SignalWaitOpened")
-                        retain(f"principal-park-{cancelled_id}", {"run_id": description.run_id, "history": history})
+                        retain(f"principal-park-{terminated_id}", {"run_id": description.run_id, "history": history})
                         break
                     if description.status in {"failed", "completed", "cancelled", "terminated"}:
-                        raise RuntimeError("Cancellation probe closed before its declared wait.")
+                        raise RuntimeError("Termination probe closed before its declared wait.")
                     await asyncio.sleep(.25)
                 else:
-                    raise RuntimeError("Cancellation probe never reached its declared wait.")
+                    raise RuntimeError("Termination probe never reached its declared wait.")
                 continue
             query = json.loads((proof / f"{namespace}-query.json").read_text())
             # Name the evidence file from the declared identities, never from file content.
@@ -409,15 +409,15 @@ async def inspect_operations(phase, *, anonymous=False):
                 raise RuntimeError("Actual selected-run Rust query gateway receipt is missing or duplicated.")
             query_review = verify_query_receipt(matches[0], query, before, after, anonymous=anonymous)
             outcomes = []
-            for workflow_id, terminal in ((f"principal-failure-{namespace}", "WorkflowFailed"), (cancelled_id, "WorkflowCancelled")):
+            for workflow_id, terminal in ((f"principal-failure-{namespace}", "WorkflowFailed"), (terminated_id, "WorkflowTerminated")):
                 started = json.loads((proof / f"start-{workflow_id}.json").read_text())
                 description, history = await observe(client, workflow_id)
-                waiting = json.loads((proof / f"principal-park-{workflow_id}.json").read_text()) if terminal == "WorkflowCancelled" else None
+                waiting = json.loads((proof / f"principal-park-{workflow_id}.json").read_text()) if terminal == "WorkflowTerminated" else None
                 end = verify_operation_history(history, namespace, started, terminal, waiting, anonymous=anonymous)
-                kind = "cancel" if terminal == "WorkflowCancelled" else "workflow-task-complete"
+                kind = "terminate" if terminal == "WorkflowTerminated" else "workflow-task-complete"
                 mutations = [row for row in receipts if row["kind"] == kind and row["namespace"] == namespace
                              and 200 <= row["status"] < 300 and
-                             (row["path"] == f"/api/workflows/{workflow_id}/cancel" if kind == "cancel" else "fail_workflow" in row["commands"])]
+                             (row["path"] == f"/api/workflows/{workflow_id}/terminate" if kind == "terminate" else "fail_workflow" in row["commands"])]
                 starts = [row for row in receipts if row["kind"] == "start" and row["workflow_id"] == workflow_id
                           and row["namespace"] == namespace and row["status"] == 201]
                 if len(mutations) != 1 or len(starts) != 1:
