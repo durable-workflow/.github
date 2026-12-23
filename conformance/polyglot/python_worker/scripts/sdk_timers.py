@@ -699,7 +699,8 @@ def check_class_entry_restored(history: dict, execution, scenario: str) -> None:
     if (original.get("workflow_id") != execution.workflow_id or original.get("run_id") != execution.run_id
             or not task_id or events(history, "RepairRequested") or task.get("id") != task_id
             or type(task.get("attempt_count")) is not int or task["attempt_count"] < 2):
-        raise RuntimeError("The restored class must complete the same original task without a repair.")
+        raise RuntimeError("The restored class must complete the same original task without a repair: "
+                           f"refused {task_id}, completed {task}, repairs {len(events(history, 'RepairRequested'))}.")
 
 
 def check_completed_upgrade_timer(history: dict) -> dict:
