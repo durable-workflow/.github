@@ -24,6 +24,10 @@ class ContinuedRuns(unittest.TestCase):
         )
         self.assertEqual(events, [(kind, int(sequence) if sequence else None) for kind, sequence in table])
         self.assertLess(events.index(("CancellationScopeOpened", 2)), events.index(("SignalApplied", 1)))
+        payloads = {event["type"]: event["payload"] for event in export["history_events"]}
+        self.assertEqual(
+            payloads["TimerScheduled"]["cancellation_scope_id"], payloads["CancellationScopeOpened"]["scope_id"]
+        )
 
 
 if __name__ == "__main__":
