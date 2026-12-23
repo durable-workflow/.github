@@ -56,10 +56,10 @@ version upgrades require separate qualification.
 
 Python additionally runs four class-identity cases: single/concurrent originals
 and fresh replacements. The original records its worker-sourced definition
-fingerprint. A genuinely different class must leave it unclaimed after every
-original timer fires, with no history beyond those fires and ready tasks at
-attempt/repair zero. A cold process using the original class must then complete
-the same original with revision one, while fresh runs use the new class and
+fingerprint. A genuinely different class must refuse it after every original
+timer fires, with no history beyond those fires. The Server tries the refused
+task again by itself, so a cold process using the original class must then
+complete the same original with revision one and without a repair, while fresh runs use the new class and
 version-two branch. This qualifies refusal and safe original-class restoration;
 it does not authorize adopting an incompatible class into an existing run.
 

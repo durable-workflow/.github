@@ -300,7 +300,6 @@ class_replacement() {
   export DURABLE_WORKFLOW_TIMER_REFUSAL
   printf '%s\n' "$DURABLE_WORKFLOW_TIMER_REFUSAL"
   replace_workers v1 "$scenario"
-  client repair "$scenario"
   client verify "$scenario"
   replace_workers v2 "$scenario"
   start "$scenario-fresh"
