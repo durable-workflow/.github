@@ -49,6 +49,7 @@ pub async fn call(client: Client) -> Result<()> {
                         serde_json::from_str::<Value>(&body)?["reason"].clone(),
                     ),
                     Error::Protocol(failure) => (failure.status, json!(failure.reason)),
+                    Error::WorkflowCommandRejected(refusal) => (refusal.status, json!(refusal.reason)),
                     other => return Err(other),
                 };
                 if status != if phase == "deny-worker" { 403 } else { 401 } {
