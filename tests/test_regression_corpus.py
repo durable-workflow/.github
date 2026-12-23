@@ -295,6 +295,62 @@ class RegressionCorpusTest(unittest.TestCase):
         with self.assertRaisesRegex(CorpusError, "immutable fixture .* was changed"):
             validate(self.root, Path("regression-corpus-policy.json"), self.base)
 
+    def replay_base(self) -> str:
+        document = policy()
+        document["categories"]["replay"]["guards"] = [{"glob": "src/Replay.php"}]
+        write_json(self.root, "regression-corpus-policy.json", document)
+        for name in ("old", "kept"):
+            fixture = replay_fixture(name)
+            fixture["workflow"]["type"] = f"fixture.{name}"
+            write_json(self.root, f"tests/fixtures/replay/{name}.json", fixture)
+        (self.root / "src/Replay.php").write_text("old\n", encoding="utf-8")
+        run(self.root, "git", "add", ".")
+        run(self.root, "git", "commit", "-q", "-m", "replay cases")
+        return run(self.root, "git", "rev-parse", "HEAD").strip()
+
+    def test_replay_case_can_be_retired_with_its_code(self) -> None:
+        base = self.replay_base()
+        policy_path = Path("regression-corpus-policy.json")
+        (self.root / "src/Replay.php").write_text("new\n", encoding="utf-8")
+        with self.assertRaisesRegex(CorpusError, "did not grow"):
+            validate(self.root, policy_path, base)
+
+        (self.root / "tests/fixtures/replay/old.json").unlink()
+        counts = validate(self.root, policy_path, base)["counts"]["replay"]
+        self.assertEqual((2, 2), (counts["base"], counts["current"]))
+
+    def test_retired_replay_case_cannot_come_back_changed(self) -> None:
+        base = self.replay_base()
+        (self.root / "tests/fixtures/replay/old.json").unlink()
+        changed = replay_fixture("old")
+        changed["workflow"]["type"] = "fixture.changed"
+        write_json(self.root, "tests/fixtures/replay/elsewhere.json", changed)
+        with self.assertRaisesRegex(CorpusError, "old was moved or changed"):
+            validate(self.root, Path("regression-corpus-policy.json"), base)
+
+    def test_replacement_outlives_the_case_it_replaced(self) -> None:
+        self.replay_base()
+        policy_path = Path("regression-corpus-policy.json")
+        newer = replay_fixture("newer")
+        newer["workflow"]["type"] = "fixture.newer"
+        newer["fixture_revision"] = 2
+        newer["supersedes"] = ["old"]
+        write_json(self.root, "tests/fixtures/replay/newer.json", newer)
+        run(self.root, "git", "add", ".")
+        run(self.root, "git", "commit", "-q", "-m", "newer case")
+        base = run(self.root, "git", "rev-parse", "HEAD").strip()
+        (self.root / "tests/fixtures/replay/old.json").unlink()
+        validate(self.root, policy_path, base)
+
+        run(self.root, "git", "commit", "-q", "-am", "retire")
+        validate(self.root, policy_path, run(self.root, "git", "rev-parse", "HEAD").strip())
+        validate(self.root, policy_path, None)
+
+    def test_codec_case_stays(self) -> None:
+        (self.root / "tests/fixtures/codec/long-zero.json").unlink()
+        with self.assertRaisesRegex(CorpusError, "was changed or removed"):
+            validate(self.root, Path("regression-corpus-policy.json"), self.base)
+
     def test_go_binding_is_accepted_by_schema_and_validator(self) -> None:
         go_policy = policy()
         go_policy["binding"] = "go"

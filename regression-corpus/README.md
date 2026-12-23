@@ -10,13 +10,21 @@ checked-in fixture locations in `regression-corpus-policy.json`. The validator:
 
 - inventories individual semantic cases rather than test methods;
 - rejects duplicate identities and duplicate evidence;
-- prevents existing evidence from being changed, moved, or removed;
+- prevents existing evidence from being changed or moved, and codec evidence
+  from being removed;
 - requires a replay or codec corpus count to grow when guarded implementation
-  behavior changes, except for the Server review distinction below; and
+  behavior changes, except when replay cases are retired with their code, and
+  for the Server review distinction below; and
 - permits an equal count only when the change is unrelated to that category.
 
-Protocol evolution is append-only. A new fixture may name an older fixture in
-`supersedes`, but the old fixture remains available. `protocol_version` always
+A running workflow survives the step from the previous release to the next, and
+nothing older is carried forward. So a recorded replay case may be removed,
+whole, when the release that recorded it is older than the previous release. It
+may never be changed. The pull request names that release. Codec cases stay,
+because the wire format doesn't age.
+
+A new fixture may name an older fixture in `supersedes`; the old one stays
+until it is retired by the rule above. `protocol_version` always
 names the worker protocol (or codec version) the evidence was recorded under;
 never raise it to label a fixture. A superseding fixture either declares a
 different protocol version or keeps the same one and declares a higher
@@ -66,7 +74,7 @@ changed surface, and verify resource limits and recovery where relevant. Review
 this before merging; a green inventory check alone does not prove the fix.
 
 Confirmed wire-format, type-identity, framing, or codec acceptance defects still
-require the smallest applicable portable fixture. Existing fixtures remain
+require the smallest applicable portable fixture. Existing codec fixtures remain
 immutable and execute in the normal suite. New Server wire fixtures retain the
 counterfactual checks below. This distinction does not relax product tests or
 authorize skipping a failing reproduction.
