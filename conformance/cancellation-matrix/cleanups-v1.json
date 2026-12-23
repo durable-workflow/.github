@@ -216,6 +216,7 @@
    "wait": "timer",
    "cleanup": "local_group",
    "except": [
+    "php",
     "rust",
     "typescript"
    ]
@@ -337,6 +338,7 @@
    "wait": "activity",
    "cleanup": "local_group",
    "except": [
+    "php",
     "rust",
     "typescript"
    ]
@@ -458,6 +460,7 @@
    "wait": "child",
    "cleanup": "local_group",
    "except": [
+    "php",
     "rust",
     "typescript"
    ]
@@ -579,6 +582,7 @@
    "wait": "condition",
    "cleanup": "local_group",
    "except": [
+    "php",
     "rust",
     "typescript"
    ]
@@ -901,6 +905,7 @@
    "wait": "race",
    "cleanup": "local_group",
    "except": [
+    "php",
     "rust",
     "typescript"
    ]
@@ -1022,6 +1027,7 @@
    "wait": "group",
    "cleanup": "local_group",
    "except": [
+    "php",
     "rust",
     "typescript"
    ]
@@ -1143,6 +1149,7 @@
    "wait": "scope",
    "cleanup": "local_group",
    "except": [
+    "php",
     "rust",
     "typescript"
    ]

@@ -165,7 +165,7 @@ timer, can't hide behind the tests of each one. `cleanups-v1.json` explains the 
    (Not for `continue`, because history shows nothing of it.)
 
 `EXCEPT` in `cleanups.py` names what an SDK doesn't have: a signal wait in PHP and Python, where a workflow waits for a
-signal with a condition, a shield in Go, and a group of local activities in Rust and TypeScript.
+signal with a condition, a shield in Go, and a group of local activities in PHP, Rust and TypeScript.
 
 ## Add an SDK
 

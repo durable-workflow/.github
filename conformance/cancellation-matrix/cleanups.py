@@ -52,9 +52,9 @@ EXCEPT = {
     # In PHP and Python, a workflow waits for a signal with a condition.
     ("wait", "signal"): ["php", "python"],
     ("cleanup", "signal_wait"): ["php", "python"],
-    # Go has no shield. Rust and TypeScript have no local activity in a group.
+    # Go has no shield. PHP, Rust and TypeScript have no local activity in a group.
     ("cleanup", "give_up_in_shield"): ["go"],
-    ("cleanup", "local_group"): ["rust", "typescript"],
+    ("cleanup", "local_group"): ["php", "rust", "typescript"],
 }
 
 
