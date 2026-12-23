@@ -289,7 +289,7 @@ class Run:
         """What the workers logged as errors, except what the driver itself caused."""
         # A held answer outlasts the time that a stopping worker has.
         caused = ["the request was aborted", "the request was given up"]
-        if self.case["moment"] == "during_delivery" and "gives_up" in self.dialect:
+        if self.case.get("moment") == "during_delivery" and "gives_up" in self.dialect:
             caused.append(self.dialect["gives_up"])
         lines = [line for worker in self.workers for line in worker.output if line.startswith("error")]
         return [line for line in lines if not re.search("|".join(caused), line)]
@@ -599,7 +599,83 @@ class RaceRun(Run):
         return wrong
 
 
-SUITES = {"cases": Run, "exits": ExitRun, "races": RaceRun}
+class CleanupRun(RaceRun):
+    """A case of cleanups-v1.json: a cancellation in one kind of wait, and one kind of step in the cleanup."""
+
+    def drive(self) -> list[dict]:
+        wait, cleanup, proxy = self.case["wait"], self.case["cleanup"], self.proxy
+        activity = proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "held")
+        child = proxy.gate(COMPLETE, "matrix.child", closed=wait == "child")
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"wait": wait, "cleanup": cleanup}])["run_id"]
+        self.start_worker(0)
+        self.wait("the wait", lambda: self.recorded(*self.options.document["waits"][wait]["opened"]))
+        self.request()
+        self.wait("the delivery", lambda: self.recorded("CooperativeCancellationDelivered"))
+        proxy.set(activity, False)
+        proxy.set(child, False)
+        if cleanup in ("condition", "signal_wait"):
+            opened = "SignalWaitOpened" if cleanup == "signal_wait" else "ConditionWaitOpened"
+            self.wait("the cleanup's wait", lambda: opened in self.cleaned(self.events()))
+            self.cp.signal(self.id, "arrive" if cleanup == "signal_wait" else "go", self.dialect.get("input", []))
+        self.wait("the run to close", self.closed, CLEANUP_SECONDS + 30)
+        return self.events()
+
+    def cleaned(self, events: list[dict]) -> list[str]:
+        """What history holds after the delivery, with the names of the activities."""
+        kinds = [event["event_type"] for event in events]
+        after = events[kinds.index("CooperativeCancellationDelivered") + 1:] if "CooperativeCancellationDelivered" in kinds else []
+        return [name for event in after for name in (event["event_type"], f"{event['event_type']}:{self.activity(event)}")]
+
+    def check(self, events: list[dict]) -> list[str]:
+        wrong: list[str] = []
+        self.proxy.open()
+        for worker in self.workers:
+            worker.stop()
+        status = self.cp.describe(self.id).get("status")
+        if status != "cancelled":
+            wrong.append(f"the run is {status}, not cancelled")
+        cleanup, recorded = self.case["cleanup"], self.cleaned(events)
+        for name in set(wanted := self.options.document["cleanups"][cleanup]["records"]):
+            # The activity or the child workflow that the run waited for can still end after the delivery.
+            late = self.case["wait"] == "child" and name == "ChildRunCompleted"
+            if not 0 <= recorded.count(name) - wanted.count(name) <= late:
+                wrong.append(f"history has {name} {recorded.count(name)} times after the delivery, not {wanted.count(name)}")
+        ran = recorded.count("ActivityCompleted:matrix.cleanup")
+        if ran != (cleanup != "continue"):
+            wrong.append(f"the cleanup's activity ran {ran} times")
+        if self.cp.describe(self.id).get("run_id") != self.run_id:
+            wrong.append("a cancelled run was continued")
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return wrong + self.replayed()
+
+    def replayed(self) -> list[str]:
+        """Replays the exported history offline, with this workflow and with one whose cleanup takes another step."""
+        export = self.cp.t.get(f"/workflows/{self.id}/runs/{self.run_id}/history/export?schema=durable-workflow.portable.history-export&schema_version=1")[1]
+        wrong = []
+        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as file:
+            json.dump(export, file, ensure_ascii=False)
+            file.flush()
+            if os.environ.get("KEEP"):
+                (Path(os.environ["KEEP"]) / f"{self.case['id']}.json").write_text(json.dumps(export))
+            # The end of a run that wanted to continue as new shows no step that another one could contradict.
+            others = [] if self.case["cleanup"] == "continue" else ["child" if self.case["cleanup"] == "timer" else "timer"]
+            for step in ["", *others]:
+                environment = {**os.environ, "REPLAY": file.name, "REPLAY_CLEANUP": step, "TASK_QUEUE": self.queue}
+                try:
+                    done = subprocess.run(self.options.worker, env=environment, capture_output=True, text=True, timeout=60, check=False)
+                except subprocess.TimeoutExpired:
+                    wrong.append("the replay of the exported history doesn't end")
+                    continue
+                said = (done.stdout + done.stderr).strip()
+                fits = done.returncode == 0 and "replay ok" in done.stdout.splitlines()
+                if not fits and not step:
+                    wrong.append(f"the exported history can't be replayed: {said[-300:]}")
+                if fits and step:
+                    wrong.append(f"the exported history was also replayed with a {step} in the cleanup")
+        return wrong
+
+
+SUITES = {"cases": Run, "cleanups": CleanupRun, "exits": ExitRun, "races": RaceRun}
 
 
 def reason_lost(events: list[dict]) -> list[str]:
@@ -656,7 +732,7 @@ def main() -> int:
     parser.add_argument("--worker", type=shlex.split, required=True, help="the command that starts the SDK's worker")
     parser.add_argument("--sdk", required=True, help="the SDK's name in known-failures.json")
     parser.add_argument("--case", action="append", help="run only cases whose ID contains this (repeatable)")
-    parser.add_argument("--suite", choices=sorted(SUITES), default="cases", help="cases.py's cases, those of exits.py, or those of races-v1.json")
+    parser.add_argument("--suite", choices=sorted(SUITES), default="cases", help="the cases of cases.py, cleanups.py or exits.py, or those of races-v1.json")
     parser.add_argument("--small", action="store_true", help="run the small set")
     parser.add_argument("--parallel", type=int, default=8)
     parser.add_argument("--poll-seconds", type=float, default=2, help="how long the worker's polls last")
@@ -665,14 +741,14 @@ def main() -> int:
     document = json.loads((HERE / f"{options.suite}-v1.json").read_text())
     cases = [case for case in document["cases"] if options.sdk in case.get("only", [options.sdk]) and options.sdk not in case.get("except", [])]
     complete = len(cases)
-    options.no_shield = document.get("no_shield", [])
+    options.document, options.no_shield = document, document.get("no_shield", [])
     if options.small:
         cases = [case for case in cases if case["id"] in document["small_set"]]
     if options.case:
         cases = [case for case in cases if any(part in case["id"] for part in options.case)]
     known = json.loads((HERE / "known-failures.json").read_text())
     if options.suite != "cases":
-        failing, refused = [*known[options.suite].get("server", []), *known[options.suite].get(options.sdk, [])], []
+        failing, refused = [*known.get(options.suite, {}).get("server", []), *known.get(options.suite, {}).get(options.sdk, [])], []
     else:
         failing, refused = known["server"], known["refused"].get(options.sdk, [])
     results = []

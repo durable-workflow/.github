@@ -25,6 +25,7 @@ use DurableWorkflow\Worker\Replayer;
 use DurableWorkflow\Worker\ScopedCancellationContext;
 use DurableWorkflow\Worker\WorkflowContext;
 use DurableWorkflow\Worker\WorkflowFactory;
+use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 
 require (getenv('SDK_AUTOLOAD') ?: __DIR__.'/vendor/autoload.php');
@@ -411,8 +412,26 @@ final class MatrixRace
     {
         $open = static fn (string $key): mixed => $ctx->deferCondition(static fn (): bool => $ctx->signals('go') !== [], $key);
         $child = static fn (): mixed => $ctx->deferChildWorkflow('matrix.child');
+        $waits = [
+            'timer' => static fn (): mixed => $ctx->sleep(600),
+            'activity' => static fn (): mixed => $ctx->activity('matrix.step', ['held']),
+            'child' => static fn (): mixed => $ctx->childWorkflow('matrix.child'),
+            'condition' => static fn (): mixed => $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'go'),
+            'race' => static fn (): mixed => $ctx->select(['went' => $open('go'), 'timeout' => $ctx->deferTimer(600)]),
+            'group' => static fn (): mixed => $ctx->all([$ctx->deferActivity('matrix.step', ['held']), $ctx->deferTimer(600)]),
+            'scope' => static function () use ($ctx): void {
+                try {
+                    $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600));
+                } catch (WorkflowCancelled $cancelled) {
+                    if (! $cancelled->context instanceof ScopedCancellationContext) {
+                        throw $cancelled;
+                    }
+                    // The run's own cancellation arrives at the next step.
+                }
+            },
+        ];
         try {
-            match ($case['race']) {
+            isset($case['wait']) ? $waits[$case['wait']]() : match ($case['race']) {
                 'condition' => $ctx->select(['went' => $open('go'), 'timeout' => $ctx->deferTimer(600)]),
                 'child' => $ctx->select(['work' => $child(), 'timeout' => $ctx->deferTimer(600)]),
                 'conditions' => $ctx->all([$open('left'), $open('right')]),
@@ -423,7 +442,11 @@ final class MatrixRace
             };
             $ctx->activity('matrix.step', ['after']);
         } catch (WorkflowCancelled $cancelled) {
-            $this->tidy($ctx, $case['cleanup']);
+            $kind = getenv('REPLAY_CLEANUP') ?: $case['cleanup'];
+            if ($kind === 'continue') {
+                $ctx->continueAsNew([$case]);
+            }
+            $this->tidy($ctx, $kind);
             $ctx->activity('matrix.cleanup', ['1', []], ['retry_policy' => ['max_attempts' => 5]]);
             throw $cancelled;
         }
@@ -434,8 +457,22 @@ final class MatrixRace
     /** The step that the cleanup takes before its activity. */
     private function tidy(WorkflowContext $ctx, string $kind): void
     {
+        $local = static fn (): mixed => $ctx->localActivity('matrix.local', ['tidy']);
         $met = match ($kind) {
             'nothing' => null,
+            'activity' => $ctx->activity('matrix.step', ['tidy']),
+            'local_activity' => $local(),
+            'local_group' => $ctx->all([$local, $local]),
+            'timer' => $ctx->sleep(1),
+            'side_effect' => $ctx->sideEffect(static fn (): string => 'tidy'),
+            'version' => $ctx->getVersion('tidy', 1, 1),
+            'memo' => $ctx->upsertMemo(['matrix' => 'tidy']),
+            'selection_timer' => $ctx->select(['work' => $ctx->deferActivity('matrix.step', ['tidy'], ['queue' => 'nobody']), 'timeout' => $ctx->deferTimer(1)]),
+            'children' => $ctx->all([$ctx->deferChildWorkflow('matrix.child'), $ctx->deferChildWorkflow('matrix.child')]),
+            // Nobody has this ID. History shows that the Server got the signal.
+            'external_signal' => $ctx->signalExternalWorkflow('nobody', 'arrive'),
+            'service_call' => self::callNobody($ctx),
+            'scope_child' => $ctx->cancellationScope(static fn (): mixed => $ctx->childWorkflow('matrix.child')),
             'group' => $ctx->all([$ctx->deferActivity('matrix.step', ['tidy']), $ctx->deferTimer(3)]),
             'selection' => $ctx->select(['work' => $ctx->deferActivity('matrix.step', ['tidy']), 'timeout' => $ctx->deferTimer(600)]),
             'child' => $ctx->childWorkflow('matrix.child'),
@@ -447,6 +484,15 @@ final class MatrixRace
         };
         if ($kind === 'limit' && $met) {
             throw new RuntimeException('a condition that is false was met');
+        }
+    }
+
+    private static function callNobody(WorkflowContext $ctx): void
+    {
+        try {
+            $ctx->serviceOperation('nowhere', 'matrix', 'tidy');
+        } catch (ServiceOperationFailed) {
+            // History shows that the Server got the call.
         }
     }
 
@@ -488,6 +534,20 @@ final class MatrixRace
     public function go(): void
     {
     }
+}
+
+if (getenv('REPLAY')) {
+    try {
+        (new Replayer(new AvroPayloadCodec()))->replayPortableHistory((new MatrixRace())->run(...), (string) file_get_contents((string) getenv('REPLAY')), 'matrix');
+        echo "replayed to its last step\n";
+    } catch (WorkflowCancelled) {
+        // The workflow ended as the recorded one did.
+    } catch (Throwable $error) {
+        echo 'replay: ', $error::class, ': ', $error->getMessage(), "\n";
+        exit(1);
+    }
+    echo "replay ok\n";
+    exit(0);
 }
 
 $serve = static function (bool $workflows): never {

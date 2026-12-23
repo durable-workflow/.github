@@ -10,11 +10,12 @@ the proxy are shared. Each SDK adds only a small worker.
 | `cases.py`, `cases-v1.json` | Generates the cases, always the same ones. `cases.py --check` fails if the file is out of date. |
 | `exits.py`, `exits-v1.json` | The same for a second suite: a cancellation that leaves a scope. See below. |
 | `races-v1.json` | A third suite: a cancellation before, in or after a race or a group. See below. |
+| `cleanups.py`, `cleanups-v1.json` | A fourth suite: each kind of wait that is cancelled, times each kind of step in the cleanup. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
 | `proxy.py` | Sits between a worker and the Server. It holds requests until history shows an event, and loses requests or answers. So each moment is exact, without waiting for luck. |
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all three. The other SDKs run the third, and those with a shield the cases for a scope opened inside one. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all four. The other SDKs run the third and the fourth, and those with a shield the cases for a scope opened inside one. |
 
 ## Run it
 
@@ -25,7 +26,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 
 - `--case TEXT` runs only the cases whose ID contains the text. Repeat it for more.
 - `--small` runs the cases that cover each pair of target, step and moment.
-- `--suite exits` runs the second suite, `--suite races` the third.
+- `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth.
 - `--report FILE` writes each case with its events, the worker's log and the last requests.
 
 The exit code is 0 if every case passes, fails as listed or is refused as listed. A full
@@ -149,6 +150,23 @@ At the end of a run that the driver cancelled, history must have the driver's re
 
 PHP and Python have no race of signals, and Python has no group of conditions.
 
+## The suite for the steps of a cleanup
+
+`cleanups.py` crosses two lists: what the workflow waits for when the run is cancelled (`wait`), and the step that its
+cleanup takes before an activity (`cleanup`). So a fault that needs both, such as a scope directly after a cancelled
+timer, can't hide behind the tests of each one. `cleanups-v1.json` explains the values.
+
+**A case passes if:**
+1. The run closes as `cancelled`, and the cleanup's activity ran once.
+2. After the delivery, history holds the events of the step. So a step that the SDK refuses itself fails the case.
+   After `continue`, the run is closed, no activity ran and no other run started.
+3. The exported history replays offline, with the SDK's own replay function.
+4. The same replay with another step in the cleanup fails. This shows that the replay reads the cleanup at all.
+   (Not for `continue`, because history shows nothing of it.)
+
+`EXCEPT` in `cleanups.py` names what an SDK doesn't have: a signal wait in PHP and Python, where a workflow waits for a
+signal with a condition, a shield in Go, and a group of local activities in Rust and TypeScript.
+
 ## Add an SDK
 
 Write a program that takes `DW_SERVER_URL`, `DW_AUTH_TOKEN`, `TASK_QUEUE` and `CACHE_SIZE`
@@ -164,6 +182,10 @@ For the suite of `exits.py` it also registers the workflow `matrix.exit`, which 
 catches an error. For `races-v1.json` it registers `matrix.race`, and the activity
 `matrix.held`, which prints `local` and its argument, and ends once the file named in `RELEASE` exists.
 With the argument `fails` it fails.
+`cleanups-v1.json` uses `matrix.race` too, with `wait` instead of `race`, and the local activity `matrix.local`, which
+returns its argument. With `REPLAY`, the name of a file with an exported history, the program replays that history
+offline instead of working, prints `replay ok` if the code fits it, and otherwise fails. `REPLAY_CLEANUP` then replaces
+the step of the cleanup.
 The Go, Python and Rust workers have only these two workflows so far.
 
 `workers/typescript/worker.mts` is the shortest one to read. If an SDK can do something only

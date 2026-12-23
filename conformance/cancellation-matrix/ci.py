@@ -2,8 +2,8 @@
 
 python3 -I conformance/cancellation-matrix/ci.py
 
-TypeScript runs all suites. The other SDKs run races-v1.json, and those with a shield the cases of
-exits-v1.json for a scope that was opened inside one.
+TypeScript runs all suites. The other SDKs run races-v1.json and cleanups-v1.json, and those with a
+shield the cases of exits-v1.json for a scope that was opened inside one.
 
 MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
@@ -76,7 +76,7 @@ def start_server(image: str) -> str:
 
 def main() -> int:
     sdk = os.environ.get("MATRIX_SDK") or "typescript"
-    for generator in ("cases.py", "exits.py"):
+    for generator in ("cases.py", "cleanups.py", "exits.py"):
         subprocess.run([sys.executable, "-I", str(HERE / generator), "--check"], check=True)
     reports = Path("build/cancellation-matrix").resolve()
     reports.mkdir(parents=True, exist_ok=True)
@@ -85,7 +85,7 @@ def main() -> int:
     try:
         address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
         small = ["--small"] if os.environ.get("MATRIX_SMALL") == "true" else []
-        suites = [("races", ["--suite", "races"])]
+        suites = [("races", ["--suite", "races"]), ("cleanups", ["--suite", "cleanups"])]
         if sdk == "typescript":
             suites = [("cases", small), ("exits", ["--suite", "exits"]), *suites]
         elif sdk != "go":

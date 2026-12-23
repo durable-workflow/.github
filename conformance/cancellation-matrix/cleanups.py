@@ -1,0 +1,89 @@
+"""Writes cleanups-v1.json: a run that is cancelled in each kind of wait, times each kind of step in its cleanup.
+
+    python3 conformance/cancellation-matrix/cleanups.py          write the file
+    python3 conformance/cancellation-matrix/cleanups.py --check  fail if it is out of date
+
+A wait or a step that an SDK lacks is named in EXCEPT. See README.md.
+"""
+import argparse
+import itertools
+import json
+from pathlib import Path
+
+PATH = Path(__file__).resolve().parent / "cleanups-v1.json"
+# What the workflow waits for when the cancellation comes, and the event that shows it.
+WAITS = {
+    "timer": ("a timer", "TimerScheduled", 1),
+    "activity": ("an activity", "ActivityStarted", 1),
+    "child": ("a child workflow", "ChildRunStarted", 1),
+    "condition": ("a condition", "ConditionWaitOpened", 1),
+    "signal": ("a signal", "SignalWaitOpened", 1),
+    "race": ("a race of a condition and a timer", "ConditionWaitOpened", 1),
+    "group": ("a group of an activity and a timer", "ActivityStarted", 1),
+    "scope": ("a timer in a cancellation scope", "TimerScheduled", 1),
+}
+STEP, LOCAL = "ActivityCompleted:matrix.step", "ActivityCompleted:matrix.local"
+# The step that the cleanup takes before its activity, and what history then holds after the delivery.
+CLEANUPS = {
+    "activity": ("an activity", [STEP]),
+    "local_activity": ("a local activity", [LOCAL]),
+    "local_group": ("a group of two local activities", [LOCAL, LOCAL]),
+    "timer": ("a timer", ["TimerFired"]),
+    "side_effect": ("a side effect", ["SideEffectRecorded"]),
+    "version": ("a version marker", ["VersionMarkerRecorded"]),
+    "memo": ("a change of the memo", ["MemoUpserted"]),
+    "group": ("a group of an activity and a timer", [STEP, "TimerFired"]),
+    "selection": ("a race that an activity wins against a timer", [STEP, "SelectionResolved"]),
+    "selection_timer": ("a race that a timer wins against an activity", ["TimerFired", "SelectionResolved"]),
+    "child": ("a child workflow", ["ChildRunCompleted"]),
+    "children": ("a group of two child workflows", ["ChildRunCompleted", "ChildRunCompleted"]),
+    "condition": ("a condition that a signal meets", ["ConditionWaitSatisfied"]),
+    "limit": ("a condition that ends by its time limit", ["ConditionWaitOpened", "TimerFired"]),
+    "signal_wait": ("a signal", ["SignalApplied"]),
+    "external_signal": ("a signal to another workflow", ["ExternalSignalRequested"]),
+    "service_call": ("a call of a service that doesn't exist", ["ServiceCallFailed"]),
+    "scope": ("a cancellation scope with an activity", ["CancellationScopeOpened", STEP]),
+    "scope_child": ("a cancellation scope with a child workflow", ["CancellationScopeOpened", "ChildRunCompleted"]),
+    "give_up": ("a scope that the cleanup cancels itself before a long wait in it", ["CancellationScopeOpened", "CancellationScopeDelivered"]),
+    "give_up_in_shield": ("the same inside a cancellation shield", ["CancellationScopeOpened", "CancellationScopeDelivered"]),
+    "continue": ("continue-as-new, which closes the run and starts no other", []),
+}
+EXCEPT = {
+    # In PHP and Python, a workflow waits for a signal with a condition.
+    ("wait", "signal"): ["php", "python"],
+    ("cleanup", "signal_wait"): ["php", "python"],
+    # Go has no shield. Rust and TypeScript have no local activity in a group.
+    ("cleanup", "give_up_in_shield"): ["go"],
+    ("cleanup", "local_group"): ["rust", "typescript"],
+}
+
+
+def document() -> dict:
+    cases = []
+    for wait, cleanup in itertools.product(WAITS, CLEANUPS):
+        without = sorted({sdk for key in (("wait", wait), ("cleanup", cleanup)) for sdk in EXCEPT.get(key, [])})
+        cases.append({"id": f"cleanup.{wait}.{cleanup}", "wait": wait, "cleanup": cleanup, **({"except": without} if without else {})})
+    return {
+        "schema": "durable-workflow.cancellation-cleanups/v1",
+        "waits": {name: {"what": what, "opened": [event, count]} for name, (what, event, count) in WAITS.items()},
+        "cleanups": {name: {"what": what, "records": records} for name, (what, records) in CLEANUPS.items()},
+        "cases": cases,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--check", action="store_true", help="fail if cleanups-v1.json is not what this script writes")
+    args = parser.parse_args()
+    text = json.dumps(document(), indent=1) + "\n"
+    if args.check:
+        if not PATH.exists() or PATH.read_text() != text:
+            print("cleanups-v1.json is out of date; run cleanups.py")
+            return 1
+        return 0
+    PATH.write_text(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

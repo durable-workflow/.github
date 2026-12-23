@@ -212,6 +212,7 @@ func kindOf(err error) string {
 
 type raceCase struct {
 	Race    string `json:"race"`
+	Wait    string `json:"wait"`
 	Cleanup string `json:"cleanup"`
 }
 
@@ -220,6 +221,7 @@ var (
 	arrive = durableworkflow.Signal[empty]("arrive")
 	other  = durableworkflow.Signal[empty]("other")
 	local  = durableworkflow.Activity[labelled, string]("matrix.held")
+	quick  = durableworkflow.Activity[labelled, string]("matrix.local")
 )
 
 type wentKey struct{}
@@ -227,9 +229,55 @@ type wentKey struct{}
 // tidy is the step that a cleanup takes before its activity.
 func tidy(ctx workflow.Context, kind string, isOpen func(string) (workflow.ConditionOptions, func() bool)) error {
 	call := func(ctx workflow.Context) (string, error) { return workflow.CallActivity(ctx, step, labelled{"tidy"}) }
+	quickly := func(ctx workflow.Context) (string, error) { return workflow.CallLocalActivity(ctx, quick, labelled{"tidy"}) }
+	begin := func(ctx workflow.Context) (string, error) { return workflow.CallChildWorkflow(ctx, child, empty{}) }
 	switch kind {
 	case "nothing":
 		return nil
+	case "activity":
+		_, err := call(ctx)
+		return err
+	case "local_activity":
+		_, err := quickly(ctx)
+		return err
+	case "local_group":
+		_, err := workflow.Parallel(ctx, quickly, quickly)
+		return err
+	case "timer":
+		return workflow.Sleep(ctx, time.Second)
+	case "side_effect":
+		_, err := workflow.SideEffect(ctx, func() (string, error) { return "tidy", nil })
+		return err
+	case "version":
+		_, err := workflow.GetVersion(ctx, "tidy", 1, 1)
+		return err
+	case "memo":
+		return workflow.UpsertMemo(ctx, map[string]any{"matrix": "tidy"})
+	case "selection_timer":
+		work, err := workflow.PrepareActivityWithOptions(step, labelled{"tidy"}, workflow.ActivityOptions{TaskQueue: "nobody"})
+		if err != nil {
+			return err
+		}
+		_, err = workflow.Select(ctx, work, workflow.PrepareTimer(time.Second))
+		return err
+	case "children":
+		_, err := workflow.Parallel(ctx, begin, begin)
+		return err
+	case "signal_wait":
+		_, err := workflow.AwaitSignal(ctx, arrive)
+		return err
+	case "external_signal":
+		// Nobody has this ID. History shows that the Server got the signal.
+		_ = workflow.SignalExternalWorkflow(ctx, "nobody", "", arrive, empty{})
+		return nil
+	case "service_call":
+		_, _ = workflow.CallServiceOperation(ctx, durableworkflow.ServiceOperation[empty, string]("nowhere", "matrix", "tidy"), empty{}, workflow.ServiceOperationOptions{})
+		return nil
+	case "scope_child":
+		return workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
+			_, err := begin(ctx)
+			return err
+		})
 	case "group":
 		_, err := workflow.Parallel(ctx, call, func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, 3*time.Second) })
 		return err
@@ -285,15 +333,50 @@ func race(ctx workflow.Context, input raceCase) (string, error) {
 	isOpen := func(key string) (workflow.ConditionOptions, func() bool) {
 		return workflow.ConditionOptions{Key: key, Revision: "v1"}, func() bool { return went }
 	}
+	held := func(ctx workflow.Context) (string, error) {
+		return workflow.CallActivityWithOptions(ctx, step, labelled{"held"}, workflow.ActivityOptions{StartToCloseTimeout: 5 * time.Minute})
+	}
+	long := func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, 600*time.Second) }
 	var err error
-	switch input.Race {
+	switch input.Race + input.Wait {
+	case "timer":
+		_, err = long(ctx)
+	case "activity":
+		_, err = held(ctx)
+	case "group":
+		_, err = workflow.Parallel(ctx, held, long)
+	case "scope":
+		err = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
+			_, err := long(ctx)
+			return err
+		})
+		// The scope's own cancellation comes first. The run's arrives at the next step.
+		var scoped *workflow.CancellationError
+		if errors.As(err, &scoped) && scoped.ScopeID != "" {
+			err = nil
+		}
+	case "race":
+		condition, failed := workflow.PrepareCondition(isOpen("go"))
+		if failed != nil {
+			return "", failed
+		}
+		_, err = workflow.Select(ctx, workflow.PrepareTimer(600*time.Second), condition)
 	case "condition":
+		if input.Wait != "" {
+			options, predicate := isOpen("go")
+			_, err = workflow.AwaitCondition(ctx, options, predicate)
+			break
+		}
 		condition, failed := workflow.PrepareCondition(isOpen("go"))
 		if failed != nil {
 			return "", failed
 		}
 		_, err = workflow.Select(ctx, workflow.PrepareTimer(600*time.Second), condition)
 	case "signal":
+		if input.Wait != "" {
+			_, err = workflow.AwaitSignal(ctx, arrive)
+			break
+		}
 		first, failed := workflow.PrepareSignal(arrive)
 		if failed != nil {
 			return "", failed
@@ -304,6 +387,10 @@ func race(ctx workflow.Context, input raceCase) (string, error) {
 		}
 		_, err = workflow.Select(ctx, first, second)
 	case "child":
+		if input.Wait != "" {
+			_, err = workflow.CallChildWorkflow(ctx, child, empty{})
+			break
+		}
 		work, failed := workflow.PrepareChildWorkflow(child, empty{})
 		if failed != nil {
 			return "", failed
@@ -344,6 +431,12 @@ func race(ctx workflow.Context, input raceCase) (string, error) {
 	}
 	var cancelled *workflow.CancellationError
 	if errors.As(err, &cancelled) {
+		if other := os.Getenv("REPLAY_CLEANUP"); other != "" {
+			input.Cleanup = other
+		}
+		if input.Cleanup == "continue" {
+			return "", workflow.ContinueAsNew(ctx, input)
+		}
 		if failed := tidy(ctx, input.Cleanup, isOpen); failed != nil {
 			return "", failed
 		}
@@ -375,6 +468,7 @@ func main() {
 	must(worker.RegisterQuery(&registry, raced, trace, func(workflow.ReadOnlyContext, empty) ([]string, error) { return []string{"replayed"}, nil }))
 	must(worker.RegisterActivity(&registry, step, echo))
 	must(worker.RegisterActivity(&registry, cleanup, echo))
+	must(worker.RegisterActivity(&registry, quick, echo))
 	must(worker.RegisterActivity(&registry, local, func(_ context.Context, input labelled) (string, error) {
 		fmt.Println("local", input.Label)
 		for {
@@ -396,6 +490,16 @@ func main() {
 		}
 		return scope.ID(), scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"})
 	}))
+	if file := os.Getenv("REPLAY"); file != "" {
+		export, err := os.ReadFile(file)
+		must(err)
+		if err := worker.ReplayExport(context.Background(), &registry, export); err != nil {
+			fmt.Println("replay:", err)
+			os.Exit(1)
+		}
+		fmt.Println("replay ok")
+		return
+	}
 	cache, _ := strconv.Atoi(os.Getenv("CACHE_SIZE"))
 	ctx, done := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer done()

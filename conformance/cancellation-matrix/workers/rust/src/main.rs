@@ -4,6 +4,7 @@ use durable_workflow::{
     json, ActivityError, ActivityOptions, ActivityRetryPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelOperation, Result,
     StickyCacheOptions, Value, Worker, WorkflowContext,
 };
+use durable_workflow::testing::{WorkflowEnvironment, WorkflowHistory};
 use std::{collections::HashMap, env, error::Error as _, sync::Mutex, time::Duration};
 
 /// The outermost scope of each run, for the update handler.
@@ -194,6 +195,29 @@ async fn tidy(ctx: &WorkflowContext, kind: &str) -> Result<()> {
     let call = || ParallelOperation::activity("matrix.step", json!(["tidy"]));
     match kind {
         "nothing" => Ok(()),
+        "activity" => ctx.activity("matrix.step", json!(["tidy"])).await.map(|_| ()),
+        "local_activity" => ctx.local_activity("matrix.local", json!(["tidy"])).await.map(|_| ()),
+        "timer" => ctx.sleep(Duration::from_secs(1)).await.map(|_| ()),
+        "side_effect" => ctx.side_effect(|| "tidy".to_owned()).map(|_| ()),
+        "version" => ctx.get_version("tidy", 1, 1).map(|_| ()),
+        "memo" => ctx.upsert_memo(json!({"matrix": "tidy"})),
+        "selection_timer" => {
+            let elsewhere = ParallelOperation::activity_with_options("matrix.step", ActivityOptions::new().task_queue("nobody"), json!(["tidy"]));
+            ctx.select(vec![elsewhere, ParallelOperation::timer(Duration::from_secs(1))]).await.map(|_| ())
+        }
+        "children" => ctx.parallel(vec![child(), child()]).await.map(|_| ()),
+        "signal_wait" => ctx.wait_signal("arrive").await.map(|_| ()),
+        // Nobody has this ID. History shows that the Server got the signal.
+        "external_signal" => ctx.signal_external_workflow("nobody", "arrive", json!([])).await.map(|_| ()),
+        "service_call" => match ctx.call_nexus_service("nowhere", "matrix", "tidy", json!([])).await {
+            Err(error) if cancelled(&error) => Err(error),
+            _ => Ok(()),
+        },
+        "scope_child" => {
+            let scope = ctx.open_cancellation_scope(false).await?;
+            let queue = env::var("TASK_QUEUE").unwrap_or_default();
+            scope.context().start_child_workflow("matrix.child", ChildWorkflowOptions::new(queue), json!([])).await.map(|_| ())
+        }
         "group" => ctx.parallel(vec![call(), ParallelOperation::timer(Duration::from_secs(3))]).await.map(|_| ()),
         "selection" => ctx.select(vec![call(), ParallelOperation::timer(Duration::from_secs(600))]).await.map(|_| ()),
         "child" => {
@@ -229,17 +253,47 @@ async fn tidy(ctx: &WorkflowContext, kind: &str) -> Result<()> {
     }
 }
 
+fn child() -> ParallelOperation {
+    let queue = env::var("TASK_QUEUE").unwrap_or_default();
+    ParallelOperation::child_workflow("matrix.child", ChildWorkflowOptions::new(queue), json!([]))
+}
+
+/// What the workflow of cleanups-v1.json waits for when it is cancelled.
+async fn wait_for(ctx: &WorkflowContext, wait: &str) -> Result<()> {
+    let long = Duration::from_secs(600);
+    let state = ctx.clone();
+    let open = move || Ok(!state.signals("go")?.is_empty());
+    match wait {
+        "timer" => ctx.sleep(long).await.map(|_| ()),
+        "activity" => ctx.activity("matrix.step", json!(["held"])).await.map(|_| ()),
+        "child" => {
+            let queue = env::var("TASK_QUEUE").unwrap_or_default();
+            ctx.start_child_workflow("matrix.child", ChildWorkflowOptions::new(queue), json!([])).await.map(|_| ())
+        }
+        "condition" => ctx.wait_condition(ConditionWaitOptions::new("go", "v1"), open).await.map(|_| ()),
+        "signal" => ctx.wait_signal("arrive").await.map(|_| ()),
+        "race" => ctx.select(vec![ParallelOperation::condition(ConditionWaitOptions::new("go", "v1"), open), ParallelOperation::timer(long)]).await.map(|_| ()),
+        "group" => ctx.parallel(vec![ParallelOperation::activity("matrix.step", json!(["held"])), ParallelOperation::timer(long)]).await.map(|_| ()),
+        "scope" => {
+            let scope = ctx.open_cancellation_scope(false).await?;
+            match scope.context().sleep(long).await {
+                // The run's own cancellation arrives at the next step.
+                Err(Error::CancellationScopeRequested(_)) => Ok(()),
+                other => other.map(|_| ()),
+            }
+        }
+        _ => Err(Error::WorkerLoop(format!("no wait {wait}"))),
+    }
+}
+
 async fn race(ctx: WorkflowContext, case: Value) -> Result<Value> {
     let is_open = |key: &str| {
         let state = ctx.clone();
         ParallelOperation::condition(ConditionWaitOptions::new(key, "v1"), move || Ok(!state.signals("go")?.is_empty()))
     };
-    let child = || {
-        let queue = env::var("TASK_QUEUE").unwrap_or_default();
-        ParallelOperation::child_workflow("matrix.child", ChildWorkflowOptions::new(queue), json!([]))
-    };
     let timer = || ParallelOperation::timer(Duration::from_secs(600));
     let raced = match case["race"].as_str().unwrap_or_default() {
+        "" => wait_for(&ctx, case["wait"].as_str().unwrap_or_default()).await,
         "condition" => ctx.select(vec![is_open("go"), timer()]).await.map(|_| ()),
         "signal" => ctx.select(vec![ParallelOperation::signal("arrive"), ParallelOperation::signal("other")]).await.map(|_| ()),
         "child" => ctx.select(vec![child(), timer()]).await.map(|_| ()),
@@ -266,7 +320,12 @@ async fn race(ctx: WorkflowContext, case: Value) -> Result<Value> {
         Err(error) => Err(error),
     };
     if outcome.as_ref().is_err_and(cancelled) {
-        tidy(&ctx, case["cleanup"].as_str().unwrap_or_default()).await?;
+        let other = env::var("REPLAY_CLEANUP").unwrap_or_default();
+        let kind = if other.is_empty() { case["cleanup"].as_str().unwrap_or_default() } else { &other };
+        if kind == "continue" {
+            return ctx.continue_as_new(json!([case]));
+        }
+        tidy(&ctx, kind).await?;
         clean(&ctx, "1").await?;
     }
     outcome
@@ -274,6 +333,13 @@ async fn race(ctx: WorkflowContext, case: Value) -> Result<Value> {
 
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    if let Some(file) = env::var("REPLAY").ok().filter(|file| !file.is_empty()) {
+        let mut environment = WorkflowEnvironment::new()?;
+        environment.register_workflow("matrix.race", |ctx, input: Value| async move { race(ctx, input[0].clone()).await });
+        let report = environment.replay(&WorkflowHistory::from_export(std::fs::read_to_string(file)?.parse()?)?)?;
+        println!("replayed to {:?}\nreplay ok", report.commands);
+        return Ok(());
+    }
     tracing_subscriber::fmt().with_env_filter("warn").with_ansi(false).init();
     let client = Client::builder(env::var("DW_SERVER_URL")?).token(env::var("DW_AUTH_TOKEN").ok()).build()?;
     let mut worker = Worker::new(client, env::var("TASK_QUEUE")?).local_activities(true).poll_timeout(Duration::from_secs(2));
@@ -282,6 +348,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         worker = worker.sticky_cache(StickyCacheOptions::new(cache))?;
     }
     worker.register_activity("matrix.step", |_, input| async move { Ok(input[0].clone()) });
+    worker.register_activity("matrix.local", |_, input| async move { Ok(input[0].clone()) });
     worker.register_activity("matrix.cleanup", |_, input| async move { Ok(input[0].clone()) });
     worker.register_activity("matrix.held", |_, input| async move {
         println!("local {}", input[0].as_str().unwrap_or_default());

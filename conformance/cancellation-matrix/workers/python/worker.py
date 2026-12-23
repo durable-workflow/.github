@@ -1,11 +1,13 @@
 """The Python worker of the cancellation matrix, for the cases of exits.py and races-v1.json. See README.md."""
 
 import asyncio
+import json
 import os
 import signal
 
 from durable_workflow import Client, Worker, activity, workflow
-from durable_workflow.errors import CancellationScopeCancelled, WorkflowCancelled
+from durable_workflow.workflow import Replayer
+from durable_workflow.errors import CancellationScopeCancelled, NexusOperationFailed, WorkflowCancelled
 
 RETRY = {"retry_policy": {"max_attempts": 5}}
 
@@ -17,6 +19,11 @@ async def step(label):
 
 @activity.defn(name="matrix.cleanup")
 async def cleanup(label, _trace):
+    return label
+
+
+@activity.defn(name="matrix.local")
+async def quick(label):
     return label
 
 
@@ -205,8 +212,26 @@ class Race:
             "conditions": lambda: [is_open("left"), is_open("right")],
             "children": lambda: [child(), child()],
         }
+        def in_scope(_scope):
+            yield ctx.start_timer(600)
+
+        waits = {
+            "timer": lambda: ctx.start_timer(600),
+            "activity": lambda: ctx.schedule_activity("matrix.step", ["held"]),
+            "child": child,
+            "condition": lambda: is_open("go"),
+            "race": races["condition"],
+            "group": lambda: [ctx.schedule_activity("matrix.step", ["held"]), ctx.start_timer(600)],
+        }
         try:
-            if case["race"] in ("local", "locals"):
+            if case.get("wait") == "scope":
+                try:
+                    yield from ctx.cancellation_scope(in_scope)
+                except CancellationScopeCancelled:
+                    pass  # the run's own cancellation arrives at the next step
+            elif case.get("wait"):
+                yield waits[case["wait"]]()
+            elif case["race"] in ("local", "locals"):
                 for label in ("1", "2")[: 1 if case["race"] == "local" else 2]:
                     yield ctx.local_activity("matrix.held", [label])
             elif case["race"] in ("local_condition", "local_failing"):
@@ -220,7 +245,10 @@ class Race:
                 yield races[case["race"]]()
             yield ctx.schedule_activity("matrix.step", ["after"])
         except WorkflowCancelled:
-            yield from self.tidy(ctx, case["cleanup"])
+            kind = os.environ.get("REPLAY_CLEANUP") or case["cleanup"]
+            if kind == "continue":
+                yield ctx.continue_as_new(case)
+            yield from self.tidy(ctx, kind)
             yield ctx.schedule_activity("matrix.cleanup", ["1", []], **RETRY)
             raise
         return "returned"
@@ -234,7 +262,32 @@ class Race:
         def scoped(_scope):
             yield call()
 
-        if kind == "group":
+        def scoped_child(_scope):
+            yield ctx.start_child_workflow("matrix.child")
+
+        steps = {
+            "activity": call,
+            "local_activity": lambda: ctx.local_activity("matrix.local", ["tidy"]),
+            "local_group": lambda: [ctx.local_activity("matrix.local", ["tidy"]), ctx.local_activity("matrix.local", ["tidy"])],
+            "timer": lambda: ctx.start_timer(1),
+            "side_effect": lambda: ctx.side_effect(lambda: "tidy"),
+            "version": lambda: ctx.get_version("tidy", 1, 1),
+            "memo": lambda: ctx.upsert_memo({"matrix": "tidy"}),
+            "selection_timer": lambda: ctx.select([ctx.schedule_activity("matrix.step", ["tidy"], queue="nobody"), ctx.start_timer(1)]),
+            "children": lambda: [ctx.start_child_workflow("matrix.child"), ctx.start_child_workflow("matrix.child")],
+            # Nobody has this ID. History shows that the Server got the signal.
+            "external_signal": lambda: ctx.signal_external_workflow("nobody", "arrive"),
+        }
+        if kind in steps:
+            yield steps[kind]()
+        elif kind == "service_call":
+            try:
+                yield ctx.call_nexus_service("nowhere", "matrix", "tidy", [])
+            except NexusOperationFailed:
+                pass
+        elif kind == "scope_child":
+            yield from ctx.cancellation_scope(scoped_child)
+        elif kind == "group":
             yield [call(), ctx.start_timer(3)]
         elif kind == "selection":
             yield ctx.select([call(), ctx.start_timer(600)])
@@ -275,13 +328,21 @@ def kind_of(error):
     return "wrapped" if isinstance(error.__cause__, WorkflowCancelled) else "replaced"
 
 
+def replay(file):
+    """Replays an exported history offline."""
+    with open(file, encoding="utf-8") as export:
+        outcome = Replayer(workflows=[Exit, Race, Child]).replay(json.load(export))
+    print("replayed to", [type(command).__name__ for command in outcome.commands])
+    print("replay ok")
+
+
 async def main():
     async with Client(os.environ["DW_SERVER_URL"], token=os.environ["DW_AUTH_TOKEN"]) as client:
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
             workflows=[Exit, Race, Child],
-            activities=[step, cleanup, local],
+            activities=[step, cleanup, local, quick],
             capabilities=["local_activities"],
             poll_timeout=2,
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
@@ -294,4 +355,7 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    if os.environ.get("REPLAY"):
+        replay(os.environ["REPLAY"])
+    else:
+        asyncio.run(main())

@@ -4,17 +4,20 @@
 // DW_SERVER_URL, DW_AUTH_TOKEN, TASK_QUEUE and CACHE_SIZE come from the
 // environment. It prints "ready" once it runs, and stops on SIGTERM.
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const {
   ApplicationFailure,
   CancelledError,
   defineActivity,
   defineQuery,
+  defineServiceOperation,
   defineSignal,
   defineUpdate,
   defineWorkflow,
   implementActivity,
+  replay,
+  ServiceOperationFailure,
   withActivityOptions,
   Worker,
 } = (await import(process.env['SDK_MODULE'] ?? '@durable-workflow/sdk')) as typeof import('@durable-workflow/sdk');
@@ -41,6 +44,8 @@ const step = defineActivity<[label: string], string>('matrix.step');
 const stopping = withActivityOptions(step, { cancellationPolicy: 'wait_cancellation_completed', retryPolicy: { maxAttempts: 1 } });
 // A worker that is replaced during the cleanup leaves its attempt to the next one.
 const cleanupStep = withActivityOptions(defineActivity<[label: string, trace: string[]], string>('matrix.cleanup'), { retryPolicy: { maxAttempts: 5 } });
+const quick = defineActivity<[label: string], string>('matrix.local');
+const nobody = withActivityOptions(step, { taskQueue: 'nobody' });
 const held = defineActivity<[label: string], string>('matrix.held');
 const failing = withActivityOptions(defineActivity<[label: string], string>('matrix.failing'), { retryPolicy: { maxAttempts: 1 } });
 const go = defineSignal<[]>('go');
@@ -403,10 +408,32 @@ const exitFlow = defineWorkflow(
 
 const other = defineSignal<[]>('other');
 
+/** The steps of cleanups-v1.json that no other suite uses in a cleanup. */
+const steps = (ctx: WorkflowContext) => ({
+  activity: () => ctx.activity(step, 'tidy'),
+  local_activity: () => ctx.localActivity(quick, 'tidy'),
+  local_group: () => ctx.all([ctx.localActivity(quick, 'tidy'), ctx.localActivity(quick, 'tidy')]),
+  timer: () => ctx.sleep(1),
+  side_effect: () => ctx.sideEffect(() => 'tidy'),
+  version: () => ctx.getVersion('tidy', 1, 1),
+  memo: async () => ctx.upsertMemo({ matrix: 'tidy' }),
+  selection_timer: () => ctx.race({ work: ctx.activity(nobody, 'tidy'), timeout: ctx.sleep(1) }),
+  children: () => ctx.all([ctx.child(child), ctx.child(child)]),
+  signal_wait: () => ctx.waitForSignal(arrive),
+  // Nobody has this ID. History shows that the Server got the signal.
+  external_signal: () => ctx.signalExternalWorkflow('nobody', arrive),
+  service_call: async () => {
+    await ctx.serviceOperation(defineServiceOperation<[], string>('nowhere', 'matrix', 'tidy')).catch((error: unknown) => {
+      if (!(error instanceof ServiceOperationFailure)) throw error;
+    });
+  },
+  scope_child: () => ctx.cancellationScope((scope) => scope.child(child)),
+});
+
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' }) => {
+  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'scope'; race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' }) => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -435,6 +462,19 @@ const raceFlow = defineWorkflow(
         await ctx.condition('held', isOpen);
       },
     };
+    const waits = {
+      timer: () => ctx.sleep(600),
+      activity: () => ctx.activity(step, 'held'),
+      child: () => ctx.child(child),
+      condition: () => ctx.condition('go', isOpen),
+      signal: () => ctx.waitForSignal(arrive),
+      race: races.condition,
+      group: () => ctx.all([ctx.activity(step, 'held'), ctx.sleep(600)]),
+      // The scope's own cancellation comes first. The run's arrives at the next step.
+      scope: () => ctx.cancellationScope((scope) => scope.sleep(600)).catch((error: unknown) => {
+        if (!(error instanceof CancelledError) || error.scopeId === 'root') throw error;
+      }),
+    };
     const giveUp = async (): Promise<void> => {
       try {
         await ctx.cancellationScope(async (scope) => {
@@ -449,6 +489,7 @@ const raceFlow = defineWorkflow(
     };
     // The step that the cleanup takes before its activity.
     const tidy = {
+      ...steps(ctx),
       give_up: giveUp,
       give_up_in_shield: () => ctx.cancellationShield(giveUp),
       nothing: async () => undefined,
@@ -462,11 +503,13 @@ const raceFlow = defineWorkflow(
       },
     };
     try {
-      await races[input.race]();
+      await (input.wait === undefined ? races[input.race]() : waits[input.wait]());
       await ctx.activity(step, 'after');
     } catch (error) {
       if (error instanceof CancelledError) {
-        await tidy[input.cleanup]();
+        const kind = (process.env['REPLAY_CLEANUP'] || input.cleanup) as typeof input.cleanup | 'continue';
+        if (kind === 'continue') return ctx.continueAsNew([input]);
+        await tidy[kind]();
         await ctx.activity(cleanupStep, '1', []);
       }
       throw error;
@@ -475,6 +518,14 @@ const raceFlow = defineWorkflow(
   },
   { signals: [go, arrive, other], queries: [trace] },
 );
+
+if (process.env['REPLAY']) {
+  const { replay_body: body } = JSON.parse(readFileSync(process.env['REPLAY'], 'utf8'));
+  const { outcome, nondeterminism } = await replay(raceFlow, body);
+  console.log(`replayed to ${outcome}`, nondeterminism ?? '');
+  if (outcome !== 'nondeterminism') console.log('replay ok');
+  process.exit(outcome === 'nondeterminism' ? 1 : 0);
+}
 
 const cache = Number(process.env['CACHE_SIZE'] ?? '0');
 const worker = new Worker({
@@ -485,6 +536,7 @@ const worker = new Worker({
   activities: [
     implementActivity(step, async (_context, label) => label),
     implementActivity(cleanupStep, async (_context, label) => label),
+    implementActivity(quick, async (_context, label) => label),
     implementActivity(held, async (_context, label) => {
       console.log(`local ${label}`);
       while (!existsSync(process.env['RELEASE'] as string)) {
