@@ -1,467 +1,57 @@
-# Conformance
+# Shared checks
 
-This file is the Durable Workflow 2.0 release-critical experiment runbook. It
-is deliberately a checklist, not an orchestration system.
+These checks run the published Server and SDKs together. They find what the tests of a single
+repository can't: two SDKs that disagree, or a worker that doesn't survive a lost connection.
 
-Ordinary repository CI and release work runs in GitHub Actions. Experiments
-that need Docker restarts or process loss run locally from the published-artifact
-command below. Every result is recorded
-as a concise update on the active release issue so the tuple, outcome, and next
-action remain visible without creating a second backlog.
+To change something in one repository, you rarely need them. Start with
+[which tests a change has to pass](../CONTRIBUTING.md#which-tests-a-change-has-to-pass).
 
-The [replay-safe clock v1 case](replay-clock/README.md) replays one history
-and `WorkerReplayClock` carrier through the published PHP, Python and Rust
-SDKs and the embedded worker-protocol runner, and requires identical clock
-values at entry and after each durable step.
+## Run a check
 
-The [cross-release replay corpus](cross-release-replay/README.md) defines the
-golden-history families, release artifact identities and immediate-predecessor
-rollback window for SDK upgrades and rollback.
+You need Docker with Compose, Python 3.11 or newer and a checkout of this repository. The polyglot checks also need
+Node.js.
 
-The [async ordering corpus](async-ordering/README.md) states, in worker
-protocol terms, the durable step order that `Promise.all`, `race`, `any` and
-`allSettled` equivalents, cancellation, `try`/`finally` and an added `await`
-must produce. It is Phase 0 of the TypeScript SDK, and the other SDKs can
-replay the shapes they express as a cross-check.
+| Check | What it finds | Run it from the top folder |
+| --- | --- | --- |
+| [Worker resilience](worker-resilience/README.md) | A worker that stops, or loses an activity, when the Server refuses a request or its token, or goes away | `python3 conformance/worker-resilience/run.py` |
+| [Codec differential](codec-differential/README.md) | Two SDKs that read the same encoded value differently | `python3 conformance/codec-differential/run.py --server-fixtures ../server/tests/Fixtures` |
+| [Cancellation matrix](cancellation-matrix/README.md) | A cancellation that a workflow sees twice, or that skips its cleanup | `python3 conformance/cancellation-matrix/run.py`, with a Server and a worker |
+| [Raw protocol](raw-protocol/README.md) | A Server that behaves differently from its documentation | `python3 -I conformance/raw-protocol/run.py --image <Server image>` |
+| [Polyglot](polyglot/README.md) | Workflows, activities, child workflows, timers and updates that fail when two languages work together | `conformance/polyglot/scripts/polyglot.sh`, or one of the `sdk-*.sh` scripts next to it |
 
-The [payload protection v1 contract](payload-protection/README.md) fixes the
-portable protected envelope, authenticated context, deterministic vector and
-initial supported/refused call-site inventory. It is an implementation contract,
-not a runtime qualification or key-provider grant.
+Each page explains the options, the report and how to remove what the check started. The polyglot
+scripts use the versions in
+[`qualified-artifact-tuple.json`](polyglot/qualified-artifact-tuple.json).
 
-The [codec differential check](codec-differential/README.md) decodes every
-Avro payload blob in the shared fixtures, and probes derived from them, with
-the published Go, PHP, Python, Rust and TypeScript SDKs, and fails when they
-disagree. Its validator checks every blob's framing and every fixture that
-names a published JSON Schema.
+CI runs the checks on pull requests that change them. A release that doesn't pass yet is listed as a
+known failure, with the issue that fixes it.
 
-The [argument comparison cases](argument-comparison/README.md) say when replay
-counts a step's arguments as changed.
+## Cases for the tests of an SDK
 
-The [worker resilience check](worker-resilience/README.md) runs a worker of
-each published SDK behind a proxy. It refuses requests about one run with every
-final error that the Server gives, and the other run must still complete. It
-also hands an activity to a worker that has waited 15 seconds for one, and the
-activity must get all of its time.
+These folders hold cases as JSON files. The SDKs use them in their own tests.
 
-## Native Server qualification
-
-Native Server is the only Server line. Use its
-[publication and promotion runbook](https://github.com/durable-workflow/server/blob/main/docs/native-release-promotion.md)
-for a native release. The PHP Server line is retired: Server no longer runs a
-PHP-comparison corpus (server#1721), and the PHP image commands in the
-experiment table below do not become native probes by changing
-`DW_SERVER_IMAGE`.
-
-Qualify the exact published native image index from its immutable release tag.
-The release runbook supplies the tag, image digest and dispatch inputs for the
-[Published Compose Smoke](https://github.com/durable-workflow/server/blob/main/.github/workflows/published-compose.yml),
-which runs local and production profiles on both `linux/amd64` and
-`linux/arm64`. All four cells must finish, including cleanup and their
-promotion receipts.
-
-The publication run and Compose run are inputs to the promotion evidence
-manifest. A passing body without a finalized receipt is incomplete. Keep run
-attempts, image identities and cleanup results with the release evidence.
-These checks do not replace the SDK worker experiments for the behavior being
-shipped.
-
-Server's source qualification for native storage and execution is the
-[Shared Server fixtures workflow](https://github.com/durable-workflow/server/blob/main/.github/workflows/shared-server-fixtures.yml):
-every Rust test target on SQLite, and the qualification and execution suites
-on MySQL 8.0, MySQL 8.4, MariaDB 10.11 and PostgreSQL 16, 17 and 18. Its
-published-SDK direction profiles were retired with the PHP comparison corpus;
-for installed SDK workers against a native target, use the experiment
-inventory below and each SDK's own conformance suite.
-
-## Product experiment inventory
-
-For each experiment, record the exact published versions and image digests
-its runner uses. Keep the tuple fixed across the directions you compare.
-Report results on different tuples separately, including the frozen Server
-reference and Native Server.
-
-[Server #1727](https://github.com/durable-workflow/server/issues/1727) retired
-the PHP 2.x Server together with the Server runners that started it:
-activities, child workflows, heartbeats, migration, namespaces, Nexus (and its
-published SDK caller workflow), principal attribution, Python SDK parity,
-sagas, schedules, signals and queries, timers, the workflow lifecycle host,
-workflow updates and the PHP-stack worker versioning runner. The Server runners
-that remain run against a native Server.
-
-The [SDK coverage inventory](sdk-coverage.md) identifies actual runtime
-directions, language-specific boundaries and remaining executable gaps for
-each public experiment.
-
-| Experiment | Published-artifact runner |
+| Folder | What the cases say |
 | --- | --- |
-| Activities | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-activity-recovery.sh`](polyglot/activities/README.md) (all nine PHP/Python/Rust SDK directions with retry, worker loss, total deadline expiry, retry exhaustion, application progress heartbeat expiry and stale claim refusal); its separate `--external-effects` mode checks idempotent downstream recovery after activity-worker SIGKILL in all nine directions |
-| Child workflows | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-children.sh`](#run-the-child-workflow-and-browser-cases) (all nine SDK directions for completion, typed failure, cold recovery, cooperative and direct cancellation, and all four normal parent-close policies) |
-| Heartbeats | `durable-workflow/.github`: `conformance/polyglot/scripts/sdk-worker-presence.sh`; `durable-workflow/sdk-php`: [managed worker presence check](https://github.com/durable-workflow/sdk-php/blob/main/CONTRIBUTING.md#managed-worker-presence-against-published-artifacts) |
-| Namespaces | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-namespaces.sh`](polyglot/namespaces/README.md) (Rust namespace-bound clients/workers, denied cross-namespace operations and cold recovery) |
-| Nexus | [Rust SDK profiles and installed-release evidence](sdk-coverage.md#run-and-interpret-rust-nexus-cases) with a separate tuple; separate embedded and API/browser/CLI consumers |
-| Polyglot | `durable-workflow/.github`: [`conformance/polyglot/scripts/polyglot.sh`](polyglot/README.md) |
-| Principal attribution | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-namespaces.sh`](polyglot/namespaces/README.md) (Rust namespace-bound actors, runtime credential rotation, start/signal/completion/query/failure/terminal-cancellation attribution, unauthenticated refusal, cold recovery, CLI JSON/human history and Waterline remote selected-run API); [`conformance/polyglot/scripts/sdk-children.sh`](polyglot/child-workflows/README.md) (legacy- and runtime-token cooperative requests through PHP/Python/Rust clients, duplicate identity and actor preservation, access refusals and cold cleanup replay) |
-| Sagas | `durable-workflow/.github`: [`conformance/polyglot/sagas/`](polyglot/sagas/README.md) (nine workflow/compensation directions with failure and cold replay) |
-| Schedules | `durable-workflow/.github`: [`conformance/polyglot/schedules/`](polyglot/schedules/README.md) (PHP and Python creators with authored workers in all three SDKs) |
-| Starter journey | `durable-workflow/sample-app`: `scripts/playground rust` (one caller-owned workflow/activity journey) |
-| Search attributes | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-search-attributes.sh`](polyglot/search-attributes/README.md) (Rust typed authoring, PHP/Python visibility observers and cold worker replay) |
-| Single-region failover | `durable-workflow/server`: `scripts/conformance/single-region-failover-published-artifacts.sh` ([Docker host prerequisites and HTTP-driver scope](sdk-coverage.md#run-the-backend-failover-rehearsal)) |
-| Timers | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-timers.sh`](polyglot/timers/README.md) (PHP/Python/Rust SDK workers) |
-| Workflow lifecycle | `durable-workflow/.github`: [`conformance/polyglot/scripts/polyglot.sh python-lifecycle`](polyglot/README.md#python-workflow-lifecycle) (installed Python worker and cold replay) |
-| Workflow updates | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-updates.sh --validators`](polyglot/updates/README.md) (nine SDK client/handler directions with ordinary updates, authored validator approval and typed pre-acceptance rejection) |
+| [`argument-comparison`](argument-comparison/README.md) | When replay counts a step's arguments as changed |
+| [`async-ordering`](async-ordering/README.md) | In which order concurrent steps are recorded |
+| [`cross-release-replay`](cross-release-replay/README.md) | Histories of older releases that a new release must still replay |
+| [`failures`](failures/README.md) | Which fields a failure keeps on its way between languages |
+| [`lifecycle`](lifecycle/README.md) | What a worker does when it starts, stops or loses a lease |
+| [`parallel-groups`](parallel-groups/README.md) | What happens to a group of steps when one of them fails |
+| [`payload-protection`](payload-protection/README.md) | How encrypted values are written |
+| [`payloads`](payloads/README.md) | Values that one language can write and another could misread |
+| [`replay-clock`](replay-clock/README.md) | Which time a workflow sees during replay |
+| [`versioning`](versioning/README.md) | What `patched` answers in new and in old runs |
 
-Review each runner's exact-version environment variables and result filename
-in `--help`, together with its execution context below or in the owning
-instructions. Use a unique result directory and an unused Docker project for
-each stack.
+## Checks for a Server release
 
-The [polyglot experiments](polyglot/README.md) resolve their exact tuple with
-`conformance/polyglot/scripts/resolve-current-artifacts.sh`. That resolver requires Node.js in
-addition to the Docker Compose and command-specific tools listed in each example.
+- [Release and promotion of a Server](https://github.com/durable-workflow/server/blob/main/docs/native-release-promotion.md)
+  says which checks a Server image must pass.
+- [`command-keys`](command-keys/README.md) loses the answer of a request on purpose, so that you can see
+  whether a repeated command has its effect once.
+- [`single-region-failover-published-artifacts.sh`](https://github.com/durable-workflow/server/blob/main/scripts/conformance/single-region-failover-published-artifacts.sh)
+  stops a Server node and the database. `--help` lists its settings.
+- [Operator diagnosis drill](operator-diagnosis.md): can somebody find out why a workflow is stuck, with
+  only what we publish?
 
-The polyglot lifecycle case runs in the published service-mode stack.
-From this repository, run `conformance/polyglot/scripts/polyglot.sh`, then
-`conformance/polyglot/scripts/polyglot.sh python-lifecycle`. The command records three linked runs,
-two cold Python worker replacements, the original signals and decisions, and
-one downstream activity delivery and effect per generation. It also checks
-duplicate starts, cancellation, termination and a run deadline. Run
-`conformance/polyglot/scripts/polyglot.sh down` when you finish with the stack.
-
-## Operator experience
-
-The [self-hosted operator diagnosis drill](operator-diagnosis.md) covers absent
-workers, queue mismatches, expired leases, failed activities, backend interruption
-and storage pressure. It records what an operator can observe and which recovery
-actions work. Report its scope separately from the stable protocol experiments.
-
-## Evidence scope
-
-Command-admission retry experiments under #216 can reuse the
-[committed-response-loss fixture](command-keys/README.md). Its socket control
-proves response loss after upstream success; the installed SDK/CLI adapter and
-producer-owned legacy fixtures supply the remaining admission/retention proof.
-
-A pinned or successfully installed SDK is not evidence that its worker executed
-an experiment. For each claimed language or cross-language direction, check the
-scenario-level result for the actual caller/parent and worker/child runtime,
-outcome, and history. A tuple-wide `pass` does not fill in an unexecuted cell.
-
-The
-[polyglot child-workflow matrix](polyglot/child-workflows/README.md)
-starts all nine PHP/Python/Rust parent-child directions against a published
-local Server and checks completion, typed child failure, and cold recovery for
-each pair. After all three workers exit from SIGKILL, the command records the
-accepted completion signal for each child. Three replacement containers must
-resolve those exact signals against the original waits and complete the
-original parent and child runs once. SDK results must match the durable
-histories and original relationship identities. All nine directions exercise
-cooperative child propagation and wait for child cleanup. Workers are killed
-during a recorded child cleanup timer. Replacement must retain the original delivery,
-timer, lineage and duplicate request identity, finish both runs as Cancelled
-within the original 30-second budget, and produce matching complete API/CLI
-cascade views. Record these scenarios with their exact tuple.
-The child command runs all nine cancellation directions in the
-legacy-token and runtime-token modes using PHP, Python and Rust clients.
-Runtime operator requests retain their original actor when an administrator
-repeats the request.
-Worker-role cancellation is refused with HTTP 403. Missing authentication is
-refused with HTTP 401, including Python's discovery wrapper around that response.
-Both modes preserve the original request identity, deadline and cleanup
-history through SIGKILL and cold replacement. They require both original runs
-to reach Cancelled within the initial shared 30-second budget. The same command
-checks CLI and selected-run API inspection, then opens the published Waterline
-image in Chromium after each cancellation batch converges. Its 54 connected
-views cover parent desktop/mobile and child desktop for all nine directions
-through legacy-token and runtime-token access. The actual HTTP
-responses and rendered request, requester, deadline, delivery, recovery and
-completed cleanup must match the original SDK/Server evidence. Browser checks
-reject unhandled errors and horizontal overflow. Browser time is outside the
-original cleanup budget. The auth-disabled batch belongs to the historical
-PHP Server fixture.
-
-The same sample exercises direct `TRY_CANCEL` and `ABANDON` for all nine
-directions. With `TRY_CANCEL`, the original parent cancels while the child's
-cleanup timer is still open. The child finishes that same timer and cancels
-under the original request deadline. With `ABANDON`, the child stays at its
-original wait and completes independently after a signal. In another 36 cases,
-the parent completes normally while its child is waiting. Each direction
-checks that `abandon` leaves the original child running, `request_cancel`
-cancels it immediately, `request_cancellation` runs cooperative cleanup
-linked to the completed parent, and `terminate` ends the child. Every case
-checks the original relationship and the child's terminal history, and
-verifies that a late child outcome leaves the closed parent history unchanged.
-
-The
-[polyglot saga experiment](polyglot/sagas/README.md)
-executes all nine PHP, Python, and Rust workflow/compensation pairs. Each pair
-checks reverse-order compensation, persisted activity order, and compensation
-outputs. Its failure mode checks that a failed `undo-second` produces typed
-`SagaCompensationFailed`, preserves both activity failures, and schedules no
-`undo-first` activity. The stop/signal/restart check interrupts the workflow
-after the first reservation and verifies the original run after replacement.
-Report each outcome with its exact tuple. Duplicate delivery, external-effect
-recovery, and process loss during compensation require separate scenarios.
-
-The
-[polyglot schedule experiments](polyglot/schedules/README.md)
-create automatic interval schedules with the published PHP and Python SDKs,
-then check the authored PHP, Python, and Rust worker results, linked schedule
-audit events, and workflow histories. Report all six directions against the
-exact installed tuple. The Rust SDK participates as a worker in this matrix.
-Cadence, restart, overlap, backfill, and failure recovery need separate results.
-
-The
-[polyglot SDK timer experiment](polyglot/timers/README.md)
-executes actual PHP, Python and Rust timer workflows. It checks completion,
-worker SIGKILL with timer fire during absence and cold replay, Server restart
-across the deadline, cooperative cancellation followed beyond the original
-timer due time, and three concurrent deadlines in each SDK's original run.
-The interruption and cancellation cases run with both single timers and
-concurrent groups. It also replaces compatible business helpers while single/group
-timers are pending, then checks fresh version-two runs in every SDK. Python has
-four additional class-identity originals for refusal, restoration and fresh
-replacement. Report the forty outcomes separately: PHP twelve, Python sixteen
-and Rust twelve.
-
-The concurrent cells use ordinary SDK all/parallel barriers and the Server's
-queue worker. They preserve every scheduled identity/deadline and the common
-barrier metadata through actual firing, reject early or duplicate fires, and
-require one workflow completion after all three members resolve. Firing order
-is recorded; a separate parent resume for each barrier member is not required.
-The existing single-timer cases retain their own outcomes. Concurrent recovery
-requires every member to fire while workers are absent, then one cold-replayed
-completion. Concurrent Server restart crosses all original deadlines before
-any fire. Concurrent cancellation requires three matching cancellations and
-no fire or completion beyond the last original deadline. Resolved members keep
-the original barrier metadata and scalar types, including nested group paths.
-Application revision one records a version-one decision and the original timer
-durations. Fresh replacement workers register revision two, which must replay
-that same original decision, complete history prefix and timers before one
-completion. Fresh runs then select version two and use the changed durations.
-Both authored helpers ship in the scenario workers; the command chooses the
-helper before process startup while keeping the registered wrapper unchanged.
-The runner stops the old processes, retires only captured owned registrations
-with zero lease recovery, and waits for the actual new roster before admission.
-Python's separate class cases require a worker-sourced definition fingerprint:
-the different class leaves the original unclaimed after its timers fire, then
-a cold original-class worker completes it without rebinding history. Fresh runs
-use the new class. This preserves the published definition fence, rather than
-authorizing incompatible class adoption. SDK package upgrades, build-ID rollouts
-and other class-evolution mechanisms need separate qualification. These forty
-cases start from code that already records its version marker.
-
-Use the separate [version-introduction command](polyglot/timers/README.md#introduce-versioning-into-an-existing-history)
-to cover an existing unversioned history:
-
-```bash
-SDK_TIMERS_COMPOSE_PROJECT_NAME=conformance-unversioned-timers \
-  conformance/polyglot/scripts/sdk-timers.sh --unversioned-upgrades
-```
-
-Run it from this repository with its resolved published
-tuple. Report its twelve originals separately: old and fresh single/concurrent
-runs in PHP, Python and Rust. Revision one schedules timers without a version
-command. Cold revision-two workers introduce `getVersion(change, -1, 2)` or the
-language equivalent under the same registered wrapper. Old runs must resolve
-legacy `-1` without inserting a marker or rebasing their original command
-sequences. Fresh runs must record version `2`, minimum `-1` and maximum `2`
-before scheduling the new timer branch. Preserve the complete original prefix,
-every timer/barrier identity and deadline, typed results and one completion.
-Registration ownership, readiness and automatic cleanup follow the main timer
-recipe. SDK package upgrades, other durable operations, further application
-changes and nested cancellation scopes remain separate qualifications.
-
-Use the separate [SDK-package command](polyglot/timers/README.md#upgrade-sdk-packages-with-pending-timers)
-to test pending timer histories across selected published package versions:
-
-```bash
-SDK_TIMERS_COMPOSE_PROJECT_NAME=conformance-sdk-package-timers \
-  conformance/polyglot/scripts/sdk-timers.sh --sdk-upgrades
-```
-
-Report its twelve originals separately from both commands above: six old-package
-single/concurrent originals replayed by cold current-package workers, plus six
-fresh current-package controls across PHP, Python and Rust. Previous versions
-come from the recipe's baseline manifest and targets from the existing qualified
-tuple. Build both generations before admission and check installed package
-identities plus the actual registered SDK versions. Application source and
-registered types stay unchanged. Every original timer must fire while the old
-workers are absent, then complete once with its original prefix, run, timer and
-barrier identities, sequences, deadlines and typed result. Preserve Python's
-recorded class binding. Do not introduce a version marker. Record actual old/new
-package versions; a relabelled current image is not an upgrade. Other operations,
-combined application/package changes, build routing and incompatible class
-adoption remain separate qualifications.
-
-Use the separate [combined SDK and application command](polyglot/timers/README.md#upgrade-sdk-packages-and-application-logic-together)
-to change the selected SDK package and versioned timer helper together:
-
-```bash
-SDK_TIMERS_COMPOSE_PROJECT_NAME=conformance-sdk-application-timers \
-  conformance/polyglot/scripts/sdk-timers.sh --sdk-application-upgrades
-```
-
-Report another twelve originals separately: six old-package single/concurrent
-runs and six fresh controls across PHP, Python and Rust. Revision one records
-version `1` with bounds `1..1`. After its timers fire during worker absence,
-cold current-package workers run the revision-two helper against the same
-originals. Require the original marker and bounds, complete history prefix,
-timer/barrier identities, command sequences, deadlines and one completion.
-Fresh current-package runs must select version `2` with bounds `1..2` and the
-new timer durations. Check actual installed packages and worker identities for
-both generations, plus typed results and Python's recorded definition binding.
-Both helpers are bundled under unchanged registered wrappers and selected
-before startup. This qualifies the selected package pairs and helper changes;
-other durable operations, build routing and incompatible class adoption need
-their own cases.
-
-Use the separate [pending activity SDK/application command](polyglot/activities/README.md#pending-activities-across-sdk-and-application-upgrades)
-for work scheduled before both package and business-helper replacement:
-
-```bash
-SDK_ACTIVITY_UPGRADES_COMPOSE_PROJECT_NAME=conformance-activity-upgrades \
-  conformance/polyglot/scripts/sdk-activity-upgrades.sh
-```
-
-Run from this repository with its published tuple resolved.
-Report eighteen originals separately: nine previous-package workflows with a
-genuinely unstarted activity, then nine fresh current-package controls covering
-every PHP/Python/Rust workflow/activity direction. Build and verify both package
-generations before admission. Old helpers record version `1` with bounds `1..1`
-and the original activity policy; cold current workers use revision-two helpers
-and execute that same pending work. Fresh controls select version `2`, bounds
-`1..2` and the new policy.
-
-Require the complete original history prefix, original run and activity/attempt
-identities, command sequences, full retry list/timeouts and exact typed activity
-and workflow results. Activities execute once on the selected current package,
-after worker replacement and inside the original total budget. Python's
-registered wrapper and recorded definition remain unchanged. Keep the command's
-pending/result observer bounds and automatic project/image cleanup. This covers
-the selected pending-activity package/helper pairs; incompatible class adoption,
-build routing, other durable operations and application side-effect recovery
-retain their separate gates. Record the actual packages, runner SHA, Server
-digest and all eighteen outcomes in the owning audit.
-
-The [polyglot Rust search-attribute experiment](polyglot/search-attributes/README.md)
-authors all seven types through the published Rust workflow API. PHP and Python
-clients verify selected-run values and server-side equality, integer/float
-range, boolean, list membership and datetime queries. Values include the
-Server boundary's UTF-8 byte limits, an integer beyond JavaScript's exact range
-and microsecond datetime precision. After physical SIGKILL of the parked Rust
-worker, a signal is acknowledged during its absence. A distinct replacement
-must preserve the original run, typed upsert and signal-wait history, mutate
-and delete once, remove obsolete visibility matches and complete once. The
-recorded Sample App cohort uses Rust 4.1.0 and PHP/Python metadata observers.
-Published Rust 4.6.0 separately adds a visibility-filter list API and lazy
-history/list iteration, with its own Server 2.11.0 receipt. See the
-[client API and evidence scope](sdk-coverage.md#read-complete-histories-and-lists).
-Dedicated schema-administration and start-time metadata APIs remain absent in
-4.6.0. Those client results do not retroactively qualify the Sample App tuple.
-This separate command does not add a Rust shard to Server's runner
-or qualify Waterline, namespace isolation, load latency, continuation
-inheritance or application-code upgrades.
-
-The [polyglot SDK update experiment](polyglot/updates/README.md)
-executes all nine PHP/Python/Rust client-to-handler directions, including
-increments whose returned intermediate state matches persisted update history.
-Queries inspect accumulated state without adding workflow history. After
-SIGKILL of all three workers, updates accepted during their absence must apply
-once in fresh processes, preserve their original identities and recover the
-prior state. Repeated completed requests must return their original results,
-while queries and final workflow results retain the latest accumulated state.
-The command also checks Rust workflow input and committed signal snapshots,
-typed failure diagnostics and validator capability refusal. PHP and Rust
-handlers reconstruct prior applied updates and apply the current request before
-Server commits its completion. Python uses bound instance methods. Report the
-actual outcomes with the frozen published tuple. Handler external effects and
-additional update ordering races require their own scenarios.
-
-From this repository, run the same published validator
-matrix as CI:
-
-```sh
-conformance/polyglot/scripts/sdk-updates.sh --validators
-```
-
-The runner resolves the published tuple and prints the SDK versions and Server
-digest. Require nine approved requests with their original durable completions
-and nine typed rejections against the original runs. Each rejected request
-records one `UpdateRejected` audit event and reaches no handler. The run also
-exercises ordinary admission while workers are offline and recovery after they
-restart. Its exit trap removes the disposable stack.
-[Runner and prerequisites](polyglot/updates/README.md)
-
-## Run the child workflow and browser cases
-
-Use a checkout of this repository with Docker Compose, Node.js 24, npm and the
-command's shell tools. Review `conformance/polyglot/scripts/sdk-children.sh --help` and the linked
-[child-workflow instructions](polyglot/child-workflows/README.md).
-From the repository root, install the locked browser tooling as the owning
-[CI workflow](../.github/workflows/sdk-children.yml)
-does:
-
-```bash
-npm ci --ignore-scripts --prefix conformance/polyglot
-conformance/polyglot/node_modules/.bin/playwright install --with-deps chromium
-while IFS= read -r assignment; do export "$assignment"; done \
-  < <(conformance/polyglot/scripts/resolve-current-artifacts.sh)
-SDK_CHILDREN_COMPOSE_PROJECT_NAME=conformance-sdk-children \
-  SDK_CHILDREN_RESULT_DIR=/path/to/disposable/results \
-  conformance/polyglot/scripts/sdk-children.sh
-```
-
-Choose an unused project name and a disposable result directory. The command
-refuses a project with existing containers. It records the runner revision,
-published tuple, image identities, original histories, request receipts,
-worker-loss evidence and browser responses, screenshots and rendered text.
-Require nine parent/child directions for each of completion, typed failure and
-cold recovery. For each of the legacy-token and runtime-token cancellation
-batches, require nine original pairs and 27 browser views: parent desktop,
-parent mobile and child desktop for every pair. Require another 18 pairs for
-direct `TRY_CANCEL` and `ABANDON`, and 36 pairs for the four normal parent-close
-policies. Report browser views separately from workflow pairs.
-The exit trap removes the task stack, volumes, fixture images and temporary
-proof directory on success or failure. The selected result directory remains
-for review. Record sanitized findings in the owning issue, then remove those
-results. Hosted runs retain them for 30 days. After an external interruption,
-follow the owning instructions to remove only the same project and its printed
-proof directory.
-
-Use the [activity external-effects case](polyglot/activities/README.md)
-to test loss after a downstream effect commits. Child cancellation here covers
-durable cleanup and the original parent and child outcomes.
-
-## Report a run
-
-Add one comment to the active stable-release issue and update its fixed-tier
-checklist. Include:
-
-- the experiment and outcome;
-- the exact seven-component tuple;
-- the runner repository and full commit SHA;
-- UTC start and finish timestamps;
-- the command with secrets removed; and
-- a concise scenario pass/fail summary and links to any product defects or
-  runner corrections found by the run.
-
-Do not commit per-run result payloads, logs, screenshots, or generated evidence
-directories to this repository. The active release issue is the durable release
-record. GitHub Actions may retain bounded-lifetime artifacts when raw output is
-useful for diagnosis; locally executed runs keep raw output only until the issue
-summary has been verified. Stable-release authority depends on the exact tuple,
-runner revision, scenario outcomes, findings, and linked fixes, not permanent
-storage of every raw execution detail.
-
-Do not open and immediately close a separate issue for each run. Open a product
-issue only when the experiment finds an actual product defect. Open a runner
-issue only when the runner itself needs a durable code change.
-
-Use one of four outcomes: `pass`, `product-fail`, `runner-blocked`, or
-`out-of-scope`. A runner failure is not a product failure, but missing, stale,
-partial, and runner-blocked evidence cannot authorize stable 2.0.
-
-When an experiment finds a defect, link the product issue, fix PR, regression
-fixture, replacement published artifact, and confirming run. Historical
-aggregate pass rate is never release authority.
+[`cancellation`](cancellation/) shows how other workflow engines cancel a run, as a comparison.
