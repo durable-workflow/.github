@@ -19,7 +19,7 @@ pairwise = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pairwise)
 
 FIXTURE = HERE.parent / "activity-failure-causes-v1.json"
-LANGUAGES = ("go", "php", "python", "rust")
+LANGUAGES = ("go", "php", "python", "rust", "typescript")
 # Native settings for every run. The strict audit must accept the cause switch.
 NATIVE_SETTINGS = ("DW_ACTIVITY_FAILURE_CAUSES_ENABLED=true", "DW_ENV_AUDIT_STRICT=1", "DW_RUST_EXPERIMENTAL=1")
 ENVELOPE_SCHEMA = "durable-workflow.portable.history-export"

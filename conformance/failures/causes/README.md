@@ -40,6 +40,7 @@ Each SDK keeps its adapter next to its other conformance scripts:
 | PHP | [`scripts/conformance/activity_failure_causes/adapter.php`](https://github.com/durable-workflow/sdk-php/tree/main/scripts/conformance/activity_failure_causes) |
 | Python | [`scripts/conformance/activity_failure_causes/adapter.py`](https://github.com/durable-workflow/sdk-python/tree/main/scripts/conformance/activity_failure_causes) |
 | Rust | [`scripts/conformance/activity_failure_causes`](https://github.com/durable-workflow/sdk-rust/tree/main/scripts/conformance/activity_failure_causes), built with `cargo build --manifest-path` |
+| TypeScript | [`scripts/conformance/activity_failure_causes/adapter.ts`](https://github.com/durable-workflow/sdk-typescript/tree/main/scripts/conformance/activity_failure_causes), run with Node.js |
 
 An adapter takes these verbs:
 
@@ -93,3 +94,9 @@ the full matrix with every SDK installed from its release: the same Native
 with Go v1.0.0 (`go.durable-workflow.com/sdk v1.0.0`, commit `7ed2afa`) from
 the module proxy and the adapter from its v1.0.0 tag. All 16 directions and
 all 256 export and replay combinations passed.
+
+The [five-SDK receipt](receipt-installed-native-3.75.1.json) adds TypeScript.
+It used the published
+[Native 3.75.1](https://github.com/durable-workflow/server/releases/tag/3.75.1)
+image, Go SDK 1.22.0, PHP SDK 3.65.2, Python SDK 2.57.1, Rust SDK 6.10.0 and
+TypeScript SDK 0.6.0. All 25 producer and reader directions passed.
