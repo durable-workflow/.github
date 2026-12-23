@@ -1,30 +1,7 @@
 {
  "schema": "durable-workflow.cancellation-matrix-known-failures/v1",
- "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json: under `server` for all SDKs.",
- "server": [
-  {
-   "issue": "https://github.com/durable-workflow/server/issues/2073",
-   "what": "a selection in the cleanup of a cancelled run",
-   "where": {
-    "target": [
-     "run",
-     "run_in_scope",
-     "run_in_inner"
-    ],
-    "cleanup": [
-     [
-      "activity",
-      "selection",
-      "timer",
-      "activity"
-     ]
-    ]
-   },
-   "says": [
-    "development_selection_cancellation_unqualified"
-   ]
-  }
- ],
+ "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, both by SDK or under `server` for all of them.",
+ "server": [],
  "refused": {
   "typescript": [
    {
@@ -93,27 +70,5 @@
    }
   ]
  },
- "races": {
-  "server": [
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2073",
-    "what": "a group, a race, a child workflow, a scope or a condition in the cleanup of a cancelled run",
-    "where": {
-     "cleanup": [
-      "group",
-      "selection",
-      "child",
-      "scope",
-      "condition",
-      "limit"
-     ]
-    },
-    "says": [
-     "development_selection_cancellation_unqualified",
-     "cancellation_cleanup_command_not_available",
-     "cancellation_scope_run_not_active"
-    ]
-   }
-  ]
- }
+ "races": {}
 }

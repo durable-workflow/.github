@@ -23,7 +23,9 @@
   "child": "a child workflow",
   "scope": "a cancellation scope with an activity, without a shield",
   "condition": "a condition that a signal meets",
-  "limit": "a condition that ends by its time limit"
+  "limit": "a condition that ends by its time limit",
+  "give_up": "a scope that the cleanup cancels itself before a long wait in it",
+  "give_up_in_shield": "the same inside a cancellation shield"
  },
  "cases": [
   {
@@ -250,6 +252,23 @@
    "moment": "open",
    "cleanup": "limit",
    "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.give_up",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "give_up",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.give_up_in_shield",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "give_up_in_shield",
+   "worker": "same",
+   "except": [
+    "go"
+   ]
   }
  ]
 }

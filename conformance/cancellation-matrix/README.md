@@ -14,7 +14,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `proxy.py` | Sits between a worker and the Server. It holds requests until history shows an event, and loses requests or answers. So each moment is exact, without waiting for luck. |
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all three, the other SDKs run the third. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all three. The other SDKs run the third, and those with a shield the cases for a scope opened inside one. |
 
 ## Run it
 
@@ -141,7 +141,9 @@ history, once, because the activity really ran:
 The cases that end in `.same` or `.replaced` are about the cleanup of a cancelled run. It may use every step except
 continue-as-new. Here it takes one step before its activity: a group, a race, a child workflow, a scope, a condition
 that a signal meets, or a condition that ends by its time limit. A scope that a cleanup opens starts open, although
-the run is cancelled. With `.replaced`, the worker stops while this step is open, and a new one goes on from history.
+the run is cancelled. The cleanup can also cancel that scope itself and so give up on a slow step (`give_up`), also
+inside a shield (`give_up_in_shield`): the wait in the scope ends at once, and the cleanup goes on. With `.replaced`,
+the worker stops while this step is open, and a new one goes on from history.
 
 At the end of a run that the driver cancelled, history must have the driver's reason. All suites check that.
 

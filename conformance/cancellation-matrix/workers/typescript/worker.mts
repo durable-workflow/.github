@@ -406,7 +406,7 @@ const other = defineSignal<[]>('other');
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' }) => {
+  async (ctx, input: { race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' }) => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -435,8 +435,22 @@ const raceFlow = defineWorkflow(
         await ctx.condition('held', isOpen);
       },
     };
+    const giveUp = async (): Promise<void> => {
+      try {
+        await ctx.cancellationScope(async (scope) => {
+          scope.cancel('too slow');
+          await scope.sleep(600);
+        });
+      } catch (error) {
+        if (error instanceof CancelledError && error.scopeId !== 'root') return;
+        throw error;
+      }
+      throw new Error("the wait in a cancelled scope wasn't interrupted");
+    };
     // The step that the cleanup takes before its activity.
     const tidy = {
+      give_up: giveUp,
+      give_up_in_shield: () => ctx.cancellationShield(giveUp),
       nothing: async () => undefined,
       group: () => ctx.all([ctx.activity(step, 'tidy'), ctx.sleep(3)]),
       selection: () => ctx.race({ work: ctx.activity(step, 'tidy'), timeout: ctx.sleep(600) }),

@@ -260,6 +260,22 @@ func tidy(ctx workflow.Context, kind string, isOpen func(string) (workflow.Condi
 		}
 		return err
 	}
+	if kind == "give_up" {
+		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "too slow"}); err != nil {
+				return err
+			}
+			return workflow.Sleep(ctx, 600*time.Second)
+		})
+		var cancelled *workflow.CancellationError
+		if err == nil {
+			return errors.New("the wait in a cancelled scope wasn't interrupted")
+		}
+		if !errors.As(err, &cancelled) || cancelled.ScopeID == "" {
+			return err
+		}
+		return nil
+	}
 	return errors.New("no cleanup " + kind)
 }
 

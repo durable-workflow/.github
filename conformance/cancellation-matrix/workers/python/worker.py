@@ -247,8 +247,24 @@ class Race:
         elif kind == "limit":
             if (yield ctx.wait_condition(lambda: False, key="tidy", timeout=6)):
                 raise RuntimeError("a condition that is false was met")
+        elif kind == "give_up":
+            yield from self.give_up(ctx)
+        elif kind == "give_up_in_shield":
+            with ctx.cancellation_shield():
+                yield from self.give_up(ctx)
         elif kind != "nothing":
             raise ValueError(f"no cleanup {kind}")
+
+    def give_up(self, ctx):
+        def slow(scope):
+            yield scope.cancel("too slow")
+            yield ctx.start_timer(600)
+
+        try:
+            yield from ctx.cancellation_scope(slow)
+        except CancellationScopeCancelled:
+            return
+        raise RuntimeError("the wait in a cancelled scope wasn't interrupted")
 
 
 def kind_of(error):

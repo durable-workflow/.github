@@ -442,10 +442,26 @@ final class MatrixRace
             'scope' => $ctx->cancellationScope(static fn (): mixed => $ctx->activity('matrix.step', ['tidy'])),
             'condition' => $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'tidy'),
             'limit' => $ctx->waitCondition(static fn (): bool => false, 'tidy', 6),
+            'give_up' => $this->giveUp($ctx),
+            'give_up_in_shield' => $ctx->cancellationShield(fn (): mixed => $this->giveUp($ctx)),
         };
         if ($kind === 'limit' && $met) {
             throw new RuntimeException('a condition that is false was met');
         }
+    }
+
+    private function giveUp(WorkflowContext $ctx): bool
+    {
+        try {
+            $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx): void {
+                $scope->cancel('too slow');
+                $ctx->sleep(600);
+            });
+        } catch (WorkflowCancelled $cancelled) {
+            return $cancelled->context instanceof ScopedCancellationContext ? true : throw $cancelled;
+        }
+
+        throw new RuntimeException("the wait in a cancelled scope wasn't interrupted");
     }
 
     private function localFirst(WorkflowContext $ctx, bool $fails): bool

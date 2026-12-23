@@ -215,6 +215,16 @@ async fn tidy(ctx: &WorkflowContext, kind: &str) -> Result<()> {
                 _ => Err(Error::WorkerLoop("a condition that is false was met".into())),
             }
         }
+        "give_up" | "give_up_in_shield" => {
+            let _shield = if kind == "give_up" { None } else { Some(ctx.cancellation_shield()?) };
+            let scope = ctx.open_cancellation_scope(false).await?;
+            scope.cancel(Some("too slow"))?;
+            match scope.context().sleep(Duration::from_secs(600)).await {
+                Err(Error::CancellationScopeRequested(_)) => Ok(()),
+                Err(error) => Err(error),
+                Ok(_) => Err(Error::WorkerLoop("the wait in a cancelled scope wasn't interrupted".into())),
+            }
+        }
         _ => Err(Error::WorkerLoop(format!("no cleanup {kind}"))),
     }
 }

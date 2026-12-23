@@ -2,7 +2,8 @@
 
 python3 -I conformance/cancellation-matrix/ci.py
 
-TypeScript runs all suites. The other SDKs run races-v1.json.
+TypeScript runs all suites. The other SDKs run races-v1.json, and those with a shield the cases of
+exits-v1.json for a scope that was opened inside one.
 
 MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
@@ -87,6 +88,8 @@ def main() -> int:
         suites = [("races", ["--suite", "races"])]
         if sdk == "typescript":
             suites = [("cases", small), ("exits", ["--suite", "exits"]), *suites]
+        elif sdk != "go":
+            suites = [("shields", ["--suite", "exits", "--case", "scope_in_shield"]), *suites]
         for name, options in suites:
             print(f"\n== {name}", flush=True)
             run = subprocess.run([sys.executable, str(HERE / "run.py"), "--server", address, "--token", TOKEN, "--sdk", sdk,

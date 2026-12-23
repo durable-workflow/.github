@@ -530,6 +530,9 @@ class RaceRun(Run):
     def clean(self, kind: str) -> None:
         """Cancels the run and follows the step of its cleanup, for some cases with a new worker in the middle of it."""
         proxy = self.proxy
+        if kind.startswith("give_up"):
+            self.request()
+            return
         held = proxy.gate(COMPLETE, "matrix.child") if kind == "child" else proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "tidy")
         polls = proxy.gate(POLL, closed=False)
         self.request()
