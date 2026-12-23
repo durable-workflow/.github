@@ -21,7 +21,7 @@ It needs Python 3.11 or later and only the standard library. Docker is needed fo
 
 ```bash
 # Against an image: start one container, run every ordering, remove the container
-python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.75.1
+python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.76.0
 
 # Against a running Server
 python3 -I conformance/raw-protocol/run.py --server http://127.0.0.1:8080 --token "$DW_AUTH_TOKEN"
@@ -72,7 +72,7 @@ Each ordering is a fixed sequence of steps, with no timing races, so a failure r
 
 `run.py --image IMAGE` exits 0 only when every ordering passes, apart from the entries in [`known-failures.json`](known-failures.json). Each entry names the Server issue that the current release still has. If a listed ordering starts passing, the gate fails until someone removes the entry, so the list cannot go stale.
 
-`.github/workflows/raw-protocol.yml` runs the gate on pull requests and pushes that touch this directory. It runs every ordering against `ghcr.io/durable-workflow/server:3.75.1`, where every ordering that isn't a known failure must pass. Other repositories can call it with `workflow_call`, passing `image` and `client_ref` (the `durable-workflow/.github` commit to run).
+`.github/workflows/raw-protocol.yml` runs the gate on pull requests and pushes that touch this directory. It runs every ordering against `ghcr.io/durable-workflow/server:3.76.0`, where every ordering that isn't a known failure must pass. Other repositories can call it with `workflow_call`, passing `image` and `client_ref` (the `durable-workflow/.github` commit to run).
 
 Native's release workflow runs the gate as its own job, without secrets, against the pushed candidate digest. That job checks out this repository at a pinned commit and runs `run.py --image`, and publishing the release index waits for it. A release has to pass every ordering, so the job uses `--strict`, which ignores `known-failures.json`. Without it, the first release that fixes a listed issue would fail, because its ordering passes.
 
