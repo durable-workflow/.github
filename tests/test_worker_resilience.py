@@ -390,9 +390,31 @@ class HistoryTest(unittest.TestCase):
 
 
 class SdksTest(unittest.TestCase):
-    def test_only_typescript_runs_the_earlier_condition(self):
-        self.assertEqual(["update/earlier-condition"], [name for name, case in cases.CASES.items() if hasattr(case, "sdks")])
-        self.assertEqual(("typescript",), cases.CASES["update/earlier-condition"].sdks)
+    def test_cases_that_not_every_sdk_can_run(self):
+        self.assertEqual(
+            {"update/earlier-condition": {"typescript"}, "value/changed-argument": set(run.SDKS) - {"rust"}},
+            {name: set(case.sdks) for name, case in cases.CASES.items() if set(getattr(case, "sdks", run.SDKS)) != set(run.SDKS)},
+        )
+
+
+class ChangedValueTest(unittest.TestCase):
+    """Another worker replays the run, and the run says whether its lists were right."""
+
+    def judge(self, status: str) -> SignalledWorker:
+        worker = SignalledWorker("SideEffectRecorded TimerScheduled", status)
+        worker.containers = [mock.Mock()]
+        self.first = worker.containers[0]
+        with mock.patch.object(run, "wait_for"):
+            run.run_changed_value(cases.CASES["value/changed-side-effect"], "q", worker, None, worker)
+        return worker
+
+    def test_a_run_that_completes_on_another_worker_passes(self):
+        self.assertEqual([], self.judge("completed").containers)
+        self.first.end.assert_called_once_with()
+
+    def test_a_run_that_fails_fails_the_check(self):
+        with self.assertRaisesRegex(run.Failed, "a list doesn't hold what it should"):
+            self.judge("failed")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import { implementActivity, Worker } from '@durable-workflow/sdk/worker';
 import { CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow } from '@durable-workflow/sdk/workflow';
 
 const work = defineActivity('resilience.work');
+const echo = defineActivity('resilience.echo');
 
 const go = defineSignal('go');
 const halt = defineSignal('halt');
@@ -65,6 +66,22 @@ const run = defineWorkflow('resilience.run', async (ctx, plan) => {
       await all;
       break;
     }
+    case 'changed-side-effect': {
+      const items = await ctx.sideEffect(() => ['book']);
+      items.push('pen');
+      await ctx.sleep(5);
+      if (items.join() !== 'book,pen') throw new Error(`the list holds ${items}`);
+      break;
+    }
+    case 'changed-argument': {
+      const items = ['book'];
+      const echoed = ctx.activity(echo, items);
+      items.push('pen');
+      const answer = await echoed;
+      await ctx.sleep(5);
+      if (answer.join() !== 'book') throw new Error(`the activity got ${answer}`);
+      break;
+    }
     case 'update-earlier-condition': {
       let added = 0;
       ctx.setUpdateHandler(add, () => {
@@ -105,6 +122,7 @@ await new Worker({
       console.log('activity ends');
       return 'done';
     }),
+    implementActivity(echo, async (_ctx, items) => items),
   ],
   logger: console,
   ...(process.env.REFUSED_LIMIT_SECONDS && { refusedTokenTimeout: Number(process.env.REFUSED_LIMIT_SECONDS) }),

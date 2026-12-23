@@ -204,6 +204,24 @@ events. The Server answers with 100 events a page.
 **Passes when** the client has read every event once and in order within 30
 seconds.
 
+## Changed value
+
+A value is recorded as it was when the workflow handed it over. What the
+workflow does with its own list afterwards changes nothing in history.
+
+| Case | The workflow |
+| --- | --- |
+| `value/changed-side-effect` | A side effect returns a list with one word. The workflow adds a word and sleeps for 5 seconds. Then the list has to hold both words, each once. |
+| `value/changed-argument` | The workflow gives a list with one word to an activity and changes its list before it awaits the activity. The activity has to get the one word. |
+
+While the workflow sleeps, the worker is stopped and another one takes its
+place, so the workflow is replayed from history.
+
+**Passes when** the run completes within 30 seconds. The workflow fails its run
+when a list holds something else. Rust's types don't allow a change of an
+argument after the call, so `value/changed-argument` runs on the other four
+SDKs.
+
 ## Known failures
 
 A case that fails because of an open issue goes in
@@ -225,13 +243,14 @@ take one plan:
 
 | Field | Meaning |
 | --- | --- |
-| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. `signal-wait` waits for the signal `go`. `signal-race`, `signal-race-first` and `signal-race-twice` race with the signal `halt`; see [Early signal](#early-signal). `signal-count` and `update-earlier-condition` are described under [Open condition](#open-condition). |
+| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. `signal-wait` waits for the signal `go`. `signal-race`, `signal-race-first` and `signal-race-twice` race with the signal `halt`; see [Early signal](#early-signal). `signal-count` and `update-earlier-condition` are described under [Open condition](#open-condition). `changed-side-effect` and `changed-argument` are described under [Changed value](#changed-value). |
 | `seconds` | How long the activity takes |
 | `heartbeat` | Whether it sends a heartbeat first |
 | `start_to_close`, `heartbeat_timeout` | The activity's timeouts in seconds, 0 for none |
 | `signals` | How many `go` signals `signal-count` waits for |
 
-The activity prints `activity starts` and `activity ends`. The settings come
+It also registers the activity `resilience.echo`, which returns its input,
+unless it is the Rust driver. The activity prints `activity starts` and `activity ends`. The settings come
 from the environment: `SERVER_URL`, `TOKEN`, `TASK_QUEUE`, `WORKER_ID`, `MODE`
 (the plan's), `POLL_SECONDS` (Go and PHP, empty for the default), `ROLE`
 and `ACTIVITY_QUEUE` (PHP, empty for one process and one queue),

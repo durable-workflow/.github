@@ -32,7 +32,7 @@ from urllib.parse import quote
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, CountedSignals, EarlierCondition, History, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
+from cases import CASES, ChangedValue, CountedSignals, EarlierCondition, History, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
 from proxy import Fault, Outage, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
@@ -139,6 +139,11 @@ class Container:
 
     def stop(self) -> None:
         subprocess.run(["docker", "kill", "--signal", "TERM", self.name], check=True, stdout=subprocess.DEVNULL)
+
+    def end(self) -> None:
+        """Stop it and remove it. A worker that is killed leaves an open poll, which can still get a task."""
+        subprocess.run(["docker", "stop", "--time", "40", self.name], check=True, stdout=subprocess.DEVNULL)
+        self.__exit__()
 
     def logs(self) -> str:
         done = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True, errors="replace")
@@ -495,6 +500,19 @@ def run_earlier_condition(case: EarlierCondition, queue: str, server: Server, pr
     return {"run": "completed"}
 
 
+def run_changed_value(case: ChangedValue, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    run = f"{queue}-run"
+    server.start(run, queue, case.plan)
+    wait_for("timer", 60, lambda: "TimerScheduled" in server.events(run) or server.run_status(run) in CLOSED, worker)
+    worker.containers.pop().end()
+    worker.start("second")  # It has no run in its cache.
+    wait_for("completed run", SIGNAL_SECONDS, lambda: server.run_status(run) in CLOSED, worker)
+    if server.run_status(run) != "completed":
+        raise Failed(f"a list doesn't hold what it should: {', '.join(server.events(run))}")
+    return {"run": "completed"}
+
+
 def run_history(case: History, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
     worker.start()
     run = f"{queue}-run"
@@ -528,7 +546,7 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
         with Proxy(server.port, outage=Outage(case.hanging, case.seconds)) as own:
             return judge(run_stop, result, tag, queue, case, server, own)
     judged = {Signal: run_signal, CountedSignals: run_counted_signals, EarlierCondition: run_earlier_condition,
-              History: run_history, Refused: run_refused, Idle: run_idle}[type(case)]
+              ChangedValue: run_changed_value, History: run_history, Refused: run_refused, Idle: run_idle}[type(case)]
     return judge(judged, result, tag, queue, case, server, proxy)
 
 

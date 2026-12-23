@@ -160,6 +160,22 @@ class EarlierCondition:
 
 
 @dataclass(frozen=True)
+class ChangedValue:
+    """The workflow changes a list after it handed it over, or after a side effect returned it.
+
+    Another worker then replays the run. The workflow fails its run if a list
+    doesn't hold what it should.
+    """
+
+    name: str
+    sdks: tuple[str, ...]
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode=self.name.rpartition("/")[2])
+
+
+@dataclass(frozen=True)
 class History:
     """The SDK's client reads a history of several pages."""
 
@@ -198,4 +214,7 @@ CASES = {case.name: case for case in (
     CountedSignals("signal/beside-open-condition"),
     EarlierCondition("update/earlier-condition"),
     History("history/several-pages"),
+    ChangedValue("value/changed-side-effect", ("go", "php", "python", "rust", "typescript")),
+    # Rust's types don't let a workflow change an argument after the call.
+    ChangedValue("value/changed-argument", ("go", "php", "python", "typescript")),
 )}

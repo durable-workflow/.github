@@ -18,6 +18,11 @@ async def work(plan):
     return "done"
 
 
+@activity.defn(name="resilience.echo")
+async def echo(items):
+    return items
+
+
 @workflow.defn(name="resilience.run")
 class Run:
     def __init__(self):
@@ -67,6 +72,20 @@ class Run:
             for _ in range(10):
                 yield ctx.schedule_activity("resilience.work", [plan])
             yield ctx.wait_condition(lambda: self.received >= plan["signals"], key="all")
+        if plan["mode"] == "changed-side-effect":
+            items = yield ctx.side_effect(lambda: ["book"])
+            items.append("pen")
+            yield ctx.start_timer(5)
+            if items != ["book", "pen"]:
+                raise ValueError(f"the list holds {items}")
+        if plan["mode"] == "changed-argument":
+            items = ["book"]
+            echoed = ctx.schedule_activity("resilience.echo", [items])
+            items.append("pen")
+            answer = yield echoed
+            yield ctx.start_timer(5)
+            if answer != ["book"]:
+                raise ValueError(f"the activity got {answer}")
         return "done"
 
 
@@ -85,7 +104,7 @@ async def main():
             return await read_history(client)
         await Worker(
             client, task_queue=os.environ["TASK_QUEUE"], worker_id=os.environ["WORKER_ID"],
-            workflows=[Run], activities=[work], capabilities=["cooperative_cancellation"],
+            workflows=[Run], activities=[work, echo], capabilities=["cooperative_cancellation"],
             **({"refused_token_timeout": float(limit)} if (limit := os.environ.get("REFUSED_LIMIT_SECONDS")) else {}),
             **({"shutdown_timeout": float(limit)} if (limit := os.environ.get("SHUTDOWN_SECONDS")) else {}),
         ).run()

@@ -80,6 +80,14 @@ async fn run(ctx: WorkflowContext, plan: Plan) -> Result<String> {
             ctx.wait_condition(ConditionWaitOptions::new("all", "v1"), move || Ok(signals.signals("go")?.len() >= plan.signals))
                 .await?;
         }
+        "changed-side-effect" => {
+            let mut items: Vec<String> = ctx.side_effect(|| vec!["book".to_owned()])?;
+            items.push("pen".to_owned());
+            ctx.sleep(Duration::from_secs(5)).await?;
+            if items != ["book", "pen"] {
+                return Err(Error::Codec(format!("the list holds {items:?}")));
+            }
+        }
         _ => {}
     }
     Ok("done".to_owned())

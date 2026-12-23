@@ -31,6 +31,7 @@ type plan struct {
 var (
 	runPlan    = dw.Workflow[plan, string]("resilience.run")
 	work       = dw.Activity[plan, string]("resilience.work")
+	echo       = dw.Activity[list, list]("resilience.echo")
 	signalGo   = dw.Signal[signalInput]("go")
 	signalHalt = dw.Signal[signalInput]("halt")
 )
@@ -39,6 +40,10 @@ type (
 	haltedKey   struct{}
 	receivedKey struct{}
 )
+
+type list struct {
+	Items []string `json:"items"`
+}
 
 type signalInput struct {
 	Reason string `json:"reason"`
@@ -94,6 +99,8 @@ func run(ctx workflow.Context, p plan) (string, error) {
 			}
 		}
 		return workflow.CallActivity(ctx, work, p)
+	case "changed-side-effect", "changed-argument":
+		return changedValue(ctx, p.Mode)
 	case "signal-count":
 		received := new(int)
 		ctx = workflow.WithValue(ctx, receivedKey{}, received)
@@ -114,6 +121,36 @@ func run(ctx workflow.Context, p plan) (string, error) {
 			func() bool { return *received >= p.Signals }); err != nil {
 			return "", err
 		}
+	}
+	return "done", nil
+}
+
+// changedValue changes a list after a side effect returned it, or after an activity got it.
+func changedValue(ctx workflow.Context, mode string) (string, error) {
+	items, expected := []string{"book"}, "book"
+	if mode == "changed-side-effect" {
+		var err error
+		if items, err = workflow.SideEffect(ctx, func() ([]string, error) { return []string{"book"}, nil }); err != nil {
+			return "", err
+		}
+		items[0], expected = items[0]+" and pen", "book and pen"
+	} else {
+		echoed, err := workflow.PrepareActivity(echo, list{Items: items})
+		if err != nil {
+			return "", err
+		}
+		items[0] = "pen"
+		answers, err := workflow.All(ctx, echoed)
+		if err != nil {
+			return "", err
+		}
+		items = answers[0].Items
+	}
+	if err := workflow.Sleep(ctx, 5*time.Second); err != nil {
+		return "", err
+	}
+	if items[0] != expected {
+		return "", fmt.Errorf("the list holds %v", items)
 	}
 	return "done", nil
 }
@@ -168,6 +205,7 @@ func main() {
 	if err := errors.Join(
 		worker.RegisterWorkflow(&registry, runPlan, run),
 		worker.RegisterActivity(&registry, work, doWork),
+		worker.RegisterActivity(&registry, echo, func(_ context.Context, items list) (list, error) { return items, nil }),
 		worker.RegisterSignal(&registry, runPlan, signalGo, func(ctx workflow.Context, _ signalInput) error {
 			if received, ok := ctx.Value(receivedKey{}).(*int); ok {
 				*received++

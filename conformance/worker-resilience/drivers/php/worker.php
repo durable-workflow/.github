@@ -87,6 +87,20 @@ if ($role !== 'activity') {
                 $context->waitCondition(static fn (): bool => count($context->signals('go')) >= $plan['signals'], 'all');
 
                 return 'done';
+            case 'changed-side-effect':
+                $items = $context->sideEffect(static fn (): array => ['book']);
+                $items[] = 'pen';
+                $context->sleep(5);
+
+                return $items === ['book', 'pen'] ? 'done' : throw new RuntimeException('the list holds '.implode(', ', $items));
+            case 'changed-argument':
+                $items = ['book'];
+                $echoed = $context->deferActivity('resilience.echo', [$items]);
+                $items[] = 'pen';
+                [$answer] = $context->all([$echoed]);
+                $context->sleep(5);
+
+                return $answer === ['book'] ? 'done' : throw new RuntimeException('the activity got '.implode(', ', $answer));
             default:
                 return 'done';
         }
@@ -108,6 +122,7 @@ if ($role !== 'workflow') {
 
         return 'done';
     });
+    $worker->registerActivity('resilience.echo', static fn (ActivityContext $context, array $items): array => $items);
 }
 
 $worker->run(...array_map(intval(...), array_filter([getenv('POLL_SECONDS')])));
