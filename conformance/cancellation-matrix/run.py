@@ -486,8 +486,9 @@ class RaceRun(Run):
         child = proxy.gate(COMPLETE, "matrix.child", closed=race in ("child", "children"))
         after = proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "after")
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": race}])["run_id"]
-        local = race in ("local", "locals")
-        if local and moment == "after":
+        local = race.startswith("local")
+        completion = proxy.gate(COMPLETE, self.workflow, closed=moment == "unheard")
+        if local and moment in ("after", "unheard"):
             self.release.touch()
         if moment == "before":
             self.touch()
@@ -498,6 +499,10 @@ class RaceRun(Run):
             self.request()
             self.renewal(12)
             self.release.touch()
+        elif moment == "unheard":
+            self.wait("the task's completion", lambda: self.held(completion))
+            self.request()
+            proxy.set(completion, False)
         elif local and moment == "after":
             self.wait("the activity after it", lambda: self.held(after))
             self.request()
@@ -540,16 +545,17 @@ class RaceRun(Run):
         cleaned = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.cleanup" for e in events)
         if cleaned != 1:
             wrong.append(f"the cleanup ran {cleaned} times, not once")
-        if self.case["race"] in ("local", "locals"):
+        if self.case["race"].startswith("local"):
             # Each activity runs once, and what has run is in history. A worker that hasn't heard of the
             # cancellation yet may still start the second one.
             ran = self.ran()
-            allowed = [[]] if self.case["moment"] == "before" else [["local 1"]]
+            first = "local fails" if self.case["race"] == "local_failing" else "local 1"
+            allowed = [[]] if self.case["moment"] == "before" else [[first]]
             if self.case["race"] == "locals":
                 allowed.append(["local 1", "local 2"])
             if ran not in allowed:
                 wrong.append(f"these local activities ran: {ran}, not {allowed[0]}")
-            kept = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.held" for e in events)
+            kept = sum(e["event_type"] in ("ActivityCompleted", "ActivityFailed") and self.activity(e) == "matrix.held" for e in events)
             if kept != len(ran):
                 wrong.append(f"{len(ran)} local activities ran, but history has the outcome of {kept}")
         wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])

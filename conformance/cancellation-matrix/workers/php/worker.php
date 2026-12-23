@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 // The PHP worker of the cancellation matrix. A PHP worker takes one task at a
 // time, and the driver holds some answers, so this starts several processes:
-// two for workflow tasks and four for activities.
+// three for workflow tasks and four for activities.
 //
 // DW_SERVER_URL, DW_AUTH_TOKEN, TASK_QUEUE and CACHE_SIZE come from the
 // environment. It prints "ready" once it runs, and stops on SIGTERM.
@@ -20,7 +20,6 @@ use DurableWorkflow\Codec\AvroPayloadCodec;
 use DurableWorkflow\Worker;
 use DurableWorkflow\Worker\ActivityContext;
 use DurableWorkflow\Worker\CancellationScope;
-use DurableWorkflow\Worker\CancellationScopeCapability;
 use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\Replayer;
 use DurableWorkflow\Worker\ScopedCancellationContext;
@@ -84,8 +83,7 @@ final class MatrixCase
         $input = $codec->decodeEnvelope($context->task['workflow_arguments'] ?? null);
         try {
             $replay = (new Replayer($codec))->replay($flow->run(...), $history, $input, 'matrix', ['workflow_type' => 'matrix.case',
-                'workflow_id' => $context->workflowId, 'run_id' => $context->runId], allowCancellationScopeAuthoring: true, replayCommittedCancellationScopes: true, prepareCancellationScopeDelivery: true,
-                cancellationScopes: CancellationScopeCapability::version1WithAbandon(),
+                'workflow_id' => $context->workflowId, 'run_id' => $context->runId],
                 localActivityExecutor: static fn () => throw new LogicException('A closed run must not run a local activity.'));
         } catch (WorkflowCancelled) {
             return $flow->seen; // the run closed as cancelled
@@ -113,15 +111,20 @@ final class MatrixCase
     public function cancel(QueryContext $context, string $target): string
     {
         $opened = array_column(array_column($context->events('CancellationScopeOpened'), 'payload'), 'scope_id');
-        $context->requestScopeCancellation($opened[$target === 'inner' ? 1 : 0], 'stop');
+        $scope = $opened[$target === 'inner' ? 1 : 0] ?? null;
+        if ($scope === null) {
+            return 'early'; // the workflow cancels the scope itself when it opens it
+        }
+        $context->requestScopeCancellation($scope, 'stop');
 
         return 'asked';
     }
 
     private function cancelled(WorkflowContext $ctx, Closure $body): void
     {
-        $this->guard($ctx, fn (): mixed => $ctx->cancellationScope(function (CancellationScope $scope) use ($body): mixed {
-            if ($this->input['by'] === 'workflow') {
+        $this->guard($ctx, fn (): mixed => $ctx->cancellationScope(function (CancellationScope $scope) use ($ctx, $body): mixed {
+            // An update that came with this task ran before the scope was there.
+            if ($this->input['by'] === 'workflow' || $ctx->updates('cancel') !== []) {
                 $scope->cancel('stop');
             }
 
@@ -415,6 +418,7 @@ final class MatrixRace
                 'conditions' => $ctx->all([$open('left'), $open('right')]),
                 'children' => $ctx->all([$child(), $child()]),
                 'local' => $ctx->localActivity('matrix.held', ['1']),
+                'local_condition', 'local_failing' => $this->localFirst($ctx, $case['race'] === 'local_failing'),
                 'locals' => [$ctx->localActivity('matrix.held', ['1']), $ctx->localActivity('matrix.held', ['2'])],
             };
             $ctx->activity('matrix.step', ['after']);
@@ -424,6 +428,19 @@ final class MatrixRace
         }
 
         return 'returned';
+    }
+
+    private function localFirst(WorkflowContext $ctx, bool $fails): bool
+    {
+        try {
+            $ctx->localActivity('matrix.held', [$fails ? 'fails' : '1']);
+        } catch (Throwable $error) {
+            if (!$fails || $error instanceof WorkflowCancelled) {
+                throw $error;
+            }
+        }
+
+        return $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'held');
     }
 
     /** @return list<string> */
@@ -465,7 +482,8 @@ $serve = static function (bool $workflows): never {
                 usleep(50_000);
                 clearstatcache();
             }
-            return $label;
+
+            return $label === 'fails' ? throw new RuntimeException('it fails') : $label;
         });
         $worker->registerActivity('matrix.local', static fn (ActivityContext $ctx, string $label): string => $label);
     } else {
@@ -483,7 +501,7 @@ $serve = static function (bool $workflows): never {
 };
 
 $children = [];
-foreach ([true, true, false, false, false, false] as $workflows) {
+foreach ([true, true, true, false, false, false, false] as $workflows) {
     $pid = pcntl_fork();
     if ($pid === 0) {
         $serve($workflows);

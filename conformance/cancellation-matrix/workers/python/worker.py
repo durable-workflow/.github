@@ -25,6 +25,8 @@ async def local(label):
     print("local", label, flush=True)
     while not os.path.exists(os.environ["RELEASE"]):
         await asyncio.sleep(0.05)
+    if label == "fails":
+        raise RuntimeError("it fails")
     return label
 
 
@@ -207,6 +209,13 @@ class Race:
             if case["race"] in ("local", "locals"):
                 for label in ("1", "2")[: 1 if case["race"] == "local" else 2]:
                     yield ctx.local_activity("matrix.held", [label])
+            elif case["race"] in ("local_condition", "local_failing"):
+                try:
+                    yield ctx.local_activity("matrix.held", ["fails" if case["race"] == "local_failing" else "1"])
+                except Exception:
+                    if case["race"] == "local_condition":
+                        raise
+                yield is_open("held")
             else:
                 yield races[case["race"]]()
             yield ctx.schedule_activity("matrix.step", ["after"])

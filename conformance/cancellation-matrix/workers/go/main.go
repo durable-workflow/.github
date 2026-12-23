@@ -269,6 +269,17 @@ func race(ctx workflow.Context, input raceCase) (string, error) {
 		if err == nil && input.Race == "locals" {
 			_, err = workflow.CallLocalActivity(ctx, local, labelled{"2"})
 		}
+	case "local_condition", "local_failing":
+		label := "1"
+		if input.Race == "local_failing" {
+			label = "fails"
+		}
+		_, err = workflow.CallLocalActivity(ctx, local, labelled{label})
+		var stopped *workflow.CancellationError
+		if err == nil || !errors.As(err, &stopped) {
+			options, predicate := isOpen("held")
+			_, err = workflow.AwaitCondition(ctx, options, predicate)
+		}
 	default:
 		return "", errors.New("no race " + input.Race)
 	}
@@ -309,6 +320,9 @@ func main() {
 		fmt.Println("local", input.Label)
 		for {
 			if _, err := os.Stat(os.Getenv("RELEASE")); err == nil {
+				if input.Label == "fails" {
+					return "", errors.New("it fails")
+				}
 				return input.Label, nil
 			}
 			time.Sleep(50 * time.Millisecond)

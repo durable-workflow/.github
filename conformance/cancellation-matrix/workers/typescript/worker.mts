@@ -406,7 +406,7 @@ const other = defineSignal<[]>('other');
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' }) => {
+  async (ctx, input: { race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing' }) => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -423,6 +423,16 @@ const raceFlow = defineWorkflow(
       locals: async () => {
         await ctx.localActivity(held, '1');
         await ctx.localActivity(held, '2');
+      },
+      local_condition: async () => {
+        await ctx.localActivity(held, '1');
+        await ctx.condition('held', isOpen);
+      },
+      local_failing: async () => {
+        await ctx.localActivity(held, 'fails').catch((error: unknown) => {
+          if (error instanceof CancelledError) throw error;
+        });
+        await ctx.condition('held', isOpen);
       },
     };
     try {
@@ -453,6 +463,7 @@ const worker = new Worker({
       while (!existsSync(process.env['RELEASE'] as string)) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
+      if (label === 'fails') throw ApplicationFailure.nonRetryable('it fails', 'MatrixFailure');
       return label;
     }),
     implementActivity(failing, async () => {

@@ -7,12 +7,15 @@
   "conditions": "a group of two conditions",
   "children": "a group of two child workflows",
   "local": "a local activity",
-  "locals": "two local activities, one after the other"
+  "locals": "two local activities, one after the other",
+  "local_condition": "a local activity, then a condition",
+  "local_failing": "a local activity that fails, then a condition"
  },
  "moments": {
   "before": "the run is cancelled before its first task, and the race is its first step",
   "open": "the workflow waits in the race, or the local activity runs",
-  "after": "the race has ended, and the workflow waits in an activity"
+  "after": "the race has ended, and the workflow waits in an activity",
+  "unheard": "the local activity has ended, and the worker sends its outcome with the next step before it hears of the cancellation"
  },
  "cases": [
   {
@@ -130,6 +133,31 @@
    "id": "race.locals.open",
    "race": "locals",
    "moment": "open"
+  },
+  {
+   "id": "race.local_condition.open",
+   "race": "local_condition",
+   "moment": "open"
+  },
+  {
+   "id": "race.local_condition.unheard",
+   "race": "local_condition",
+   "moment": "unheard"
+  },
+  {
+   "id": "race.local_failing.unheard",
+   "race": "local_failing",
+   "moment": "unheard"
+  },
+  {
+   "id": "race.local.unheard",
+   "race": "local",
+   "moment": "unheard"
+  },
+  {
+   "id": "race.locals.unheard",
+   "race": "locals",
+   "moment": "unheard"
   }
  ]
 }

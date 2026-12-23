@@ -209,6 +209,16 @@ async fn race(ctx: WorkflowContext, case: Value) -> Result<Value> {
             Ok(_) => ctx.local_activity("matrix.held", json!(["2"])).await.map(|_| ()),
             Err(error) => Err(error),
         },
+        name @ ("local_condition" | "local_failing") => {
+            let label = if name == "local_failing" { "fails" } else { "1" };
+            match ctx.local_activity("matrix.held", json!([label])).await {
+                Err(error) if cancelled(&error) || label == "1" => Err(error),
+                _ => {
+                    let state = ctx.clone();
+                    ctx.wait_condition(ConditionWaitOptions::new("held", "v1"), move || Ok(!state.signals("go")?.is_empty())).await.map(|_| ())
+                }
+            }
+        }
         _ => ctx.parallel(vec![child(), child()]).await.map(|_| ()),
     };
     let outcome = match raced {
@@ -237,6 +247,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let release = env::var("RELEASE").unwrap_or_default();
         while !std::path::Path::new(&release).exists() {
             tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        if input[0] == "fails" {
+            return Err(Error::WorkerLoop("it fails".into()));
         }
         Ok(input[0].clone())
     });
