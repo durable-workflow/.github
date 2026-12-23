@@ -4,6 +4,8 @@ ARG DURABLE_WORKFLOW_RUST_SDK_VERSION
 ARG APACHE_AVRO_RUST_VERSION=0.21.0
 ARG CARGO_BUILD_JOBS
 ARG POLYGLOT_UPDATE_VALIDATORS=0
+# 0 builds against the previous SDK release, which cancels a run differently.
+ARG POLYGLOT_RUST_CANCELLATION_CLIENT=1
 
 WORKDIR /build
 
@@ -16,6 +18,7 @@ RUN set -eux; \
     cargo add "durable-workflow@=${DURABLE_WORKFLOW_RUST_SDK_VERSION}"; \
     set --; \
     if [ "$POLYGLOT_UPDATE_VALIDATORS" = 1 ]; then set -- --features update-validators; fi; \
+    if [ "$POLYGLOT_RUST_CANCELLATION_CLIENT" = 0 ]; then set -- "$@" --no-default-features; fi; \
     cargo test --release --locked "$@"; \
     cargo build --release --locked "$@"; \
     cargo tree --locked -i "durable-workflow@${DURABLE_WORKFLOW_RUST_SDK_VERSION}"; \

@@ -81,6 +81,11 @@ if (image !== undefined) {
     throw new Error(`${path} serverImage must pin the ${artifacts.server} Server tag by digest`);
   }
 }
+const previous = tuple.previousServerImage;
+if (typeof previous !== 'string' || !/^[a-z0-9][a-z0-9./-]*\/server:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$/.test(previous)) {
+  throw new Error(`${path} previousServerImage must pin a Server tag by digest`);
+}
+process.stdout.write(`previous-server-image=${previous}\n`);
 process.stdout.write(`server-image=${image ?? `ghcr.io/durable-workflow/server:${artifacts.server}`}\n`);
 NODE
 }
@@ -183,6 +188,7 @@ waterline_version="$(stable_version waterline DURABLE_WORKFLOW_WATERLINE_VERSION
 waterline_pin="${waterline_pin:-durable-workflow/waterline:${waterline_version}}"
 
 emit DURABLE_SERVER_IMAGE "$server_image"
+emit DURABLE_PREVIOUS_SERVER_IMAGE "${tuple[previous-server-image]}"
 emit DURABLE_SERVER_VERSION "$server_version"
 emit DURABLE_WORKFLOW_CLI_VERSION "$cli_version"
 emit DURABLE_WORKFLOW_CLI_PIN "$cli_pin"

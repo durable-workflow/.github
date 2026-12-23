@@ -468,7 +468,7 @@ $serve = static function (bool $workflows): never {
             echo $event === 'worker.claim_aborted' || preg_match('/it fails|^(wrapped|replaced)$/', $error) === 1 ? 'note ' : 'error task failed ', $event, ' ', substr($error, 0, 400), "\n";
         }
     };
-    $worker = new Worker($client, (string) getenv('TASK_QUEUE'), parallelGroupPolicies: ['cancel_remaining'],
+    $worker = new Worker($client, (string) getenv('TASK_QUEUE'),
         stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log);
     if ($workflows) {
         $worker->register(new WorkflowFactory(static fn (): MatrixCase => new MatrixCase()));

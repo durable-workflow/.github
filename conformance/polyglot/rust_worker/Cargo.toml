@@ -5,6 +5,8 @@ edition = "2021"
 publish = false
 
 [features]
+default = ["cancellation-client"]
+cancellation-client = []
 update-validators = []
 
 [dependencies]

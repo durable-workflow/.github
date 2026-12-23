@@ -598,7 +598,9 @@ final class StandalonePhpWorkerContractTest extends TestCase
             $transport->requests,
             '/api/worker/workflow-tasks/php-signal-contract-task/complete',
         );
-        $command = $completion['body']['commands'][0] ?? [];
+        // The worker ends the condition itself and goes on in the same task.
+        $commands = $completion['body']['commands'] ?? [];
+        $command = end($commands) ?: [];
         $result = $client->payloadCodec()->decodeEnvelope($command['result'] ?? null);
 
         $this->assertSame('complete_workflow', $command['type'] ?? null);

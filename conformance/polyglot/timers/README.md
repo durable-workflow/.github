@@ -210,9 +210,9 @@ the executable. The worker roster must identify that exact language/package
 before an original starts. A current image labelled as a previous package must
 fail before workflow admission.
 
-For each SDK, start single and concurrent originals on the previous package,
-kill the workers and let every original timer fire during absence. Cold current
-workers must complete those same runs with unchanged complete history prefixes,
+For each SDK, start single and concurrent originals on the previous package and
+the tuple's `previousServerImage`, kill the workers and let every original timer fire during absence. Then
+the current Server takes over the same database, and cold current workers must complete those same runs with unchanged complete history prefixes,
 timer/barrier identities, sequences and deadlines. Python's recorded definition
 must match the replacement's unchanged source. No version marker is authored or
 introduced. Fresh current-package controls use the same application and timer
@@ -242,8 +242,8 @@ the versioned application helper. It reuses the same previous-package baseline
 file and current tuple as the package-only command. It does not change the
 ordinary artifact tuple or add cases to the existing fifty-nine-original command.
 
-Each SDK starts single and concurrent timers on the previous package and
-application revision one. That helper records version 1 with authored range
+Each SDK starts single and concurrent timers on the previous Server, the
+previous package and application revision one. That helper records version 1 with authored range
 1..1. All workers are killed and the original timers must fire during absence.
 Cold replacements use the current SDK and revision-two helper, whose authored
 range is 1..2. They must complete those same original runs using version 1,

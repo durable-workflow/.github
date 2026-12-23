@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Earlier SDK packages predate the worker registration token; Native runs
-# these upgrade experiments in its explicit declared compatibility mode.
-export DW_WORKER_LEASE_CREDENTIAL=declared
 
 if [[ "${1:-}" == --help ]]; then
   printf '%s\n' 'Usage: scripts/sdk-updates.sh [--validators]' \
     'Runs the twenty-five Go/PHP/Python/Rust/TypeScript client/update-handler directions, state mutation and queries, committed snapshots, all-worker replacement, duplicate requests, handler failure and validator refusal.' \
-    'Use --validators to resolve the validator-capable published tuple and run authored approvals from all five clients and rejections from the PHP, Python and Rust clients against the PHP, Python, Rust and TypeScript validators.' \
+    'Use --validators to run authored approvals from all five clients and rejections from the PHP, Python and Rust clients against the PHP, Python, Rust and TypeScript validators.' \
     'SDK_UPDATES_FINISH_RACE_REPETITIONS=0..20 adds Rust signal completion during update replay.' \
     'Requires Docker Compose and exact assignments from scripts/resolve-current-artifacts.sh.' \
     'SDK_UPDATES_COMPOSE_PROJECT_NAME selects an isolated project. All project resources are removed on exit.'
@@ -23,11 +20,6 @@ export SDK_UPDATES_FINISH_RACE_REPETITIONS="${SDK_UPDATES_FINISH_RACE_REPETITION
 export POLYGLOT_UPDATE_DIAGNOSTICS=1
 [[ "$SDK_UPDATES_FINISH_RACE_REPETITIONS" =~ ^([0-9]|1[0-9]|20)$ ]] || exit 2
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [[ $POLYGLOT_UPDATE_VALIDATORS == 1 ]]; then
-  assignments="$(SAMPLE_APP_PHP_SDK_VERSION=3.35.0 SAMPLE_APP_RUST_SDK_VERSION=4.26.0 \
-    "$repo_root/scripts/resolve-current-artifacts.sh")"
-  while IFS= read -r assignment; do export "$assignment"; done <<< "$assignments"
-fi
 "$repo_root/scripts/prepare-apt-build-source.sh"
 export COMPOSE_PROJECT_NAME="${SDK_UPDATES_COMPOSE_PROJECT_NAME:-conformance-sdk-updates-$(date -u +%Y%m%d%H%M%S)}"
 [[ "$COMPOSE_PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || exit 2

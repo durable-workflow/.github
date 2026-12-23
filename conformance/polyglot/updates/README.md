@@ -9,15 +9,14 @@ while IFS= read -r assignment; do export "$assignment"; done \
 SDK_UPDATES_COMPOSE_PROJECT_NAME=conformance-sdk-updates scripts/sdk-updates.sh
 ```
 
-To qualify authored validators on published packages, use the same command as
-the hosted update check:
+To check authored validators, use the same command as the hosted update check,
+with the same assignments:
 
 ```bash
 SDK_UPDATES_COMPOSE_PROJECT_NAME=conformance-update-validators scripts/sdk-updates.sh --validators
 ```
 
-This mode resolves and prints the validator-capable published tuple. From
-every Go/PHP/Python/Rust/TypeScript client to the PHP, Python, Rust and
+From every Go/PHP/Python/Rust/TypeScript client to the PHP, Python, Rust and
 TypeScript workers, the authored echo validator approves the original input
 and the handler returns its recorded result. From the PHP, Python and Rust
 clients, a second input must return the SDK's typed pre-acceptance rejection

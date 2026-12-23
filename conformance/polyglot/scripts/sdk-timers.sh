@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Earlier SDK packages predate the worker registration token; Native runs
-# these upgrade experiments in its explicit declared compatibility mode.
-export DW_WORKER_LEASE_CREDENTIAL=declared
 
 if [[ "${1:-}" == --help ]]; then
   printf '%s\n' 'Usage: scripts/sdk-timers.sh [--unversioned-upgrades|--sdk-upgrades|--sdk-application-upgrades|--sdk-activity-upgrades]' \
@@ -12,7 +9,7 @@ if [[ "${1:-}" == --help ]]; then
     'Runs each interruption/cancellation case for both one timer and three concurrent deadlines in one original per SDK.' \
     'Replaces compatible business helpers across the PHP, Python, Rust and TypeScript SDKs and checks pinned Python class refusal, restoration and fresh v2 runs.' \
     '--unversioned-upgrades instead runs twelve originals introducing versioning into already pending single/concurrent timers.' \
-    '--sdk-upgrades instead runs twelve originals across previous/current SDK packages with unchanged application code (requires Python 3).' \
+    '--sdk-upgrades instead runs twelve originals across the previous and current Server and SDK packages with unchanged application code (requires Python 3).' \
     '--sdk-application-upgrades instead changes both SDK packages and versioned application helpers in twelve originals (requires Python 3).' \
     '--sdk-activity-upgrades selects the separate eighteen-original pending-activity experiment (see scripts/sdk-activity-upgrades.sh).' \
     'Requires Docker Compose and exact artifact assignments from scripts/resolve-current-artifacts.sh.' \
@@ -119,6 +116,8 @@ if (( sdk_packages_only )); then
   DURABLE_WORKFLOW_TIMER_SDK_TARGETS=$(package_json targets)
   package_json different
   target_php_pin="${DURABLE_WORKFLOW_PHP_SDK_PIN:-}"
+  target_server_image="${DURABLE_SERVER_IMAGE:?resolve exact published artifacts first}"
+  : "${DURABLE_PREVIOUS_SERVER_IMAGE:?resolve exact published artifacts first}"
 fi
 if (( sdk_activity_upgrade )); then
   compose+=(-f "$repo_root/activities/compose-sdk-upgrades.yml")
@@ -166,7 +165,9 @@ package_generation() {
   DURABLE_WORKFLOW_PYTHON_SDK_VERSION=$(package_json get python "$versions")
   DURABLE_WORKFLOW_RUST_SDK_VERSION=$(package_json get rust "$versions")
   export DURABLE_WORKFLOW_PHP_SDK_PIN="$target_php_pin"
+  export DURABLE_SERVER_IMAGE="$target_server_image" POLYGLOT_RUST_CANCELLATION_CLIENT=1
   if [[ "$generation" == previous ]]; then
+    export DURABLE_SERVER_IMAGE="$DURABLE_PREVIOUS_SERVER_IMAGE" POLYGLOT_RUST_CANCELLATION_CLIENT=0
     export DURABLE_WORKFLOW_PHP_SDK_PIN="durable-workflow/sdk:$DURABLE_WORKFLOW_PHP_SDK_VERSION"
   fi
 }
@@ -201,6 +202,7 @@ printf 'TypeScript SDK (typescript_worker/package.json): %s\n' "$(node -p 'requi
 if (( sdk_packages_only )); then
   package_generation current
   "${compose[@]}" build smoke "${workers[@]}"
+  "${compose[@]}" pull --policy always server
   installed_packages
   package_generation previous
   "${compose[@]}" build "${workers[@]}"
@@ -209,8 +211,9 @@ else
   "${compose[@]}" build smoke "${workers[@]}"
 fi
 "${compose[@]}" pull --policy always server
-if (( sdk_activity_upgrade )); then export POLYGLOT_TIMER_APPLICATION=v1; fi
-"${compose[@]}" up -d --wait --wait-timeout 180 --no-build server "${workers[@]}"
+if (( ! sdk_packages_only )); then
+  "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server "${workers[@]}"
+fi
 docker image inspect "$DURABLE_SERVER_IMAGE" --format '{{json .RepoDigests}}'
 
 client() {
@@ -305,13 +308,26 @@ class_replacement() {
   client verify "$scenario-fresh"
 }
 
-replace_package_workers() {
-  local generation="$1" scenario="$2"
+# The previous Server and SDKs, on an empty database.
+start_previous_release() {
+  local scenario="$1"
+  "${compose[@]}" down --volumes --remove-orphans
+  package_generation previous
+  worker_generation=$((worker_generation + 1))
+  export POLYGLOT_RUST_WORKER_ID="timer-$scenario-previous-$worker_generation"
+  "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server "${workers[@]}"
+  remember_workers "$scenario"
+}
+
+# An upgrade as the release notes ask for it: the Server first, then the workers.
+upgrade_release() {
+  local scenario="$1"
   "${compose[@]}" stop --timeout 10 "${workers[@]}"
   client retire "$scenario"
-  package_generation "$generation"
+  package_generation current
+  "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server
   worker_generation=$((worker_generation + 1))
-  export POLYGLOT_RUST_WORKER_ID="timer-$scenario-$generation-$worker_generation"
+  export POLYGLOT_RUST_WORKER_ID="timer-$scenario-current-$worker_generation"
   export DURABLE_WORKFLOW_WORKER_RESTART_AT="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   "${compose[@]}" up -d --wait --force-recreate --no-build "${workers[@]}"
   remember_workers "$scenario"
@@ -322,25 +338,26 @@ package_upgrade() {
   if (( sdk_application_upgrade )); then
     export POLYGLOT_TIMER_APPLICATION=v1
   fi
-  replace_package_workers previous "$scenario"
+  start_previous_release "$scenario"
   start "$scenario"
   "${compose[@]}" kill --signal SIGKILL "${workers[@]}"
   export DURABLE_WORKFLOW_WORKER_STOPPED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   client fired "$scenario"
   export POLYGLOT_TIMER_APPLICATION=v2
-  replace_package_workers current "$scenario"
+  upgrade_release "$scenario"
   client verify "$scenario"
   start "$scenario-fresh"
   client verify "$scenario-fresh"
 }
 
 if (( sdk_activity_upgrade )); then
-  remember_workers activity-upgrade
+  export POLYGLOT_TIMER_APPLICATION=v1
+  start_previous_release activity-upgrade
   start activity-upgrade
   "${compose[@]}" kill --signal SIGKILL "${workers[@]}"
   export DURABLE_WORKFLOW_WORKER_STOPPED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   export POLYGLOT_TIMER_APPLICATION=v2
-  replace_package_workers current activity-upgrade
+  upgrade_release activity-upgrade
   client verify activity-upgrade
   start activity-upgrade-fresh
   client verify activity-upgrade-fresh
@@ -349,7 +366,6 @@ elif (( sdk_packages_only )); then
   if (( sdk_application_upgrade )); then
     package_scenario=sdk-application-upgrade
   fi
-  remember_workers "$package_scenario"
   package_upgrade "$package_scenario"
   package_upgrade "concurrent-$package_scenario"
 elif (( unversioned_only )); then

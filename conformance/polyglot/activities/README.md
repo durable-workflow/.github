@@ -21,7 +21,8 @@ Previous-package workers register the workflow without an activity handler.
 Each original must reach public waiting status with one unstarted activity,
 version 1/range 1..1, command sequence 2, and its complete retry/timeout policy.
 The runner records all nine original histories, kills those workflow workers,
-retires only their exact registrations and starts cold current-package workers
+retires only their exact registrations, replaces the tuple's
+`previousServerImage` with the current Server on the same database and starts cold current-package workers
 with revision-two application helpers and activity handlers.
 
 Replayed originals must retain version 1 and every event in their original
