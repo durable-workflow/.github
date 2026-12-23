@@ -28,6 +28,7 @@ $worker = new Worker(
 $role = getenv('ROLE');
 if ($role !== 'activity') {
     $worker->registerWorkflow('resilience.run', static function (WorkflowContext $context, array $plan): string {
+        $work = static fn () => $context->activity('resilience.work', [$plan]);
         switch ($plan['mode']) {
             case 'activity':
                 return $context->activity('resilience.work', [$plan], array_filter([
@@ -45,10 +46,34 @@ if ($role !== 'activity') {
                         'resilience.work', [$plan], array_filter(['queue' => getenv('ACTIVITY_QUEUE')])));
                     throw $cancelled;
                 }
+
+                return 'done';
+            case 'signal-wait':
+                $work();
+                $context->waitCondition(static fn (): bool => $context->signals('go') !== [], 'go');
+
+                return $work();
+            case 'signal-race':
+            case 'signal-race-first':
+            case 'signal-race-twice':
+                if ($plan['mode'] !== 'signal-race-first') {
+                    $work();
+                }
+                for ($races = $plan['mode'] === 'signal-race-twice' ? 2 : 1; $races > 0; $races--) {
+                    $context->select([
+                        'late' => $context->deferTimer(60),
+                        'halted' => $context->deferCondition(static fn (): bool => $context->signals('halt') !== [], 'halted'),
+                    ]);
+                }
+
+                return $work();
             default:
                 return 'done';
         }
     });
+    $signal = static fn (array $input): mixed => null;
+    $worker->declareSignal('resilience.run', 'go', $signal);
+    $worker->declareSignal('resilience.run', 'halt', $signal);
 }
 if ($role !== 'workflow') {
     $worker->registerActivity('resilience.work', static function (ActivityContext $context, array $plan) use ($log): string {

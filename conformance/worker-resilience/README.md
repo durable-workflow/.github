@@ -1,7 +1,7 @@
 # Worker resilience check
 
 This check runs a worker of each published SDK (Go, PHP, Python, Rust and
-TypeScript) against a published Server and asks four questions:
+TypeScript) against a published Server and asks five questions:
 
 - **Refused requests.** The Server refuses a request about one run for good.
   Does the worker go on with the other runs?
@@ -12,10 +12,13 @@ TypeScript) against a published Server and asks four questions:
 - **Stopping worker.** The Server is away when a worker that was asked to stop
   has finished its activity. Does the result arrive, and does the worker say so
   when it doesn't?
+- **Early signal.** A signal arrives before the workflow comes to its wait for
+  it. Does the workflow get it?
 
 They found real bugs: a worker that stopped because of one bad task, an
-activity that lost the time that its poll had waited, and workers that ended at
-the first refused poll. The
+activity that lost the time that its poll had waited, workers that ended at
+the first refused poll, and workflows that waited forever for a signal that was
+already there. The
 [Worker resilience workflow](../../.github/workflows/worker-resilience.yml)
 runs the check on pull requests that change it, after merges, and nightly.
 
@@ -150,6 +153,28 @@ only when the worker's own limit for a request ends.
 The check sets the time to stop to 20 seconds with `SHUTDOWN_SECONDS`, and the
 worker must have ended 30 seconds later. The Rust SDK always takes 25 seconds.
 
+## Early signal
+
+These cases check the
+[rule for a race that is already decided](https://github.com/durable-workflow/.github/issues/942),
+and the same for a plain wait. The Server gives a workflow each signal once. If
+the workflow has no wait open then, the worker has to keep the signal for a
+later one. The end of an activity can be recorded before the signal is applied,
+so the workflow comes to its wait first.
+
+| Case | The workflow | When the signal is sent |
+| --- | --- | --- |
+| `wait-sent-with-start` | An activity, a wait for the signal, an activity | With the start |
+| `wait-during-activity` | The same | Up to 0.5 s before the first activity ends |
+| `race-sent-with-start` | An activity, a race between a 1-minute timer and a condition that the signal makes true, an activity | With the start |
+| `race-during-activity` | The same | Up to 0.5 s before the first activity ends |
+| `race-as-first-step` | The race, an activity | With the start |
+| `race-twice` | An activity, the race two times, an activity | With the start |
+
+**Passes when** six runs complete within 30 seconds each, and none of them
+started the timer. A run where the signal came after the activity's end doesn't
+count, and another one takes its place, at most six times.
+
 ## Known failures
 
 A case that fails because of an open issue goes in
@@ -171,7 +196,7 @@ take one plan:
 
 | Field | Meaning |
 | --- | --- |
-| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. |
+| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. `signal-wait` waits for the signal `go`. `signal-race`, `signal-race-first` and `signal-race-twice` race with the signal `halt`; see [Early signal](#early-signal). |
 | `seconds` | How long the activity takes |
 | `heartbeat` | Whether it sends a heartbeat first |
 | `start_to_close`, `heartbeat_timeout` | The activity's timeouts in seconds, 0 for none |

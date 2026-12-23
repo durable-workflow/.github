@@ -3,9 +3,12 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { implementActivity, Worker } from '@durable-workflow/sdk/worker';
-import { CancelledError, defineActivity, defineWorkflow } from '@durable-workflow/sdk/workflow';
+import { CancelledError, defineActivity, defineSignal, defineWorkflow } from '@durable-workflow/sdk/workflow';
 
 const work = defineActivity('resilience.work');
+
+const go = defineSignal('go');
+const halt = defineSignal('halt');
 
 const run = defineWorkflow('resilience.run', async (ctx, plan) => {
   switch (plan.mode) {
@@ -26,9 +29,29 @@ const run = defineWorkflow('resilience.run', async (ctx, plan) => {
         if (failure instanceof CancelledError) await ctx.cancellationShield(() => ctx.activity(work, plan));
         throw failure;
       }
+      break;
+    case 'signal-wait':
+      await ctx.activity(work, plan);
+      await ctx.waitForSignal(go);
+      return await ctx.activity(work, plan);
+    case 'signal-race':
+    case 'signal-race-first':
+    case 'signal-race-twice': {
+      let halted = false;
+      ctx.setSignalHandler(halt, () => {
+        halted = true;
+      });
+      if (plan.mode !== 'signal-race-first') {
+        await ctx.activity(work, plan);
+      }
+      for (let races = plan.mode === 'signal-race-twice' ? 2 : 1; races > 0; races--) {
+        await ctx.race({ late: ctx.sleep(60), halted: ctx.condition('halted', () => halted) });
+      }
+      return await ctx.activity(work, plan);
+    }
   }
   return 'done';
-});
+}, { signals: [go, halt] });
 
 const stop = new AbortController();
 process.once('SIGTERM', () => stop.abort());

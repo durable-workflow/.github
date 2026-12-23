@@ -3,7 +3,10 @@
 
 use std::time::Duration;
 
-use durable_workflow::{ActivityContext, ActivityOptions, Client, Error, Result, Worker, WorkflowContext, json};
+use durable_workflow::{
+    ActivityContext, ActivityOptions, Client, ConditionWaitOptions, Error, ParallelOperation, Result, Worker,
+    WorkflowContext, json,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -43,6 +46,26 @@ async fn run(ctx: WorkflowContext, plan: Plan) -> Result<String> {
             }
             slept?;
         }
+        "signal-wait" => {
+            ctx.activity("resilience.work", json!([plan])).await?;
+            ctx.wait_signal("go").await?;
+            ctx.activity("resilience.work", json!([plan])).await?;
+        }
+        "signal-race" | "signal-race-first" | "signal-race-twice" => {
+            if plan.mode != "signal-race-first" {
+                ctx.activity("resilience.work", json!([plan])).await?;
+            }
+            for _ in 0..if plan.mode == "signal-race-twice" { 2 } else { 1 } {
+                let signals = ctx.clone();
+                let halted = move || Ok(!signals.signals("halt")?.is_empty());
+                ctx.select(vec![
+                    ParallelOperation::timer(Duration::from_secs(60)),
+                    ParallelOperation::condition(ConditionWaitOptions::new("halted", "v1"), halted),
+                ])
+                .await?;
+            }
+            ctx.activity("resilience.work", json!([plan])).await?;
+        }
         _ => {}
     }
     Ok("done".to_owned())
@@ -74,6 +97,7 @@ async fn main() -> Result<()> {
         worker.cooperative_cancellation(true)
     };
     worker.register_typed_workflow("resilience.run", run);
+    worker.declare_workflow_signals("resilience.run", &["go", "halt"])?;
     worker.register_typed_activity("resilience.work", work);
     // The time that it gets to stop is fixed at 25 seconds.
     worker.run_until(durable_workflow::stop_signal()).await

@@ -312,5 +312,46 @@ class StopTest(unittest.TestCase):
                 self.judge(name, code, events, line)
 
 
+class SignalledWorker(StoppedWorker):
+    """What the check sees of a worker whose runs all have one history."""
+
+    def __init__(self, events: str, status: str = "completed"):
+        super().__init__(None, events, "")
+        self.status, self.runs, self.signals = status, 0, 0
+
+    def start(self, *run_of_the_server):
+        self.runs += bool(run_of_the_server)
+
+    def signal(self, *_):
+        self.signals += 1
+
+    def run_status(self, _):
+        return self.status
+
+
+class SignalTest(unittest.TestCase):
+    IN_TIME = "ActivityStarted SignalReceived ActivityCompleted WorkflowCompleted"
+
+    def judge(self, name: str, events: str, status: str = "completed") -> SignalledWorker:
+        worker = SignalledWorker(events, status)
+        with mock.patch.object(run, "wait_for"), mock.patch.object(run.time, "sleep"):
+            run.run_signal(cases.CASES[name], "q", worker, None, worker)
+        return worker
+
+    def test_runs_that_get_the_signal_pass(self):
+        worker = self.judge("signal/race-during-activity", self.IN_TIME)
+        self.assertEqual((run.SIGNAL_RUNS, run.SIGNAL_RUNS), (worker.runs, worker.signals))
+        self.assertEqual(0, self.judge("signal/wait-sent-with-start", self.IN_TIME).signals)
+
+    def test_a_worker_that_breaks_the_rule_fails(self):
+        for name, events, status, message in (
+            ("signal/race-as-first-step", "SignalReceived TimerScheduled WorkflowCompleted", "completed", "started its timer"),
+            ("signal/wait-sent-with-start", "SignalReceived WorkflowFailed", "failed", "the run is failed"),
+            ("signal/wait-during-activity", "ActivityCompleted SignalReceived", "completed", "only 0 of 12 signals"),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(run.Failed, message):
+                self.judge(name, events, status)
+
+
 if __name__ == "__main__":
     unittest.main()

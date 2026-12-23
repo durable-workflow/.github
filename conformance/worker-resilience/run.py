@@ -31,7 +31,7 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, Idle, Refused, RefusedToken, Stop, plan  # noqa: E402
+from cases import CASES, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
 from proxy import Fault, Outage, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
@@ -57,6 +57,11 @@ SHORT, LIMIT, FIRST, LATE = 20, 30, 60, 90
 # end. Its last request can take 10 seconds, and its deregistration too. The
 # Rust worker always takes 25 seconds.
 STOP, STOP_LATE = 20, 30
+# How many runs a signal case starts, because the order in which the Server records the
+# signal and the activity's end differs between runs, and how many seconds they may take.
+# The timer that races with the signal runs for a minute.
+SIGNAL_RUNS, SIGNAL_SECONDS = 6, 30
+SIGNAL_INPUT = {"reason": "now"}
 # How a line of the worker's log names the kind of request.
 KIND_WORDS = {"workflow-poll": r"workflow.*poll|poll.*workflow", "workflow-completion": "complet", "heartbeat": "heartbeat"}
 
@@ -177,9 +182,16 @@ class Server:
             time.sleep(1)
         raise RuntimeError("the Server isn't ready after 120 seconds")
 
-    def start(self, workflow_id: str, queue: str, run_plan: dict) -> None:
-        self.expect("POST", "/workflows", {"workflow_id": workflow_id, "workflow_type": "resilience.run",
-                                           "task_queue": queue, "input": [run_plan]})
+    def start(self, workflow_id: str, queue: str, run_plan: dict, signal: str | None = None) -> None:
+        body = {"workflow_type": "resilience.run", "task_queue": queue, "input": [run_plan]}
+        if signal is None:
+            self.expect("POST", "/workflows", {"workflow_id": workflow_id, **body})
+        else:
+            self.expect("POST", f"/workflows/{workflow_id}/signal-with-start/{signal}",
+                        {**body, "signal_input": [SIGNAL_INPUT], "request_id": f"{workflow_id}-start"})
+
+    def signal(self, workflow_id: str, name: str) -> None:
+        self.expect("POST", f"/workflows/{workflow_id}/signal/{name}", {"input": [SIGNAL_INPUT]})
 
     def run_status(self, workflow_id: str) -> str:
         return self.expect("GET", f"/workflows/{workflow_id}")["status"]
@@ -420,6 +432,33 @@ def run_stop(case: Stop, queue: str, server: Server, proxy: Proxy, worker: Worke
     return note
 
 
+def run_signal(case: Signal, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    in_time = 0
+    for number in range(2 * SIGNAL_RUNS):
+        run = f"{queue}-run-{number}"
+        server.start(run, queue, case.plan, case.signal if case.with_start else None)
+        if not case.with_start:
+            wait_for("running activity", 60, lambda run=run: "ActivityStarted" in server.events(run), worker)
+            time.sleep(0.5 + 0.08 * (number % SIGNAL_RUNS))
+            server.signal(run, case.signal)
+        try:
+            wait_for("completed run", SIGNAL_SECONDS, lambda run=run: server.run_status(run) in CLOSED, worker)
+        except Failed as failure:
+            raise Failed(f"{failure}: {', '.join(server.events(run))}") from None
+        events = server.events(run)
+        if server.run_status(run) != "completed":
+            raise Failed(f"the run is {server.run_status(run)}: {', '.join(events)}")
+        if not case.with_start and events.index("SignalReceived") > events.index("ActivityCompleted"):
+            continue  # The signal came too late to be there before the race.
+        if "TimerScheduled" in events:
+            raise Failed(f"the race started its timer, although the signal had arrived: {', '.join(events)}")
+        in_time += 1
+        if in_time == SIGNAL_RUNS:
+            return {"run": "completed"}
+    raise Failed(f"only {in_time} of {2 * SIGNAL_RUNS} signals arrived before the activity ended")
+
+
 def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix: str) -> dict:
     case = CASES[name]
     queue = f"{prefix}-{sdk}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
@@ -431,7 +470,8 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
     if isinstance(case, Stop):
         with Proxy(server.port, outage=Outage(case.hanging, case.seconds)) as own:
             return judge(run_stop, result, tag, queue, case, server, own)
-    return judge(run_refused if isinstance(case, Refused) else run_idle, result, tag, queue, case, server, proxy)
+    judged = run_signal if isinstance(case, Signal) else run_refused if isinstance(case, Refused) else run_idle
+    return judge(judged, result, tag, queue, case, server, proxy)
 
 
 def judge(run, result: dict, tag: str, queue: str, case: Any, server: Server, proxy: Proxy) -> dict:

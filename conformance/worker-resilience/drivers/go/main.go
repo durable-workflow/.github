@@ -26,9 +26,17 @@ type plan struct {
 }
 
 var (
-	runPlan = dw.Workflow[plan, string]("resilience.run")
-	work    = dw.Activity[plan, string]("resilience.work")
+	runPlan    = dw.Workflow[plan, string]("resilience.run")
+	work       = dw.Activity[plan, string]("resilience.work")
+	signalGo   = dw.Signal[signalInput]("go")
+	signalHalt = dw.Signal[signalInput]("halt")
 )
+
+type haltedKey struct{}
+
+type signalInput struct {
+	Reason string `json:"reason"`
+}
 
 func seconds(value int) time.Duration { return time.Duration(value) * time.Second }
 
@@ -49,6 +57,37 @@ func run(ctx workflow.Context, p plan) (string, error) {
 			}
 		}
 		return "", err
+	case "signal-wait":
+		if _, err := workflow.CallActivity(ctx, work, p); err != nil {
+			return "", err
+		}
+		if _, err := workflow.AwaitSignal(ctx, signalGo); err != nil {
+			return "", err
+		}
+		return workflow.CallActivity(ctx, work, p)
+	case "signal-race", "signal-race-first", "signal-race-twice":
+		halted := new(bool)
+		ctx = workflow.WithValue(ctx, haltedKey{}, halted)
+		if p.Mode != "signal-race-first" {
+			if _, err := workflow.CallActivity(ctx, work, p); err != nil {
+				return "", err
+			}
+		}
+		races := 1
+		if p.Mode == "signal-race-twice" {
+			races = 2
+		}
+		for range races {
+			condition, err := workflow.PrepareCondition(workflow.ConditionOptions{Key: "halted", Revision: "v1"},
+				func() bool { return *halted })
+			if err != nil {
+				return "", err
+			}
+			if _, err := workflow.Select(ctx, workflow.PrepareTimer(time.Minute), condition); err != nil {
+				return "", err
+			}
+		}
+		return workflow.CallActivity(ctx, work, p)
 	}
 	return "done", nil
 }
@@ -75,6 +114,14 @@ func main() {
 	if err := errors.Join(
 		worker.RegisterWorkflow(&registry, runPlan, run),
 		worker.RegisterActivity(&registry, work, doWork),
+		worker.RegisterSignal(&registry, runPlan, signalGo, func(workflow.Context, signalInput) error { return nil }),
+		worker.RegisterSignal(&registry, runPlan, signalHalt, func(ctx workflow.Context, _ signalInput) error {
+			// Only the race has the value.
+			if halted, ok := ctx.Value(haltedKey{}).(*bool); ok {
+				*halted = true
+			}
+			return nil
+		}),
 	); err != nil {
 		panic(err)
 	}

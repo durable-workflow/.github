@@ -111,6 +111,28 @@ class Stop:
         return plan(mode="activity", seconds=4)
 
 
+@dataclass(frozen=True)
+class Signal:
+    """A signal that arrives before the workflow comes to its wait for it, or to a race with it.
+
+    The signal comes with the start, or shortly before the activity ends that
+    leads to the wait. ``signal-race-first`` has no such activity, and
+    ``signal-race-twice`` has the same race two times.
+    """
+
+    name: str
+    mode: str
+    with_start: bool
+
+    @property
+    def signal(self) -> str:
+        return "go" if self.mode == "signal-wait" else "halt"
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode=self.mode, seconds=0 if self.with_start else 1)
+
+
 CASES = {case.name: case for case in (
     *(Refused(f"refused/{operation}/{reason}", operation, reason)
       for operation, reasons in REFUSALS.items() for reason in reasons),
@@ -131,4 +153,8 @@ CASES = {case.name: case for case in (
     Stop("stop/refused-for-good", hanging=False, seconds=None),
     Stop("stop/hanging-for-3-seconds", hanging=True, seconds=3),
     Stop("stop/hanging-for-good", hanging=True, seconds=None),
+    *(Signal(f"signal/{kind}-{when}", f"signal-{kind}", when == "sent-with-start")
+      for kind in ("wait", "race") for when in ("sent-with-start", "during-activity")),
+    Signal("signal/race-as-first-step", "signal-race-first", True),
+    Signal("signal/race-twice", "signal-race-twice", True),
 )}
