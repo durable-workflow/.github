@@ -87,15 +87,26 @@ validation checks that the named predecessor is lower by registry version
 order.
 The first set of a package and backend has null for the predecessor.
 
-Use one fixed application definition and runtime pin for the release pair.
-Run the credential-free gate against the approved candidate archive and an
-exact registry install of the predecessor. In both directions, replay the
-opposite package's complete exports offline. Separately start live runs on
-the producer, stop it after the recorded checkpoint and let a fresh process
-from the opposite package continue the original run. Compare both canonical
-records from the checkpoint onward, including decisions that have the
-checkpoint as their last input event, authored commands and terminal result.
-Missing commands, histories or results fail the gate.
+Use one fixed application definition for the release pair, and the approved
+candidate archive against an exact registry install of the predecessor. The
+comparison follows what a user does, with one Server database:
+
+1. The predecessor runs on the Server release that it was published with. Its
+   worker stops after the recorded checkpoint of each case, and the runs stay
+   open.
+2. The Server becomes the release that the candidate needs.
+3. The candidate's worker continues the original runs, and replays every
+   export of the predecessor offline.
+
+If both SDK releases need the same Server, also test the way back: the
+predecessor continues runs of the candidate. Otherwise nobody can go back,
+because the newer Server gives no tasks to a worker of the older SDK.
+
+Compare both canonical records from the checkpoint onward, including decisions
+that have the checkpoint as their last input event, authored commands and
+terminal result. Options aren't compared, because an open step keeps its
+recorded ones ([the rule](../continued-runs/README.md)). Missing commands,
+histories or results fail the gate.
 
 After publication, the SDK owner adds the candidate's approved history set
 from that release run. Confirm the registry archive has the qualified
@@ -107,13 +118,9 @@ The set manifest's optional `fixture_version` is a positive integer. Missing
 values mean version 1. A release can raise it. Each version uses the same `<case>.json` names, with
 `@variant` reserved for behavior flags.
 
-When a candidate advances the fixture version, run the release comparison
-against the retained predecessor using its original fixture and runtime pin.
-Also run both exact packages on the new fixture with the same new runtime pin,
-including offline replay and cold restart in both directions. Require agreement
-in both comparisons before retaining the candidate's new set. The release
-evidence records both comparisons. The SDK release gate verifies the
-comparisons and refuses publication if evidence for either is missing.
+When a candidate advances the fixture version, its replay covers the cases of
+the retained set whose definition hasn't changed. Both exact packages also run
+the new fixture through the comparison above.
 
 The candidate's new set then replaces the predecessor's as usual.
 
