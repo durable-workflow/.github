@@ -2908,6 +2908,9 @@
         "framework-canary.yml": [
           "example",
           "report"
+        ],
+        "live-tests.yml": [
+          "live"
         ]
       },
       "commands": [
