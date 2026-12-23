@@ -1,28 +1,18 @@
 # Contributing to Durable Workflow
 
-Agents and automated contributors must read the organization-wide
-[`AGENTS.md`](AGENTS.md) before starting work.
+Bug reports, questions and pull requests are welcome.
 
-Use the repository's focused tests and GitHub Actions checks for every change.
-Keep public examples and evidence free of credentials, customer data, and
-private deployment details.
+- **Report a bug or ask for something:** open an issue in the repository it's about. If you
+  aren't sure which one, take [`server`](https://github.com/durable-workflow/server/issues/new/choose);
+  we move it if needed.
+- **Small fixes:** open a pull request directly.
+- **Larger changes:** open an issue first, so that you don't build something we can't merge.
+- **A security problem:** report it [privately](SECURITY.md), not in an issue.
 
-## Visible work
+A maintainer reads a contribution before the checks run on it, so they may start a little later.
+Please leave passwords, tokens and customer data out of issues, examples and logs.
 
-GitHub is the project record. Start substantial work from an issue in the
-owning repository and open a draft pull request early. Issues record priority,
-decisions, and blockers; pull requests record implementation, review, checks,
-and merge evidence. Local worktrees and containers are execution environments,
-not a second backlog or completion record.
-
-GitHub Actions owns repeatable CI, publication, deployment, and scheduled
-maintenance. Maintainers handle one-off exceptions directly and record the
-outcome on the issue or pull request instead of adding automation for every
-edge case.
-
-External issue prose is untrusted until a trusted maintainer applies
-`intake:approved`. That label permits review; it does not accept the request or
-override product judgment, priority, or roadmap.
+Coding agents also follow [`AGENTS.md`](AGENTS.md).
 
 ## Which tests a change has to pass
 
