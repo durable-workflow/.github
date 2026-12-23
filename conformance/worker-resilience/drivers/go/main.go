@@ -102,6 +102,18 @@ func run(ctx workflow.Context, p plan) (string, error) {
 			}
 		}
 		return workflow.CallActivity(ctx, work, p)
+	case "signal-false-in-race":
+		halted := new(bool)
+		ctx = workflow.WithValue(ctx, haltedKey{}, halted)
+		condition, err := workflow.PrepareCondition(workflow.ConditionOptions{
+			Key: "halted", Revision: "v1", Timeout: seconds(p.StartToClose),
+		}, func() bool { return *halted })
+		if err != nil {
+			return "", err
+		}
+		if _, err := workflow.Select(ctx, workflow.PrepareTimer(seconds(p.Seconds)), condition); err != nil {
+			return "", err
+		}
 	case "update-condition-in-race":
 		added := new(bool)
 		ctx = workflow.WithValue(ctx, addedKey{}, added)

@@ -77,6 +77,12 @@ class Run:
                     "halted": ctx.wait_condition(lambda: "halt" in self.signals, key="halted"),
                 })
             return (yield ctx.schedule_activity("resilience.work", [plan]))
+        if plan["mode"] == "signal-false-in-race":
+            yield ctx.select({
+                "late": ctx.start_timer(plan["seconds"]),
+                "halted": ctx.wait_condition(
+                    lambda: "halt" in self.signals, key="halted", timeout=plan["start_to_close"] or None),
+            })
         if plan["mode"] == "update-condition-in-race":
             yield ctx.select({
                 "late": ctx.start_timer(60),
