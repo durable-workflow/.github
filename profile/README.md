@@ -1,29 +1,25 @@
 # Durable Workflow
 
-Write a process with many steps as ordinary code. After a crash, a deploy or a
-three-day wait, it carries on where it stopped.
+**Durable execution for Go, PHP, Python, Rust and TypeScript.**
 
-```python
-@workflow.defn(name="order")
-class Order:
-    def run(self, ctx, order):
-        yield ctx.schedule_activity("charge", [order])
-        yield ctx.sleep(3 * 24 * 60 * 60)
-        yield ctx.schedule_activity("ship", [order])
-```
+Durable Workflow gives you workflow semantics without a cluster, a gRPC/Protobuf
+toolchain, or FFI-wrapped SDKs. You can self-host the Server in minutes and
+write a protocol-compliant worker in any language over plain HTTP.
 
-Stop the worker during the wait and start it again: the order ships on time, and
-the customer isn't charged twice.
+[Server quickstart](https://durable-workflow.com/docs/quickstart/) ·
+[HTTP worker protocol](https://github.com/durable-workflow/server/blob/main/resources/platform-protocol-specs/worker-protocol-api.openapi.yaml)
 
-The Server is one process and a database, and you host it yourself. It records
-each finished step. Your code runs in your own workers, which talk to the Server
-over plain HTTP.
+Durable Workflow keeps long-running application code moving through process
+restarts, retries, timers, and human input. Workflows and activities are written
+in ordinary application code while the runtime records history and resumes work
+without repeating completed steps.
 
-**[Try it in five minutes](https://github.com/durable-workflow/server#try-it)** ·
-[Documentation](https://durable-workflow.com/) ·
-[Sample App](https://github.com/durable-workflow/sample-app)
+[Documentation](https://durable-workflow.com/) |
+[Sample App](https://github.com/durable-workflow/sample-app) |
+[Self-hosted Server](https://github.com/durable-workflow/server) |
+[GitHub Sponsors](https://github.com/sponsors/durable-workflow)
 
-## Pick your language
+## First-party SDKs
 
 | Language | Guide and API reference | Source | Package |
 | --- | --- | --- | --- |
@@ -33,17 +29,18 @@ over plain HTTP.
 | Rust | [rust.durable-workflow.com](https://rust.durable-workflow.com/) | [`sdk-rust`](https://github.com/durable-workflow/sdk-rust) | [`durable-workflow`](https://crates.io/crates/durable-workflow) |
 | TypeScript | [typescript.durable-workflow.com](https://typescript.durable-workflow.com/) | [`sdk-typescript`](https://github.com/durable-workflow/sdk-typescript) | [`@durable-workflow/sdk`](https://www.npmjs.com/package/@durable-workflow/sdk) |
 
-A workflow in one language can call an activity in another. For a language that
-isn't listed, write a worker against the
-[HTTP protocol](https://github.com/durable-workflow/server/blob/main/resources/platform-protocol-specs/worker-protocol-api.openapi.yaml).
+The SDKs share workflow and activity type names, task queues, namespaces, and a
+portable Avro value protocol. A workflow in one language can dispatch an
+activity to a worker in another.
 
-## Good to know
+## Runtime capabilities
 
-- The [Server](https://github.com/durable-workflow/server) runs on SQLite, MySQL
-  or PostgreSQL. Its web page, Waterline, shows every run and each of its steps.
-- The [`dw` command](https://github.com/durable-workflow/cli) starts, inspects
-  and stops workflows from a terminal.
-- [Workflow](https://github.com/durable-workflow/workflow) is the package that
-  runs workflows inside a Laravel application. New projects use the Server.
-- The Server, the SDKs and the tools are open source under the MIT license. If
-  they help you, you can [sponsor the work](https://github.com/sponsors/durable-workflow).
+- Durable workflows and activities with retries, timeouts, and heartbeats
+- Timers, schedules, signals, queries, and updates
+- Child workflows, sagas, cancellation, and continue-as-new
+- Namespaces, search attributes, memo, and workflow history
+- UI for operational visibility and control
+- [`CLI`](https://github.com/durable-workflow/cli) for command-line operation
+
+Start with the [documentation](https://durable-workflow.com/docs/introduction/) or
+open the [Sample App](https://github.com/durable-workflow/sample-app) for examples.
