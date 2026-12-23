@@ -9,26 +9,24 @@ before its publication credential is available.
 The [manifest](manifest.json) gives the family mapping and rollback window.
 Use fixed, synthetic workflow definitions and input. Treat a change to those
 definitions or input as a new fixture version. The mappings follow the
-[Python golden histories](https://github.com/durable-workflow/sdk-python/tree/main/tests/fixtures/golden_history)
-and [embedded PHP golden histories](https://github.com/durable-workflow/workflow/tree/main/tests/Fixtures/V2/GoldenHistory).
+[Python golden histories](https://github.com/durable-workflow/sdk-python/tree/main/tests/fixtures/golden_history).
 
 | Case | Existing family | Existing scenario and required behavior |
 | --- | --- | --- |
 | `single-activity` | `activity` | Python `golden.single-activity`, PHP `single-activity`. Consume a recorded activity result. |
-| `signal-wait` | `signal-update` | Python `golden.signal-wait` waits for a signal. Embedded PHP uses `signal-activity` and schedules an activity after the signal. |
+| `signal-wait` | `signal-update` | Python `golden.signal-wait`. Wait for a signal. |
 | `condition-timeout` | `wait-condition` | Python `golden.timeout-wait`. Resolve a durable condition by timeout. |
-| `update-wait` | `wait-condition` | Embedded PHP `wait-condition`. Read a committed update to satisfy a durable condition. |
+| `update-wait` | `wait-condition` | Read a committed update to satisfy a durable condition. |
 | `version-marker` | `version-marker` | Python `golden.version-marker`, PHP `version-marker`. Select a branch from a recorded version marker. |
 | `saga-compensation` | `saga-compensation` | Python `golden.saga-compensation`, PHP `saga-compensation`. Compensate after child failure. |
 
 Each set lives at `sets/<sdk>/<package-key>/<version>/<backend>/`. SDK names
-are `go`, `php`, `python`, `rust`, `typescript` and `embedded-php`. The package key is a
+are `go`, `php`, `python`, `rust` and `typescript`. The package key is a
 stable local directory name, such as `durable-workflow` or
 `durable-workflow-laravel` for Rust. The [set manifest](set-manifest.schema.json)
 identifies the exact registry name and package. Use the registry's exact
 version string as the directory name. Go's module proxy supplies its own
-`v` prefix; npm versions have none. The backend is a separate key, such as Native `sqlite` or
-embedded `pgsql`.
+`v` prefix; npm versions have none. The backend is a separate key, such as `sqlite`.
 
 Keep one original history export per family as `<case>.json`. Reserve
 `<case>@<variant>.json` for behavior-flag states. The base filename uses
@@ -66,7 +64,7 @@ where the worker authors such a command. Condition waits use
 `open_condition_wait` and, when authored, `resolve_condition_wait`.
 
 Use canonical single-object Value v1 Avro frames for the arguments and
-results, including embedded values projected from the engine representation.
+results.
 Map entry ordering follows the canonical Avro writer. Compare the codec and
 the canonical base64 bytes. Compare the authored options as JSON objects.
 Use the same units and fields for candidates and predecessors.
@@ -97,10 +95,7 @@ the producer, stop it after the recorded checkpoint and let a fresh process
 from the opposite package continue the original run. Compare both canonical
 records from the checkpoint onward, including decisions that have the
 checkpoint as their last input event, authored commands and terminal result.
-Missing commands, histories or results fail the gate. For embedded
-rollback, preserve the database schema created by the candidate. Migrations
-within the window must remain additive so the previous package can resume
-without a down-migration.
+Missing commands, histories or results fail the gate.
 
 After publication, the SDK owner adds the candidate's approved history set
 from that release run. Confirm the registry archive has the qualified
