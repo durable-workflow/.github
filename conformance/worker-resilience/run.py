@@ -25,6 +25,7 @@ import sys
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -32,7 +33,7 @@ from urllib.parse import quote
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, ChangedValue, Connection, CountedSignals, EmptyServer, FailureBeforeStep, History, Idle, Refused, RefusedToken, Signal, Stop, UpdatedCondition, plan  # noqa: E402
+from cases import CASES, ChangedValue, Connection, CountedSignals, EmptyServer, FailureBeforeStep, History, Idle, Refused, RefusedCondition, RefusedToken, Signal, Stop, UpdatedCondition, plan  # noqa: E402
 from proxy import Breakage, Fault, Outage, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
@@ -63,6 +64,7 @@ SLOW_ANSWER = 5  # A stopping PHP worker gives one request 9 seconds.
 # signal and the activity's end differs between runs, and how many seconds they may take.
 # The timer that races with the signal runs for a minute.
 SIGNAL_RUNS, SIGNAL_SECONDS = 6, 30
+REFUSAL_AFTER = 6
 HISTORY_SIGNALS, HISTORY_SECONDS = 110, 30
 # How long a run may take after its requests lost their connections. The Server hands
 # out a task again when its lease ends, and that can take a minute each time.
@@ -231,6 +233,12 @@ class Server:
             types += [event["event_type"] for event in page["events"]]
             query = f"&next_page_token={quote(page['next_page_token'])}" if page.get("next_page_token") else None
         return types
+
+    def seconds_between(self, workflow_id: str, first: str, second: str) -> float:
+        """The time between the first events of these types in a history of one page."""
+        page = self.expect("GET", f"/workflows/{workflow_id}/runs/{self.run_id(workflow_id)}/history?page_size=1000")["events"]
+        start, end = (next(event["timestamp"] for event in page if event["event_type"] == kind) for kind in (first, second))
+        return (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
 
     def run_id(self, workflow_id: str) -> str:
         return self.expect("GET", f"/workflows/{workflow_id}")["run_id"]
@@ -556,6 +564,36 @@ def run_counted_signals(case: CountedSignals, queue: str, server: Server, proxy:
     return {"run": "completed"}
 
 
+def run_refused_condition(case: RefusedCondition, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    run = f"{queue}-run"
+    server.start(run, queue, case.plan)
+    wait_for("open condition", 60, lambda: "ConditionWaitOpened" in server.events(run), worker)
+    time.sleep(REFUSAL_AFTER if case.ends_after else 0)
+    server.signal(run, "go")
+    try:
+        wait_for("applied signal", SIGNAL_SECONDS, lambda: "SignalApplied" in server.events(run), worker)
+    except Failed as failure:
+        raise Failed(f"{failure}: {', '.join(server.events(run))}") from None
+    worker.containers.pop().end()
+    worker.start("second")  # It has no run in its cache.
+    if not case.ends_after:
+        time.sleep(2)
+        if server.run_status(run) in CLOSED:
+            raise Failed(f"the signal ended the race: {', '.join(server.events(run))}")
+        server.signal(run, "halt")
+    try:
+        wait_for("completed run", SIGNAL_SECONDS, lambda: server.run_status(run) in CLOSED, worker)
+    except Failed as failure:
+        raise Failed(f"{failure}: {', '.join(server.events(run))}") from None
+    if server.run_status(run) != "completed":
+        raise Failed(f"the run is {server.run_status(run)}: {', '.join(server.events(run))}")
+    seconds = server.seconds_between(run, "ConditionWaitOpened", "SelectionResolved")
+    if case.ends_after and not case.ends_after - 1 <= seconds <= case.ends_after + REFUSAL_AFTER / 2:
+        raise Failed(f"the race took {seconds:.1f} s instead of {case.ends_after}: {', '.join(server.events(run))}")
+    return {"run": "completed", "race_seconds": round(seconds, 1)}
+
+
 def run_updated_condition(case: UpdatedCondition, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
     worker.start()
     run = f"{queue}-run"
@@ -635,7 +673,7 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
             return judge(run_connection, result, tag, queue, case, server, own)
     if isinstance(case, EmptyServer):
         return run_empty_server(case, sdk, tag, queue, server.token, image)
-    judged = {Signal: run_signal, CountedSignals: run_counted_signals, UpdatedCondition: run_updated_condition,
+    judged = {Signal: run_signal, CountedSignals: run_counted_signals, RefusedCondition: run_refused_condition, UpdatedCondition: run_updated_condition,
               ChangedValue: run_changed_value, FailureBeforeStep: run_failure_before_step, History: run_history, Refused: run_refused, Idle: run_idle}[type(case)]
     return judge(judged, result, tag, queue, case, server, proxy)
 

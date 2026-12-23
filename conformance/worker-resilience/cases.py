@@ -176,6 +176,25 @@ class CountedSignals:
 
 
 @dataclass(frozen=True)
+class RefusedCondition:
+    """A signal leaves a race's condition false, so the race goes on.
+
+    The race has a timer of ``timer`` seconds, and the condition has a limit of
+    its own if ``limit`` isn't 0. ``ends_after`` is how long the race takes, or
+    0 when a second signal ends it.
+    """
+
+    name: str
+    ends_after: int = 0
+    timer: int = 60
+    limit: int = 0
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode="signal-false-in-race", seconds=self.timer, start_to_close=self.limit)
+
+
+@dataclass(frozen=True)
 class UpdatedCondition:
     """An update makes a condition true for which the workflow waits. ``opened`` is how many conditions the workflow opens."""
 
@@ -254,6 +273,9 @@ CASES = {case.name: case for case in (
     Signal("signal/race-as-first-step", "signal-race-first", True),
     Signal("signal/race-twice", "signal-race-twice", True),
     CountedSignals("signal/beside-open-condition"),
+    RefusedCondition("signal/false-in-race-then-true"),
+    RefusedCondition("signal/false-in-race-then-timer", 12, timer=12),
+    RefusedCondition("signal/false-in-race-then-limit", 12, limit=12),
     UpdatedCondition("update/condition-in-race", 1),
     # Only TypeScript can open a condition and go on before it is true.
     UpdatedCondition("update/earlier-condition", 2, ("typescript",)),

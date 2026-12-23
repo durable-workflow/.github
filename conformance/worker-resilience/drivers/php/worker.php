@@ -78,6 +78,14 @@ if ($role !== 'activity') {
                 }
 
                 return $work();
+            case 'signal-false-in-race':
+                $context->select([
+                    'late' => $context->deferTimer($plan['seconds']),
+                    'halted' => $context->deferCondition(
+                        static fn (): bool => $context->signals('halt') !== [], 'halted', $plan['start_to_close'] ?: null),
+                ]);
+
+                return 'done';
             case 'update-condition-in-race':
                 $context->select([
                     'late' => $context->deferTimer(60),

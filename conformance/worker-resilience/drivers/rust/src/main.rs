@@ -67,6 +67,18 @@ async fn run(ctx: WorkflowContext, plan: Plan) -> Result<String> {
             }
             ctx.activity("resilience.work", json!([plan])).await?;
         }
+        "signal-false-in-race" => {
+            let mut options = ConditionWaitOptions::new("halted", "v1");
+            if plan.start_to_close > 0 {
+                options = options.timeout(Duration::from_secs(plan.start_to_close));
+            }
+            let signals = ctx.clone();
+            ctx.select(vec![
+                ParallelOperation::timer(Duration::from_secs(plan.seconds)),
+                ParallelOperation::condition(options, move || Ok(!signals.signals("halt")?.is_empty())),
+            ])
+            .await?;
+        }
         "update-condition-in-race" => {
             let updates = ctx.clone();
             ctx.select(vec![
