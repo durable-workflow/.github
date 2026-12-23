@@ -13,7 +13,8 @@ TypeScript) against a published Server and asks eight questions:
   has finished its activity. Does the result arrive, and does the worker say so
   when it doesn't?
 - **Lost connection.** The connection breaks, for example because the Server
-  restarts. Does the worker go on?
+  restarts, or the Server comes back with an empty database. Does the worker go
+  on?
 - **Early signal.** A signal arrives before the workflow comes to its wait for
   it. Does the workflow get it?
 - **Open condition.** Signals and updates arrive while a condition is still
@@ -182,6 +183,12 @@ when a connection that they used before is gone, and that hides the fault.
 
 PHP runs with Guzzle 7, which Laravel applications have. It reports a reset
 connection as another kind of error than Guzzle 8 does.
+
+`connection/empty-server` replaces the Server by one with an empty database, as
+`docker compose down -v` and `up` do. The new Server doesn't know the worker and
+refuses its polls with `worker_not_registered`. The worker has to register again.
+**Passes when** a new run on the new Server completes and the worker still runs
+3 seconds later.
 
 ## Early signal
 

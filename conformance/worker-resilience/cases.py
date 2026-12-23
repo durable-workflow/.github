@@ -132,6 +132,17 @@ class Connection:
 
 
 @dataclass(frozen=True)
+class EmptyServer:
+    """The Server is replaced by one with an empty database, so it doesn't know the worker."""
+
+    name: str
+
+    @property
+    def plan(self) -> dict:
+        return plan()
+
+
+@dataclass(frozen=True)
 class Signal:
     """A signal that arrives before the workflow comes to its wait for it, or to a race with it.
 
@@ -228,6 +239,7 @@ CASES = {case.name: case for case in (
     Stop("stop/hanging-for-3-seconds", hanging=True, seconds=3),
     Stop("stop/hanging-for-good", hanging=True, seconds=None),
     *(Connection(f"connection/{how}") for how in ("reset", "broken-answer", "bad-gateway")),
+    EmptyServer("connection/empty-server"),
     *(Signal(f"signal/{kind}-{when}", f"signal-{kind}", when == "sent-with-start")
       for kind in ("wait", "race") for when in ("sent-with-start", "during-activity")),
     Signal("signal/race-as-first-step", "signal-race-first", True),
