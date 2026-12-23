@@ -218,6 +218,7 @@ var (
 	raced  = durableworkflow.Workflow[raceCase, string]("matrix.race")
 	arrive = durableworkflow.Signal[empty]("arrive")
 	other  = durableworkflow.Signal[empty]("other")
+	local  = durableworkflow.Activity[labelled, string]("matrix.held")
 )
 
 type wentKey struct{}
@@ -263,6 +264,11 @@ func race(ctx workflow.Context, input raceCase) (string, error) {
 	case "children":
 		call := func(ctx workflow.Context) (string, error) { return workflow.CallChildWorkflow(ctx, child, empty{}) }
 		_, err = workflow.Parallel(ctx, call, call)
+	case "local", "locals":
+		_, err = workflow.CallLocalActivity(ctx, local, labelled{"1"})
+		if err == nil && input.Race == "locals" {
+			_, err = workflow.CallLocalActivity(ctx, local, labelled{"2"})
+		}
 	default:
 		return "", errors.New("no race " + input.Race)
 	}
@@ -299,6 +305,15 @@ func main() {
 	must(worker.RegisterQuery(&registry, raced, trace, func(workflow.ReadOnlyContext, empty) ([]string, error) { return []string{"replayed"}, nil }))
 	must(worker.RegisterActivity(&registry, step, echo))
 	must(worker.RegisterActivity(&registry, cleanup, echo))
+	must(worker.RegisterActivity(&registry, local, func(_ context.Context, input labelled) (string, error) {
+		fmt.Println("local", input.Label)
+		for {
+			if _, err := os.Stat(os.Getenv("RELEASE")); err == nil {
+				return input.Label, nil
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}))
 	must(worker.RegisterQuery(&registry, exit, trace, func(workflow.ReadOnlyContext, empty) ([]string, error) { return []string{"replayed"}, nil }))
 	must(worker.RegisterUpdate(&registry, exit, stop, func(ctx workflow.Context, _ labelled) (string, error) {
 		found, _ := scopes.Load(ctx.RunID())
@@ -315,7 +330,7 @@ func main() {
 	err := worker.New(&registry, worker.Config{
 		Endpoint: os.Getenv("DW_SERVER_URL"), Token: os.Getenv("DW_AUTH_TOKEN"), Namespace: "default", TaskQueue: os.Getenv("TASK_QUEUE"),
 		WorkerID: fmt.Sprintf("%s-%d", os.Getenv("TASK_QUEUE"), os.Getpid()), PollTimeout: 2 * time.Second, ShutdownTimeout: 10 * time.Second,
-		StickyExecution: cache > 0, StickyCacheSize: cache, Logger: slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		LocalActivities: true, StickyExecution: cache > 0, StickyCacheSize: cache, Logger: slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn})),
 	}).Run(ctx)
 	if err != nil && ctx.Err() == nil {
 		fmt.Println("error:", err)

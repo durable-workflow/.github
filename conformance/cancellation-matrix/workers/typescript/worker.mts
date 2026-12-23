@@ -4,6 +4,8 @@
 // DW_SERVER_URL, DW_AUTH_TOKEN, TASK_QUEUE and CACHE_SIZE come from the
 // environment. It prints "ready" once it runs, and stops on SIGTERM.
 
+import { existsSync } from 'node:fs';
+
 const {
   ApplicationFailure,
   CancelledError,
@@ -39,6 +41,7 @@ const step = defineActivity<[label: string], string>('matrix.step');
 const stopping = withActivityOptions(step, { cancellationPolicy: 'wait_cancellation_completed', retryPolicy: { maxAttempts: 1 } });
 // A worker that is replaced during the cleanup leaves its attempt to the next one.
 const cleanupStep = withActivityOptions(defineActivity<[label: string, trace: string[]], string>('matrix.cleanup'), { retryPolicy: { maxAttempts: 5 } });
+const held = defineActivity<[label: string], string>('matrix.held');
 const failing = withActivityOptions(defineActivity<[label: string], string>('matrix.failing'), { retryPolicy: { maxAttempts: 1 } });
 const go = defineSignal<[]>('go');
 const stop = defineSignal<[]>('stop');
@@ -403,7 +406,7 @@ const other = defineSignal<[]>('other');
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' }) => {
+  async (ctx, input: { race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' }) => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -416,6 +419,11 @@ const raceFlow = defineWorkflow(
       child: () => ctx.race({ work: ctx.child(child), timeout: ctx.sleep(600) }),
       conditions: () => ctx.all([ctx.condition('left', isOpen), ctx.condition('right', isOpen)]),
       children: () => ctx.all([ctx.child(child), ctx.child(child)]),
+      local: () => ctx.localActivity(held, '1'),
+      locals: async () => {
+        await ctx.localActivity(held, '1');
+        await ctx.localActivity(held, '2');
+      },
     };
     try {
       await races[input.race]();
@@ -440,6 +448,13 @@ const worker = new Worker({
   activities: [
     implementActivity(step, async (_context, label) => label),
     implementActivity(cleanupStep, async (_context, label) => label),
+    implementActivity(held, async (_context, label) => {
+      console.log(`local ${label}`);
+      while (!existsSync(process.env['RELEASE'] as string)) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return label;
+    }),
     implementActivity(failing, async () => {
       throw ApplicationFailure.nonRetryable('it fails', 'MatrixFailure');
     }),

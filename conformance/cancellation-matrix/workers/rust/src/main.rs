@@ -204,6 +204,11 @@ async fn race(ctx: WorkflowContext, case: Value) -> Result<Value> {
         "signal" => ctx.select(vec![ParallelOperation::signal("arrive"), ParallelOperation::signal("other")]).await.map(|_| ()),
         "child" => ctx.select(vec![child(), timer()]).await.map(|_| ()),
         "conditions" => ctx.parallel(vec![is_open("left"), is_open("right")]).await.map(|_| ()),
+        "local" => ctx.local_activity("matrix.held", json!(["1"])).await.map(|_| ()),
+        "locals" => match ctx.local_activity("matrix.held", json!(["1"])).await {
+            Ok(_) => ctx.local_activity("matrix.held", json!(["2"])).await.map(|_| ()),
+            Err(error) => Err(error),
+        },
         _ => ctx.parallel(vec![child(), child()]).await.map(|_| ()),
     };
     let outcome = match raced {
@@ -220,13 +225,21 @@ async fn race(ctx: WorkflowContext, case: Value) -> Result<Value> {
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().with_env_filter("warn").with_ansi(false).init();
     let client = Client::builder(env::var("DW_SERVER_URL")?).token(env::var("DW_AUTH_TOKEN").ok()).build()?;
-    let mut worker = Worker::new(client, env::var("TASK_QUEUE")?).cooperative_cancellation(true).poll_timeout(Duration::from_secs(2));
+    let mut worker = Worker::new(client, env::var("TASK_QUEUE")?).local_activities(true).poll_timeout(Duration::from_secs(2));
     let cache: usize = env::var("CACHE_SIZE")?.parse()?;
     if cache > 0 {
         worker = worker.sticky_cache(StickyCacheOptions::new(cache))?;
     }
     worker.register_activity("matrix.step", |_, input| async move { Ok(input[0].clone()) });
     worker.register_activity("matrix.cleanup", |_, input| async move { Ok(input[0].clone()) });
+    worker.register_activity("matrix.held", |_, input| async move {
+        println!("local {}", input[0].as_str().unwrap_or_default());
+        let release = env::var("RELEASE").unwrap_or_default();
+        while !std::path::Path::new(&release).exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(input[0].clone())
+    });
     worker.register_workflow("matrix.child", |_, _| async move { Ok(json!("child")) });
     worker.register_replayed_workflow("matrix.exit", || (), |ctx, input: Value, _| async move { run(ctx, input[0].clone()).await });
     worker.register_replayed_query("matrix.exit", "trace", |_, _: std::sync::Arc<()>, _| async move { Ok(json!(["replayed"])) });

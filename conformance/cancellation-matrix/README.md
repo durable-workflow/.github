@@ -119,12 +119,20 @@ Not covered here: a run that starts in one order and goes on with workers that o
 
 The generated cases have a race of an activity and a timer only. This suite has the other shapes: a race with a
 condition, a signal or a child workflow, and a group of conditions or of child workflows. Each run is cancelled
-`before` its first task, while it waits in the race (`open`), or `after` the race, when it waits in an activity.
+`before` its first step, while it waits in the race (`open`), or `after` the race, when it waits in an activity.
 It must close as `cancelled`, run its cleanup once, and replay in a new worker.
+
+A run that no worker has ever taken closes at once when it's cancelled, without cleanup. So `before` its first step
+the driver takes the first task itself and gives it back.
 
 The case `after` matters most. A worker replays the race in every later task, so an SDK that can't handle a
 cancellation there also loses the cleanup of a run that left the race long ago. Go 1.26.1 did
 ([sdk-go#573](https://github.com/durable-workflow/sdk-go/pull/573)).
+
+The cases `local` and `locals` have one local activity, or two after each other, instead of a race. When the
+cancellation arrives while the first one runs, its outcome must still be in history: the activity really ran. The
+driver waits until the worker has renewed its workflow task, because that's how the worker hears of the
+cancellation, and only then lets the activity end.
 
 PHP and Python have no race of signals, and Python has no group of conditions.
 
@@ -140,8 +148,9 @@ starts with `error` fails the case. It registers:
 
 For the suite of `exits.py` it also registers the workflow `matrix.exit`, which prints
 `caught:run`, `caught:scope`, `caught:wrapped` or `caught:replaced` when the code outside the scope
-catches an error. For `races-v1.json` it registers `matrix.race`. The Go, Python and Rust workers have only these
-two workflows so far.
+catches an error. For `races-v1.json` it registers `matrix.race`, and the activity
+`matrix.held`, which prints `local` and its argument, and returns once the file named in `RELEASE` exists.
+The Go, Python and Rust workers have only these two workflows so far.
 
 `workers/typescript/worker.mts` is the shortest one to read. If an SDK can do something only
 in another way, add it to `DIALECTS` in `run.py`. If it can't do it at all, add the cases to

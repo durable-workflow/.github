@@ -93,22 +93,5 @@
    }
   ]
  },
- "races": {
-  "server": [
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2049",
-    "what": "the Server can't deliver a cancellation while the workflow waits in such a race or group, so the run closes without its cleanup",
-    "where": {
-     "moment": [
-      "open"
-     ]
-    },
-    "says": [
-     "the cleanup ran 0 times",
-     "cancellation_delivery_boundary_not_available",
-     "This Server can't cancel a workflow that waits"
-    ]
-   }
-  ]
- }
+ "races": {}
 }

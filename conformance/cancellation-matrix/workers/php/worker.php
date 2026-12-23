@@ -414,6 +414,8 @@ final class MatrixRace
                 'child' => $ctx->select(['work' => $child(), 'timeout' => $ctx->deferTimer(600)]),
                 'conditions' => $ctx->all([$open('left'), $open('right')]),
                 'children' => $ctx->all([$child(), $child()]),
+                'local' => $ctx->localActivity('matrix.held', ['1']),
+                'locals' => [$ctx->localActivity('matrix.held', ['1']), $ctx->localActivity('matrix.held', ['2'])],
             };
             $ctx->activity('matrix.step', ['after']);
         } catch (WorkflowCancelled $cancelled) {
@@ -449,7 +451,7 @@ $serve = static function (bool $workflows): never {
             echo $event === 'worker.claim_aborted' || preg_match('/it fails|^(wrapped|replaced)$/', $error) === 1 ? 'note ' : 'error task failed ', $event, ' ', substr($error, 0, 400), "\n";
         }
     };
-    $worker = new Worker($client, (string) getenv('TASK_QUEUE'), enableCooperativeCancellation: true, parallelGroupPolicies: ['cancel_remaining'],
+    $worker = new Worker($client, (string) getenv('TASK_QUEUE'), parallelGroupPolicies: ['cancel_remaining'],
         stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log);
     if ($workflows) {
         $worker->register(new WorkflowFactory(static fn (): MatrixCase => new MatrixCase()));
@@ -457,6 +459,14 @@ $serve = static function (bool $workflows): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixRace => new MatrixRace()));
         $worker->registerWorkflow('matrix.child', static fn (WorkflowContext $ctx): string => 'child');
         // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
+        $worker->registerActivity('matrix.held', static function (ActivityContext $ctx, string $label): string {
+            echo "local {$label}\n";
+            while (!file_exists((string) getenv('RELEASE'))) {
+                usleep(50_000);
+                clearstatcache();
+            }
+            return $label;
+        });
         $worker->registerActivity('matrix.local', static fn (ActivityContext $ctx, string $label): string => $label);
     } else {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);

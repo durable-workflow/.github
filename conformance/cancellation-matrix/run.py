@@ -10,6 +10,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +23,9 @@ from cases import STEPS, STOPPING  # noqa: E402
 from proxy import Proxy  # noqa: E402
 from rawproto import avro  # noqa: E402
 from rawproto.client import ControlPlane  # noqa: E402
+from rawproto.harness import WAITING_TYPE  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
+from rawproto.worker import Worker as RawWorker  # noqa: E402
 
 CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out", "continued"}
 POLL = r"/workflow-tasks/poll$"
@@ -60,8 +63,8 @@ class Failed(Exception):
 
 
 class Worker:
-    def __init__(self, command: list[str], url: str, token: str, queue: str, cache: int):
-        env = {**os.environ, "DW_SERVER_URL": url, "DW_AUTH_TOKEN": token, "TASK_QUEUE": queue, "CACHE_SIZE": str(cache)}
+    def __init__(self, command: list[str], url: str, token: str, queue: str, cache: int, extra: dict[str, str]):
+        env = {**os.environ, **extra, "DW_SERVER_URL": url, "DW_AUTH_TOKEN": token, "TASK_QUEUE": queue, "CACHE_SIZE": str(cache)}
         env.pop("GH_TOKEN", None)
         self.output: list[str] = []
         self.stopped = False
@@ -103,9 +106,11 @@ class Run:
         self.workers: list[Worker] = []
         self.run_id = ""
         self.excused = 0
+        # The local activity of races-v1.json ends once this file exists.
+        self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release"
 
     def start_worker(self, cache: int) -> Worker:
-        worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache)
+        worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, {"RELEASE": str(self.release)})
         self.workers.append(worker)
         return worker
 
@@ -147,11 +152,21 @@ class Run:
         """Requests the cancellation, unless the workflow does it itself."""
         by = self.case["by"]
         if by == "client":
-            self.cp.request_cancellation(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
+            self.cp.cancel(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
         elif by == "signal" and not self.dialect.get("signals_only_record"):
             self.cp.signal(self.id, "stop")
         elif by in ("signal", "update"):
             self.cp.update(self.id, "cancel", [self.case["target"]], wait_for="accepted")
+
+    def touch(self) -> None:
+        """Takes the first task and gives it back without a step: a run that no worker ever took closes without cleanup."""
+        worker = RawWorker(self.cp.t, f"{self.queue}-first", self.queue, [self.workflow])
+        worker.register()
+        task = worker.poll_workflow(10)
+        if task is None:
+            raise Failed("the first task didn't come")
+        worker.fail(task, "no step yet", WAITING_TYPE)
+        worker.deregister()
 
     def drained(self, gate) -> None:
         """Waits until no poll from before the gate closed is still at the Server."""
@@ -199,6 +214,7 @@ class Run:
 
         self.start(argument, cache)
         if moment == "before_first_task":
+            self.touch()
             self.request()
             loss = self.lose()
             self.start_worker(cache)
@@ -401,7 +417,7 @@ class ExitRun(Run):
         if origin == "scope_then_run":
             self.wait("the scope's delivery", lambda: self.held(self.deliveries))
         if origin != "scope":
-            self.cp.request_cancellation(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
+            self.cp.cancel(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
         if origin == "scope_then_run":
             # The first cleanup step runs until the run's cancellation interrupts it. Otherwise it could
             # finish first, for example while a lost delivery is repeated.
@@ -470,10 +486,22 @@ class RaceRun(Run):
         child = proxy.gate(COMPLETE, "matrix.child", closed=race in ("child", "children"))
         after = proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "after")
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": race}])["run_id"]
+        local = race in ("local", "locals")
+        if local and moment == "after":
+            self.release.touch()
         if moment == "before":
+            self.touch()
             self.request()
         self.start_worker(0)
-        if moment != "before":
+        if local and moment == "open":
+            self.wait("the local activity", self.ran)
+            self.request()
+            self.renewal(12)
+            self.release.touch()
+        elif local and moment == "after":
+            self.wait("the activity after it", lambda: self.held(after))
+            self.request()
+        elif moment != "before":
             self.wait("the race", lambda: self.recorded(*self.opened[race]))
             if moment == "after":
                 proxy.set(child, False)
@@ -482,10 +510,24 @@ class RaceRun(Run):
                 self.wait("the activity after the race", lambda: self.held(after))
             self.request()
         self.wait("the run to close", self.closed, CLEANUP_SECONDS + 30)
+        self.release.unlink(missing_ok=True)
         return self.events()
 
+    def ran(self) -> list[str]:
+        """The local activities whose code has started."""
+        return [line for worker in self.workers for line in worker.output if line.startswith("local ")]
+
+    def renewal(self, seconds: float) -> None:
+        """Waits until the worker has renewed its task, which tells it of the cancellation. Not every worker does."""
+        seen, deadline = len(self.proxy.log), time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if any(re.search(r"workflow-tasks/[^/]+/heartbeat 200", line) for line in self.proxy.log[seen:]):
+                time.sleep(0.5)
+                return
+            time.sleep(0.1)
+
     def request(self) -> None:
-        self.cp.request_cancellation(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
+        self.cp.cancel(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
 
     def check(self, events: list[dict]) -> list[str]:
         wrong: list[str] = []
@@ -498,11 +540,24 @@ class RaceRun(Run):
         cleaned = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.cleanup" for e in events)
         if cleaned != 1:
             wrong.append(f"the cleanup ran {cleaned} times, not once")
+        if self.case["race"] in ("local", "locals"):
+            # Each activity runs once, and what has run is in history. A worker that hasn't heard of the
+            # cancellation yet may still start the second one.
+            ran = self.ran()
+            allowed = [[]] if self.case["moment"] == "before" else [["local 1"]]
+            if self.case["race"] == "locals":
+                allowed.append(["local 1", "local 2"])
+            if ran not in allowed:
+                wrong.append(f"these local activities ran: {ran}, not {allowed[0]}")
+            kept = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.held" for e in events)
+            if kept != len(ran):
+                wrong.append(f"{len(ran)} local activities ran, but history has the outcome of {kept}")
         wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
         self.replays(wrong)
         if "unanswered" in self.dialect:
             wrong = [line for line in wrong if not re.search(self.dialect["unanswered"], line)]
         return wrong
+
 
 SUITES = {"cases": Run, "exits": ExitRun, "races": RaceRun}
 

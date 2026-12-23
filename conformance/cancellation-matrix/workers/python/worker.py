@@ -20,6 +20,14 @@ async def cleanup(label, _trace):
     return label
 
 
+@activity.defn(name="matrix.held")
+async def local(label):
+    print("local", label, flush=True)
+    while not os.path.exists(os.environ["RELEASE"]):
+        await asyncio.sleep(0.05)
+    return label
+
+
 @workflow.defn(name="matrix.child")
 class Child:
     def run(self, ctx):
@@ -196,7 +204,11 @@ class Race:
             "children": lambda: [child(), child()],
         }
         try:
-            yield races[case["race"]]()
+            if case["race"] in ("local", "locals"):
+                for label in ("1", "2")[: 1 if case["race"] == "local" else 2]:
+                    yield ctx.local_activity("matrix.held", [label])
+            else:
+                yield races[case["race"]]()
             yield ctx.schedule_activity("matrix.step", ["after"])
         except WorkflowCancelled:
             yield ctx.schedule_activity("matrix.cleanup", ["1", []], **RETRY)
@@ -218,8 +230,8 @@ async def main():
             client,
             task_queue=os.environ["TASK_QUEUE"],
             workflows=[Exit, Race, Child],
-            activities=[step, cleanup],
-            capabilities=["cooperative_cancellation"],
+            activities=[step, cleanup, local],
+            capabilities=["local_activities"],
             poll_timeout=2,
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
             shutdown_timeout=10,

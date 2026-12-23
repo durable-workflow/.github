@@ -5,11 +5,13 @@
   "signal": "a race of two signals",
   "child": "a race of a child workflow and a timer",
   "conditions": "a group of two conditions",
-  "children": "a group of two child workflows"
+  "children": "a group of two child workflows",
+  "local": "a local activity",
+  "locals": "two local activities, one after the other"
  },
  "moments": {
   "before": "the run is cancelled before its first task, and the race is its first step",
-  "open": "the workflow waits in the race",
+  "open": "the workflow waits in the race, or the local activity runs",
   "after": "the race has ended, and the workflow waits in an activity"
  },
  "cases": [
@@ -108,6 +110,26 @@
    "id": "race.children.after",
    "race": "children",
    "moment": "after"
+  },
+  {
+   "id": "race.local.before",
+   "race": "local",
+   "moment": "before"
+  },
+  {
+   "id": "race.local.open",
+   "race": "local",
+   "moment": "open"
+  },
+  {
+   "id": "race.local.after",
+   "race": "local",
+   "moment": "after"
+  },
+  {
+   "id": "race.locals.open",
+   "race": "locals",
+   "moment": "open"
   }
  ]
 }

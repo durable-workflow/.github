@@ -63,12 +63,9 @@ class ControlPlane:
             body["request_id"] = request_id
         return self.t.post(f"/workflows/{_q(workflow_id)}/update/{_q(name)}", body, expect=expect, timeout=timeout)
 
-    def cancel(self, workflow_id, reason="raw-protocol"):
-        return self.t.post(f"/workflows/{_q(workflow_id)}/cancel", {"reason": reason})[1]
-
-    def request_cancellation(self, workflow_id, reason="raw-protocol", cleanup_timeout_seconds=60):
+    def cancel(self, workflow_id, reason="raw-protocol", cleanup_timeout_seconds=60):
         body = {"reason": reason, "cleanup_timeout_seconds": cleanup_timeout_seconds}
-        return self.t.post(f"/workflows/{_q(workflow_id)}/request-cancellation", body)[1]
+        return self.t.post(f"/workflows/{_q(workflow_id)}/cancel", body)[1]
 
     def terminate(self, workflow_id, reason="raw-protocol"):
         return self.t.post(f"/workflows/{_q(workflow_id)}/terminate", {"reason": reason})[1]
