@@ -6,7 +6,7 @@ Against a running Server:
 
 Against an image (the release gate): start one container, run every scenario, remove the container:
 
-    python -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.76.0
+    python -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.77.0
 
 Exit status 0 means every selected ordering passed, apart from the orderings listed in
 known-failures.json. A listed ordering that passes also fails the run, so the list is kept current.

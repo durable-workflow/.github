@@ -24,5 +24,5 @@ body:
       label: Versions
       description: The Server, the SDK or `dw`, and the Server's database. Whatever you know is enough.
       placeholder: |
-        Server 3.76.0 with PostgreSQL 17
+        Server 3.77.0 with PostgreSQL 17
         Python SDK 2.59.1
