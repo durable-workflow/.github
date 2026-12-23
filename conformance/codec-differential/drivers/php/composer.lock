@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b2a8ba75723addfeafbb7a0550678924",
+    "content-hash": "8a16f06793e69fd41c5346dd5c19a35c",
     "packages": [
         {
             "name": "apache/avro",
@@ -146,16 +146,16 @@
         },
         {
             "name": "durable-workflow/sdk",
-            "version": "3.68.0",
+            "version": "3.69.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/durable-workflow/sdk-php.git",
-                "reference": "356272cfcf831ef619a7dbd09a96ff382262668e"
+                "reference": "9d142928221e0cf3c1b134e158e83718e69f300d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/356272cfcf831ef619a7dbd09a96ff382262668e",
-                "reference": "356272cfcf831ef619a7dbd09a96ff382262668e",
+                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/9d142928221e0cf3c1b134e158e83718e69f300d",
+                "reference": "9d142928221e0cf3c1b134e158e83718e69f300d",
                 "shasum": ""
             },
             "require": {
@@ -208,7 +208,7 @@
                         "laravel": "^12.77.0|^13.46.0",
                         "symfony": "^6.4|^7.0|^8.0"
                     },
-                    "product-train": "3.68.0",
+                    "product-train": "3.69.0",
                     "payload-codecs": [
                         "avro"
                     ],
@@ -277,8 +277,8 @@
                 "issues": "https://github.com/durable-workflow/sdk-php/issues",
                 "source": "https://github.com/durable-workflow/sdk-php"
             },
-            "time": "2026-12-23T06:03:05+00:00",
-            "published-time": "2026-12-23T06:16:52+00:00"
+            "time": "2026-12-23T07:52:17+00:00",
+            "published-time": "2026-12-23T08:05:19+00:00"
         },
         {
             "name": "guzzlehttp/guzzle",
