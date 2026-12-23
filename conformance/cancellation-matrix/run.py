@@ -210,6 +210,10 @@ class Run:
                     proxy.set(gate, False)
             elif how == "signal":
                 self.cp.signal(self.id, "go" if case["step"] == "condition" else "arrive", self.dialect.get("input", []))
+            if case["step"] == "condition_timeout" and moment == "request_first" and case["by"] != "client":
+                # What has arrived goes first: the Server doesn't end the wait before a worker has taken it.
+                time.sleep(9)
+                return
             self.wait(f"the step's {settled}", lambda: self.recorded(settled, count))
 
         self.start(argument, cache)
