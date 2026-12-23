@@ -58,6 +58,7 @@ SHORT, LIMIT, FIRST, LATE = 20, 30, 60, 90
 # end. Its last request can take 10 seconds, and its deregistration too. The
 # Rust worker always takes 25 seconds.
 STOP, STOP_LATE = 20, 30
+SLOW_ANSWER = 5  # A stopping PHP worker gives one request 9 seconds.
 # How many runs a signal case starts, because the order in which the Server records the
 # signal and the activity's end differs between runs, and how many seconds they may take.
 # The timer that races with the signal runs for a minute.
@@ -456,7 +457,9 @@ def run_stop(case: Stop, queue: str, server: Server, proxy: Proxy, worker: Worke
             raise Failed(f"the result is lost, although the Server was away for only {case.seconds} seconds. "
                          f"The worker sent {proxy.outage.reports} reports and ended with exit code {code}")
         if code != 0:
-            raise Failed(f"the result arrived, but the worker ended with exit code {code}")
+            slow = [took for _, took, what in proxy.times if what.endswith("/complete 200") and took > SLOW_ANSWER]
+            raise Failed(f"the result arrived, but the worker ended with exit code {code}"
+                         + (f". The Server took {slow[-1]:.0f} seconds to answer it, so the worker isn't to blame" if slow else ""))
         return note
     if code == 0:
         raise Failed("the result is lost, but the worker ended with exit code 0")
