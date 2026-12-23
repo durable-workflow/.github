@@ -6,12 +6,10 @@ Against a running Server:
 
 Against an image (the release gate): start one container, run every scenario, remove the container:
 
-    python -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.69.0
+    python -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.75.1
 
 Exit status 0 means every selected ordering passed, apart from the orderings listed in
 known-failures.json. A listed ordering that passes also fails the run, so the list is kept current.
-With --expect-caught, exit status 0 means that exactly the named orderings failed and every other
-selected ordering passed (for proving that the gate catches a known regression in an older image).
 """
 
 from __future__ import annotations
@@ -101,7 +99,7 @@ def run_suite(args, server: str, token: str | None) -> tuple[int, dict]:
     protocol = info.get("worker_protocol", {}).get("version")
     print(f"server {version} worker protocol {protocol}", flush=True)
 
-    known = {} if args.strict or args.expect_caught else load_known(args.known_failures)
+    known = {} if args.strict else load_known(args.known_failures)
     results = []
     for name in args.scenario or list(SCENARIOS):
         for order in SCENARIOS[name].orderings:
@@ -130,16 +128,7 @@ def run_suite(args, server: str, token: str | None) -> tuple[int, dict]:
     print(f"{len(results) - len(failed)}/{len(results)} scenario orderings passed", end="")
     print(f"; {len(failed) - len(unexpected)} known failures" if known else "")
 
-    if args.expect_caught:
-        missed = [k for k in args.expect_caught if k not in failed]
-        extra = [k for k in failed if k not in args.expect_caught]
-        for k in missed:
-            print(f"expected {k} to fail on this Server, but it passed")
-        print(f"caught {len(args.expect_caught) - len(missed)}/{len(args.expect_caught)} expected failures"
-              + (f"; other failures: {extra}" if extra else ""))
-        code = 1 if missed or extra else 0
-    else:
-        code = 1 if unexpected or stale else 0
+    code = 1 if unexpected or stale else 0
     report = {
         "schema": "durable-workflow.raw-protocol-report/v1",
         "server": server,
@@ -170,10 +159,6 @@ def main(argv=None) -> int:
     parser.add_argument("--ordering", action="append", help="ordering name (repeatable); default all")
     parser.add_argument("--known-failures", type=Path, default=KNOWN_FAILURES)
     parser.add_argument("--strict", action="store_true", help="ignore known-failures.json")
-    parser.add_argument(
-        "--expect-caught", action="append", metavar="SCENARIO/ORDERING",
-        help="succeed only if exactly the named orderings fail (repeatable)",
-    )
     parser.add_argument("--report", type=Path, help="write a JSON report here")
     parser.add_argument("--wait-ready", type=float, default=120.0, help="seconds to wait for /api/ready")
     parser.add_argument("--list", action="store_true", help="list scenarios and orderings")
