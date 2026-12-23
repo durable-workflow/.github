@@ -176,18 +176,16 @@ class CountedSignals:
 
 
 @dataclass(frozen=True)
-class EarlierCondition:
-    """An update makes a condition true while one that was opened later is still open.
-
-    Only TypeScript can open a condition and go on before it is true.
-    """
+class UpdatedCondition:
+    """An update makes a condition true for which the workflow waits. ``opened`` is how many conditions the workflow opens."""
 
     name: str
-    sdks: tuple[str, ...] = ("typescript",)
+    opened: int
+    sdks: tuple[str, ...] = ("go", "php", "python", "rust", "typescript")
 
     @property
     def plan(self) -> dict:
-        return plan(mode="update-earlier-condition")
+        return plan(mode=self.name.replace("/", "-"))
 
 
 @dataclass(frozen=True)
@@ -256,7 +254,9 @@ CASES = {case.name: case for case in (
     Signal("signal/race-as-first-step", "signal-race-first", True),
     Signal("signal/race-twice", "signal-race-twice", True),
     CountedSignals("signal/beside-open-condition"),
-    EarlierCondition("update/earlier-condition"),
+    UpdatedCondition("update/condition-in-race", 1),
+    # Only TypeScript can open a condition and go on before it is true.
+    UpdatedCondition("update/earlier-condition", 2, ("typescript",)),
     FailureBeforeStep("step/failure-before-prepared-step"),
     History("history/several-pages"),
     ChangedValue("value/changed-side-effect", ("go", "php", "python", "rust", "typescript")),

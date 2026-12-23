@@ -43,6 +43,11 @@ class Run:
     def on_halt(self, _):
         self.signals.add("halt")
 
+    @workflow.update("add")
+    def on_add(self, _):
+        self.signals.add("add")
+        return 1
+
     def run(self, ctx, plan):
         if plan["mode"] == "activity":
             return (yield ctx.schedule_activity(
@@ -72,6 +77,11 @@ class Run:
                     "halted": ctx.wait_condition(lambda: "halt" in self.signals, key="halted"),
                 })
             return (yield ctx.schedule_activity("resilience.work", [plan]))
+        if plan["mode"] == "update-condition-in-race":
+            yield ctx.select({
+                "late": ctx.start_timer(60),
+                "added": ctx.wait_condition(lambda: "add" in self.signals, key="added"),
+            })
         if plan["mode"] == "signal-count":
             yield ctx.select({"start": ctx.start_timer(1), "never": ctx.wait_condition(lambda: False, key="never")})
             for _ in range(10):

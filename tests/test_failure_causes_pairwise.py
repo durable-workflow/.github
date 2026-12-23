@@ -101,14 +101,16 @@ class FailureCausesPairwiseTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     runner.load_adapters(path)
 
-    def test_checked_in_receipts_cover_all_sixteen_directions(self):
-        for name in ("receipt-server-1fe9cad81.json", "receipt-installed-native-3.54.0.json",
-                     "receipt-installed-native-3.54.0-go-1.0.0.json"):
+    def test_checked_in_receipts_cover_every_direction(self):
+        four = [sdk for sdk in runner.LANGUAGES if sdk != "typescript"]
+        for name, sdks in (("receipt-server-1fe9cad81.json", four), ("receipt-installed-native-3.54.0.json", four),
+                           ("receipt-installed-native-3.54.0-go-1.0.0.json", four),
+                           ("receipt-installed-native-3.75.1.json", list(runner.LANGUAGES))):
             with self.subTest(receipt=name):
                 receipt = json.loads((ROOT / "conformance/failures/causes" / name).read_text())
                 runner.validate_receipt(receipt, FIXTURE)
-                self.assertEqual(sorted(receipt["sdks"]), list(runner.LANGUAGES))
-                self.assertEqual(len(receipt["pairs"]), 16)
+                self.assertEqual(sorted(receipt["sdks"]), sdks)
+                self.assertEqual(len(receipt["pairs"]), len(sdks) ** 2)
                 self.assertEqual(receipt["runtime"]["settings"]["DW_ENV_AUDIT_STRICT"], "1")
 
     def test_receipt_requires_every_cell_and_the_full_replay_grid(self):

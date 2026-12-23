@@ -32,7 +32,7 @@ from urllib.parse import quote
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, ChangedValue, Connection, CountedSignals, EarlierCondition, EmptyServer, FailureBeforeStep, History, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
+from cases import CASES, ChangedValue, Connection, CountedSignals, EmptyServer, FailureBeforeStep, History, Idle, Refused, RefusedToken, Signal, Stop, UpdatedCondition, plan  # noqa: E402
 from proxy import Breakage, Fault, Outage, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
@@ -556,13 +556,18 @@ def run_counted_signals(case: CountedSignals, queue: str, server: Server, proxy:
     return {"run": "completed"}
 
 
-def run_earlier_condition(case: EarlierCondition, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+def run_updated_condition(case: UpdatedCondition, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
     worker.start()
     run = f"{queue}-run"
     server.start(run, queue, case.plan)
-    wait_for("open conditions", 60, lambda: server.events(run).count("ConditionWaitOpened") == 2, worker)
-    server.expect("POST", f"/workflows/{run}/update/add", {"input": []})
-    wait_for("completed run after the update", SIGNAL_SECONDS, lambda: server.run_status(run) == "completed", worker)
+    wait_for("open conditions", 60, lambda: server.events(run).count("ConditionWaitOpened") == case.opened, worker)
+    server.expect("POST", f"/workflows/{run}/update/add", {"input": [SIGNAL_INPUT]})
+    try:
+        wait_for("completed run after the update", SIGNAL_SECONDS, lambda: server.run_status(run) in CLOSED, worker)
+    except Failed as failure:
+        raise Failed(f"{failure}: {', '.join(server.events(run))}") from None
+    if server.run_status(run) != "completed":
+        raise Failed(f"the run is {server.run_status(run)}: {', '.join(server.events(run))}")
     return {"run": "completed"}
 
 
@@ -630,7 +635,7 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
             return judge(run_connection, result, tag, queue, case, server, own)
     if isinstance(case, EmptyServer):
         return run_empty_server(case, sdk, tag, queue, server.token, image)
-    judged = {Signal: run_signal, CountedSignals: run_counted_signals, EarlierCondition: run_earlier_condition,
+    judged = {Signal: run_signal, CountedSignals: run_counted_signals, UpdatedCondition: run_updated_condition,
               ChangedValue: run_changed_value, FailureBeforeStep: run_failure_before_step, History: run_history, Refused: run_refused, Idle: run_idle}[type(case)]
     return judge(judged, result, tag, queue, case, server, proxy)
 

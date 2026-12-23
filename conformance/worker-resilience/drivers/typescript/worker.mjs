@@ -90,6 +90,15 @@ const run = defineWorkflow('resilience.run', async (ctx, plan) => {
       if (answer.join() !== 'book') throw new Error(`the activity got ${answer}`);
       break;
     }
+    case 'update-condition-in-race': {
+      let added = false;
+      ctx.setUpdateHandler(add, () => {
+        added = true;
+        return 1;
+      });
+      await ctx.race({ late: ctx.sleep(60), added: ctx.condition('added', () => added) });
+      break;
+    }
     case 'update-earlier-condition': {
       let added = 0;
       ctx.setUpdateHandler(add, () => {
