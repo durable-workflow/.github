@@ -1,7 +1,7 @@
 """An HTTP proxy in front of the Server that knows which run a worker request is for.
 
 It passes everything through, except the requests that a case's ``Fault`` or
-``TokenRefusal`` names and those that an ``Outage`` loses. It also records how long the poll that delivered an activity was open.
+``TokenRefusal`` names and those that an ``Outage`` or a ``Breakage`` loses. It also records how long the poll that delivered an activity was open.
 """
 
 from __future__ import annotations
@@ -9,7 +9,10 @@ from __future__ import annotations
 import gzip
 import http.client
 import json
+import os
 import re
+import socket
+import struct
 import sys
 import threading
 import time
@@ -99,6 +102,25 @@ class Outage:
 
 
 @dataclass
+class Breakage:
+    """Breaks the next two requests of each kind while it is on. ``how`` is described at the ``Connection`` cases.
+
+    One isn't enough: some HTTP clients repeat a request on their own when a
+    connection that they used before is gone.
+    """
+
+    how: str
+    on: bool = False
+    broken: list[str] = field(default_factory=list)
+
+    def takes(self, kind: str) -> bool:
+        if not self.on or self.broken.count(kind) == 2:
+            return False
+        self.broken.append(kind)
+        return True
+
+
+@dataclass
 class Fault:
     """Answers one operation of one workflow. ``times`` is None for every request."""
 
@@ -112,10 +134,12 @@ class Fault:
 
 
 class Proxy:
-    def __init__(self, server_port: int, token_refusal: TokenRefusal | None = None, outage: Outage | None = None):
+    def __init__(self, server_port: int, token_refusal: TokenRefusal | None = None, outage: Outage | None = None,
+                 breakage: Breakage | None = None):
         self.server_port = server_port
         self.token_refusal = token_refusal
         self.outage = outage
+        self.breakage = breakage
         self.lock = threading.Lock()
         self.workflows: dict[str, str] = {}  # task ID to workflow ID
         self.faults: list[Fault] = []
@@ -219,6 +243,14 @@ class Proxy:
             answer = {"reason": self.token_refusal.reason, "message": "Invalid or missing authentication token."}
             reply(request, self.token_refusal.status, {"Content-Type": "application/json"}, json.dumps(answer).encode())
             return
+        with self.lock:
+            breaks = self.breakage.how if self.breakage is not None and self.breakage.takes(request_kind(path, body)) else None
+        if breaks == "reset":
+            reset(request)
+            return
+        if breaks == "bad-gateway":
+            reply(request, 502, {"Content-Type": "text/html"}, b"<html><body><h1>502 Bad Gateway</h1></body></html>")
+            return
         match = TASK.match(path)
         name = operation(path, body)
         with self.lock:
@@ -257,6 +289,11 @@ class Proxy:
         # The answer to a request from before the outage is lost too.
         if self._loses(request):
             return
+        if breaks == "broken-answer":
+            reply(request, answer.status, dict(answer.getheaders()), content, sent=len(content) // 2)
+            time.sleep(0.1)  # A reset discards what the worker hasn't read yet.
+            reset(request)
+            return
         reply(request, answer.status, dict(answer.getheaders()), content)
 
     def _note(self, workflow: str | None, name: str | None, status: int) -> None:
@@ -265,14 +302,21 @@ class Proxy:
                 self.requests.setdefault(workflow, []).append((name, status))
 
 
-def reply(request: BaseHTTPRequestHandler, status: int, headers: dict[str, str], content: bytes) -> None:
+def reset(request: BaseHTTPRequestHandler) -> None:
+    """Close the connection with a reset. The ordinary way ends it properly first."""
+    request.close_connection = True
+    request.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    os.close(request.connection.detach())
+
+
+def reply(request: BaseHTTPRequestHandler, status: int, headers: dict[str, str], content: bytes, sent: int | None = None) -> None:
     request.send_response_only(status)
     for key, value in headers.items():
         if key.lower() not in HOP_BY_HOP:
             request.send_header(key, value)
     request.send_header("Content-Length", str(len(content)))
     request.end_headers()
-    request.wfile.write(content)
+    request.wfile.write(content[:sent])
 
 
 def decode(raw: bytes, encoding: str | None) -> Any:

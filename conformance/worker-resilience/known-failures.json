@@ -1,5 +1,8 @@
 {
   "known_failures": [
+    {"sdks": ["php"], "cases": ["connection/reset", "connection/broken-answer"], "issue": "https://github.com/durable-workflow/sdk-php/issues/861"},
+    {"sdks": ["go"], "cases": ["connection/broken-answer"], "issue": "https://github.com/durable-workflow/sdk-go/issues/557"},
+    {"sdks": ["rust"], "cases": ["connection/broken-answer"], "issue": "https://github.com/durable-workflow/sdk-rust/issues/691"},
     {"sdks": ["typescript"], "cases": ["signal/beside-open-condition"], "issue": "https://github.com/durable-workflow/sdk-typescript/issues/175"},
     {"sdks": ["typescript"], "cases": ["update/earlier-condition"], "issue": "https://github.com/durable-workflow/server/issues/2141"},
     {"sdks": ["typescript"], "cases": ["value/changed-side-effect", "value/changed-argument"], "issue": "https://github.com/durable-workflow/sdk-typescript/issues/182"}
