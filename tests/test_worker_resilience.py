@@ -39,7 +39,7 @@ class CasesTest(unittest.TestCase):
         for entry in json.loads(run.KNOWN_FAILURES.read_text())["known_failures"]:
             self.assertLessEqual(set(entry["sdks"]), set(run.SDKS))
             self.assertLessEqual(set(entry["cases"]), set(cases.CASES))
-            self.assertRegex(entry["issue"], r"^https://github\.com/durable-workflow/[^/]+/issues/\d+$")
+            self.assertRegex(entry["issue"], r"^https://github\.com/durable-workflow/[^/]+/(issues|pull)/\d+$")
 
     def test_a_known_failure_that_passes_fails_the_check(self):
         results = [{"sdk": "go", "case": "a", "passed": True}, {"sdk": "go", "case": "b", "passed": False},

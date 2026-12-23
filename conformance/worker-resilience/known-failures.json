@@ -2,6 +2,7 @@
   "known_failures": [
     {"sdks": ["typescript"], "cases": ["signal/beside-open-condition"], "issue": "https://github.com/durable-workflow/sdk-typescript/issues/175"},
     {"sdks": ["typescript"], "cases": ["update/earlier-condition"], "issue": "https://github.com/durable-workflow/server/issues/2141"},
+    {"sdks": ["python"], "cases": ["value/changed-side-effect"], "issue": "https://github.com/durable-workflow/sdk-python/pull/698"},
     {"sdks": ["typescript"], "cases": ["value/changed-side-effect", "value/changed-argument"], "issue": "https://github.com/durable-workflow/sdk-typescript/issues/182"}
   ]
 }

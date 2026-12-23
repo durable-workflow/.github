@@ -225,7 +225,8 @@ SDKs.
 ## Known failures
 
 A case that fails because of an open issue goes in
-[`known-failures.json`](known-failures.json) with the SDKs and the issue:
+[`known-failures.json`](known-failures.json) with the SDKs and the issue, or the
+pull request that fixes it:
 
 ```json
 {"sdks": ["go"], "cases": ["idle/first-renewal-fails"], "issue": "https://github.com/durable-workflow/sdk-go/issues/1"}
