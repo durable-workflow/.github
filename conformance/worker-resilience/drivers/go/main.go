@@ -35,9 +35,11 @@ var (
 	reserve    = dw.Activity[plan, string]("resilience.reserve")
 	signalGo   = dw.Signal[signalInput]("go")
 	signalHalt = dw.Signal[signalInput]("halt")
+	updateAdd  = dw.Update[signalInput, int]("add")
 )
 
 type (
+	addedKey    struct{}
 	haltedKey   struct{}
 	receivedKey struct{}
 )
@@ -100,6 +102,17 @@ func run(ctx workflow.Context, p plan) (string, error) {
 			}
 		}
 		return workflow.CallActivity(ctx, work, p)
+	case "update-condition-in-race":
+		added := new(bool)
+		ctx = workflow.WithValue(ctx, addedKey{}, added)
+		condition, err := workflow.PrepareCondition(workflow.ConditionOptions{Key: "added", Revision: "v1"},
+			func() bool { return *added })
+		if err != nil {
+			return "", err
+		}
+		if _, err := workflow.Select(ctx, workflow.PrepareTimer(time.Minute), condition); err != nil {
+			return "", err
+		}
 	case "changed-side-effect", "changed-argument":
 		return changedValue(ctx, p.Mode)
 	case "failure-before-step":
@@ -233,6 +246,12 @@ func main() {
 				*halted = true
 			}
 			return nil
+		}),
+		worker.RegisterUpdate(&registry, runPlan, updateAdd, func(ctx workflow.Context, _ signalInput) (int, error) {
+			if added, ok := ctx.Value(addedKey{}).(*bool); ok {
+				*added = true
+			}
+			return 1, nil
 		}),
 	); err != nil {
 		panic(err)

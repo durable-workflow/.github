@@ -221,12 +221,16 @@ A condition that lost its race stays open too.
 | Case | What happens | Passes when |
 | --- | --- | --- |
 | `signal/beside-open-condition` | A condition loses a race. 15 signals arrive while the workflow runs ten activities. Then the workflow waits until it has all signals. | Six runs complete within 30 seconds each |
+| `update/condition-in-race` | The workflow waits for a condition in a race with a one-minute timer, and an update makes the condition true. | The run completes within 30 seconds |
 | `update/earlier-condition` | The workflow opens two conditions, and an update makes the first one true. | The run completes within 30 seconds |
 
 The TypeScript workflow opens its last condition at the start of
 `signal/beside-open-condition` and awaits it at the end. The other SDKs can't
 open a condition and go on, so `update/earlier-condition` runs on TypeScript
 only.
+
+Both update cases are known failures before Server 3.77.0. Go also refuses a
+race with a condition in a workflow that has update handlers.
 
 ## Long history
 
@@ -287,7 +291,7 @@ take one plan:
 
 | Field | Meaning |
 | --- | --- |
-| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. `signal-wait` waits for the signal `go`. `signal-race`, `signal-race-first` and `signal-race-twice` race with the signal `halt`; see [Early signal](#early-signal). `signal-count` and `update-earlier-condition` are described under [Open condition](#open-condition). `changed-side-effect` and `changed-argument` are described under [Changed value](#changed-value). `failure-before-step` is described under [Prepared step](#prepared-step). |
+| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. `signal-wait` waits for the signal `go`. `signal-race`, `signal-race-first` and `signal-race-twice` race with the signal `halt`; see [Early signal](#early-signal). `signal-count`, `update-condition-in-race` and `update-earlier-condition` are described under [Open condition](#open-condition). `changed-side-effect` and `changed-argument` are described under [Changed value](#changed-value). `failure-before-step` is described under [Prepared step](#prepared-step). |
 | `seconds` | How long the activity takes |
 | `heartbeat` | Whether it sends a heartbeat first |
 | `start_to_close`, `heartbeat_timeout` | The activity's timeouts in seconds, 0 for none |

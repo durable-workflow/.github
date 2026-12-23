@@ -10,6 +10,7 @@ use DurableWorkflow\Exception\ActivityFailure;
 use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Worker;
 use DurableWorkflow\Worker\ActivityContext;
+use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\WorkflowContext;
 
 require_once __DIR__.'/vendor/autoload.php';
@@ -77,6 +78,13 @@ if ($role !== 'activity') {
                 }
 
                 return $work();
+            case 'update-condition-in-race':
+                $context->select([
+                    'late' => $context->deferTimer(60),
+                    'added' => $context->deferCondition(static fn (): bool => $context->updates('add') !== [], 'added'),
+                ]);
+
+                return 'done';
             case 'signal-count':
                 $context->select([
                     'start' => $context->deferTimer(1),
@@ -115,6 +123,7 @@ if ($role !== 'activity') {
     $signal = static fn (array $input): mixed => null;
     $worker->declareSignal('resilience.run', 'go', $signal);
     $worker->declareSignal('resilience.run', 'halt', $signal);
+    $worker->registerUpdate('resilience.run', 'add', static fn (QueryContext $context, array $input): int => 1);
 }
 if ($role !== 'workflow') {
     $worker->registerActivity('resilience.work', static function (ActivityContext $context, array $plan) use ($log): string {

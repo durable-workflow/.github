@@ -67,6 +67,14 @@ async fn run(ctx: WorkflowContext, plan: Plan) -> Result<String> {
             }
             ctx.activity("resilience.work", json!([plan])).await?;
         }
+        "update-condition-in-race" => {
+            let updates = ctx.clone();
+            ctx.select(vec![
+                ParallelOperation::timer(Duration::from_secs(60)),
+                ParallelOperation::condition(ConditionWaitOptions::new("added", "v1"), move || Ok(!updates.updates("add")?.is_empty())),
+            ])
+            .await?;
+        }
         "signal-count" => {
             ctx.select(vec![
                 ParallelOperation::timer(Duration::from_secs(1)),
@@ -143,6 +151,7 @@ async fn main() -> Result<()> {
     };
     worker.register_typed_workflow("resilience.run", run);
     worker.declare_workflow_signals("resilience.run", &["go", "halt"])?;
+    worker.register_update("resilience.run", "add", |_ctx, _input| async { Ok(json!(1)) });
     worker.register_typed_activity("resilience.work", work);
     worker.register_typed_activity("resilience.reserve", reserve);
     // The time that it gets to stop is fixed at 25 seconds.
