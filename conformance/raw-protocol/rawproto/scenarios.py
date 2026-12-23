@@ -1026,12 +1026,81 @@ for _order in ("steady-heartbeats", "heartbeat-stops", "start-to-close-expires")
 
 scenario(
     "terminate-and-cancel",
-    "Cancel and terminate close the run immediately; leased work observes the closure with run_closed.",
+    "Cancel asks a workflow to stop and gives it time to clean up; a run that no worker has taken closes at once. "
+    "Terminate closes the run immediately, and leased work observes the closure with run_closed.",
     ["polyglot/worker-protocol#command-types", "polyglot/server-api-reference#workflow-commands"],
 )
 
 
-def _close_run(env: Env, order: str) -> None:
+def _cancelled_at_once(env: Env) -> None:
+    q = env.name("close")
+    wid = env.name("close-wf")
+    w = env.worker(q, ["raw.close"])
+    env.cp.start("raw.close", wid, q, [])
+    answer = env.cp.cancel(wid)
+    env.check(answer.get("outcome") == "cancelled", f"cancel before the first turn: {answer}", wid)
+    env.check(answer.get("cancellation_request") is None, f"a request without a cleanup: {answer}", wid)
+    env.check_run(wid, "cancelled")
+    env.no_turn(w, 1.5)
+
+
+def _cancelled_with_cleanup(env: Env, order: str) -> None:
+    q = env.name("close")
+    wid = env.name("close-wf")
+    w = env.worker(q, ["raw.close"], ["raw.block", "raw.clean"])
+    env.cp.start("raw.close", wid, q, [])
+    t = env.turn(w, wid)
+    pending = order == "cancel-pending-activity"
+    if pending:
+        t.schedule("raw.block", [], start_to_close_timeout=120)
+    else:
+        t.timer(600)
+    t.finish()
+    a = env.activity(w, wid=wid) if pending else None
+
+    answer = env.cp.cancel(wid, "raw protocol cancel", 1 if order == "cancel-cleanup-too-slow" else 60)
+    request = answer.get("cancellation_request") or {}
+    env.check(answer.get("outcome") == "cancellation_requested", f"cancel: {answer}", wid)
+    env.check(answer.get("duplicate") is False, f"the first cancel is a duplicate: {answer}", wid)
+    if order == "cancel-cleanup-too-slow":
+        # The worker never answers, so the run closes when its time is over, and says why.
+        env.check_run(wid, "cancelled")
+        reason = env.describe(wid).get("closed_reason")
+        env.check(reason == "cleanup_timed_out", f"closed_reason {reason}", wid)
+        env.no_turn(w, 1.5)
+        return
+    if order == "cancel-twice":
+        again = env.cp.cancel(wid, "another reason", 600)
+        env.check(again.get("duplicate") is True, f"the second cancel: {again}", wid)
+        env.check(again.get("cancellation_request") == request, f"the second cancel changed the request: {again}", wid)
+        env.cp.terminate(wid, "raw protocol terminate")
+        env.check_run(wid, "terminated")
+        env.no_turn(w, 1.5)
+        return
+
+    t = env.turn(w, wid)
+    body = w.deliver_cancellation(t.task, request["request_id"], 1, "activity" if pending else "timer")
+    env.check(body.get("delivered") is True, f"delivery: {body}", wid)
+    if pending:
+        _, body = w.heartbeat_activity(a, expect=range(200, 500))
+        env.check(body.get("cancel_requested") is True, f"activity heartbeat after the delivery: {body}", wid)
+        _, body = w.complete_activity(a, "late", expect=range(200, 500))
+        env.check(body.get("recorded") is not True, f"activity completion after the delivery recorded: {body}", wid)
+    t.schedule("raw.clean", [])
+    t.finish()
+    env.check(env.describe(wid)["is_terminal"] is False, "the run closed before its cleanup", wid)
+    w.complete_activity(env.activity(w, wid=wid), "cleaned")
+    t = env.turn(w, wid)
+    env.check(_result(t.history.first("ActivityCompleted")["payload"]) == "cleaned", "the cleanup's result", wid)
+    t.complete_workflow(None)
+    t.finish()
+    env.check_run(wid, "cancelled")
+    reason = env.describe(wid).get("closed_reason")
+    env.check(reason == "cancelled", f"closed_reason {reason}", wid)
+    env.no_turn(w, 1.5)
+
+
+def _terminated(env: Env, order: str) -> None:
     q = env.name("close")
     wid = env.name("close-wf")
     w = env.worker(q, ["raw.close"], ["raw.block"])
@@ -1046,39 +1115,24 @@ def _close_run(env: Env, order: str) -> None:
         env.check(body.get("can_continue") is False, "can_continue should be false", wid)
         env.check_run(wid, "terminated")
         return
-    if order == "cancel-waiting-timer":
-        t.timer(600)
-        t.finish()
-        env.cp.cancel(wid, "raw protocol cancel")
-        env.check_run(wid, "cancelled")
-        env.no_turn(w, 1.5)
-        return
     t.schedule("raw.block", [], start_to_close_timeout=120)
     t.finish()
     a = env.activity(w, wid=wid)
-    if order == "cancel-pending-activity":
-        env.cp.cancel(wid, "raw protocol cancel")
-        expected = "cancelled"
-    else:
-        env.cp.terminate(wid, "raw protocol terminate")
-        expected = "terminated"
-    env.check_run(wid, expected)
+    env.cp.terminate(wid, "raw protocol terminate")
+    env.check_run(wid, "terminated")
     _, body = w.heartbeat_activity(a, expect=range(200, 500))
-    env.check(body.get("cancel_requested") is True, f"activity heartbeat after {expected}: {body}", wid)
-    env.check(body.get("run_closed_reason") == expected, f"run_closed_reason {body.get('run_closed_reason')}", wid)
-    status, body = w.complete_activity(a, "late", expect=range(200, 500))
-    env.check(body.get("recorded") is not True, f"activity completion after {expected} recorded: {body}", wid)
+    env.check(body.get("cancel_requested") is True, f"activity heartbeat after terminate: {body}", wid)
+    env.check(body.get("run_closed_reason") == "terminated", f"run_closed_reason {body.get('run_closed_reason')}", wid)
+    _, body = w.complete_activity(a, "late", expect=range(200, 500))
+    env.check(body.get("recorded") is not True, f"activity completion after terminate recorded: {body}", wid)
     env.no_turn(w, 1.5)
 
 
-CLOSE_ORDERS = (
-    "cancel-pending-activity",
-    "terminate-pending-activity",
-    "terminate-leased-task",
-    "cancel-waiting-timer",
-)
-for _order in CLOSE_ORDERS:
-    ordering("terminate-and-cancel", _order)(lambda env, _o=_order: _close_run(env, _o))
+ordering("terminate-and-cancel", "cancel-before-first-turn")(_cancelled_at_once)
+for _order in ("cancel-pending-activity", "cancel-waiting-timer", "cancel-twice", "cancel-cleanup-too-slow"):
+    ordering("terminate-and-cancel", _order)(lambda env, _o=_order: _cancelled_with_cleanup(env, _o))
+for _order in ("terminate-pending-activity", "terminate-leased-task"):
+    ordering("terminate-and-cancel", _order)(lambda env, _o=_order: _terminated(env, _o))
 
 
 # =====================================================================
