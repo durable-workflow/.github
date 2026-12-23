@@ -74,7 +74,9 @@ def versions(value):
 
 operation = sys.argv[1]
 if operation == "baseline":
-    result = versions(json.loads(Path(sys.argv[2]).read_text()))
+    # The set of the newest release names the release before it.
+    manifests = {path.parts[-5]: path for path in Path(sys.argv[2]).glob("*/durable-workflow*/*/sqlite/manifest.json")}
+    result = versions({runtime: json.loads(manifests[runtime].read_text())["predecessor"]["version"] for runtime in runtimes})
     if not all(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) for value in result.values()):
         raise SystemExit("Select stable published SDK baselines")
 elif operation == "targets":
@@ -113,7 +115,7 @@ if (( sdk_packages_only )); then
   command -v python3 >/dev/null || { printf '%s\n' 'SDK package upgrades require Python 3.' >&2; exit 2; }
   compose+=(-f "$repo_root/timers/compose-sdk-upgrades.yml")
   export DURABLE_WORKFLOW_TIMER_SDK_PREVIOUS
-  DURABLE_WORKFLOW_TIMER_SDK_PREVIOUS=$(package_json baseline "$repo_root/timers/sdk-upgrade-baselines.json")
+  DURABLE_WORKFLOW_TIMER_SDK_PREVIOUS=$(package_json baseline "$repo_root/../cross-release-replay/sets")
   export DURABLE_WORKFLOW_TIMER_SDK_TARGETS
   DURABLE_WORKFLOW_TIMER_SDK_TARGETS=$(package_json targets)
   package_json different

@@ -2,7 +2,7 @@
 
 python3 -I conformance/cancellation-matrix/ci.py
 
-MATRIX_IMAGE  Server image, by default the released one below.
+MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
 MATRIX_SMALL  `true` runs the small set of cases.py. The suite of exits.py always runs whole.
 """
 import json
@@ -15,15 +15,14 @@ import urllib.error
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
-IMAGE = "ghcr.io/durable-workflow/server:3.75.0"
+PINS = json.loads((HERE.parent / "polyglot/qualified-artifact-tuple.json").read_text(encoding="utf-8"))
 CONTAINER = "cancellation-matrix-server"
 # The Server lives only as long as this run and listens on the loopback address; the token protects nothing.
 TOKEN = "matrix-token"
 
 
 def install_sdk() -> None:
-    pins = json.loads((HERE.parent / "polyglot/qualified-artifact-tuple.json").read_text(encoding="utf-8"))
-    package = f"@durable-workflow/sdk@{pins['artifacts']['sdk-typescript']}"
+    package = f"@durable-workflow/sdk@{PINS['artifacts']['sdk-typescript']}"
     print(f"SDK {package}", flush=True)
     subprocess.run(["npm", "install", "--no-save", "--no-package-lock", "--ignore-scripts", package], cwd=HERE / "workers/typescript", check=True)
 
@@ -52,7 +51,7 @@ def main() -> int:
     reports.mkdir(parents=True, exist_ok=True)
     failed = False
     try:
-        address = start_server(os.environ.get("MATRIX_IMAGE") or IMAGE)
+        address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
         small = ["--small"] if os.environ.get("MATRIX_SMALL") == "true" else []
         for name, options in (("cases", small), ("exits", ["--suite", "exits"])):
             print(f"\n== {name}", flush=True)

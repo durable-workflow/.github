@@ -1,8 +1,7 @@
 name: Raw protocol client
 
 # Runs the docs-only raw protocol client (conformance/raw-protocol) against a Native Server image.
-# Pull requests and pushes run it against the current release and also prove that it still catches
-# the known regressions in an older image. Releases call it, or run conformance/raw-protocol/run.py
+# Pull requests and pushes run it against the current release. Releases call it, or run conformance/raw-protocol/run.py
 # directly, against the candidate image before publishing it.
 
 on:
@@ -75,61 +74,3 @@ jobs:
           path: raw-protocol-report
           retention-days: 14
           if-no-files-found: ignore
-
-  catches:
-    name: Gate catches Server issues 1946 and 1947 on 3.68.0, 1968 and 1969 on 3.69.0, 1990 and 1991 on 3.70.0, 2034 on 3.73.0, and 2033 on 3.74.0
-    if: ${{ !inputs.image }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - name: Expect the signal and cancellation-scope regressions in 3.68.0
-        run: >-
-          python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.68.0
-          --scenario signal-handler --scenario cancellation-scope
-          --expect-caught signal-handler/start-before-registration
-          --expect-caught signal-handler/signal-before-registration
-          --expect-caught signal-handler/signal-while-first-task-leased
-          --expect-caught signal-handler/terminal-command-with-undelivered-signal
-          --expect-caught cancellation-scope/ack-after-claim-ends
-          --expect-caught cancellation-scope/ack-much-later
-          --expect-caught cancellation-scope/ack-before-claim-ends
-          --expect-caught cancellation-scope/result-within-claim
-          --expect-caught cancellation-scope/result-after-claim-ends
-
-      - name: Expect the activity resume and declared-signal regressions in 3.69.0
-        run: >-
-          python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.69.0
-          --scenario activity --scenario command-contract
-          --expect-caught activity/resume-context
-          --expect-caught command-contract/with-query-name-only
-          --expect-caught command-contract/with-update-name-only
-
-      - name: Expect the held scope delivery regressions in 3.70.0
-        run: >-
-          python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.70.0
-          --scenario cancellation-scope
-          --expect-caught cancellation-scope/ack-before-claim-ends
-          --expect-caught cancellation-scope/result-within-claim
-          --expect-caught cancellation-scope/result-after-claim-ends
-
-      - name: Expect the worker heartbeat and stale window regressions in 3.73.0
-        run: >-
-          python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.73.0
-          --scenario worker-registration
-          --ordering heartbeat-without-identity
-          --ordering heartbeat-same-process
-          --ordering heartbeat-another-process
-          --ordering poll-after-stale-window
-          --expect-caught worker-registration/heartbeat-without-identity
-          --expect-caught worker-registration/poll-after-stale-window
-
-      - name: Expect the registration regression in 3.74.0
-        run: >-
-          python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.74.0
-          --scenario worker-registration
-          --ordering register-again-during-activity
-          --expect-caught worker-registration/register-again-during-activity

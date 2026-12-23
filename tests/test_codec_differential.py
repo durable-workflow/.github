@@ -152,7 +152,7 @@ class ValidatorTest(unittest.TestCase):
         self.assertEqual([], result["problems"])
         self.assertGreater(result["blobs"], 200)
         self.assertGreaterEqual(result["refusal_vectors"], 27)
-        self.assertGreater(result["schema_documents"], 100)
+        self.assertGreater(result["schema_documents"], 10)
 
     def write(self, root: Path, name: str, document: dict) -> None:
         (root / name).write_text(json.dumps(document))

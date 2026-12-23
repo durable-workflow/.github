@@ -15,7 +15,10 @@ import test_sdk_timers as fixtures
 
 
 timers = fixtures.timers
-PREVIOUS = {"php": "2.5.0", "python": "2.5.15", "rust": "3.5.4"}
+SETS = Path(__file__).parents[3] / "cross-release-replay" / "sets"
+# The set of the newest release names the release before it, where an upgrade starts.
+PREVIOUS = {runtime: json.loads(next((SETS / runtime).glob("durable-workflow*/*/sqlite/manifest.json")).read_text())["predecessor"]["version"]
+            for runtime in ("php", "python", "rust")}
 CURRENT = {"php": "2.5.2", "python": "2.6.0", "rust": "3.5.5"}
 
 FAKE_DOCKER = r'''#!/usr/bin/env python3

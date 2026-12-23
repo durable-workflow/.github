@@ -2,7 +2,6 @@
   "known_failures": [
     {"sdks": ["go", "php", "python", "rust", "typescript"], "cases": ["update/condition-in-race"], "issue": "https://github.com/durable-workflow/server/issues/2153"},
     {"sdks": ["typescript"], "cases": ["update/earlier-condition"], "issue": "https://github.com/durable-workflow/server/issues/2141"},
-    {"sdks": ["php"], "cases": ["signal/false-in-race-then-limit"], "issue": "https://github.com/durable-workflow/sdk-php/issues/873"},
     {"sdks": ["rust"], "cases": ["signal/false-in-race-then-limit"], "issue": "https://github.com/durable-workflow/sdk-rust/issues/702"},
     {"sdks": ["typescript"], "cases": ["signal/false-in-race-then-limit"], "issue": "https://github.com/durable-workflow/sdk-typescript/issues/196"}
   ]

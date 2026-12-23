@@ -13,8 +13,6 @@ import unittest
 from jsonschema import Draft202012Validator, ValidationError
 from packaging.version import Version
 
-from scripts.regression_corpus import _golden_history_fixture
-
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS = ROOT / "conformance" / "cross-release-replay"
 SETS = CORPUS.relative_to(ROOT) / "sets"
@@ -80,61 +78,25 @@ def version_order(artifact):
     return (int(major), int(minor), int(patch), stable, identifiers), stable
 
 
-def check_rebaseline(directory, document):
-    """A re-baselined set restarts a chain after the newest retained set."""
-    artifact = document["artifact"]
-    candidate_order, stable = version_order(artifact)
-    if not stable:
-        raise ValueError("a re-baseline must be a stable registry version")
-    previous = document["rebaseline"]["previous_set"]
-    package = directory.parent.parent
-    previous_path = package / previous / directory.name / "manifest.json"
-    if not previous_path.is_file():
-        raise ValueError("a re-baseline must name a retained earlier set")
-    identity = ("registry", "package")
-    previous_artifact = read_json(previous_path)["artifact"]
-    if any(previous_artifact[field] != artifact[field] for field in identity) or previous_artifact["version"] != previous:
-        raise ValueError("a re-baseline must name a set of the same registry package")
-    previous_order, _ = version_order(previous_artifact)
-    if previous_order >= candidate_order:
-        raise ValueError("a re-baseline must follow the set it names")
-    for path in package.glob(f"*/{directory.name}/manifest.json"):
-        retained = read_json(path)["artifact"]
-        if all(retained[field] == artifact[field] for field in identity):
-            retained_order, _ = version_order(retained)
-            if previous_order < retained_order < candidate_order:
-                raise ValueError("a re-baseline must follow the newest retained set")
-
-
-def check_predecessor(directory, document):
+def check_predecessor(document):
     predecessor = document["predecessor"]
     if predecessor is None:
-        if "rebaseline" in document:
-            check_rebaseline(directory, document)
         return
     artifact = document["artifact"]
-    candidate_order, _ = version_order(artifact)
-    identity = ("registry", "package")
-    if any(predecessor[field] != artifact[field] for field in identity):
+    if any(predecessor[field] != artifact[field] for field in ("registry", "package")):
         raise ValueError("predecessor must identify the same registry package")
     prior_order, stable = version_order(predecessor)
-    if not stable or prior_order >= candidate_order:
+    if not stable or prior_order >= version_order(artifact)[0]:
         raise ValueError("predecessor must name an earlier stable registry version")
-    package = directory.parent.parent
-    prior_path = package / predecessor["version"] / directory.name / "manifest.json"
-    if not prior_path.is_file():
-        raise ValueError("missing retained predecessor set")
-    prior_document = read_json(prior_path)
-    if prior_document["artifact"] != predecessor:
-        raise ValueError("predecessor artifact differs from retained provenance")
-    if document.get("fixture_version", 1) < prior_document.get("fixture_version", 1):
-        raise ValueError("fixture version precedes the retained predecessor's fixture version")
-    for path in package.glob(f"*/{directory.name}/manifest.json"):
-        retained = read_json(path)["artifact"]
-        if all(retained[field] == artifact[field] for field in identity):
-            retained_order, stable = version_order(retained)
-            if stable and prior_order < retained_order < candidate_order:
-                raise ValueError("a newer eligible predecessor set is already retained")
+
+
+def check_one_set_per_package(manifests):
+    kept = {}
+    for path in manifests:
+        package = (path.parts[-5], path.parts[-4], path.parts[-2])
+        if package in kept:
+            raise ValueError(f"only the newest release keeps a set, remove {kept[package]} or {path.parts[-3]}")
+        kept[package] = path.parts[-3]
 
 
 def terminal_command(terminal):
@@ -153,7 +115,7 @@ def check_set(directory, document, policy, schema):
     key = (document["sdk"], document["package_key"], artifact["version"], document["runtime"]["backend"])
     if tuple(directory.parts[-4:]) != key:
         raise ValueError("set path does not match the exact package, version and backend")
-    check_predecessor(directory, document)
+    check_predecessor(document)
     for name, case in document["cases"].items():
         family, _, variant = name.partition("@")
         if policy["golden_family"][family] != case["golden_family"] or (variant or "default") != case["variant"]:
@@ -187,7 +149,8 @@ def protect_published_sets(repository, base):
         if len(set_path.parts) < 5:
             continue
         manifest = SETS.joinpath(*set_path.parts[:4], "manifest.json")
-        if git(repository, "ls-tree", base, "--", str(manifest)):
+        # A newer release's set replaces the whole set. Nothing else may change it.
+        if git(repository, "ls-tree", base, "--", str(manifest)) and (repository / manifest.parent).exists():
             raise ValueError(f"published replay set is immutable: {manifest.parent}")
 
 
@@ -202,158 +165,9 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
         if base := os.environ.get("CROSS_RELEASE_REPLAY_BASE"):
             protect_published_sets(ROOT, base)
         retained = sorted((CORPUS / "sets").glob("*/*/*/*/manifest.json"))
-        bootstraps = set()
+        check_one_set_per_package(retained)
         for path in retained:
-            document = read_json(path)
-            check_set(path.parent, document, self.policy, self.set_schema)
-            if document["predecessor"] is None and "rebaseline" not in document:
-                key = (document["sdk"], document["package_key"], document["runtime"]["backend"])
-                self.assertNotIn(key, bootstraps, f"duplicate first set for {key}")
-                bootstraps.add(key)
-
-    def test_retained_go_version_marker_goldens_match_the_portable_exports(self):
-        directory = CORPUS / "families/go/v0.4.0/sqlite/version-marker"
-        fixture = read_json(directory / "golden.json")
-        self.assertEqual(fixture["fixture_schema"], "durable-workflow.golden-history.v1")
-        self.assertEqual(fixture["source"]["runtime"], "sdk-go")
-        self.assertEqual(fixture["source"]["version"], "v0.4.0")
-        self.assertEqual([case["name"] for case in fixture["cases"]],
-                         ["version-marker-legacy", "version-marker-patched"])
-        for case, version in zip(fixture["cases"], (-1, 1), strict=True):
-            with self.subTest(case=case["name"]):
-                path = directory / f"{case['name']}.json"
-                check_file(path, case["portable_export_sha256"])
-                bundle = read_json(path)
-                self.assertEqual(bundle["schema_version"], 3)
-                self.assertTrue(bundle["history_complete"])
-                events = bundle["history_events"]
-                marker = next(event for event in events if event["type"] == "VersionMarkerRecorded")
-                self.assertEqual(case["history"][0]["payload"]["version"], version)
-                self.assertEqual(marker["payload"]["version"], version)
-                self.assertEqual(events[case["checkpoint_history_sequence"] - 1]["type"], "SignalWaitOpened")
-                self.assertEqual(events[-1]["type"], "WorkflowCompleted")
-                self.assertEqual(bundle["payloads"]["output"]["data"], case["expected"]["output"]["blob"])
-
-    def test_go_behavior_flag_observations_match_published_exports(self):
-        root = CORPUS / "families/go/v0.18.0/sqlite/behavior-flags"
-        receipt = read_json(root / "observations.json")
-        self.assertEqual(receipt["fixture_schema"], "durable-workflow.go-behavior-flag-reader.v1")
-        self.assertEqual(receipt["source"]["server_version"], "3.46.0")
-        versions = {"v0.16.0", "v0.17.0", "v0.18.0"}
-        self.assertEqual(set(receipt["readers"]), versions)
-        for reader in receipt["readers"].values():
-            self.assertRegex(reader["source_revision"], r"^[0-9a-f]{40}$")
-            self.assertRegex(reader["module_sum"], r"^h1:[A-Za-z0-9+/]{43}=$")
-        expected = {
-            "ordinary": (None, []),
-            "known": ("go.timer-ceil-v1", [1, 2]),
-            "unknown": ("go.fixture-future-order", [1]),
-        }
-        cases = {case["state"]: case for case in receipt["cases"]}
-        self.assertEqual(len(receipt["cases"]), len(expected))
-        self.assertEqual(set(cases), set(expected))
-        for state, (flag, delays) in expected.items():
-            with self.subTest(state=state):
-                case = cases[state]
-                self.assertEqual(case["export"], f"behavior-flags@{state}.json")
-                path = root / case["export"]
-                check_file(path, case["sha256"])
-                bundle = read_json(path)
-                self.assertEqual(bundle["schema_version"], 3)
-                self.assertTrue(bundle["history_complete"])
-                self.assertEqual(bundle["workflow"]["status"], "completed")
-                self.assertEqual(bundle["workflow"]["source_runtime"], "standalone_server")
-                events = bundle["history_events"]
-                marker = [e for e in events if e["type"] == "SdkBehaviorFlagsActivated"]
-                if flag is None:
-                    self.assertEqual(marker, [])
-                    self.assertIsNone(case["marker_payload"])
-                else:
-                    event, = marker
-                    self.assertEqual(event["sequence"], 3)
-                    payload = event["payload"]
-                    self.assertEqual(payload, case["marker_payload"])
-                    self.assertEqual(payload["effective_history_sequence"], event["sequence"])
-                    self.assertEqual(payload["added_sdk_behavior_flags"], [flag])
-                recorded_delays = [
-                    e["payload"]["delay_seconds"] for e in events if e["type"] == "TimerScheduled"
-                ]
-                self.assertEqual(recorded_delays, delays)
-                self.assertEqual(case["timer_delays"], delays)
-                self.assertEqual(set(case["readers"]), versions)
-                for version, observation in case["readers"].items():
-                    unsupported = state == "unknown" or (state == "known" and version == "v0.16.0")
-                    mode = "offline-unsupported" if unsupported else f"offline-{state}"
-                    self.assertEqual(observation["mode"], mode)
-                    self.assertEqual(observation["workflow_callbacks"], 0 if unsupported else 1)
-
-    def test_retained_go_release_goldens_match_the_portable_exports(self):
-        root = CORPUS / "families/go/v0.7.0/sqlite"
-        expected = {
-            "single-activity": ("ActivityCompleted", ("ActivityScheduled", "ActivityCompleted"), "Hello, replay!"),
-            "signal-wait": ("SignalWaitOpened", ("SignalWaitOpened", "SignalReceived", "SignalApplied"), "replay signal"),
-            "condition-timeout": ("ConditionWaitOpened", ("ConditionWaitOpened", "TimerScheduled", "TimerFired"), "timed out"),
-            "update-wait": (
-                "UpdateAccepted",
-                ("SignalWaitOpened", "UpdateAccepted", "UpdateApplied", "UpdateCompleted", "SignalReceived", "SignalApplied"),
-                "replay update",
-            ),
-        }
-        seen = set()
-        for path in sorted(root.glob("*/golden.json")):
-            fixture = read_json(path)
-            evidence = _golden_history_fixture(fixture, str(path), require_single_case=False)
-            self.assertEqual(len(evidence), len(fixture["cases"]))
-            source = fixture["source"]
-            self.assertEqual((source["runtime"], source["version"]), ("sdk-go", "v0.7.0"))
-            for case in fixture["cases"]:
-                name = case["name"]
-                with self.subTest(case=name):
-                    self.assertNotIn(name, seen)
-                    seen.add(name)
-                    self.assertEqual(case["family"], self.policy["golden_family"][name])
-                    self.assertEqual(path.parent.name, case["family"])
-                    export = path.parent / f"{name}.json"
-                    check_file(export, case["portable_export_sha256"])
-                    bundle = read_json(export)
-                    self.assertEqual(bundle["schema_version"], 2)
-                    self.assertTrue(bundle["history_complete"])
-                    events = bundle["history_events"]
-                    self.assertEqual(events[0]["payload"]["workflow_type"], case["workflow_type"])
-                    checkpoint, projected_types, outcome = expected[name]
-                    self.assertEqual(events[case["checkpoint_history_sequence"] - 1]["type"], checkpoint)
-                    self.assertEqual(tuple(event["event_type"] for event in case["history"]), projected_types)
-                    projection = [
-                        {"event_type": event["type"], "payload": {
-                            key: value for key, value in event["payload"].items() if key != "task"
-                        }}
-                        for event in events if event["type"] in projected_types
-                    ]
-                    self.assertEqual(case["history"], projection)
-                    self.assertEqual(events[-1]["type"], "WorkflowCompleted")
-                    self.assertEqual(case["expected"]["result"], outcome)
-                    self.assertEqual(bundle["payloads"]["output"]["data"], case["expected"]["output"]["blob"])
-        self.assertEqual(seen, set(expected))
-
-    def test_retained_go_saga_golden_matches_the_bootstrap_set(self):
-        path = CORPUS / "families/go/v0.8.0/sqlite/saga-compensation/golden.json"
-        fixture = read_json(path)
-        self.assertEqual(len(_golden_history_fixture(fixture, str(path), require_single_case=True)), 1)
-        case, = fixture["cases"]
-        export = CORPUS / "sets/go/durable-workflow-sdk/v0.8.0/sqlite/saga-compensation.json"
-        self.assertEqual(CORPUS / case["portable_export"], export)
-        check_file(export, case["portable_export_sha256"])
-        bundle = read_json(export)
-        events = bundle["history_events"]
-        event_types = ("ChildWorkflowScheduled", "ChildRunFailed", "ActivityScheduled", "ActivityCompleted")
-        self.assertEqual(tuple(event["event_type"] for event in case["history"]), event_types)
-        recorded_events = [event for event in events if event["type"] in event_types]
-        for golden, recorded in zip(case["history"], recorded_events, strict=True):
-            self.assertEqual(golden["event_type"], recorded["type"])
-            self.assertEqual(golden["payload"], {key: recorded["payload"][key] for key in golden["payload"]})
-        self.assertEqual(events[case["checkpoint_history_sequence"] - 1]["type"], "ChildRunFailed")
-        self.assertEqual(events[-1]["type"], "WorkflowCompleted")
-        self.assertEqual(case["expected"]["output"]["blob"], bundle["payloads"]["output"]["data"])
+            check_set(path.parent, read_json(path), self.policy, self.set_schema)
 
     def sample(self, directory):
         payload = {"codec": "avro", "blob": "wwHioz3/VYAiNwA="}
@@ -482,67 +296,26 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
 
     def test_predecessor_identity_and_registry_order(self):
         with tempfile.TemporaryDirectory() as temporary:
-            package = Path(temporary) / "rust" / "durable-workflow"
-            directory = package / "5.4.0" / "sqlite"
+            directory = Path(temporary) / "rust" / "durable-workflow" / "5.4.0" / "sqlite"
             document = self.sample(directory)
             prior = {**document["artifact"], "version": "5.3.1"}
-            document["predecessor"] = prior.copy()
-            earlier_path = package / prior["version"] / "sqlite" / "manifest.json"
-            earlier_path.parent.mkdir(parents=True)
-            earlier_path.write_text(json.dumps({"artifact": prior}))
+            document["predecessor"] = prior
             check_set(directory, document, self.policy, self.set_schema)
             for fields, expected in (
                 ({"package": "other"}, "same registry package"),
-                ({"artifact_sha256": "b" * 64}, "differs from retained provenance"),
                 ({"version": "5.10.0"}, "earlier stable registry version"),
                 ({"version": "5.3.0-rc.1"}, "earlier stable registry version"),
             ):
                 document["predecessor"] = {**prior, **fields}
                 with self.assertRaisesRegex(ValueError, expected):
                     check_set(directory, document, self.policy, self.set_schema)
-            between = {**prior, "version": "5.3.10"}
-            between_path = package / between["version"] / "sqlite" / "manifest.json"
-            between_path.parent.mkdir(parents=True)
-            between_path.write_text(json.dumps({"artifact": between}))
-            document["predecessor"] = prior
-            with self.assertRaisesRegex(ValueError, "newer eligible predecessor"):
-                check_set(directory, document, self.policy, self.set_schema)
 
-    def test_rebaseline_restarts_a_chain_after_the_newest_retained_set(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            package = Path(temporary) / "rust" / "durable-workflow"
-            directory = package / "5.4.0" / "sqlite"
-            document = self.sample(directory)
-            reason = "The intermediate releases have no retained sets on one runtime."
-            document["rebaseline"] = {"previous_set": "5.1.0", "reason": reason}
-            with self.assertRaisesRegex(ValueError, "retained earlier set"):
-                check_set(directory, document, self.policy, self.set_schema)
-            previous = {**document["artifact"], "version": "5.1.0"}
-            previous_path = package / "5.1.0" / "sqlite" / "manifest.json"
-            previous_path.parent.mkdir(parents=True)
-            previous_path.write_text(json.dumps({"artifact": previous}))
-            check_set(directory, document, self.policy, self.set_schema)
-
-            with self.assertRaises(ValidationError):
-                check_set(directory, {**document, "predecessor": previous}, self.policy, self.set_schema)
-            with self.assertRaises(ValidationError):
-                check_set(directory, {**document, "rebaseline": {"previous_set": "5.1.0"}},
-                          self.policy, self.set_schema)
-            previous_path.write_text(json.dumps({"artifact": {**previous, "package": "other"}}))
-            with self.assertRaisesRegex(ValueError, "same registry package"):
-                check_set(directory, document, self.policy, self.set_schema)
-            previous_path.write_text(json.dumps({"artifact": previous}))
-            newer = {**previous, "version": "5.2.0"}
-            newer_path = package / "5.2.0" / "sqlite" / "manifest.json"
-            newer_path.parent.mkdir(parents=True)
-            newer_path.write_text(json.dumps({"artifact": newer}))
-            with self.assertRaisesRegex(ValueError, "newest retained set"):
-                check_set(directory, document, self.policy, self.set_schema)
-            later = package / "5.0.0" / "sqlite"
-            with self.assertRaisesRegex(ValueError, "follow the set it names"):
-                check_set(later, {**self.sample(later), "artifact": {**document["artifact"], "version": "5.0.0"},
-                                  "rebaseline": {"previous_set": "5.1.0", "reason": reason}},
-                          self.policy, self.set_schema)
+    def test_only_the_newest_release_keeps_a_set(self):
+        root = SETS / "rust/durable-workflow"
+        manifests = [root / "5.4.0/sqlite/manifest.json", root / "5.4.0/pgsql/manifest.json"]
+        check_one_set_per_package(manifests)
+        with self.assertRaisesRegex(ValueError, "remove 5.4.0 or 5.3.1"):
+            check_one_set_per_package([*manifests, root / "5.3.1/sqlite/manifest.json"])
 
     def test_unknown_cases_and_missing_identity_are_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -559,38 +332,13 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
                 change(document)
                 with self.assertRaises(ValidationError):
                     check_set(directory, document, self.policy, self.set_schema)
-            missing = copy.deepcopy(original)
-            missing["predecessor"] = {**original["artifact"], "version": "5.3.0"}
-            with self.assertRaisesRegex(ValueError, "missing retained predecessor"):
-                check_set(directory, missing, self.policy, self.set_schema)
-
-    def test_fixture_version_defaults_to_one_and_accepts_a_newer_fixture(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            package = Path(temporary) / "rust" / "durable-workflow"
-            directory = package / "5.4.0" / "sqlite"
-            document = self.sample(directory)
-            prior = {**document["artifact"], "version": "5.3.1"}
-            document["predecessor"] = prior
-            earlier_path = package / prior["version"] / "sqlite" / "manifest.json"
-            earlier_path.parent.mkdir(parents=True)
-            earlier_path.write_text(json.dumps({"artifact": prior}))
-            for version in (1, 2):
-                with self.subTest(version=version):
-                    document["fixture_version"] = version
-                    check_set(directory, document, self.policy, self.set_schema)
-
-            earlier_path.write_text(json.dumps({"artifact": prior, "fixture_version": 2}))
-            check_set(directory, document, self.policy, self.set_schema)
-            with self.assertRaisesRegex(ValueError, "fixture version precedes"):
-                check_set(directory, {**document, "fixture_version": 1}, self.policy, self.set_schema)
-            del document["fixture_version"]
-            with self.assertRaisesRegex(ValueError, "fixture version precedes"):
-                check_set(directory, document, self.policy, self.set_schema)
 
     def test_fixture_version_must_be_a_positive_integer(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary) / "rust" / "durable-workflow" / "5.4.0" / "sqlite"
             document = self.sample(directory)
+            for version in (1, 2):
+                check_set(directory, {**document, "fixture_version": version}, self.policy, self.set_schema)
             for version in (None, True, "2", 0, -1, 1.5):
                 with self.subTest(version=version), self.assertRaises(ValidationError):
                     check_set(directory, {**document, "fixture_version": version}, self.policy, self.set_schema)
@@ -609,6 +357,9 @@ class CrossReleaseReplayCorpusTest(unittest.TestCase):
             manifest.write_text('{"changed":true}')
             with self.assertRaisesRegex(ValueError, "published replay set is immutable"):
                 protect_published_sets(repository, base)
+            manifest.unlink()
+            manifest.parent.rmdir()
+            protect_published_sets(repository, base)
 
 
 if __name__ == "__main__":

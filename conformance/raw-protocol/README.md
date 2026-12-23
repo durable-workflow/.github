@@ -72,36 +72,13 @@ Each ordering is a fixed sequence of steps, with no timing races, so a failure r
 
 `run.py --image IMAGE` exits 0 only when every ordering passes, apart from the entries in [`known-failures.json`](known-failures.json). Each entry names the Server issue that the current release still has. If a listed ordering starts passing, the gate fails until someone removes the entry, so the list cannot go stale.
 
-`.github/workflows/raw-protocol.yml` runs the gate on pull requests and pushes that touch this directory. It runs every ordering against `ghcr.io/durable-workflow/server:3.75.1`, where every ordering that isn't a known failure must pass. It also proves the gate still catches Server issues 1946 and 1947 in `ghcr.io/durable-workflow/server:3.68.0`, Server issues 1968 and 1969 in `ghcr.io/durable-workflow/server:3.69.0`, and Server issues 1990 and 1991 in `ghcr.io/durable-workflow/server:3.70.0` (`--expect-caught`). `--expect-caught` fails if a named ordering passes or any other ordering fails. Other repositories can call it with `workflow_call`, passing `image` and `client_ref` (the `durable-workflow/.github` commit to run).
+`.github/workflows/raw-protocol.yml` runs the gate on pull requests and pushes that touch this directory. It runs every ordering against `ghcr.io/durable-workflow/server:3.75.1`, where every ordering that isn't a known failure must pass. Other repositories can call it with `workflow_call`, passing `image` and `client_ref` (the `durable-workflow/.github` commit to run).
 
 Native's release workflow runs the gate as its own job, without secrets, against the pushed candidate digest. That job checks out this repository at a pinned commit and runs `run.py --image`, and publishing the release index waits for it. A release has to pass every ordering, so the job uses `--strict`, which ignores `known-failures.json`. Without it, the first release that fixes a listed issue would fail, because its ordering passes.
 
-The workflow also proves that the gate catches Server issue 2034 and the stale-window refusal (Server pull request 2036) in `ghcr.io/durable-workflow/server:3.73.0`. `worker-registration/poll-after-stale-window` waits out the stale window that the Server advertises, 30 seconds by default, so it adds about 31 seconds to the gate. In `ghcr.io/durable-workflow/server:3.74.0` it proves that the gate catches Server issue 2033.
+`worker-registration/poll-after-stale-window` waits out the stale window that the Server advertises, 30 seconds by default, so it adds about 31 seconds to the gate.
 
 ## Findings
-
-Server issues 1946 and 1947, which the TypeScript SDK found and 3.69.0 fixed, are caught on 3.68.0:
-
-- issue 1946: a late activity stop acknowledgement never resumes the run. Caught by `cancellation-scope/ack-after-claim-ends` and `ack-much-later`.
-- issue 1947: a declared signal handler's signal does not wake the run. Caught by `signal-handler/start-before-registration`, `signal-before-registration`, `signal-while-first-task-leased` and `terminal-command-with-undelivered-signal`.
-
-Server bugs found by the client, filed on durable-workflow/server and fixed in 3.70.0 (Server pull request 1976, worker protocol OpenAPI 105). Release candidates must pass these orderings, and they are caught on 3.69.0:
-
-- issue 1968: activity-resumed workflow tasks omit the documented resume context (`activity/resume-context`).
-- issue 1969: a declared signal does not wake the run when the contract also names a query or update without its contract (`command-contract/with-query-name-only`, `with-update-name-only`).
-- issue 1970: worker OpenAPI drift in the activity heartbeat body, waiting-for-history turns, resume fields and the `workflow_updates` capability.
-
-Server issues 1990 and 1991, which the Server's interleaving explorer found and 3.70.1 fixed (Server pull requests 1992 and 1993), are caught on 3.70.0:
-
-- issue 1990: a stop acknowledgement that arrives while the delivering claim is leased does not wake the held delivery when the claim then ends without delivering (`cancellation-scope/ack-before-claim-ends`).
-- issue 1991: the result of an activity that finished before it observed the cancellation is not taken as its stop, so the held delivery waits for an acknowledgement that never comes (`cancellation-scope/result-within-claim`, `result-after-claim-ends`).
-
-Two bugs that TypeScript workers met, which 3.74.0 fixed, are caught on 3.73.0:
-
-- issue 2034: a heartbeat without a process identity ends the worker's own open polls with `stale_worker_registration` (`worker-registration/heartbeat-without-identity`).
-- pull request 2036: a poll with the current `registration_token` is refused as stale after the worker was silent for longer than the stale window (`worker-registration/poll-after-stale-window`).
-
-Server issue 2033, which 3.75.0 fixed ([Server pull request 2051](https://github.com/durable-workflow/server/pull/2051)), is caught on 3.74.0: registering the same `worker_id` again ends the attempt of a running activity, and the activity is leased again as attempt 2 (`worker-registration/register-again-during-activity`).
 
 Docs gaps in worker heartbeats and registration ([docs issue 934](https://github.com/durable-workflow/durable-workflow.github.io/issues/934)), with what the client assumes:
 
