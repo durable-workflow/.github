@@ -105,7 +105,7 @@ The remaining cases are not applicable to Go:
 | Concurrent-group cancellation | A Go parallel group cannot receive cooperative cancellation delivery (`workflow.Parallel` and `workflow.All`). |
 | Application upgrade, version introduction and SDK/application upgrade | Go's `workflow.Patched` records a patched-or-legacy decision. It has no numbered version or supported range for `sample-timer-application` versions 1 and 2. |
 | Class replacement | This is a Python definition-fingerprint case. |
-| SDK package upgrades | `sdk-upgrade-baselines.json` selects PHP, Python and Rust packages only. Go's cross-release replay runs in sdk-go's own release assets. |
+| SDK package upgrades | The run covers PHP, Python and Rust packages only. Go's cross-release replay runs in sdk-go's own release assets. |
 
 ### TypeScript cases
 
@@ -199,9 +199,9 @@ SDK_TIMERS_COMPOSE_PROJECT_NAME=conformance-sdk-package-timers \
 ```
 
 This separate twelve-original experiment uses Python 3 from the prepared image.
-Previous SDK versions
-come from [`sdk-upgrade-baselines.json`](sdk-upgrade-baselines.json); targets
-come from the existing qualified artifact tuple. Neither changes the ordinary
+The previous version of
+each SDK is the predecessor that its [replay set](../../cross-release-replay/README.md)
+names; targets come from the existing qualified artifact tuple. Neither changes the ordinary
 tuple or earlier outcomes. The application source and registered workflow types
 are identical across both builds.
 
