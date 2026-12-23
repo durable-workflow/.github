@@ -43,6 +43,9 @@ stands first.
 - it replays events 1 to 8, waits, and sends no command, and
 - it replays all 9 events and completes the workflow with `"done"`.
 
+The PHP SDK leaves this case out. It has no wait for a signal, only conditions that read signals, so
+its runs never have this history.
+
 ## What has to match when the code has changed
 
 People change a workflow's code while runs are open. On replay, **the type and the order of the
