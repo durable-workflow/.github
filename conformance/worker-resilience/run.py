@@ -32,8 +32,8 @@ from urllib.parse import quote
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, ChangedValue, CountedSignals, EarlierCondition, History, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
-from proxy import Fault, Outage, Proxy, TokenRefusal  # noqa: E402
+from cases import CASES, ChangedValue, Connection, CountedSignals, EarlierCondition, History, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
+from proxy import Breakage, Fault, Outage, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
 KNOWN_FAILURES = HERE / "known-failures.json"
@@ -63,6 +63,9 @@ STOP, STOP_LATE = 20, 30
 # The timer that races with the signal runs for a minute.
 SIGNAL_RUNS, SIGNAL_SECONDS = 6, 30
 HISTORY_SIGNALS, HISTORY_SECONDS = 110, 30
+# How long a run may take after its requests lost their connections. The Server hands
+# out a task again when its lease ends, and that can take a minute each time.
+CONNECTION_SECONDS = 180
 SIGNAL_INPUT = {"reason": "now"}
 # How a line of the worker's log names the kind of request.
 KIND_WORDS = {"workflow-poll": r"workflow.*poll|poll.*workflow", "workflow-completion": "complet", "heartbeat": "heartbeat"}
@@ -446,6 +449,25 @@ def run_stop(case: Stop, queue: str, server: Server, proxy: Proxy, worker: Worke
     return note
 
 
+def run_connection(case: Connection, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    complete("first", queue, server, worker)
+    proxy.breakage.on = True
+    for number in range(2):
+        run = f"{queue}-run-{number}"
+        server.start(run, queue, case.plan)
+        wait_for("completed run", CONNECTION_SECONDS, lambda run=run: server.run_status(run) in CLOSED, worker)
+        if server.run_status(run) != "completed":
+            raise Failed(f"the run is {server.run_status(run)}: {', '.join(server.events(run))}")
+    time.sleep(3)
+    if worker.exit_code() is not None:
+        raise Failed(f"the worker ended with exit code {worker.exit_code()} after the runs")
+    broken = sorted(set(proxy.breakage.broken))
+    if missing := {"workflow-poll", "workflow-completion", "activity-result"} - set(broken):
+        raise Failed(f"the case proves nothing: no {', '.join(sorted(missing))} was broken")
+    return {"run": "completed", "broken": broken}
+
+
 def run_signal(case: Signal, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
     worker.start()
     in_time = 0
@@ -545,6 +567,9 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
     if isinstance(case, Stop):
         with Proxy(server.port, outage=Outage(case.hanging, case.seconds)) as own:
             return judge(run_stop, result, tag, queue, case, server, own)
+    if isinstance(case, Connection):
+        with Proxy(server.port, breakage=Breakage(case.how)) as own:
+            return judge(run_connection, result, tag, queue, case, server, own)
     judged = {Signal: run_signal, CountedSignals: run_counted_signals, EarlierCondition: run_earlier_condition,
               ChangedValue: run_changed_value, History: run_history, Refused: run_refused, Idle: run_idle}[type(case)]
     return judge(judged, result, tag, queue, case, server, proxy)
