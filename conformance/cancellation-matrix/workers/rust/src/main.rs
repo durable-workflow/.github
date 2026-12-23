@@ -1,7 +1,7 @@
 //! The Rust worker of the cancellation matrix, for the cases of exits.py and races-v1.json. See README.md.
 
 use durable_workflow::{
-    json, ActivityError, ActivityOptions, ActivityRetryPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, Error, ParallelOperation, Result,
+    json, ActivityError, ActivityOptions, ActivityRetryPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelOperation, Result,
     StickyCacheOptions, Value, Worker, WorkflowContext,
 };
 use std::{collections::HashMap, env, error::Error as _, sync::Mutex, time::Duration};
@@ -211,8 +211,8 @@ async fn tidy(ctx: &WorkflowContext, kind: &str) -> Result<()> {
         "limit" => {
             let options = ConditionWaitOptions::new("tidy", "v1").timeout(Duration::from_secs(6));
             match ctx.wait_condition(options, || Ok(false)).await? {
-                true => Err(Error::WorkerLoop("a condition that is false was met".into())),
-                false => Ok(()),
+                ConditionWaitResult::TimedOut => Ok(()),
+                _ => Err(Error::WorkerLoop("a condition that is false was met".into())),
             }
         }
         _ => Err(Error::WorkerLoop(format!("no cleanup {kind}"))),
