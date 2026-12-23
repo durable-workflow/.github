@@ -1,9 +1,3 @@
 {
-  "known_failures": [
-    {
-      "sdks": ["typescript"],
-      "cases": ["stop/refused-for-good", "stop/hanging-for-3-seconds", "stop/hanging-for-good"],
-      "issue": "https://github.com/durable-workflow/.github/issues/933"
-    }
-  ]
+  "known_failures": []
 }
