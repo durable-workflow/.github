@@ -93,48 +93,6 @@ Their SDK installation lists do not widen that scope.
 | Self-hosted operator diagnosis: [six-case drill](operator-diagnosis.md) | Documented CLI, Server API and Waterline diagnosis/recovery instructions with explicit original-run tracking. Published command syntax and source dispatch have been checked. | Actual staged faults, recovery and original-run outcomes need their own recorded execution. Embedded Laravel injection/testing remains a PHP framework-specific case. |
 
 
-## Run the SDK parity entry points
-
-Use a Server checkout so the runner can load its adjacent evidence helpers.
-The Server's Python parity runner was retired with the PHP 2.x Server
-(server#1727). The PHP entry point does not qualify the other SDKs or replace
-the direction-specific experiments above.
-
-For PHP, prepare an isolated Server endpoint first. The host needs Bash, PHP,
-Composer, Node and Python 3. Set `DW_PHP_SDK_VERSION`, `DW_SERVER_VERSION`,
-`DW_SERVER_IMAGE` and `DW_PHP_SDK_CONFORMANCE_SERVER_URL` to the selected
-published SDK and exact Server image/version. Set the documented control and
-worker credential variables for that isolated endpoint. The runner installs the
-SDK into a disposable Composer project; it does not provision the Server.
-
-```bash
-result_dir="$(mktemp -d "${TMPDIR:-/tmp}/dw-php-sdk.XXXXXX")"
-bash scripts/conformance/php-sdk-published-artifacts.sh \
-  --scope lifecycle --result-dir "$result_dir"
-```
-
-The other scopes are `namespace` and `search-attributes`. Read
-`php-sdk-conformance-result.json`, `php-sdk-lifecycle-evidence.json`, the selected
-scope's assertions and `executed-distribution-identities.json`. Failure paths
-can write a non-passing result and exit zero. A successful shell exit does not
-qualify the SDK. `--validate-definitions` installs the selected package and checks
-handler definitions without Server execution; keep that result separate.
-Lifecycle restart uses TERM and a new worker process, rather than physical
-SIGKILL. The exit trap terminates its captured worker. It retains results,
-the Composer project/cache and the separately prepared Server. Review the
-evidence, then remove only those owned scratch files and retire the isolated
-Server through its owning setup.
-
-Sample App's `scripts/playground rust` runs one caller-owned workflow/activity
-journey. It scaffolds missing files, preserves existing source and uses a local
-published Server by default. Read its effective contract, completed result and
-journey evidence. This is a starter journey, with separate scope from a full SDK
-parity suite. Choose an unused `PLAYGROUND_COMPOSE_PROJECT` and owned source and
-evidence paths. The worker is terminated after the journey, but local services
-remain unless `PLAYGROUND_CLEANUP=1` is set. Alternatively, run
-`scripts/playground down rust` with the same project setting to remove that
-project's services and volumes. Caller-owned source and evidence remain.
-
 ## Run the backend failover rehearsal
 
 Use a Server checkout with Bash, Python 3 and Docker Compose v2. Set
@@ -195,7 +153,7 @@ completion. Qualify managed database promotion, load-balancer routing, Redis
 and uncommitted activities independently.
 [Installed SDK results](https://github.com/durable-workflow/.github/issues/122#issuecomment-7244412188)
 
-## Interpret replay, skew and migration evidence
+## Interpret replay evidence
 
 A scenario name is not sufficient evidence of process recovery or package
 compatibility. Read the selected package's implementation and the individual
@@ -210,76 +168,6 @@ same process with a wider supported version range. Its replacement boundary is
 a Worker instance. SIGKILL recovery, executable replacement and registry-package
 upgrades require separate cases. Keep those runtime recovery and upgrade
 receipts attached to their actual tuples.
-
-The skew runner [selects one current artifact tuple](https://github.com/durable-workflow/server/blob/c36710e860a44c5d51f016eadabd49f5b85c451e/static/platform-conformance/skew-refusal-matrix-scenarios.json#L19-L32)
-and derives its protocol pairings from the Server's advertised compatibility
-window. Read `skew-result.json`, per-surface/per-pairing results and
-`request-response-captures.json` to verify the actual operation or refusal.
-A successful older-protocol case does not qualify an older package that was
-never installed.
-
-[Server #1727](https://github.com/durable-workflow/server/issues/1727) retired
-the Server migration wrapper. Its links below are pinned to the last revision
-that carried it and describe historical evidence only.
-
-The migration wrapper [accepts host evidence or a supplied foundation plan](https://github.com/durable-workflow/server/blob/c36710e860a44c5d51f016eadabd49f5b85c451e/scripts/conformance/migration-published-artifacts.sh#L8-L56).
-Use `DW_MIGRATION_EVIDENCE_JSON` or `DW_MIGRATION_EVIDENCE_DIR` for retained
-results from an actual host migration. Use
-`DW_MIGRATION_FOUNDATION_PLAN_FILE` for an explicit reviewed plan of setup,
-migration and post-upgrade commands. Automatic plan execution requires that
-plan to be present. Review the command's `--help` before invoking it against
-disposable state, and inspect `migration-conformance-result.json` for source
-capabilities, artifact prerequisites, command outcomes and every required
-scenario. Missing migration cells remain uncovered; a storage connection or
-successful evidence-composer invocation cannot replace them.
-
-## Run the published Native skew matrix
-
-Use a Server checkout with the reviewed runner and a host with Linux Docker,
-Node.js, Python with `venv`, curl and OpenSSL. The Server and PHP recording proxy
-bind to loopback on the host. [Runner and verification](https://github.com/durable-workflow/server/pull/1414);
-[lease credential fix](https://github.com/durable-workflow/server/pull/1743);
-[refusal snapshot fix](https://github.com/durable-workflow/server/pull/1747)
-
-```bash
-(
-  set -euo pipefail
-  result_dir=$(mktemp -d)
-  container="dw-skew-native-${result_dir##*.}"
-  export DW_AUTH_TOKEN
-  DW_AUTH_TOKEN=$(openssl rand -hex 24)
-  export DW_SKEW_AUTH_TOKEN="$DW_AUTH_TOKEN"
-
-  docker run --detach --rm --init --name "$container" --cpus 2 --memory 768m \
-    --pids-limit 128 -p 127.0.0.1::8080 \
-    --tmpfs /fixture:rw,size=100m,uid=1000,gid=1000,mode=0700 \
-    -e DW_AUTH_TOKEN -e DW_BIND_ADDRESS=0.0.0.0:8080 -e DB_CONNECTION=sqlite \
-    -e DB_DATABASE=/fixture/server.sqlite \
-    ghcr.io/durable-workflow/server@sha256:99ade010fea78b0d7110270597c0546fd6b257d8e315f0aa684114c27c1925c8
-  trap 'docker stop "$container" >/dev/null' EXIT
-  endpoint="http://$(docker port "$container" 8080/tcp)"
-  curl --fail --silent --show-error --retry 20 --retry-all-errors \
-    --retry-delay 1 --max-time 2 "$endpoint/api/ready" >/dev/null
-
-  printf 'Results: %s\n' "$result_dir"
-  DW_SKEW_SERVER_URL="$endpoint" DW_SERVER_VERSION=3.53.0 \
-    DW_CLI_VERSION=2.16.1 DW_PYTHON_SDK_VERSION=2.44.1 DW_PHP_SDK_VERSION=3.52.1 \
-    DW_WORKFLOW_PHP_VERSION=2.51.1 DW_WATERLINE_VERSION=2.25.9 \
-    DW_SKEW_PHP_LOOPBACK_ONLY=1 bash scripts/conformance/skew-published-artifacts.sh \
-    --result-dir "$result_dir"
-)
-```
-
-The runner reads `worker_protocol.negotiation` from `GET /api/cluster/info`.
-Its installed Python fixture worker serves the compatible query and update
-requests. Native Server requires a worker's registration token on heartbeat and
-lease requests, so the runner gives each SDK probe the token from that worker's
-registration and the SDK client attaches it, as its Worker does. CLI discovery
-refusals require the structured versions from the artifact and the actual
-discovery response. Mutation-bearing refusals include
-before-and-after evidence. Check `skew-result.json` for the overall outcome,
-operation evidence and the exact artifact tuple. The subshell stops the
-disposable Native Server after the run.
 
 ## Check the Rust worker protocol against Native Server
 
