@@ -27,11 +27,12 @@ import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
+from cases import CASES, CountedSignals, EarlierCondition, History, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
 from proxy import Fault, Outage, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
@@ -61,6 +62,7 @@ STOP, STOP_LATE = 20, 30
 # signal and the activity's end differs between runs, and how many seconds they may take.
 # The timer that races with the signal runs for a minute.
 SIGNAL_RUNS, SIGNAL_SECONDS = 6, 30
+HISTORY_SIGNALS, HISTORY_SECONDS = 110, 30
 SIGNAL_INPUT = {"reason": "now"}
 # How a line of the worker's log names the kind of request.
 KIND_WORDS = {"workflow-poll": r"workflow.*poll|poll.*workflow", "workflow-completion": "complet", "heartbeat": "heartbeat"}
@@ -198,8 +200,15 @@ class Server:
 
     def events(self, workflow_id: str) -> list[str]:
         """The types of the run's history events."""
-        run = self.expect("GET", f"/workflows/{workflow_id}")["run_id"]
-        return [event["event_type"] for event in self.expect("GET", f"/workflows/{workflow_id}/runs/{run}/history")["events"]]
+        path, types, query = f"/workflows/{workflow_id}/runs/{self.run_id(workflow_id)}/history?page_size=1000", [], ""
+        while query is not None:
+            page = self.expect("GET", path + query)
+            types += [event["event_type"] for event in page["events"]]
+            query = f"&next_page_token={quote(page['next_page_token'])}" if page.get("next_page_token") else None
+        return types
+
+    def run_id(self, workflow_id: str) -> str:
+        return self.expect("GET", f"/workflows/{workflow_id}")["run_id"]
 
 
 def wait_for(what: str, seconds: float, check, worker: Worker) -> None:
@@ -459,6 +468,54 @@ def run_signal(case: Signal, queue: str, server: Server, proxy: Proxy, worker: W
     raise Failed(f"only {in_time} of {2 * SIGNAL_RUNS} signals arrived before the activity ended")
 
 
+def run_counted_signals(case: CountedSignals, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    for number in range(SIGNAL_RUNS):
+        run = f"{queue}-run-{number}"
+        server.start(run, queue, case.plan)
+        wait_for("first activity", 60, lambda run=run: "ActivityScheduled" in server.events(run), worker)
+        for _ in range(case.plan["signals"]):
+            server.signal(run, "go")
+        try:
+            wait_for("completed run", SIGNAL_SECONDS, lambda run=run: server.run_status(run) in CLOSED, worker)
+        except Failed as failure:
+            raise Failed(f"{failure}: {', '.join(server.events(run))}") from None
+        if server.run_status(run) != "completed":
+            raise Failed(f"the run is {server.run_status(run)}: {', '.join(server.events(run))}")
+    return {"run": "completed"}
+
+
+def run_earlier_condition(case: EarlierCondition, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    run = f"{queue}-run"
+    server.start(run, queue, case.plan)
+    wait_for("open conditions", 60, lambda: server.events(run).count("ConditionWaitOpened") == 2, worker)
+    server.expect("POST", f"/workflows/{run}/update/add", {"input": []})
+    wait_for("completed run after the update", SIGNAL_SECONDS, lambda: server.run_status(run) == "completed", worker)
+    return {"run": "completed"}
+
+
+def run_history(case: History, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    run = f"{queue}-run"
+    server.start(run, queue, case.plan)
+    for _ in range(HISTORY_SIGNALS):
+        server.signal(run, "go")
+    wait_for("applied signals", 60, lambda: server.events(run).count("SignalApplied") == HISTORY_SIGNALS, worker)
+    count = len(server.events(run))
+    worker.start("history", ROLE="history", WORKFLOW_ID=run, RUN_ID=server.run_id(run))
+    reader = worker.containers[-1]
+    deadline = time.monotonic() + HISTORY_SECONDS
+    while reader.exit_code() is None and time.monotonic() < deadline:
+        time.sleep(0.25)
+    if reader.exit_code() != 0:
+        raise Failed(f"the client didn't read {count} events within {HISTORY_SECONDS} seconds: exit code {reader.exit_code()}")
+    line = next((line for line in reader.logs().splitlines() if line.startswith("history ")), "history []")
+    if (read := json.loads(line.removeprefix("history "))) != list(range(1, count + 1)):
+        raise Failed(f"the client read {len(read)} events, {len(set(read))} of them different, and the history has {count}")
+    return {"run": f"{count} events"}
+
+
 def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix: str) -> dict:
     case = CASES[name]
     queue = f"{prefix}-{sdk}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
@@ -470,7 +527,8 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
     if isinstance(case, Stop):
         with Proxy(server.port, outage=Outage(case.hanging, case.seconds)) as own:
             return judge(run_stop, result, tag, queue, case, server, own)
-    judged = run_signal if isinstance(case, Signal) else run_refused if isinstance(case, Refused) else run_idle
+    judged = {Signal: run_signal, CountedSignals: run_counted_signals, EarlierCondition: run_earlier_condition,
+              History: run_history, Refused: run_refused, Idle: run_idle}[type(case)]
     return judge(judged, result, tag, queue, case, server, proxy)
 
 
@@ -525,7 +583,8 @@ def run_cases(sdks: list[str], names: list[str], image: str, prefix: str, parall
         server = Server(container.port(), token)
         server.wait_ready()
         with Proxy(server.port) as proxy, ThreadPoolExecutor(parallel) as pool:
-            jobs = [pool.submit(run_case, sdk, tags[sdk], name, server, proxy, prefix) for name in names for sdk in sdks]
+            jobs = [pool.submit(run_case, sdk, tags[sdk], name, server, proxy, prefix) for name in names for sdk in sdks
+                    if sdk in getattr(CASES[name], "sdks", SDKS)]
             for job in jobs:
                 result = job.result()
                 results.append(result)

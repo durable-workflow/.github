@@ -1,7 +1,7 @@
 # Worker resilience check
 
 This check runs a worker of each published SDK (Go, PHP, Python, Rust and
-TypeScript) against a published Server and asks five questions:
+TypeScript) against a published Server and asks seven questions:
 
 - **Refused requests.** The Server refuses a request about one run for good.
   Does the worker go on with the other runs?
@@ -14,11 +14,16 @@ TypeScript) against a published Server and asks five questions:
   when it doesn't?
 - **Early signal.** A signal arrives before the workflow comes to its wait for
   it. Does the workflow get it?
+- **Open condition.** Signals and updates arrive while a condition is still
+  open. Does the workflow go on?
+- **Long history.** Does the SDK's client read a history of several pages
+  completely?
 
 They found real bugs: a worker that stopped because of one bad task, an
 activity that lost the time that its poll had waited, workers that ended at
 the first refused poll, and workflows that waited forever for a signal that was
-already there. The
+already there, and a client that read the first page of a history again and
+again. The
 [Worker resilience workflow](../../.github/workflows/worker-resilience.yml)
 runs the check on pull requests that change it, after merges, and nightly.
 
@@ -175,6 +180,30 @@ so the workflow comes to its wait first.
 started the timer. A run where the signal came after the activity's end doesn't
 count, and another one takes its place, at most six times.
 
+## Open condition
+
+After a signal, the Server closes only the open condition wait with the highest
+sequence, and the other conditions of the same all-group. The others stay open.
+A condition that lost its race stays open too.
+
+| Case | What happens | Passes when |
+| --- | --- | --- |
+| `signal/beside-open-condition` | A condition loses a race. 15 signals arrive while the workflow runs ten activities. Then the workflow waits until it has all signals. | Six runs complete within 30 seconds each |
+| `update/earlier-condition` | The workflow opens two conditions, and an update makes the first one true. | The run completes within 30 seconds |
+
+The TypeScript workflow opens its last condition at the start of
+`signal/beside-open-condition` and awaits it at the end. The other SDKs can't
+open a condition and go on, so `update/earlier-condition` runs on TypeScript
+only.
+
+## Long history
+
+In `history/several-pages`, the SDK's client reads a run with more than 300
+events. The Server answers with 100 events a page.
+
+**Passes when** the client has read every event once and in order within 30
+seconds.
+
 ## Known failures
 
 A case that fails because of an open issue goes in
@@ -196,14 +225,17 @@ take one plan:
 
 | Field | Meaning |
 | --- | --- |
-| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. `signal-wait` waits for the signal `go`. `signal-race`, `signal-race-first` and `signal-race-twice` race with the signal `halt`; see [Early signal](#early-signal). |
+| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. `signal-wait` waits for the signal `go`. `signal-race`, `signal-race-first` and `signal-race-twice` race with the signal `halt`; see [Early signal](#early-signal). `signal-count` and `update-earlier-condition` are described under [Open condition](#open-condition). |
 | `seconds` | How long the activity takes |
 | `heartbeat` | Whether it sends a heartbeat first |
 | `start_to_close`, `heartbeat_timeout` | The activity's timeouts in seconds, 0 for none |
+| `signals` | How many `go` signals `signal-count` waits for |
 
 The activity prints `activity starts` and `activity ends`. The settings come
 from the environment: `SERVER_URL`, `TOKEN`, `TASK_QUEUE`, `WORKER_ID`, `MODE`
 (the plan's), `POLL_SECONDS` (Go and PHP, empty for the default), `ROLE`
 and `ACTIVITY_QUEUE` (PHP, empty for one process and one queue),
 `REFUSED_LIMIT_SECONDS` and `SHUTDOWN_SECONDS` (empty for the SDK's default).
+With `ROLE=history`, the driver prints `history` and a JSON list with the
+sequence of each event of the run `RUN_ID` of `WORKFLOW_ID`, and exits.
 SIGTERM stops the worker, and an error that it stops with becomes the exit code.

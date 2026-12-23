@@ -319,7 +319,7 @@ class SignalledWorker(StoppedWorker):
         super().__init__(None, events, "")
         self.status, self.runs, self.signals = status, 0, 0
 
-    def start(self, *run_of_the_server):
+    def start(self, *run_of_the_server, **_):
         self.runs += bool(run_of_the_server)
 
     def signal(self, *_):
@@ -351,6 +351,48 @@ class SignalTest(unittest.TestCase):
         ):
             with self.subTest(message), self.assertRaisesRegex(run.Failed, message):
                 self.judge(name, events, status)
+
+    def test_every_run_beside_an_open_condition_has_to_complete(self):
+        case = cases.CASES["signal/beside-open-condition"]
+        for status in ("completed", "failed"):
+            worker = SignalledWorker("ActivityScheduled", status)
+            with self.subTest(status), mock.patch.object(run, "wait_for"):
+                if status == "completed":
+                    run.run_counted_signals(case, "q", worker, None, worker)
+                    self.assertEqual((run.SIGNAL_RUNS, 15 * run.SIGNAL_RUNS), (worker.runs, worker.signals))
+                else:
+                    with self.assertRaisesRegex(run.Failed, "the run is failed"):
+                        run.run_counted_signals(case, "q", worker, None, worker)
+
+
+class HistoryTest(unittest.TestCase):
+    """The client has to read a history of three events."""
+
+    def judge(self, code: int | None, line: str) -> dict:
+        worker = SignalledWorker("WorkflowStarted SignalReceived SignalApplied")
+        worker.code, worker.line, worker.run_id = code, line, lambda _: "run"
+        with mock.patch.object(run, "wait_for"), mock.patch.object(run, "HISTORY_SECONDS", 0):
+            return run.run_history(cases.CASES["history/several-pages"], "q", worker, None, worker)
+
+    def test_a_complete_history_passes(self):
+        self.assertEqual({"run": "3 events"}, self.judge(0, "history [1, 2, 3]"))
+
+    def test_an_incomplete_history_fails(self):
+        for code, line, message in (
+            (0, "history [1, 2, 1, 2]", "read 4 events, 2 of them different, and the history has 3"),
+            (0, "history [1, 3, 2]", "read 3 events"),
+            (0, "", "read 0 events"),
+            (None, "", "didn't read 3 events"),
+            (134, "", "exit code 134"),
+        ):
+            with self.subTest(line=line, code=code), self.assertRaisesRegex(run.Failed, message):
+                self.judge(code, line)
+
+
+class SdksTest(unittest.TestCase):
+    def test_only_typescript_runs_the_earlier_condition(self):
+        self.assertEqual(["update/earlier-condition"], [name for name, case in cases.CASES.items() if hasattr(case, "sdks")])
+        self.assertEqual(("typescript",), cases.CASES["update/earlier-condition"].sdks)
 
 
 if __name__ == "__main__":

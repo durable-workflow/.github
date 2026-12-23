@@ -15,8 +15,17 @@ require_once __DIR__.'/vendor/autoload.php';
 
 $log = static fn (string $line) => fwrite(STDOUT, $line."\n");
 
+$client = new Client(getenv('SERVER_URL'), token: getenv('TOKEN'));
+
+// Prints the sequence of each event that the client reads.
+if (getenv('ROLE') === 'history') {
+    $events = iterator_to_array($client->iterateWorkflowHistory(getenv('WORKFLOW_ID'), getenv('RUN_ID')), false);
+    $log('history '.json_encode(array_column($events, 'sequence')));
+    exit;
+}
+
 $worker = new Worker(
-    new Client(getenv('SERVER_URL'), token: getenv('TOKEN')),
+    $client,
     getenv('TASK_QUEUE'),
     workerId: getenv('WORKER_ID'),
     diagnosticListener: static fn (string $event, array $fields) => $log($event.' '.json_encode($fields)),
@@ -67,6 +76,17 @@ if ($role !== 'activity') {
                 }
 
                 return $work();
+            case 'signal-count':
+                $context->select([
+                    'start' => $context->deferTimer(1),
+                    'never' => $context->deferCondition(static fn (): bool => false, 'never'),
+                ]);
+                for ($steps = 10; $steps > 0; $steps--) {
+                    $work();
+                }
+                $context->waitCondition(static fn (): bool => count($context->signals('go')) >= $plan['signals'], 'all');
+
+                return 'done';
             default:
                 return 'done';
         }

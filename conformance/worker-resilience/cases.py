@@ -40,7 +40,7 @@ PLANS = {
 
 
 def plan(**values) -> dict:
-    return {"mode": "none", "seconds": 0, "heartbeat": False, "start_to_close": 0, "heartbeat_timeout": 0, **values}
+    return {"mode": "none", "seconds": 0, "heartbeat": False, "start_to_close": 0, "heartbeat_timeout": 0, "signals": 0, **values}
 
 
 @dataclass(frozen=True)
@@ -133,6 +133,44 @@ class Signal:
         return plan(mode=self.mode, seconds=0 if self.with_start else 1)
 
 
+@dataclass(frozen=True)
+class CountedSignals:
+    """Signals that arrive while a condition is open that they don't make true."""
+
+    name: str
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode="signal-count", signals=COUNTED_SIGNALS)
+
+
+@dataclass(frozen=True)
+class EarlierCondition:
+    """An update makes a condition true while one that was opened later is still open.
+
+    Only TypeScript can open a condition and go on before it is true.
+    """
+
+    name: str
+    sdks: tuple[str, ...] = ("typescript",)
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode="update-earlier-condition")
+
+
+@dataclass(frozen=True)
+class History:
+    """The SDK's client reads a history of several pages."""
+
+    name: str
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode="cleanup")
+
+
+COUNTED_SIGNALS = 15
 CASES = {case.name: case for case in (
     *(Refused(f"refused/{operation}/{reason}", operation, reason)
       for operation, reasons in REFUSALS.items() for reason in reasons),
@@ -157,4 +195,7 @@ CASES = {case.name: case for case in (
       for kind in ("wait", "race") for when in ("sent-with-start", "during-activity")),
     Signal("signal/race-as-first-step", "signal-race-first", True),
     Signal("signal/race-twice", "signal-race-twice", True),
+    CountedSignals("signal/beside-open-condition"),
+    EarlierCondition("update/earlier-condition"),
+    History("history/several-pages"),
 )}

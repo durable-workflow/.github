@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	dw "go.durable-workflow.com/sdk"
+	"go.durable-workflow.com/sdk/client"
 	"go.durable-workflow.com/sdk/worker"
 	"go.durable-workflow.com/sdk/workflow"
 )
@@ -23,6 +25,7 @@ type plan struct {
 	Heartbeat        bool   `json:"heartbeat"`
 	StartToClose     int    `json:"start_to_close"`
 	HeartbeatTimeout int    `json:"heartbeat_timeout"`
+	Signals          int    `json:"signals"`
 }
 
 var (
@@ -32,7 +35,10 @@ var (
 	signalHalt = dw.Signal[signalInput]("halt")
 )
 
-type haltedKey struct{}
+type (
+	haltedKey   struct{}
+	receivedKey struct{}
+)
 
 type signalInput struct {
 	Reason string `json:"reason"`
@@ -88,8 +94,50 @@ func run(ctx workflow.Context, p plan) (string, error) {
 			}
 		}
 		return workflow.CallActivity(ctx, work, p)
+	case "signal-count":
+		received := new(int)
+		ctx = workflow.WithValue(ctx, receivedKey{}, received)
+		never, err := workflow.PrepareCondition(workflow.ConditionOptions{Key: "never", Revision: "v1"},
+			func() bool { return false })
+		if err != nil {
+			return "", err
+		}
+		if _, err := workflow.Select(ctx, workflow.PrepareTimer(time.Second), never); err != nil {
+			return "", err
+		}
+		for range 10 {
+			if _, err := workflow.CallActivity(ctx, work, p); err != nil {
+				return "", err
+			}
+		}
+		if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "all", Revision: "v1"},
+			func() bool { return *received >= p.Signals }); err != nil {
+			return "", err
+		}
 	}
 	return "done", nil
+}
+
+// readHistory prints the sequence of each event that the client reads.
+func readHistory() error {
+	c, err := client.New(client.Config{Endpoint: os.Getenv("SERVER_URL"), Token: os.Getenv("TOKEN"), Namespace: "default"})
+	if err != nil {
+		return err
+	}
+	selected, err := client.SelectRun[string](c, os.Getenv("WORKFLOW_ID"), os.Getenv("RUN_ID"))
+	if err != nil {
+		return err
+	}
+	sequences := []int64{}
+	for event, err := range selected.HistoryEvents(context.Background(), client.HistoryOptions{}) {
+		if err != nil {
+			return err
+		}
+		sequences = append(sequences, event.Sequence)
+	}
+	line, err := json.Marshal(sequences)
+	fmt.Println("history", string(line))
+	return err
 }
 
 func doWork(ctx context.Context, p plan) (string, error) {
@@ -110,11 +158,22 @@ func doWork(ctx context.Context, p plan) (string, error) {
 }
 
 func main() {
+	if os.Getenv("ROLE") == "history" {
+		if err := readHistory(); err != nil {
+			panic(err)
+		}
+		return
+	}
 	var registry worker.Registry
 	if err := errors.Join(
 		worker.RegisterWorkflow(&registry, runPlan, run),
 		worker.RegisterActivity(&registry, work, doWork),
-		worker.RegisterSignal(&registry, runPlan, signalGo, func(workflow.Context, signalInput) error { return nil }),
+		worker.RegisterSignal(&registry, runPlan, signalGo, func(ctx workflow.Context, _ signalInput) error {
+			if received, ok := ctx.Value(receivedKey{}).(*int); ok {
+				*received++
+			}
+			return nil
+		}),
 		worker.RegisterSignal(&registry, runPlan, signalHalt, func(ctx workflow.Context, _ signalInput) error {
 			// Only the race has the value.
 			if halted, ok := ctx.Value(haltedKey{}).(*bool); ok {

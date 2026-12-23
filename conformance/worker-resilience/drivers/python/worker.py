@@ -22,10 +22,12 @@ async def work(plan):
 class Run:
     def __init__(self):
         self.signals = set()
+        self.received = 0
 
     @workflow.signal("go")
     def on_go(self, _):
         self.signals.add("go")
+        self.received += 1
 
     @workflow.signal("halt")
     def on_halt(self, _):
@@ -60,7 +62,18 @@ class Run:
                     "halted": ctx.wait_condition(lambda: "halt" in self.signals, key="halted"),
                 })
             return (yield ctx.schedule_activity("resilience.work", [plan]))
+        if plan["mode"] == "signal-count":
+            yield ctx.select({"start": ctx.start_timer(1), "never": ctx.wait_condition(lambda: False, key="never")})
+            for _ in range(10):
+                yield ctx.schedule_activity("resilience.work", [plan])
+            yield ctx.wait_condition(lambda: self.received >= plan["signals"], key="all")
         return "done"
+
+
+async def read_history(client):
+    """Print the sequence of each event that the client reads."""
+    events = client.iter_history(os.environ["WORKFLOW_ID"], os.environ["RUN_ID"])
+    print("history", [event["sequence"] async for event in events], flush=True)
 
 
 async def main():
@@ -68,6 +81,8 @@ async def main():
     for name in ("httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)
     async with Client(os.environ["SERVER_URL"], token=os.environ["TOKEN"]) as client:
+        if os.environ.get("ROLE") == "history":
+            return await read_history(client)
         await Worker(
             client, task_queue=os.environ["TASK_QUEUE"], worker_id=os.environ["WORKER_ID"],
             workflows=[Run], activities=[work], capabilities=["cooperative_cancellation"],

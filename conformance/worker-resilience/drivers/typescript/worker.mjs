@@ -2,13 +2,15 @@
 // for what each driver has to do.
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { Client } from '@durable-workflow/sdk/client';
 import { implementActivity, Worker } from '@durable-workflow/sdk/worker';
-import { CancelledError, defineActivity, defineSignal, defineWorkflow } from '@durable-workflow/sdk/workflow';
+import { CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow } from '@durable-workflow/sdk/workflow';
 
 const work = defineActivity('resilience.work');
 
 const go = defineSignal('go');
 const halt = defineSignal('halt');
+const add = defineUpdate('add');
 
 const run = defineWorkflow('resilience.run', async (ctx, plan) => {
   switch (plan.mode) {
@@ -49,9 +51,42 @@ const run = defineWorkflow('resilience.run', async (ctx, plan) => {
       }
       return await ctx.activity(work, plan);
     }
+    case 'signal-count': {
+      let received = 0;
+      ctx.setSignalHandler(go, () => {
+        received += 1;
+      });
+      // This SDK can also leave a condition open and go on.
+      const all = ctx.condition('all', () => received >= plan.signals);
+      await ctx.race({ start: ctx.sleep(1), never: ctx.condition('never', () => false) });
+      for (let steps = 10; steps > 0; steps--) {
+        await ctx.activity(work, plan);
+      }
+      await all;
+      break;
+    }
+    case 'update-earlier-condition': {
+      let added = 0;
+      ctx.setUpdateHandler(add, () => {
+        added += 1;
+        return added;
+      });
+      const earlier = ctx.condition('earlier', () => added >= 1);
+      void ctx.condition('later', () => added >= 2);
+      await earlier;
+      break;
+    }
   }
   return 'done';
-}, { signals: [go, halt] });
+}, { signals: [go, halt], updates: [add] });
+
+// Prints the sequence of each event that the client reads.
+if (process.env.ROLE === 'history') {
+  const client = new Client({ endpoint: process.env.SERVER_URL, token: process.env.TOKEN });
+  const events = await client.handle(process.env.WORKFLOW_ID, process.env.RUN_ID).history();
+  console.log('history', JSON.stringify(events.map((event) => event.sequence)));
+  process.exit();
+}
 
 const stop = new AbortController();
 process.once('SIGTERM', () => stop.abort());
