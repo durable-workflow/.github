@@ -542,6 +542,9 @@ final class StandalonePhpWorkerContractTest extends TestCase
             {
                 $this->requests[] = compact('method', 'uri', 'body');
 
+                if (str_ends_with($uri, '/api/cluster/info')) {
+                    return ['version' => '3.77.0'];
+                }
                 if (str_ends_with($uri, '/api/worker/register')) {
                     return ['registered' => true];
                 }
