@@ -165,9 +165,9 @@ package_generation() {
   DURABLE_WORKFLOW_PYTHON_SDK_VERSION=$(package_json get python "$versions")
   DURABLE_WORKFLOW_RUST_SDK_VERSION=$(package_json get rust "$versions")
   export DURABLE_WORKFLOW_PHP_SDK_PIN="$target_php_pin"
-  export DURABLE_SERVER_IMAGE="$target_server_image" POLYGLOT_RUST_CANCELLATION_CLIENT=1
+  export DURABLE_SERVER_IMAGE="$target_server_image" POLYGLOT_RUST_CURRENT_SDK=1
   if [[ "$generation" == previous ]]; then
-    export DURABLE_SERVER_IMAGE="$DURABLE_PREVIOUS_SERVER_IMAGE" POLYGLOT_RUST_CANCELLATION_CLIENT=0
+    export DURABLE_SERVER_IMAGE="$DURABLE_PREVIOUS_SERVER_IMAGE" POLYGLOT_RUST_CURRENT_SDK=0
     export DURABLE_WORKFLOW_PHP_SDK_PIN="durable-workflow/sdk:$DURABLE_WORKFLOW_PHP_SDK_VERSION"
   fi
 }

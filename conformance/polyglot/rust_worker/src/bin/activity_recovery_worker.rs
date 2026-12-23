@@ -99,7 +99,12 @@ async fn main() -> Result<()> {
             .as_deref()
             == Some("1")
     {
-        worker = worker.drop_cancelled_activities(true);
+        #[cfg(feature = "current-sdk")]
+        {
+            worker = worker.drop_cancelled_activities(true);
+        }
+        #[cfg(not(feature = "current-sdk"))]
+        panic!("the previous SDK has no forced stop");
     }
     if mode == "workflow" {
         worker.register_workflow(
