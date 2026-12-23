@@ -39,7 +39,7 @@ class CasesTest(unittest.TestCase):
         for entry in json.loads(run.KNOWN_FAILURES.read_text())["known_failures"]:
             self.assertLessEqual(set(entry["sdks"]), set(run.SDKS))
             self.assertLessEqual(set(entry["cases"]), set(cases.CASES))
-            self.assertRegex(entry["issue"], r"^https://github\.com/durable-workflow/[^/]+/issues/\d+$")
+            self.assertRegex(entry["issue"], r"^https://github\.com/durable-workflow/[^/]+/(issues|pull)/\d+$")
 
     def test_a_known_failure_that_passes_fails_the_check(self):
         results = [{"sdk": "go", "case": "a", "passed": True}, {"sdk": "go", "case": "b", "passed": False},
@@ -310,6 +310,111 @@ class StopTest(unittest.TestCase):
         ):
             with self.subTest(message), self.assertRaisesRegex(run.Failed, message):
                 self.judge(name, code, events, line)
+
+
+class SignalledWorker(StoppedWorker):
+    """What the check sees of a worker whose runs all have one history."""
+
+    def __init__(self, events: str, status: str = "completed"):
+        super().__init__(None, events, "")
+        self.status, self.runs, self.signals = status, 0, 0
+
+    def start(self, *run_of_the_server, **_):
+        self.runs += bool(run_of_the_server)
+
+    def signal(self, *_):
+        self.signals += 1
+
+    def run_status(self, _):
+        return self.status
+
+
+class SignalTest(unittest.TestCase):
+    IN_TIME = "ActivityStarted SignalReceived ActivityCompleted WorkflowCompleted"
+
+    def judge(self, name: str, events: str, status: str = "completed") -> SignalledWorker:
+        worker = SignalledWorker(events, status)
+        with mock.patch.object(run, "wait_for"), mock.patch.object(run.time, "sleep"):
+            run.run_signal(cases.CASES[name], "q", worker, None, worker)
+        return worker
+
+    def test_runs_that_get_the_signal_pass(self):
+        worker = self.judge("signal/race-during-activity", self.IN_TIME)
+        self.assertEqual((run.SIGNAL_RUNS, run.SIGNAL_RUNS), (worker.runs, worker.signals))
+        self.assertEqual(0, self.judge("signal/wait-sent-with-start", self.IN_TIME).signals)
+
+    def test_a_worker_that_breaks_the_rule_fails(self):
+        for name, events, status, message in (
+            ("signal/race-as-first-step", "SignalReceived TimerScheduled WorkflowCompleted", "completed", "started its timer"),
+            ("signal/wait-sent-with-start", "SignalReceived WorkflowFailed", "failed", "the run is failed"),
+            ("signal/wait-during-activity", "ActivityCompleted SignalReceived", "completed", "only 0 of 12 signals"),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(run.Failed, message):
+                self.judge(name, events, status)
+
+    def test_every_run_beside_an_open_condition_has_to_complete(self):
+        case = cases.CASES["signal/beside-open-condition"]
+        for status in ("completed", "failed"):
+            worker = SignalledWorker("ActivityScheduled", status)
+            with self.subTest(status), mock.patch.object(run, "wait_for"):
+                if status == "completed":
+                    run.run_counted_signals(case, "q", worker, None, worker)
+                    self.assertEqual((run.SIGNAL_RUNS, 15 * run.SIGNAL_RUNS), (worker.runs, worker.signals))
+                else:
+                    with self.assertRaisesRegex(run.Failed, "the run is failed"):
+                        run.run_counted_signals(case, "q", worker, None, worker)
+
+
+class HistoryTest(unittest.TestCase):
+    """The client has to read a history of three events."""
+
+    def judge(self, code: int | None, line: str) -> dict:
+        worker = SignalledWorker("WorkflowStarted SignalReceived SignalApplied")
+        worker.code, worker.line, worker.run_id = code, line, lambda _: "run"
+        with mock.patch.object(run, "wait_for"), mock.patch.object(run, "HISTORY_SECONDS", 0):
+            return run.run_history(cases.CASES["history/several-pages"], "q", worker, None, worker)
+
+    def test_a_complete_history_passes(self):
+        self.assertEqual({"run": "3 events"}, self.judge(0, "history [1, 2, 3]"))
+
+    def test_an_incomplete_history_fails(self):
+        for code, line, message in (
+            (0, "history [1, 2, 1, 2]", "read 4 events, 2 of them different, and the history has 3"),
+            (0, "history [1, 3, 2]", "read 3 events"),
+            (0, "", "read 0 events"),
+            (None, "", "didn't read 3 events"),
+            (134, "", "exit code 134"),
+        ):
+            with self.subTest(line=line, code=code), self.assertRaisesRegex(run.Failed, message):
+                self.judge(code, line)
+
+
+class SdksTest(unittest.TestCase):
+    def test_cases_that_not_every_sdk_can_run(self):
+        self.assertEqual(
+            {"update/earlier-condition": {"typescript"}, "value/changed-argument": set(run.SDKS) - {"rust"}},
+            {name: set(case.sdks) for name, case in cases.CASES.items() if set(getattr(case, "sdks", run.SDKS)) != set(run.SDKS)},
+        )
+
+
+class ChangedValueTest(unittest.TestCase):
+    """Another worker replays the run, and the run says whether its lists were right."""
+
+    def judge(self, status: str) -> SignalledWorker:
+        worker = SignalledWorker("SideEffectRecorded TimerScheduled", status)
+        worker.containers = [mock.Mock()]
+        self.first = worker.containers[0]
+        with mock.patch.object(run, "wait_for"):
+            run.run_changed_value(cases.CASES["value/changed-side-effect"], "q", worker, None, worker)
+        return worker
+
+    def test_a_run_that_completes_on_another_worker_passes(self):
+        self.assertEqual([], self.judge("completed").containers)
+        self.first.end.assert_called_once_with()
+
+    def test_a_run_that_fails_fails_the_check(self):
+        with self.assertRaisesRegex(run.Failed, "a list doesn't hold what it should"):
+            self.judge("failed")
 
 
 if __name__ == "__main__":

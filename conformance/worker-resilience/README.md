@@ -1,7 +1,7 @@
 # Worker resilience check
 
 This check runs a worker of each published SDK (Go, PHP, Python, Rust and
-TypeScript) against a published Server and asks four questions:
+TypeScript) against a published Server and asks seven questions:
 
 - **Refused requests.** The Server refuses a request about one run for good.
   Does the worker go on with the other runs?
@@ -12,10 +12,18 @@ TypeScript) against a published Server and asks four questions:
 - **Stopping worker.** The Server is away when a worker that was asked to stop
   has finished its activity. Does the result arrive, and does the worker say so
   when it doesn't?
+- **Early signal.** A signal arrives before the workflow comes to its wait for
+  it. Does the workflow get it?
+- **Open condition.** Signals and updates arrive while a condition is still
+  open. Does the workflow go on?
+- **Long history.** Does the SDK's client read a history of several pages
+  completely?
 
 They found real bugs: a worker that stopped because of one bad task, an
-activity that lost the time that its poll had waited, and workers that ended at
-the first refused poll. The
+activity that lost the time that its poll had waited, workers that ended at
+the first refused poll, and workflows that waited forever for a signal that was
+already there, and a client that read the first page of a history again and
+again. The
 [Worker resilience workflow](../../.github/workflows/worker-resilience.yml)
 runs the check on pull requests that change it, after merges, and nightly.
 
@@ -150,10 +158,75 @@ only when the worker's own limit for a request ends.
 The check sets the time to stop to 20 seconds with `SHUTDOWN_SECONDS`, and the
 worker must have ended 30 seconds later. The Rust SDK always takes 25 seconds.
 
+## Early signal
+
+These cases check the
+[rule for a race that is already decided](https://github.com/durable-workflow/.github/issues/942),
+and the same for a plain wait. The Server gives a workflow each signal once. If
+the workflow has no wait open then, the worker has to keep the signal for a
+later one. The end of an activity can be recorded before the signal is applied,
+so the workflow comes to its wait first.
+
+| Case | The workflow | When the signal is sent |
+| --- | --- | --- |
+| `wait-sent-with-start` | An activity, a wait for the signal, an activity | With the start |
+| `wait-during-activity` | The same | Up to 0.5 s before the first activity ends |
+| `race-sent-with-start` | An activity, a race between a 1-minute timer and a condition that the signal makes true, an activity | With the start |
+| `race-during-activity` | The same | Up to 0.5 s before the first activity ends |
+| `race-as-first-step` | The race, an activity | With the start |
+| `race-twice` | An activity, the race two times, an activity | With the start |
+
+**Passes when** six runs complete within 30 seconds each, and none of them
+started the timer. A run where the signal came after the activity's end doesn't
+count, and another one takes its place, at most six times.
+
+## Open condition
+
+After a signal, the Server closes only the open condition wait with the highest
+sequence, and the other conditions of the same all-group. The others stay open.
+A condition that lost its race stays open too.
+
+| Case | What happens | Passes when |
+| --- | --- | --- |
+| `signal/beside-open-condition` | A condition loses a race. 15 signals arrive while the workflow runs ten activities. Then the workflow waits until it has all signals. | Six runs complete within 30 seconds each |
+| `update/earlier-condition` | The workflow opens two conditions, and an update makes the first one true. | The run completes within 30 seconds |
+
+The TypeScript workflow opens its last condition at the start of
+`signal/beside-open-condition` and awaits it at the end. The other SDKs can't
+open a condition and go on, so `update/earlier-condition` runs on TypeScript
+only.
+
+## Long history
+
+In `history/several-pages`, the SDK's client reads a run with more than 300
+events. The Server answers with 100 events a page.
+
+**Passes when** the client has read every event once and in order within 30
+seconds.
+
+## Changed value
+
+A value is recorded as it was when the workflow handed it over. What the
+workflow does with its own list afterwards changes nothing in history.
+
+| Case | The workflow |
+| --- | --- |
+| `value/changed-side-effect` | A side effect returns a list with one word. The workflow adds a word and sleeps for 5 seconds. Then the list has to hold both words, each once. |
+| `value/changed-argument` | The workflow gives a list with one word to an activity and changes its list before it awaits the activity. The activity has to get the one word. |
+
+While the workflow sleeps, the worker is stopped and another one takes its
+place, so the workflow is replayed from history.
+
+**Passes when** the run completes within 30 seconds. The workflow fails its run
+when a list holds something else. Rust's types don't allow a change of an
+argument after the call, so `value/changed-argument` runs on the other four
+SDKs.
+
 ## Known failures
 
 A case that fails because of an open issue goes in
-[`known-failures.json`](known-failures.json) with the SDKs and the issue:
+[`known-failures.json`](known-failures.json) with the SDKs and the issue, or the
+pull request that fixes it:
 
 ```json
 {"sdks": ["go"], "cases": ["idle/first-renewal-fails"], "issue": "https://github.com/durable-workflow/sdk-go/issues/1"}
@@ -171,14 +244,18 @@ take one plan:
 
 | Field | Meaning |
 | --- | --- |
-| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. |
+| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. `signal-wait` waits for the signal `go`. `signal-race`, `signal-race-first` and `signal-race-twice` race with the signal `halt`; see [Early signal](#early-signal). `signal-count` and `update-earlier-condition` are described under [Open condition](#open-condition). `changed-side-effect` and `changed-argument` are described under [Changed value](#changed-value). |
 | `seconds` | How long the activity takes |
 | `heartbeat` | Whether it sends a heartbeat first |
 | `start_to_close`, `heartbeat_timeout` | The activity's timeouts in seconds, 0 for none |
+| `signals` | How many `go` signals `signal-count` waits for |
 
-The activity prints `activity starts` and `activity ends`. The settings come
+It also registers the activity `resilience.echo`, which returns its input,
+unless it is the Rust driver. The activity prints `activity starts` and `activity ends`. The settings come
 from the environment: `SERVER_URL`, `TOKEN`, `TASK_QUEUE`, `WORKER_ID`, `MODE`
 (the plan's), `POLL_SECONDS` (Go and PHP, empty for the default), `ROLE`
 and `ACTIVITY_QUEUE` (PHP, empty for one process and one queue),
 `REFUSED_LIMIT_SECONDS` and `SHUTDOWN_SECONDS` (empty for the SDK's default).
+With `ROLE=history`, the driver prints `history` and a JSON list with the
+sequence of each event of the run `RUN_ID` of `WORKFLOW_ID`, and exits.
 SIGTERM stops the worker, and an error that it stops with becomes the exit code.

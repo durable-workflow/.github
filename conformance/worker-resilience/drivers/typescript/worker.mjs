@@ -2,10 +2,16 @@
 // for what each driver has to do.
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { Client } from '@durable-workflow/sdk/client';
 import { implementActivity, Worker } from '@durable-workflow/sdk/worker';
-import { CancelledError, defineActivity, defineWorkflow } from '@durable-workflow/sdk/workflow';
+import { CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow } from '@durable-workflow/sdk/workflow';
 
 const work = defineActivity('resilience.work');
+const echo = defineActivity('resilience.echo');
+
+const go = defineSignal('go');
+const halt = defineSignal('halt');
+const add = defineUpdate('add');
 
 const run = defineWorkflow('resilience.run', async (ctx, plan) => {
   switch (plan.mode) {
@@ -26,9 +32,78 @@ const run = defineWorkflow('resilience.run', async (ctx, plan) => {
         if (failure instanceof CancelledError) await ctx.cancellationShield(() => ctx.activity(work, plan));
         throw failure;
       }
+      break;
+    case 'signal-wait':
+      await ctx.activity(work, plan);
+      await ctx.waitForSignal(go);
+      return await ctx.activity(work, plan);
+    case 'signal-race':
+    case 'signal-race-first':
+    case 'signal-race-twice': {
+      let halted = false;
+      ctx.setSignalHandler(halt, () => {
+        halted = true;
+      });
+      if (plan.mode !== 'signal-race-first') {
+        await ctx.activity(work, plan);
+      }
+      for (let races = plan.mode === 'signal-race-twice' ? 2 : 1; races > 0; races--) {
+        await ctx.race({ late: ctx.sleep(60), halted: ctx.condition('halted', () => halted) });
+      }
+      return await ctx.activity(work, plan);
+    }
+    case 'signal-count': {
+      let received = 0;
+      ctx.setSignalHandler(go, () => {
+        received += 1;
+      });
+      // This SDK can also leave a condition open and go on.
+      const all = ctx.condition('all', () => received >= plan.signals);
+      await ctx.race({ start: ctx.sleep(1), never: ctx.condition('never', () => false) });
+      for (let steps = 10; steps > 0; steps--) {
+        await ctx.activity(work, plan);
+      }
+      await all;
+      break;
+    }
+    case 'changed-side-effect': {
+      const items = await ctx.sideEffect(() => ['book']);
+      items.push('pen');
+      await ctx.sleep(5);
+      if (items.join() !== 'book,pen') throw new Error(`the list holds ${items}`);
+      break;
+    }
+    case 'changed-argument': {
+      const items = ['book'];
+      const echoed = ctx.activity(echo, items);
+      items.push('pen');
+      const answer = await echoed;
+      await ctx.sleep(5);
+      if (answer.join() !== 'book') throw new Error(`the activity got ${answer}`);
+      break;
+    }
+    case 'update-earlier-condition': {
+      let added = 0;
+      ctx.setUpdateHandler(add, () => {
+        added += 1;
+        return added;
+      });
+      const earlier = ctx.condition('earlier', () => added >= 1);
+      void ctx.condition('later', () => added >= 2);
+      await earlier;
+      break;
+    }
   }
   return 'done';
-});
+}, { signals: [go, halt], updates: [add] });
+
+// Prints the sequence of each event that the client reads.
+if (process.env.ROLE === 'history') {
+  const client = new Client({ endpoint: process.env.SERVER_URL, token: process.env.TOKEN });
+  const events = await client.handle(process.env.WORKFLOW_ID, process.env.RUN_ID).history();
+  console.log('history', JSON.stringify(events.map((event) => event.sequence)));
+  process.exit();
+}
 
 const stop = new AbortController();
 process.once('SIGTERM', () => stop.abort());
@@ -47,6 +122,7 @@ await new Worker({
       console.log('activity ends');
       return 'done';
     }),
+    implementActivity(echo, async (_ctx, items) => items),
   ],
   logger: console,
   ...(process.env.REFUSED_LIMIT_SECONDS && { refusedTokenTimeout: Number(process.env.REFUSED_LIMIT_SECONDS) }),

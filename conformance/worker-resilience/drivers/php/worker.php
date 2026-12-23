@@ -15,8 +15,17 @@ require_once __DIR__.'/vendor/autoload.php';
 
 $log = static fn (string $line) => fwrite(STDOUT, $line."\n");
 
+$client = new Client(getenv('SERVER_URL'), token: getenv('TOKEN'));
+
+// Prints the sequence of each event that the client reads.
+if (getenv('ROLE') === 'history') {
+    $events = iterator_to_array($client->iterateWorkflowHistory(getenv('WORKFLOW_ID'), getenv('RUN_ID')), false);
+    $log('history '.json_encode(array_column($events, 'sequence')));
+    exit;
+}
+
 $worker = new Worker(
-    new Client(getenv('SERVER_URL'), token: getenv('TOKEN')),
+    $client,
     getenv('TASK_QUEUE'),
     workerId: getenv('WORKER_ID'),
     diagnosticListener: static fn (string $event, array $fields) => $log($event.' '.json_encode($fields)),
@@ -28,6 +37,7 @@ $worker = new Worker(
 $role = getenv('ROLE');
 if ($role !== 'activity') {
     $worker->registerWorkflow('resilience.run', static function (WorkflowContext $context, array $plan): string {
+        $work = static fn () => $context->activity('resilience.work', [$plan]);
         switch ($plan['mode']) {
             case 'activity':
                 return $context->activity('resilience.work', [$plan], array_filter([
@@ -45,10 +55,59 @@ if ($role !== 'activity') {
                         'resilience.work', [$plan], array_filter(['queue' => getenv('ACTIVITY_QUEUE')])));
                     throw $cancelled;
                 }
+
+                return 'done';
+            case 'signal-wait':
+                $work();
+                $context->waitCondition(static fn (): bool => $context->signals('go') !== [], 'go');
+
+                return $work();
+            case 'signal-race':
+            case 'signal-race-first':
+            case 'signal-race-twice':
+                if ($plan['mode'] !== 'signal-race-first') {
+                    $work();
+                }
+                for ($races = $plan['mode'] === 'signal-race-twice' ? 2 : 1; $races > 0; $races--) {
+                    $context->select([
+                        'late' => $context->deferTimer(60),
+                        'halted' => $context->deferCondition(static fn (): bool => $context->signals('halt') !== [], 'halted'),
+                    ]);
+                }
+
+                return $work();
+            case 'signal-count':
+                $context->select([
+                    'start' => $context->deferTimer(1),
+                    'never' => $context->deferCondition(static fn (): bool => false, 'never'),
+                ]);
+                for ($steps = 10; $steps > 0; $steps--) {
+                    $work();
+                }
+                $context->waitCondition(static fn (): bool => count($context->signals('go')) >= $plan['signals'], 'all');
+
+                return 'done';
+            case 'changed-side-effect':
+                $items = $context->sideEffect(static fn (): array => ['book']);
+                $items[] = 'pen';
+                $context->sleep(5);
+
+                return $items === ['book', 'pen'] ? 'done' : throw new RuntimeException('the list holds '.implode(', ', $items));
+            case 'changed-argument':
+                $items = ['book'];
+                $echoed = $context->deferActivity('resilience.echo', [$items]);
+                $items[] = 'pen';
+                [$answer] = $context->all([$echoed]);
+                $context->sleep(5);
+
+                return $answer === ['book'] ? 'done' : throw new RuntimeException('the activity got '.implode(', ', $answer));
             default:
                 return 'done';
         }
     });
+    $signal = static fn (array $input): mixed => null;
+    $worker->declareSignal('resilience.run', 'go', $signal);
+    $worker->declareSignal('resilience.run', 'halt', $signal);
 }
 if ($role !== 'workflow') {
     $worker->registerActivity('resilience.work', static function (ActivityContext $context, array $plan) use ($log): string {
@@ -63,6 +122,7 @@ if ($role !== 'workflow') {
 
         return 'done';
     });
+    $worker->registerActivity('resilience.echo', static fn (ActivityContext $context, array $items): array => $items);
 }
 
 $worker->run(...array_map(intval(...), array_filter([getenv('POLL_SECONDS')])));

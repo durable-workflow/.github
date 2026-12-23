@@ -40,7 +40,7 @@ PLANS = {
 
 
 def plan(**values) -> dict:
-    return {"mode": "none", "seconds": 0, "heartbeat": False, "start_to_close": 0, "heartbeat_timeout": 0, **values}
+    return {"mode": "none", "seconds": 0, "heartbeat": False, "start_to_close": 0, "heartbeat_timeout": 0, "signals": 0, **values}
 
 
 @dataclass(frozen=True)
@@ -111,6 +111,82 @@ class Stop:
         return plan(mode="activity", seconds=4)
 
 
+@dataclass(frozen=True)
+class Signal:
+    """A signal that arrives before the workflow comes to its wait for it, or to a race with it.
+
+    The signal comes with the start, or shortly before the activity ends that
+    leads to the wait. ``signal-race-first`` has no such activity, and
+    ``signal-race-twice`` has the same race two times.
+    """
+
+    name: str
+    mode: str
+    with_start: bool
+
+    @property
+    def signal(self) -> str:
+        return "go" if self.mode == "signal-wait" else "halt"
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode=self.mode, seconds=0 if self.with_start else 1)
+
+
+@dataclass(frozen=True)
+class CountedSignals:
+    """Signals that arrive while a condition is open that they don't make true."""
+
+    name: str
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode="signal-count", signals=COUNTED_SIGNALS)
+
+
+@dataclass(frozen=True)
+class EarlierCondition:
+    """An update makes a condition true while one that was opened later is still open.
+
+    Only TypeScript can open a condition and go on before it is true.
+    """
+
+    name: str
+    sdks: tuple[str, ...] = ("typescript",)
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode="update-earlier-condition")
+
+
+@dataclass(frozen=True)
+class ChangedValue:
+    """The workflow changes a list after it handed it over, or after a side effect returned it.
+
+    Another worker then replays the run. The workflow fails its run if a list
+    doesn't hold what it should.
+    """
+
+    name: str
+    sdks: tuple[str, ...]
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode=self.name.rpartition("/")[2])
+
+
+@dataclass(frozen=True)
+class History:
+    """The SDK's client reads a history of several pages."""
+
+    name: str
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode="cleanup")
+
+
+COUNTED_SIGNALS = 15
 CASES = {case.name: case for case in (
     *(Refused(f"refused/{operation}/{reason}", operation, reason)
       for operation, reasons in REFUSALS.items() for reason in reasons),
@@ -131,4 +207,14 @@ CASES = {case.name: case for case in (
     Stop("stop/refused-for-good", hanging=False, seconds=None),
     Stop("stop/hanging-for-3-seconds", hanging=True, seconds=3),
     Stop("stop/hanging-for-good", hanging=True, seconds=None),
+    *(Signal(f"signal/{kind}-{when}", f"signal-{kind}", when == "sent-with-start")
+      for kind in ("wait", "race") for when in ("sent-with-start", "during-activity")),
+    Signal("signal/race-as-first-step", "signal-race-first", True),
+    Signal("signal/race-twice", "signal-race-twice", True),
+    CountedSignals("signal/beside-open-condition"),
+    EarlierCondition("update/earlier-condition"),
+    History("history/several-pages"),
+    ChangedValue("value/changed-side-effect", ("go", "php", "python", "rust", "typescript")),
+    # Rust's types don't let a workflow change an argument after the call.
+    ChangedValue("value/changed-argument", ("go", "php", "python", "typescript")),
 )}

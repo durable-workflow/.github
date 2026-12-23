@@ -27,11 +27,12 @@ import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, Idle, Refused, RefusedToken, Stop, plan  # noqa: E402
+from cases import CASES, ChangedValue, CountedSignals, EarlierCondition, History, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
 from proxy import Fault, Outage, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
@@ -57,6 +58,12 @@ SHORT, LIMIT, FIRST, LATE = 20, 30, 60, 90
 # end. Its last request can take 10 seconds, and its deregistration too. The
 # Rust worker always takes 25 seconds.
 STOP, STOP_LATE = 20, 30
+# How many runs a signal case starts, because the order in which the Server records the
+# signal and the activity's end differs between runs, and how many seconds they may take.
+# The timer that races with the signal runs for a minute.
+SIGNAL_RUNS, SIGNAL_SECONDS = 6, 30
+HISTORY_SIGNALS, HISTORY_SECONDS = 110, 30
+SIGNAL_INPUT = {"reason": "now"}
 # How a line of the worker's log names the kind of request.
 KIND_WORDS = {"workflow-poll": r"workflow.*poll|poll.*workflow", "workflow-completion": "complet", "heartbeat": "heartbeat"}
 
@@ -133,6 +140,11 @@ class Container:
     def stop(self) -> None:
         subprocess.run(["docker", "kill", "--signal", "TERM", self.name], check=True, stdout=subprocess.DEVNULL)
 
+    def end(self) -> None:
+        """Stop it and remove it. A worker that is killed leaves an open poll, which can still get a task."""
+        subprocess.run(["docker", "stop", "--time", "40", self.name], check=True, stdout=subprocess.DEVNULL)
+        self.__exit__()
+
     def logs(self) -> str:
         done = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True, errors="replace")
         return done.stdout + done.stderr
@@ -177,17 +189,31 @@ class Server:
             time.sleep(1)
         raise RuntimeError("the Server isn't ready after 120 seconds")
 
-    def start(self, workflow_id: str, queue: str, run_plan: dict) -> None:
-        self.expect("POST", "/workflows", {"workflow_id": workflow_id, "workflow_type": "resilience.run",
-                                           "task_queue": queue, "input": [run_plan]})
+    def start(self, workflow_id: str, queue: str, run_plan: dict, signal: str | None = None) -> None:
+        body = {"workflow_type": "resilience.run", "task_queue": queue, "input": [run_plan]}
+        if signal is None:
+            self.expect("POST", "/workflows", {"workflow_id": workflow_id, **body})
+        else:
+            self.expect("POST", f"/workflows/{workflow_id}/signal-with-start/{signal}",
+                        {**body, "signal_input": [SIGNAL_INPUT], "request_id": f"{workflow_id}-start"})
+
+    def signal(self, workflow_id: str, name: str) -> None:
+        self.expect("POST", f"/workflows/{workflow_id}/signal/{name}", {"input": [SIGNAL_INPUT]})
 
     def run_status(self, workflow_id: str) -> str:
         return self.expect("GET", f"/workflows/{workflow_id}")["status"]
 
     def events(self, workflow_id: str) -> list[str]:
         """The types of the run's history events."""
-        run = self.expect("GET", f"/workflows/{workflow_id}")["run_id"]
-        return [event["event_type"] for event in self.expect("GET", f"/workflows/{workflow_id}/runs/{run}/history")["events"]]
+        path, types, query = f"/workflows/{workflow_id}/runs/{self.run_id(workflow_id)}/history?page_size=1000", [], ""
+        while query is not None:
+            page = self.expect("GET", path + query)
+            types += [event["event_type"] for event in page["events"]]
+            query = f"&next_page_token={quote(page['next_page_token'])}" if page.get("next_page_token") else None
+        return types
+
+    def run_id(self, workflow_id: str) -> str:
+        return self.expect("GET", f"/workflows/{workflow_id}")["run_id"]
 
 
 def wait_for(what: str, seconds: float, check, worker: Worker) -> None:
@@ -420,6 +446,94 @@ def run_stop(case: Stop, queue: str, server: Server, proxy: Proxy, worker: Worke
     return note
 
 
+def run_signal(case: Signal, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    in_time = 0
+    for number in range(2 * SIGNAL_RUNS):
+        run = f"{queue}-run-{number}"
+        server.start(run, queue, case.plan, case.signal if case.with_start else None)
+        if not case.with_start:
+            wait_for("running activity", 60, lambda run=run: "ActivityStarted" in server.events(run), worker)
+            time.sleep(0.5 + 0.08 * (number % SIGNAL_RUNS))
+            server.signal(run, case.signal)
+        try:
+            wait_for("completed run", SIGNAL_SECONDS, lambda run=run: server.run_status(run) in CLOSED, worker)
+        except Failed as failure:
+            raise Failed(f"{failure}: {', '.join(server.events(run))}") from None
+        events = server.events(run)
+        if server.run_status(run) != "completed":
+            raise Failed(f"the run is {server.run_status(run)}: {', '.join(events)}")
+        if not case.with_start and events.index("SignalReceived") > events.index("ActivityCompleted"):
+            continue  # The signal came too late to be there before the race.
+        if "TimerScheduled" in events:
+            raise Failed(f"the race started its timer, although the signal had arrived: {', '.join(events)}")
+        in_time += 1
+        if in_time == SIGNAL_RUNS:
+            return {"run": "completed"}
+    raise Failed(f"only {in_time} of {2 * SIGNAL_RUNS} signals arrived before the activity ended")
+
+
+def run_counted_signals(case: CountedSignals, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    for number in range(SIGNAL_RUNS):
+        run = f"{queue}-run-{number}"
+        server.start(run, queue, case.plan)
+        wait_for("first activity", 60, lambda run=run: "ActivityScheduled" in server.events(run), worker)
+        for _ in range(case.plan["signals"]):
+            server.signal(run, "go")
+        try:
+            wait_for("completed run", SIGNAL_SECONDS, lambda run=run: server.run_status(run) in CLOSED, worker)
+        except Failed as failure:
+            raise Failed(f"{failure}: {', '.join(server.events(run))}") from None
+        if server.run_status(run) != "completed":
+            raise Failed(f"the run is {server.run_status(run)}: {', '.join(server.events(run))}")
+    return {"run": "completed"}
+
+
+def run_earlier_condition(case: EarlierCondition, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    run = f"{queue}-run"
+    server.start(run, queue, case.plan)
+    wait_for("open conditions", 60, lambda: server.events(run).count("ConditionWaitOpened") == 2, worker)
+    server.expect("POST", f"/workflows/{run}/update/add", {"input": []})
+    wait_for("completed run after the update", SIGNAL_SECONDS, lambda: server.run_status(run) == "completed", worker)
+    return {"run": "completed"}
+
+
+def run_changed_value(case: ChangedValue, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    run = f"{queue}-run"
+    server.start(run, queue, case.plan)
+    wait_for("timer", 60, lambda: "TimerScheduled" in server.events(run) or server.run_status(run) in CLOSED, worker)
+    worker.containers.pop().end()
+    worker.start("second")  # It has no run in its cache.
+    wait_for("completed run", SIGNAL_SECONDS, lambda: server.run_status(run) in CLOSED, worker)
+    if server.run_status(run) != "completed":
+        raise Failed(f"a list doesn't hold what it should: {', '.join(server.events(run))}")
+    return {"run": "completed"}
+
+
+def run_history(case: History, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    run = f"{queue}-run"
+    server.start(run, queue, case.plan)
+    for _ in range(HISTORY_SIGNALS):
+        server.signal(run, "go")
+    wait_for("applied signals", 60, lambda: server.events(run).count("SignalApplied") == HISTORY_SIGNALS, worker)
+    count = len(server.events(run))
+    worker.start("history", ROLE="history", WORKFLOW_ID=run, RUN_ID=server.run_id(run))
+    reader = worker.containers[-1]
+    deadline = time.monotonic() + HISTORY_SECONDS
+    while reader.exit_code() is None and time.monotonic() < deadline:
+        time.sleep(0.25)
+    if reader.exit_code() != 0:
+        raise Failed(f"the client didn't read {count} events within {HISTORY_SECONDS} seconds: exit code {reader.exit_code()}")
+    line = next((line for line in reader.logs().splitlines() if line.startswith("history ")), "history []")
+    if (read := json.loads(line.removeprefix("history "))) != list(range(1, count + 1)):
+        raise Failed(f"the client read {len(read)} events, {len(set(read))} of them different, and the history has {count}")
+    return {"run": f"{count} events"}
+
+
 def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix: str) -> dict:
     case = CASES[name]
     queue = f"{prefix}-{sdk}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
@@ -431,7 +545,9 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
     if isinstance(case, Stop):
         with Proxy(server.port, outage=Outage(case.hanging, case.seconds)) as own:
             return judge(run_stop, result, tag, queue, case, server, own)
-    return judge(run_refused if isinstance(case, Refused) else run_idle, result, tag, queue, case, server, proxy)
+    judged = {Signal: run_signal, CountedSignals: run_counted_signals, EarlierCondition: run_earlier_condition,
+              ChangedValue: run_changed_value, History: run_history, Refused: run_refused, Idle: run_idle}[type(case)]
+    return judge(judged, result, tag, queue, case, server, proxy)
 
 
 def judge(run, result: dict, tag: str, queue: str, case: Any, server: Server, proxy: Proxy) -> dict:
@@ -485,7 +601,8 @@ def run_cases(sdks: list[str], names: list[str], image: str, prefix: str, parall
         server = Server(container.port(), token)
         server.wait_ready()
         with Proxy(server.port) as proxy, ThreadPoolExecutor(parallel) as pool:
-            jobs = [pool.submit(run_case, sdk, tags[sdk], name, server, proxy, prefix) for name in names for sdk in sdks]
+            jobs = [pool.submit(run_case, sdk, tags[sdk], name, server, proxy, prefix) for name in names for sdk in sdks
+                    if sdk in getattr(CASES[name], "sdks", SDKS)]
             for job in jobs:
                 result = job.result()
                 results.append(result)
