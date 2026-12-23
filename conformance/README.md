@@ -102,14 +102,12 @@ each public experiment.
 | Nexus | [Rust SDK profiles and installed-release evidence](sdk-coverage.md#run-and-interpret-rust-nexus-cases) with a separate tuple; separate embedded and API/browser/CLI consumers |
 | Polyglot | `durable-workflow/.github`: [`conformance/polyglot/scripts/polyglot.sh`](polyglot/README.md) |
 | Principal attribution | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-namespaces.sh`](polyglot/namespaces/README.md) (Rust namespace-bound actors, runtime credential rotation, start/signal/completion/query/failure/terminal-cancellation attribution, unauthenticated refusal, cold recovery, CLI JSON/human history and Waterline remote selected-run API); [`conformance/polyglot/scripts/sdk-children.sh`](polyglot/child-workflows/README.md) (legacy- and runtime-token cooperative requests through PHP/Python/Rust clients, duplicate identity and actor preservation, access refusals and cold cleanup replay) |
-| Replay | `durable-workflow/server`: `scripts/conformance/replay-published-artifacts.sh`; [distinguish fixture replay from worker replacement](sdk-coverage.md#interpret-replay-skew-and-migration-evidence) |
 | Sagas | `durable-workflow/.github`: [`conformance/polyglot/sagas/`](polyglot/sagas/README.md) (nine workflow/compensation directions with failure and cold replay) |
 | Schedules | `durable-workflow/.github`: [`conformance/polyglot/schedules/`](polyglot/schedules/README.md) (PHP and Python creators with authored workers in all three SDKs) |
-| SDK matrix | `durable-workflow/server`: `scripts/conformance/php-sdk-published-artifacts.sh` ([prerequisites and result contracts](sdk-coverage.md#run-the-sdk-parity-entry-points)); `durable-workflow/sample-app`: `scripts/playground rust` (one caller-owned workflow/activity journey) |
-| Search attributes | `durable-workflow/server`: `scripts/conformance/search-attributes-published-artifacts.sh`; `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-search-attributes.sh`](polyglot/search-attributes/README.md) (Rust typed authoring, PHP/Python visibility observers and cold worker replay) |
+| Starter journey | `durable-workflow/sample-app`: `scripts/playground rust` (one caller-owned workflow/activity journey) |
+| Search attributes | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-search-attributes.sh`](polyglot/search-attributes/README.md) (Rust typed authoring, PHP/Python visibility observers and cold worker replay) |
 | Single-region failover | `durable-workflow/server`: `scripts/conformance/single-region-failover-published-artifacts.sh` ([Docker host prerequisites and HTTP-driver scope](sdk-coverage.md#run-the-backend-failover-rehearsal)) |
 | Timers | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-timers.sh`](polyglot/timers/README.md) (PHP/Python/Rust SDK workers) |
-| Worker versioning | `durable-workflow/server`: [`worker-versioning-rust-host-published-artifacts.sh`](https://github.com/durable-workflow/server/blob/main/scripts/conformance/worker-versioning.md) (the Published Rust worker versioning workflow) on a native Server: managed Rust cases and four Rust/PHP and Rust/Python build-cohort directions |
 | Workflow lifecycle | `durable-workflow/.github`: [`conformance/polyglot/scripts/polyglot.sh python-lifecycle`](polyglot/README.md#python-workflow-lifecycle) (installed Python worker and cold replay) |
 | Workflow updates | `durable-workflow/.github`: [`conformance/polyglot/scripts/sdk-updates.sh --validators`](polyglot/updates/README.md) (nine SDK client/handler directions with ordinary updates, authored validator approval and typed pre-acceptance rejection) |
 
@@ -149,12 +147,7 @@ an experiment. For each claimed language or cross-language direction, check the
 scenario-level result for the actual caller/parent and worker/child runtime,
 outcome, and history. A tuple-wide `pass` does not fill in an unexecuted cell.
 
-In particular, the current
-[child-workflow scenario manifest](https://github.com/durable-workflow/server/blob/main/static/platform-conformance/child-workflow-runtime-scenarios.json)
-requires four parent-child directions between the PHP Workflow package and the
-Python SDK. Its PHP actor uses `WorkflowFiberRunner`, rather than the PHP
-service SDK Worker. Its Rust crate pin verifies artifact resolution, not Rust
-child execution. Do not report that runner as a three-service-SDK matrix. The separate
+The
 [polyglot child-workflow matrix](polyglot/child-workflows/README.md)
 starts all nine PHP/Python/Rust parent-child directions against a published
 local Server and checks completion, typed child failure, and cold recovery for
@@ -199,10 +192,7 @@ linked to the completed parent, and `terminate` ends the child. Every case
 checks the original relationship and the child's terminal history, and
 verifies that a late child outcome leaves the closed parent history unchanged.
 
-The current
-[saga scenario manifest](https://github.com/durable-workflow/server/blob/main/static/platform-conformance/saga-runtime-scenarios.json)
-and published-artifact runner exercise PHP and Python workflow/compensation
-directions. The
+The
 [polyglot saga experiment](polyglot/sagas/README.md)
 executes all nine PHP, Python, and Rust workflow/compensation pairs. Each pair
 checks reverse-order compensation, persisted activity order, and compensation
@@ -213,10 +203,7 @@ after the first reservation and verifies the original run after replacement.
 Report each outcome with its exact tuple. Duplicate delivery, external-effect
 recovery, and process loss during compensation require separate scenarios.
 
-The Server's
-[schedule scenario manifest](https://github.com/durable-workflow/server/blob/main/static/platform-conformance/schedules-runtime-scenarios.json)
-includes PHP and Python schedule creators and worker-protocol clients in its
-cross-language cases. The separate
+The
 [polyglot schedule experiments](polyglot/schedules/README.md)
 create automatic interval schedules with the published PHP and Python SDKs,
 then check the authored PHP, Python, and Rust worker results, linked schedule
@@ -224,16 +211,7 @@ audit events, and workflow histories. Report all six directions against the
 exact installed tuple. The Rust SDK participates as a worker in this matrix.
 Cadence, restart, overlap, backfill, and failure recovery need separate results.
 
-The current
-[timer scenario manifest](https://github.com/durable-workflow/server/blob/main/static/platform-conformance/timer-runtime-scenarios.json)
-and published-artifact runner use PHP-hosted protocol probes and the package's
-timer queue jobs inside the Server image. The concurrent-deadline probe submits
-timer commands directly, sorts their recorded deadlines, then drives each timer
-job in that order before polling its continuation. It checks those controlled
-transitions, rather than independently observing ordinary scheduler ordering or
-SDK-authored concurrent waits. The Python SDK artifact pin does not mean a Python
-worker ran these scenarios; the runner does not require the PHP or Rust SDK
-artifacts. The separate
+The
 [polyglot SDK timer experiment](polyglot/timers/README.md)
 executes actual PHP, Python and Rust timer workflows. It checks completion,
 worker SIGKILL with timer fire during absence and cold replay, Server restart
@@ -414,39 +392,6 @@ records one `UpdateRejected` audit event and reaches no handler. The run also
 exercises ordinary admission while workers are offline and recovery after they
 restart. Its exit trap removes the disposable stack.
 [Runner and prerequisites](polyglot/updates/README.md)
-
-The focused Server worker-versioning Action runs seven Rust routing/recovery cases
-and all four mixed Rust/PHP and Rust/Python build-cohort directions. For the
-Docker host command, select exact Server/Rust versions and an immutable image,
-then set `DW_WV_MIXED_COHORTS=1`, `DW_PHP_SDK_VERSION` and
-`DW_PYTHON_SDK_VERSION`. Follow the linked Server instructions for prerequisites,
-observations and cleanup. The mixed cases hold the compatible worker while its
-incompatible peer polls, then complete both original runs after promotion.
-Each must retain its build, recorded result and single durable completion.
-The Rust drain case also checks queued work while its build is drained, normal
-SDK loop exit, visible worker absence after resume and a fresh compatible worker
-recovering the original signal and recorded result. Resume permits routing again,
-but an exited worker still needs to be restarted.
-
-The Rust definition-registration case embeds the actual original and changed
-handler sources using the SDK. It checks precise rejection of changed or missing
-source identity under an active worker ID, preservation of the original
-registration, and public conflict visibility when a new worker ID advertises
-changed code under the same build. That peer must leave the original queued task
-and history untouched. An unchanged cold replacement recovers the original run
-after SIGKILL, while a positive control executes the changed waits and result
-under its own build. Upgrading the Rust crate within a running cohort still needs
-separate qualification through the same focused command: set
-`DW_RUST_SDK_PREVIOUS_VERSION` to an exact distinct registry version. The focused
-Action selects this eighth Rust case by default. Identical application source
-must compile against both registry crates, with checksums and distinct executable
-hashes. The older SDK starts an unversioned run. After worker SIGKILL and a signal
-queued during absence, a fresh newer-SDK worker retains the original source
-identity and run. A second SIGKILL and cold replacement completes it, and the
-older SDK client reads the original result. History prefixes, both signal
-deliveries, one recorded effect and one completion must survive. Qualification
-applies to the selected SDK pair and these durable operations. Application changes
-and adding build IDs to existing histories need separate cases.
 
 ## Run the child workflow and browser cases
 
