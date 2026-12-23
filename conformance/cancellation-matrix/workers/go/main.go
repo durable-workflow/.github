@@ -226,6 +226,29 @@ var (
 
 type wentKey struct{}
 
+// giveUp opens a scope and cancels it before a long wait in it, late after a condition that is true from the start.
+func giveUp(ctx workflow.Context, late bool) error {
+	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+		if late {
+			if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "late", Revision: "v1"}, func() bool { return true }); err != nil {
+				return err
+			}
+		}
+		if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "too slow"}); err != nil {
+			return err
+		}
+		return workflow.Sleep(ctx, 600*time.Second)
+	})
+	var cancelled *workflow.CancellationError
+	if err == nil {
+		return errors.New("the wait in a cancelled scope wasn't interrupted")
+	}
+	if !errors.As(err, &cancelled) || cancelled.ScopeID == "" {
+		return err
+	}
+	return nil
+}
+
 // tidy is the step that a cleanup takes before its activity.
 func tidy(ctx workflow.Context, kind string, isOpen func(string) (workflow.ConditionOptions, func() bool)) error {
 	call := func(ctx workflow.Context) (string, error) { return workflow.CallActivity(ctx, step, labelled{"tidy"}) }
@@ -309,20 +332,7 @@ func tidy(ctx workflow.Context, kind string, isOpen func(string) (workflow.Condi
 		return err
 	}
 	if kind == "give_up" {
-		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
-			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "too slow"}); err != nil {
-				return err
-			}
-			return workflow.Sleep(ctx, 600*time.Second)
-		})
-		var cancelled *workflow.CancellationError
-		if err == nil {
-			return errors.New("the wait in a cancelled scope wasn't interrupted")
-		}
-		if !errors.As(err, &cancelled) || cancelled.ScopeID == "" {
-			return err
-		}
-		return nil
+		return giveUp(ctx, false)
 	}
 	return errors.New("no cleanup " + kind)
 }
@@ -345,7 +355,7 @@ func race(ctx workflow.Context, input raceCase) (string, error) {
 		_, err = held(ctx)
 	case "group":
 		_, err = workflow.Parallel(ctx, held, long)
-	case "scope":
+	case "scope", "scopes":
 		err = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
 			_, err := long(ctx)
 			return err
@@ -354,6 +364,9 @@ func race(ctx workflow.Context, input raceCase) (string, error) {
 		var scoped *workflow.CancellationError
 		if errors.As(err, &scoped) && scoped.ScopeID != "" {
 			err = nil
+		}
+		if err == nil && input.Wait == "scopes" {
+			err = giveUp(ctx, true)
 		}
 	case "race":
 		condition, failed := workflow.PrepareCondition(isOpen("go"))

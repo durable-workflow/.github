@@ -241,13 +241,7 @@ async fn tidy(ctx: &WorkflowContext, kind: &str) -> Result<()> {
         }
         "give_up" | "give_up_in_shield" => {
             let _shield = if kind == "give_up" { None } else { Some(ctx.cancellation_shield()?) };
-            let scope = ctx.open_cancellation_scope(false).await?;
-            scope.cancel(Some("too slow"))?;
-            match scope.context().sleep(Duration::from_secs(600)).await {
-                Err(Error::CancellationScopeRequested(_)) => Ok(()),
-                Err(error) => Err(error),
-                Ok(_) => Err(Error::WorkerLoop("the wait in a cancelled scope wasn't interrupted".into())),
-            }
+            give_up(ctx, false).await
         }
         _ => Err(Error::WorkerLoop(format!("no cleanup {kind}"))),
     }
@@ -256,6 +250,20 @@ async fn tidy(ctx: &WorkflowContext, kind: &str) -> Result<()> {
 fn child() -> ParallelOperation {
     let queue = env::var("TASK_QUEUE").unwrap_or_default();
     ParallelOperation::child_workflow("matrix.child", ChildWorkflowOptions::new(queue), json!([]))
+}
+
+/// Opens a scope and cancels it before a long wait in it, `late` after a condition that is true from the start.
+async fn give_up(ctx: &WorkflowContext, late: bool) -> Result<()> {
+    let scope = ctx.open_cancellation_scope(false).await?;
+    if late {
+        scope.context().wait_condition(ConditionWaitOptions::new("late", "v1"), || Ok(true)).await?;
+    }
+    scope.cancel(Some("too slow"))?;
+    match scope.context().sleep(Duration::from_secs(600)).await {
+        Err(Error::CancellationScopeRequested(_)) => Ok(()),
+        Err(error) => Err(error),
+        Ok(_) => Err(Error::WorkerLoop("the wait in a cancelled scope wasn't interrupted".into())),
+    }
 }
 
 /// What the workflow of cleanups-v1.json waits for when it is cancelled.
@@ -281,6 +289,10 @@ async fn wait_for(ctx: &WorkflowContext, wait: &str) -> Result<()> {
                 Err(Error::CancellationScopeRequested(_)) => Ok(()),
                 other => other.map(|_| ()),
             }
+        }
+        "scopes" => {
+            Box::pin(wait_for(ctx, "scope")).await?;
+            give_up(ctx, true).await
         }
         _ => Err(Error::WorkerLoop(format!("no wait {wait}"))),
     }

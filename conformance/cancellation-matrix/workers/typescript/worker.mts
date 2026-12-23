@@ -433,7 +433,7 @@ const steps = (ctx: WorkflowContext) => ({
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'scope'; race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' }) => {
+  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'scope' | 'scopes'; race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' }) => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -474,10 +474,15 @@ const raceFlow = defineWorkflow(
       scope: () => ctx.cancellationScope((scope) => scope.sleep(600)).catch((error: unknown) => {
         if (!(error instanceof CancelledError) || error.scopeId === 'root') throw error;
       }),
+      scopes: async () => {
+        await waits.scope();
+        await giveUp(true);
+      },
     };
-    const giveUp = async (): Promise<void> => {
+    const giveUp = async (late = false): Promise<void> => {
       try {
         await ctx.cancellationScope(async (scope) => {
+          if (late) await scope.condition('late', () => true);
           scope.cancel('too slow');
           await scope.sleep(600);
         });
@@ -490,8 +495,8 @@ const raceFlow = defineWorkflow(
     // The step that the cleanup takes before its activity.
     const tidy = {
       ...steps(ctx),
-      give_up: giveUp,
-      give_up_in_shield: () => ctx.cancellationShield(giveUp),
+      give_up: () => giveUp(),
+      give_up_in_shield: () => ctx.cancellationShield(() => giveUp()),
       nothing: async () => undefined,
       group: () => ctx.all([ctx.activity(step, 'tidy'), ctx.sleep(3)]),
       selection: () => ctx.race({ work: ctx.activity(step, 'tidy'), timeout: ctx.sleep(600) }),

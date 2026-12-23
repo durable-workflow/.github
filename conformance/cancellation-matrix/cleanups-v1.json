@@ -56,6 +56,13 @@
     "TimerScheduled",
     1
    ]
+  },
+  "scopes": {
+   "what": "the same, and then another scope that the workflow cancels itself after a condition that is true from the start",
+   "opened": [
+    "TimerScheduled",
+    1
+   ]
   }
  },
  "cleanups": {
@@ -1254,6 +1261,128 @@
   {
    "id": "cleanup.scope.continue",
    "wait": "scope",
+   "cleanup": "continue"
+  },
+  {
+   "id": "cleanup.scopes.activity",
+   "wait": "scopes",
+   "cleanup": "activity"
+  },
+  {
+   "id": "cleanup.scopes.local_activity",
+   "wait": "scopes",
+   "cleanup": "local_activity"
+  },
+  {
+   "id": "cleanup.scopes.local_group",
+   "wait": "scopes",
+   "cleanup": "local_group",
+   "except": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "cleanup.scopes.timer",
+   "wait": "scopes",
+   "cleanup": "timer"
+  },
+  {
+   "id": "cleanup.scopes.side_effect",
+   "wait": "scopes",
+   "cleanup": "side_effect"
+  },
+  {
+   "id": "cleanup.scopes.version",
+   "wait": "scopes",
+   "cleanup": "version"
+  },
+  {
+   "id": "cleanup.scopes.memo",
+   "wait": "scopes",
+   "cleanup": "memo"
+  },
+  {
+   "id": "cleanup.scopes.group",
+   "wait": "scopes",
+   "cleanup": "group"
+  },
+  {
+   "id": "cleanup.scopes.selection",
+   "wait": "scopes",
+   "cleanup": "selection"
+  },
+  {
+   "id": "cleanup.scopes.selection_timer",
+   "wait": "scopes",
+   "cleanup": "selection_timer"
+  },
+  {
+   "id": "cleanup.scopes.child",
+   "wait": "scopes",
+   "cleanup": "child"
+  },
+  {
+   "id": "cleanup.scopes.children",
+   "wait": "scopes",
+   "cleanup": "children"
+  },
+  {
+   "id": "cleanup.scopes.condition",
+   "wait": "scopes",
+   "cleanup": "condition"
+  },
+  {
+   "id": "cleanup.scopes.limit",
+   "wait": "scopes",
+   "cleanup": "limit"
+  },
+  {
+   "id": "cleanup.scopes.signal_wait",
+   "wait": "scopes",
+   "cleanup": "signal_wait",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "cleanup.scopes.external_signal",
+   "wait": "scopes",
+   "cleanup": "external_signal"
+  },
+  {
+   "id": "cleanup.scopes.service_call",
+   "wait": "scopes",
+   "cleanup": "service_call"
+  },
+  {
+   "id": "cleanup.scopes.scope",
+   "wait": "scopes",
+   "cleanup": "scope"
+  },
+  {
+   "id": "cleanup.scopes.scope_child",
+   "wait": "scopes",
+   "cleanup": "scope_child"
+  },
+  {
+   "id": "cleanup.scopes.give_up",
+   "wait": "scopes",
+   "cleanup": "give_up"
+  },
+  {
+   "id": "cleanup.scopes.give_up_in_shield",
+   "wait": "scopes",
+   "cleanup": "give_up_in_shield",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "cleanup.scopes.continue",
+   "wait": "scopes",
    "cleanup": "continue"
   }
  ]

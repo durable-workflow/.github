@@ -224,11 +224,13 @@ class Race:
             "group": lambda: [ctx.schedule_activity("matrix.step", ["held"]), ctx.start_timer(600)],
         }
         try:
-            if case.get("wait") == "scope":
+            if case.get("wait") in ("scope", "scopes"):
                 try:
                     yield from ctx.cancellation_scope(in_scope)
                 except CancellationScopeCancelled:
                     pass  # the run's own cancellation arrives at the next step
+                if case["wait"] == "scopes":
+                    yield from self.give_up(ctx, late=True)
             elif case.get("wait"):
                 yield waits[case["wait"]]()
             elif case["race"] in ("local", "locals"):
@@ -308,8 +310,10 @@ class Race:
         elif kind != "nothing":
             raise ValueError(f"no cleanup {kind}")
 
-    def give_up(self, ctx):
+    def give_up(self, ctx, late=False):
         def slow(scope):
+            if late:
+                yield ctx.wait_condition(lambda: True, key="late")
             yield scope.cancel("too slow")
             yield ctx.start_timer(600)
 

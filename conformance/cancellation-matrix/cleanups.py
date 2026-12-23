@@ -21,6 +21,9 @@ WAITS = {
     "race": ("a race of a condition and a timer", "ConditionWaitOpened", 1),
     "group": ("a group of an activity and a timer", "ActivityStarted", 1),
     "scope": ("a timer in a cancellation scope", "TimerScheduled", 1),
+    # The Server cancels the second scope together with the run as soon as it opens, and the worker learns of that with
+    # its next task. Both requests are in history: the Server's and the workflow's own.
+    "scopes": ("the same, and then another scope that the workflow cancels itself after a condition that is true from the start", "TimerScheduled", 1),
 }
 STEP, LOCAL = "ActivityCompleted:matrix.step", "ActivityCompleted:matrix.local"
 # The step that the cleanup takes before its activity, and what history then holds after the delivery.

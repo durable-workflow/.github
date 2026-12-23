@@ -412,6 +412,16 @@ final class MatrixRace
     {
         $open = static fn (string $key): mixed => $ctx->deferCondition(static fn (): bool => $ctx->signals('go') !== [], $key);
         $child = static fn (): mixed => $ctx->deferChildWorkflow('matrix.child');
+        $inScope = static function () use ($ctx): void {
+            try {
+                $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600));
+            } catch (WorkflowCancelled $cancelled) {
+                if (! $cancelled->context instanceof ScopedCancellationContext) {
+                    throw $cancelled;
+                }
+                // The run's own cancellation arrives at the next step.
+            }
+        };
         $waits = [
             'timer' => static fn (): mixed => $ctx->sleep(600),
             'activity' => static fn (): mixed => $ctx->activity('matrix.step', ['held']),
@@ -419,15 +429,10 @@ final class MatrixRace
             'condition' => static fn (): mixed => $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'go'),
             'race' => static fn (): mixed => $ctx->select(['went' => $open('go'), 'timeout' => $ctx->deferTimer(600)]),
             'group' => static fn (): mixed => $ctx->all([$ctx->deferActivity('matrix.step', ['held']), $ctx->deferTimer(600)]),
-            'scope' => static function () use ($ctx): void {
-                try {
-                    $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600));
-                } catch (WorkflowCancelled $cancelled) {
-                    if (! $cancelled->context instanceof ScopedCancellationContext) {
-                        throw $cancelled;
-                    }
-                    // The run's own cancellation arrives at the next step.
-                }
+            'scope' => $inScope,
+            'scopes' => function () use ($ctx, $inScope): void {
+                $inScope();
+                $this->giveUp($ctx, late: true);
             },
         ];
         try {
@@ -496,10 +501,13 @@ final class MatrixRace
         }
     }
 
-    private function giveUp(WorkflowContext $ctx): bool
+    private function giveUp(WorkflowContext $ctx, bool $late = false): bool
     {
         try {
-            $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx): void {
+            $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $late): void {
+                if ($late) {
+                    $ctx->waitCondition(static fn (): bool => true, 'late');
+                }
                 $scope->cancel('too slow');
                 $ctx->sleep(600);
             });
