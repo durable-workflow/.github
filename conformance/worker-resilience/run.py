@@ -32,7 +32,7 @@ from urllib.parse import quote
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, ChangedValue, Connection, CountedSignals, EarlierCondition, History, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
+from cases import CASES, ChangedValue, Connection, CountedSignals, EarlierCondition, EmptyServer, History, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
 from proxy import Breakage, Fault, Outage, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
@@ -66,6 +66,9 @@ HISTORY_SIGNALS, HISTORY_SECONDS = 110, 30
 # How long a run may take after its requests lost their connections. The Server hands
 # out a task again when its lease ends, and that can take a minute each time.
 CONNECTION_SECONDS = 180
+# How long a worker may take to register with a new Server and complete a run. Its next
+# heartbeat can be 45 seconds away.
+EMPTY_SERVER_SECONDS = 120
 SIGNAL_INPUT = {"reason": "now"}
 # How a line of the worker's log names the kind of request.
 KIND_WORDS = {"workflow-poll": r"workflow.*poll|poll.*workflow", "workflow-completion": "complet", "heartbeat": "heartbeat"}
@@ -151,6 +154,15 @@ class Container:
     def logs(self) -> str:
         done = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True, errors="replace")
         return done.stdout + done.stderr
+
+
+def server_container(name: str, token: str, image: str) -> Container:
+    """A Server with an empty database."""
+    return Container(name, "--memory", "4g", "--publish", "127.0.0.1::8080",
+                     "--tmpfs", "/app/database:mode=1777",
+                     "--env", f"DW_AUTH_TOKEN={token}",
+                     # A PHP worker's polls end before its next heartbeat is due.
+                     "--env", "DW_WORKER_HEARTBEAT_INTERVAL_SECONDS=45", image)
 
 
 class Server:
@@ -329,10 +341,10 @@ def check_error(log: str, case: RefusedToken, token: str) -> None:
         raise Failed(f"no line of the worker's log names the status {case.status} and the {case.kind}")
 
 
-def complete(name: str, queue: str, server: Server, worker: Worker) -> None:
+def complete(name: str, queue: str, server: Server, worker: Worker, seconds: float = 60) -> None:
     run = f"{queue}-{name}"
     server.start(run, queue, plan())
-    wait_for(f"completed {name} run", 60, lambda: server.run_status(run) in CLOSED, worker)
+    wait_for(f"completed {name} run", seconds, lambda: server.run_status(run) in CLOSED, worker)
     if server.run_status(run) != "completed":
         raise Failed(f"the {name} run is {server.run_status(run)}")
 
@@ -468,6 +480,31 @@ def run_connection(case: Connection, queue: str, server: Server, proxy: Proxy, w
     return {"run": "completed", "broken": broken}
 
 
+def run_empty_server(case: EmptyServer, sdk: str, tag: str, queue: str, token: str, image: str) -> dict:
+    """Each worker gets its own Servers, one after the other. The proxy keeps its address."""
+    with server_container(f"{queue}-server", token, image) as first:
+        server = Server(first.port(), token)
+        server.wait_ready()
+        with Proxy(server.port) as proxy:
+            def replace(case: EmptyServer, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+                worker.start()
+                complete("first", queue, server, worker)
+                first.__exit__()
+                with server_container(f"{queue}-empty-server", token, image) as second:
+                    empty = Server(second.port(), token)
+                    empty.wait_ready()
+                    if empty.request("GET", f"/workflows/{queue}-first")[0] != 404:
+                        raise Failed("the case proves nothing: the new Server knows the first run")
+                    proxy.server_port = empty.port
+                    complete("second", queue, empty, worker, EMPTY_SERVER_SECONDS)
+                    time.sleep(3)
+                    if worker.exit_code() is not None:
+                        raise Failed(f"the worker ended with exit code {worker.exit_code()} after the second run")
+                return {"run": "completed"}
+
+            return judge(replace, {"sdk": sdk, "case": case.name}, tag, queue, case, server, proxy)
+
+
 def run_signal(case: Signal, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
     worker.start()
     in_time = 0
@@ -556,7 +593,7 @@ def run_history(case: History, queue: str, server: Server, proxy: Proxy, worker:
     return {"run": f"{count} events"}
 
 
-def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix: str) -> dict:
+def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix: str, image: str) -> dict:
     case = CASES[name]
     queue = f"{prefix}-{sdk}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
     result: dict[str, Any] = {"sdk": sdk, "case": name}
@@ -570,6 +607,8 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
     if isinstance(case, Connection):
         with Proxy(server.port, breakage=Breakage(case.how)) as own:
             return judge(run_connection, result, tag, queue, case, server, own)
+    if isinstance(case, EmptyServer):
+        return run_empty_server(case, sdk, tag, queue, server.token, image)
     judged = {Signal: run_signal, CountedSignals: run_counted_signals, EarlierCondition: run_earlier_condition,
               ChangedValue: run_changed_value, History: run_history, Refused: run_refused, Idle: run_idle}[type(case)]
     return judge(judged, result, tag, queue, case, server, proxy)
@@ -618,15 +657,11 @@ def run_cases(sdks: list[str], names: list[str], image: str, prefix: str, parall
     tags = {sdk: build(sdk) for sdk in sdks}
     token = secrets.token_hex(16)
     results = []
-    with Container(f"{prefix}-server", "--memory", "4g", "--publish", "127.0.0.1::8080",
-                   "--tmpfs", "/app/database:mode=1777",
-                   "--env", f"DW_AUTH_TOKEN={token}",
-                   # A PHP worker's polls end before its next heartbeat is due.
-                   "--env", "DW_WORKER_HEARTBEAT_INTERVAL_SECONDS=45", image) as container:
+    with server_container(f"{prefix}-server", token, image) as container:
         server = Server(container.port(), token)
         server.wait_ready()
         with Proxy(server.port) as proxy, ThreadPoolExecutor(parallel) as pool:
-            jobs = [pool.submit(run_case, sdk, tags[sdk], name, server, proxy, prefix) for name in names for sdk in sdks
+            jobs = [pool.submit(run_case, sdk, tags[sdk], name, server, proxy, prefix, image) for name in names for sdk in sdks
                     if sdk in getattr(CASES[name], "sdks", SDKS)]
             for job in jobs:
                 result = job.result()
