@@ -8,6 +8,7 @@ import { activityRecoveryWorker } from './activity-recovery.ts';
 import { childWorkflows } from './children.ts';
 import { sagaActivities, sagaWorkflows } from './sagas.ts';
 import { timerWorkflows } from './timers.ts';
+import { updateViewsWorkflow } from './update-views.ts';
 import { runUpdateClient, updatesWorkflow } from './updates.ts';
 
 async function runWorker(options: Pick<WorkerOptions, 'taskQueue' | 'workerId' | 'workflows' | 'activities'>): Promise<void> {
@@ -27,7 +28,7 @@ async function runWorker(options: Pick<WorkerOptions, 'taskQueue' | 'workerId' |
 const mode = setting('POLYGLOT_TYPESCRIPT_MODE', 'workflow');
 switch (mode) {
   case 'workflow':
-    await runWorker({ taskQueue: queues.typescriptWorkflow, workflows: [...childWorkflows, ...timerWorkflows, updatesWorkflow] });
+    await runWorker({ taskQueue: queues.typescriptWorkflow, workflows: [...childWorkflows, ...timerWorkflows, updatesWorkflow, updateViewsWorkflow] });
     break;
   case 'saga':
     await runWorker({ taskQueue: required('DURABLE_WORKFLOW_TASK_QUEUE'), workflows: sagaWorkflows, activities: sagaActivities });

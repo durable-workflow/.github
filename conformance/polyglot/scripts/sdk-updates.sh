@@ -3,7 +3,7 @@ set -euo pipefail
 
 if [[ "${1:-}" == --help ]]; then
   printf '%s\n' 'Usage: scripts/sdk-updates.sh [--validators]' \
-    'Runs the twenty-five Go/PHP/Python/Rust/TypeScript client/update-handler directions, state mutation and queries, committed snapshots, all-worker replacement, duplicate requests, handler failure and validator refusal.' \
+    'Runs the twenty-five Go/PHP/Python/Rust/TypeScript client/update-handler directions, state mutation and queries, committed snapshots, all-worker replacement, duplicate requests, handler failure, validator refusal and what handlers and validators see.' \
     'Use --validators to run authored approvals from all five clients and rejections from the PHP, Python and Rust clients against the PHP, Python, Rust and TypeScript validators.' \
     'SDK_UPDATES_FINISH_RACE_REPETITIONS=0..20 adds Rust signal completion during update replay.' \
     'Requires Docker Compose and exact assignments from scripts/resolve-current-artifacts.sh.' \
@@ -172,4 +172,20 @@ observer state_duplicates
   rust-workflow-worker polyglot-rust-worker
 observer finish
 observer finish_race
+
+# What the handlers and validators see.
+views() {
+  "${compose[@]}" run --rm --no-deps --user 1000:1000 -e DURABLE_WORKFLOW_VIEW_ID="$COMPOSE_PROJECT_NAME" \
+    smoke python /app/scripts/sdk_update_views.py "$@"
+}
+views start
+"${compose[@]}" kill --signal SIGKILL "${workers[@]}"
+views queue
+"${compose[@]}" up -d --wait --no-build "${workers[@]}"
+views together
+"${compose[@]}" kill --signal SIGKILL "${workers[@]}"
+"${compose[@]}" up -d --wait --no-build "${workers[@]}"
+views replaced
+if [[ $POLYGLOT_UPDATE_VALIDATORS == 1 ]]; then views validated; fi
+views finish
 printf 'SDK updates pass: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"

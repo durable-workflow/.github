@@ -333,18 +333,27 @@ upgrade_release() {
   remember_workers "$scenario"
 }
 
+# An update that the previous release answered still counts once after the upgrade.
+update_views() {
+  [[ "$1" == sdk-upgrade ]] || return 0
+  "${compose[@]}" run --rm --no-deps --user 1000:1000 -e DURABLE_WORKFLOW_VIEW_ID="$COMPOSE_PROJECT_NAME" \
+    -e DURABLE_WORKFLOW_VIEW_RUNTIMES="php python rust" smoke python /app/scripts/sdk_update_views.py "$2"
+}
+
 package_upgrade() {
   local scenario="$1"
   if (( sdk_application_upgrade )); then
     export POLYGLOT_TIMER_APPLICATION=v1
   fi
   start_previous_release "$scenario"
+  update_views "$scenario" before_upgrade
   start "$scenario"
   "${compose[@]}" kill --signal SIGKILL "${workers[@]}"
   export DURABLE_WORKFLOW_WORKER_STOPPED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   client fired "$scenario"
   export POLYGLOT_TIMER_APPLICATION=v2
   upgrade_release "$scenario"
+  update_views "$scenario" after_upgrade
   client verify "$scenario"
   start "$scenario-fresh"
   client verify "$scenario-fresh"

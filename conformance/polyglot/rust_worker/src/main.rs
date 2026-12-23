@@ -6,6 +6,7 @@ use durable_workflow::{
     json, ActivityOptions, AvroValue, Client, Error, ParallelOperation, Result, Value, Worker,
 };
 
+mod update_views;
 mod updates;
 mod children;
 mod namespaces;
@@ -94,6 +95,7 @@ async fn run_workflow_worker(client: Client) -> Result<()> {
         .poll_timeout(Duration::from_secs(poll_timeout));
 
     updates::register(&mut worker);
+    update_views::register(&mut worker);
     children::register(&mut worker, None);
     timer_upgrades::register(&mut worker, &env_value("POLYGLOT_TIMER_APPLICATION", "v2"))?;
 

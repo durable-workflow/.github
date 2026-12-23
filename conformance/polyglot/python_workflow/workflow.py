@@ -123,6 +123,56 @@ class PythonUpdatesWorkflow:
         return {"workflow_runtime": "python", "request": request, "state": self.current_counter()}
 
 
+@workflow.defn(name="polyglot.python.update-views")
+class PythonUpdateViewsWorkflow:
+    """Shows what an update's handler sees of the updates and signals before it."""
+
+    def __init__(self):
+        self.done = False
+        self.looks = []
+        self.notes = 0
+
+    @workflow.signal("views-note")
+    def note(self):
+        self.notes += 1
+
+    @workflow.signal("views-finish")
+    def finish(self):
+        self.done = True
+
+    @workflow.query("view")
+    def view(self):
+        return {"looks": list(self.looks), "notes": self.notes}
+
+    @workflow.update("look")
+    def look(self, request):
+        seen = self.view()
+        self.looks.append(request["id"])
+        return seen
+
+    def run(self, ctx, request):
+        yield ctx.wait_condition(lambda: self.done, key="views-finish")
+        return len(self.looks)
+
+
+def update_views_workflow():
+    if os.environ.get("POLYGLOT_UPDATE_VALIDATORS") != "1":
+        return PythonUpdateViewsWorkflow
+
+    @workflow.defn(name="polyglot.python.update-views")
+    class ValidatedUpdateViewsWorkflow(PythonUpdateViewsWorkflow):
+        @workflow.update("checked-look")
+        def checked_look(self, request):
+            return self.look(request)
+
+        @workflow.update_validator("checked-look")
+        def check_look(self, request):
+            if request.get("expects") != self.view():
+                raise ValueError(f"The validator sees {self.view()}.")
+
+    return ValidatedUpdateViewsWorkflow
+
+
 def updates_workflow():
     if os.environ.get("POLYGLOT_UPDATE_VALIDATORS") != "1":
         return PythonUpdatesWorkflow
@@ -493,6 +543,7 @@ async def main() -> int:
                 PythonTimerWorkflow,
                 PythonConcurrentTimersWorkflow,
                 updates_workflow(),
+                update_views_workflow(),
                 PythonToPhpGreeterWorkflow,
                 PythonToPhpTypeRoundtripWorkflow,
                 PythonToPhpBinaryTypeRoundtripWorkflow,

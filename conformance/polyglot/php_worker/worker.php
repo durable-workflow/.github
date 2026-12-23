@@ -490,9 +490,47 @@ function appliedIncrementState(QueryContext $context, PayloadCodec $codec): arra
     return incrementState($increments);
 }
 
+/** What an update's handler sees of the updates and signals before it. */
+function configureUpdateViews(Worker $worker, PayloadCodec $codec): void
+{
+    $type = 'polyglot.php.update-views';
+    $view = static function (QueryContext $context) use ($codec): array {
+        $looks = [];
+        foreach ($context->events('UpdateApplied') as ['payload' => $payload]) {
+            if (in_array($payload['update_name'] ?? null, ['look', 'checked-look'], true)) {
+                $looks[] = decodeArguments($codec, $payload['arguments'])[0]['id'];
+            }
+        }
+        $notes = array_filter($context->events('SignalApplied'),
+            static fn (array $event): bool => ($event['payload']['signal_name'] ?? null) === 'views-note');
+
+        return ['looks' => $looks, 'notes' => count($notes)];
+    };
+    $worker->registerWorkflow($type, static function (WorkflowContext $context, string $request): int {
+        $context->waitCondition(static fn (): bool => $context->signals('views-finish') !== [], 'views-finish');
+
+        return count($context->updates('look')) + count($context->updates('checked-look'));
+    });
+    $worker->declareSignal($type, 'views-note', static fn (): mixed => null);
+    $worker->declareSignal($type, 'views-finish', static fn (): mixed => null);
+    $worker->registerQuery($type, 'view', $view);
+    $look = static fn (QueryContext $context, array $request): array => $view($context);
+    $worker->registerUpdate($type, 'look', $look);
+    if (getenv('POLYGLOT_UPDATE_VALIDATORS') === '1') {
+        $worker->registerUpdate($type, 'checked-look', $look);
+        $worker->registerUpdateValidator($type, 'checked-look', static function (QueryContext $context, array $request) use ($view): void {
+            $seen = $view($context);
+            if (($request['expects'] ?? null) != $seen) {
+                throw new DomainException('The validator sees '.json_encode($seen, JSON_THROW_ON_ERROR).'.');
+            }
+        });
+    }
+}
+
 function configureWorkflows(Worker $worker, PayloadCodec $codec): void
 {
     configureChildWorkflows($worker);
+    configureUpdateViews($worker, $codec);
     $worker->registerWorkflow('polyglot.php.updates', static function (WorkflowContext $context, string $request): array {
         $context->waitCondition(static fn (): bool => $context->signals('updates-finish') !== [], 'updates-finish');
 

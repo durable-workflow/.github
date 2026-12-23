@@ -71,7 +71,7 @@ func workerConfig(queue, id string) worker.Config {
 func runWorkflowWorkers(ctx context.Context) error {
 	host := os.Getenv("HOSTNAME")
 	var main, echo worker.Registry
-	if err := errors.Join(registerChildren(&main), registerTimers(&main), registerUpdates(&main),
+	if err := errors.Join(registerChildren(&main), registerTimers(&main), registerUpdates(&main), registerUpdateViews(&main),
 		registerTypescriptRoundtrip(&main), registerGoBinaryEcho(&echo)); err != nil {
 		return err
 	}
