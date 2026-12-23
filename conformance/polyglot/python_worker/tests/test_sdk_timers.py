@@ -563,18 +563,22 @@ class BoundClassEvidenceTest(unittest.IsolatedAsyncioTestCase):
                         with self.assertRaises(RuntimeError):
                             await fixture.verify()
 
-    def test_restoration_requires_the_same_task_again_and_no_repair(self):
+    def test_restoration_requires_the_same_task_again(self):
         self.case()
         original = {"workflow_id": self.fixture.execution.workflow_id,
                     "run_id": self.fixture.execution.run_id, "blocked_task": {"task_id": "original-resume"}}
         good = {"id": "original-resume", "attempt_count": 2}
         for task, repairs in (({**good, "id": "new-task"}, []), ({**good, "attempt_count": 1}, []),
-                              ({**good, "attempt_count": True}, []), (good, [event("RepairRequested")])):
+                              ({**good, "attempt_count": True}, []), (good, [event("RepairRequested", task_id="new-task")])):
             with self.subTest(task=task, repairs=len(repairs)):
                 history = {"events": [*repairs, event("WorkflowCompleted", task=task)]}
                 with patch.object(timers, "original_entry_refusal", return_value=original), \
                         self.assertRaisesRegex(RuntimeError, "same original task"):
                     timers.check_class_entry_restored(history, self.fixture.execution, self.fixture.scenario)
+        # A worker that stopped with the task gave it back.
+        given_back = {"events": [event("RepairRequested", task_id="original-resume"), event("WorkflowCompleted", task=good)]}
+        with patch.object(timers, "original_entry_refusal", return_value=original):
+            timers.check_class_entry_restored(given_back, self.fixture.execution, self.fixture.scenario)
 
 
 class TimerEvidenceTest(unittest.IsolatedAsyncioTestCase):

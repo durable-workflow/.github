@@ -691,16 +691,21 @@ async def verify_definition_fence(client: Client, scenario: str) -> None:
 
 
 def check_class_entry_restored(history: dict, execution, scenario: str) -> None:
-    """The Server tried the refused task again by itself, until the original class was back."""
+    """The Server tried the refused task again by itself, until the original class was back.
+
+    A worker that stops while it holds one of these tries gives the task back,
+    which the Server records as RepairRequested for the same task.
+    """
     original = original_entry_refusal(scenario)
     completed = events(history, "WorkflowCompleted")
     task_id = original.get("blocked_task", {}).get("task_id")
     task = completed[0]["payload"].get("task", {}) if len(completed) == 1 else {}
+    repaired = [item["payload"].get("task_id") for item in events(history, "RepairRequested")]
     if (original.get("workflow_id") != execution.workflow_id or original.get("run_id") != execution.run_id
-            or not task_id or events(history, "RepairRequested") or task.get("id") != task_id
+            or not task_id or any(repair != task_id for repair in repaired) or task.get("id") != task_id
             or type(task.get("attempt_count")) is not int or task["attempt_count"] < 2):
-        raise RuntimeError("The restored class must complete the same original task without a repair: "
-                           f"refused {task_id}, completed {task}, repairs {len(events(history, 'RepairRequested'))}.")
+        raise RuntimeError("The restored class must complete the same original task: "
+                           f"refused {task_id}, completed {task}, repaired {repaired}.")
 
 
 def check_completed_upgrade_timer(history: dict) -> dict:
