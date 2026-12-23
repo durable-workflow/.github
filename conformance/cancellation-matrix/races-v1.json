@@ -1,0 +1,113 @@
+{
+ "schema": "durable-workflow.cancellation-races/v1",
+ "races": {
+  "condition": "a race of a condition and a timer",
+  "signal": "a race of two signals",
+  "child": "a race of a child workflow and a timer",
+  "conditions": "a group of two conditions",
+  "children": "a group of two child workflows"
+ },
+ "moments": {
+  "before": "the run is cancelled before its first task, and the race is its first step",
+  "open": "the workflow waits in the race",
+  "after": "the race has ended, and the workflow waits in an activity"
+ },
+ "cases": [
+  {
+   "id": "race.condition.before",
+   "race": "condition",
+   "moment": "before"
+  },
+  {
+   "id": "race.condition.open",
+   "race": "condition",
+   "moment": "open"
+  },
+  {
+   "id": "race.condition.after",
+   "race": "condition",
+   "moment": "after"
+  },
+  {
+   "id": "race.signal.before",
+   "race": "signal",
+   "moment": "before",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "race.signal.open",
+   "race": "signal",
+   "moment": "open",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "race.signal.after",
+   "race": "signal",
+   "moment": "after",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "race.child.before",
+   "race": "child",
+   "moment": "before"
+  },
+  {
+   "id": "race.child.open",
+   "race": "child",
+   "moment": "open"
+  },
+  {
+   "id": "race.child.after",
+   "race": "child",
+   "moment": "after"
+  },
+  {
+   "id": "race.conditions.before",
+   "race": "conditions",
+   "moment": "before",
+   "except": [
+    "python"
+   ]
+  },
+  {
+   "id": "race.conditions.open",
+   "race": "conditions",
+   "moment": "open",
+   "except": [
+    "python"
+   ]
+  },
+  {
+   "id": "race.conditions.after",
+   "race": "conditions",
+   "moment": "after",
+   "except": [
+    "python"
+   ]
+  },
+  {
+   "id": "race.children.before",
+   "race": "children",
+   "moment": "before"
+  },
+  {
+   "id": "race.children.open",
+   "race": "children",
+   "moment": "open"
+  },
+  {
+   "id": "race.children.after",
+   "race": "children",
+   "moment": "after"
+  }
+ ]
+}

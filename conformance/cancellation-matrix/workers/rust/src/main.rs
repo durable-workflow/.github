@@ -1,4 +1,4 @@
-//! The Rust worker of the cancellation matrix, for the cases of exits.py. See README.md.
+//! The Rust worker of the cancellation matrix, for the cases of exits.py and races-v1.json. See README.md.
 
 use durable_workflow::{
     json, ActivityError, ActivityOptions, ActivityRetryPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, Error, ParallelOperation, Result,
@@ -189,6 +189,33 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     }
 }
 
+async fn race(ctx: WorkflowContext, case: Value) -> Result<Value> {
+    let is_open = |key: &str| {
+        let state = ctx.clone();
+        ParallelOperation::condition(ConditionWaitOptions::new(key, "v1"), move || Ok(!state.signals("go")?.is_empty()))
+    };
+    let child = || {
+        let queue = env::var("TASK_QUEUE").unwrap_or_default();
+        ParallelOperation::child_workflow("matrix.child", ChildWorkflowOptions::new(queue), json!([]))
+    };
+    let timer = || ParallelOperation::timer(Duration::from_secs(600));
+    let raced = match case["race"].as_str().unwrap_or_default() {
+        "condition" => ctx.select(vec![is_open("go"), timer()]).await.map(|_| ()),
+        "signal" => ctx.select(vec![ParallelOperation::signal("arrive"), ParallelOperation::signal("other")]).await.map(|_| ()),
+        "child" => ctx.select(vec![child(), timer()]).await.map(|_| ()),
+        "conditions" => ctx.parallel(vec![is_open("left"), is_open("right")]).await.map(|_| ()),
+        _ => ctx.parallel(vec![child(), child()]).await.map(|_| ()),
+    };
+    let outcome = match raced {
+        Ok(()) => ctx.activity("matrix.step", json!(["after"])).await,
+        Err(error) => Err(error),
+    };
+    if outcome.as_ref().is_err_and(cancelled) {
+        clean(&ctx, "1").await?;
+    }
+    outcome
+}
+
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().with_env_filter("warn").with_ansi(false).init();
@@ -203,6 +230,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     worker.register_workflow("matrix.child", |_, _| async move { Ok(json!("child")) });
     worker.register_replayed_workflow("matrix.exit", || (), |ctx, input: Value, _| async move { run(ctx, input[0].clone()).await });
     worker.register_replayed_query("matrix.exit", "trace", |_, _: std::sync::Arc<()>, _| async move { Ok(json!(["replayed"])) });
+    worker.register_replayed_workflow("matrix.race", || (), |ctx, input: Value, _| async move { race(ctx, input[0].clone()).await });
+    worker.register_replayed_query("matrix.race", "trace", |_, _: std::sync::Arc<()>, _| async move { Ok(json!(["replayed"])) });
+    worker.declare_workflow_signals("matrix.race", &["go", "arrive", "other"])?;
     worker.register_update("matrix.exit", "cancel", |ctx, _| async move {
         let scope = SCOPES.lock().ok().and_then(|scopes| scopes.as_ref()?.get(ctx.run_id.as_deref()?).cloned());
         if let Some(scope) = scope {

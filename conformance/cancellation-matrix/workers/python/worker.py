@@ -1,4 +1,4 @@
-"""The Python worker of the cancellation matrix, for the cases of exits.py. See README.md."""
+"""The Python worker of the cancellation matrix, for the cases of exits.py and races-v1.json. See README.md."""
 
 import asyncio
 import os
@@ -169,6 +169,41 @@ class Exit:
         return "returned"
 
 
+@workflow.defn(name="matrix.race")
+class Race:
+    def __init__(self):
+        self.open = False
+
+    @workflow.signal("go")
+    def go(self, *_args):
+        self.open = True
+
+    @workflow.query("trace")
+    def trace(self, *_args):
+        return ["replayed"]
+
+    def run(self, ctx, case):
+        def is_open(key):
+            return ctx.wait_condition(lambda: self.open, key=key)
+
+        def child():
+            return ctx.start_child_workflow("matrix.child")
+
+        races = {
+            "condition": lambda: ctx.select([is_open("go"), ctx.start_timer(600)]),
+            "child": lambda: ctx.select([child(), ctx.start_timer(600)]),
+            "conditions": lambda: [is_open("left"), is_open("right")],
+            "children": lambda: [child(), child()],
+        }
+        try:
+            yield races[case["race"]]()
+            yield ctx.schedule_activity("matrix.step", ["after"])
+        except WorkflowCancelled:
+            yield ctx.schedule_activity("matrix.cleanup", ["1", []], **RETRY)
+            raise
+        return "returned"
+
+
 def kind_of(error):
     if isinstance(error, CancellationScopeCancelled):
         return "scope"
@@ -182,7 +217,7 @@ async def main():
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Exit, Child],
+            workflows=[Exit, Race, Child],
             activities=[step, cleanup],
             capabilities=["cooperative_cancellation"],
             poll_timeout=2,

@@ -398,12 +398,45 @@ const exitFlow = defineWorkflow(
   { signals: [go], queries: [trace], updates: [cancelScope] },
 );
 
+const other = defineSignal<[]>('other');
+
+/** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
+const raceFlow = defineWorkflow(
+  'matrix.race',
+  async (ctx, input: { race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' }) => {
+    let open = false;
+    ctx.setQueryHandler(trace, () => ['replayed']);
+    ctx.setSignalHandler(go, () => {
+      open = true;
+    });
+    const isOpen = () => open;
+    const races = {
+      condition: () => ctx.race({ went: ctx.condition('go', isOpen), timeout: ctx.sleep(600) }),
+      signal: () => ctx.race({ first: ctx.waitForSignal(arrive), second: ctx.waitForSignal(other) }),
+      child: () => ctx.race({ work: ctx.child(child), timeout: ctx.sleep(600) }),
+      conditions: () => ctx.all([ctx.condition('left', isOpen), ctx.condition('right', isOpen)]),
+      children: () => ctx.all([ctx.child(child), ctx.child(child)]),
+    };
+    try {
+      await races[input.race]();
+      await ctx.activity(step, 'after');
+    } catch (error) {
+      if (error instanceof CancelledError) {
+        await ctx.activity(cleanupStep, '1', []);
+      }
+      throw error;
+    }
+    return 'returned';
+  },
+  { signals: [go, arrive, other], queries: [trace] },
+);
+
 const cache = Number(process.env['CACHE_SIZE'] ?? '0');
 const worker = new Worker({
   endpoint: process.env['DW_SERVER_URL'] as string,
   token: process.env['DW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
-  workflows: [flow, exitFlow, child],
+  workflows: [flow, exitFlow, raceFlow, child],
   activities: [
     implementActivity(step, async (_context, label) => label),
     implementActivity(cleanupStep, async (_context, label) => label),

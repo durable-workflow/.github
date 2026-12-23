@@ -1,13 +1,17 @@
-"""Runs the cancellation matrix the way CI does, with the pinned TypeScript SDK and a throwaway Server.
+"""Runs the cancellation matrix the way CI does, with a pinned SDK and a throwaway Server.
 
-python3 -I conformance/cancellation-matrix/ci.py
+python3 -I conformance/cancellation-matrix/ci.py [go|php|python|rust|typescript]
+
+TypeScript, the default, runs all suites. The other SDKs run races-v1.json.
 
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
-MATRIX_SMALL  `true` runs the small set of cases.py. The suite of exits.py always runs whole.
+MATRIX_SMALL  `true` runs the small set of cases.py. The other suites always run whole.
 """
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -21,10 +25,35 @@ CONTAINER = "cancellation-matrix-server"
 TOKEN = "matrix-token"
 
 
-def install_sdk() -> None:
-    package = f"@durable-workflow/sdk@{PINS['artifacts']['sdk-typescript']}"
-    print(f"SDK {package}", flush=True)
-    subprocess.run(["npm", "install", "--no-save", "--no-package-lock", "--ignore-scripts", package], cwd=HERE / "workers/typescript", check=True)
+def install_sdk(sdk: str, build: Path) -> str:
+    """Installs the pinned release into a copy of the SDK's worker and returns the command that starts it."""
+    version = PINS["artifacts"][f"sdk-{sdk}"]
+    print(f"SDK {sdk} {version}", flush=True)
+    worker = build / sdk
+    shutil.rmtree(worker, ignore_errors=True)
+    shutil.copytree(HERE / "workers" / sdk, worker, ignore=shutil.ignore_patterns("node_modules", "target", "vendor"))
+
+    def run(*command: str) -> None:
+        subprocess.run(command, cwd=worker, check=True)
+
+    if sdk == "go":
+        run("go", "get", f"go.durable-workflow.com/sdk@v{version}")
+        run("go", "build", "-o", "worker", ".")
+        return str(worker / "worker")
+    if sdk == "php":
+        run("composer", "require", "--no-interaction", "--no-progress", f"durable-workflow/sdk:{version}")
+        return f"php {worker / 'worker.php'}"
+    if sdk == "python":
+        run(sys.executable, "-m", "venv", "venv")
+        run("venv/bin/pip", "install", "--quiet", f"durable-workflow=={version}")
+        return f"{worker / 'venv/bin/python'} {worker / 'worker.py'}"
+    if sdk == "rust":
+        manifest = worker / "Cargo.toml"
+        manifest.write_text(re.sub(r'(?m)^durable-workflow = ".*"$', f'durable-workflow = "={version}"', manifest.read_text()))
+        run("cargo", "build", "--quiet")
+        return str(worker / "target/debug/cancellation-matrix-worker")
+    run("npm", "install", "--no-save", "--no-package-lock", "--ignore-scripts", f"@durable-workflow/sdk@{version}")
+    return f"node {worker / 'worker.mts'}"
 
 
 def start_server(image: str) -> str:
@@ -44,19 +73,23 @@ def start_server(image: str) -> str:
 
 
 def main() -> int:
+    sdk = sys.argv[1] if len(sys.argv) > 1 else "typescript"
     for generator in ("cases.py", "exits.py"):
         subprocess.run([sys.executable, "-I", str(HERE / generator), "--check"], check=True)
-    install_sdk()
-    reports = Path("build/cancellation-matrix")
+    reports = Path("build/cancellation-matrix").resolve()
     reports.mkdir(parents=True, exist_ok=True)
+    worker = install_sdk(sdk, reports / "workers")
     failed = False
     try:
         address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
         small = ["--small"] if os.environ.get("MATRIX_SMALL") == "true" else []
-        for name, options in (("cases", small), ("exits", ["--suite", "exits"])):
+        suites = [("races", ["--suite", "races"])]
+        if sdk == "typescript":
+            suites = [("cases", small), ("exits", ["--suite", "exits"]), *suites]
+        for name, options in suites:
             print(f"\n== {name}", flush=True)
-            run = subprocess.run([sys.executable, str(HERE / "run.py"), "--server", address, "--token", TOKEN, "--sdk", "typescript",
-                                  "--worker", f"node {HERE / 'workers/typescript/worker.mts'}", "--report", str(reports / f"{name}.json"), *options], check=False)
+            run = subprocess.run([sys.executable, str(HERE / "run.py"), "--server", address, "--token", TOKEN, "--sdk", sdk,
+                                  "--worker", worker, "--report", str(reports / f"{name}.json"), *options], check=False)
             failed = failed or run.returncode != 0
     finally:
         subprocess.run(["docker", "rm", "-f", "-v", CONTAINER], check=False, stdout=subprocess.DEVNULL)

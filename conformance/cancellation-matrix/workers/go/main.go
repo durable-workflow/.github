@@ -1,4 +1,4 @@
-// The Go worker of the cancellation matrix, for the cases of exits.py. See README.md.
+// The Go worker of the cancellation matrix, for the cases of exits.py and races-v1.json. See README.md.
 package main
 
 import (
@@ -210,6 +210,74 @@ func kindOf(err error) string {
 	return "scope"
 }
 
+type raceCase struct {
+	Race string `json:"race"`
+}
+
+var (
+	raced  = durableworkflow.Workflow[raceCase, string]("matrix.race")
+	arrive = durableworkflow.Signal[empty]("arrive")
+	other  = durableworkflow.Signal[empty]("other")
+)
+
+type wentKey struct{}
+
+func race(ctx workflow.Context, input raceCase) (string, error) {
+	went := false
+	ctx = workflow.WithValue(ctx, wentKey{}, &went)
+	isOpen := func(key string) (workflow.ConditionOptions, func() bool) {
+		return workflow.ConditionOptions{Key: key, Revision: "v1"}, func() bool { return went }
+	}
+	var err error
+	switch input.Race {
+	case "condition":
+		condition, failed := workflow.PrepareCondition(isOpen("go"))
+		if failed != nil {
+			return "", failed
+		}
+		_, err = workflow.Select(ctx, workflow.PrepareTimer(600*time.Second), condition)
+	case "signal":
+		first, failed := workflow.PrepareSignal(arrive)
+		if failed != nil {
+			return "", failed
+		}
+		second, failed := workflow.PrepareSignal(other)
+		if failed != nil {
+			return "", failed
+		}
+		_, err = workflow.Select(ctx, first, second)
+	case "child":
+		work, failed := workflow.PrepareChildWorkflow(child, empty{})
+		if failed != nil {
+			return "", failed
+		}
+		_, err = workflow.Select(ctx, workflow.PrepareTimer(600*time.Second), work)
+	case "conditions":
+		wait := func(key string) func(workflow.Context) (bool, error) {
+			return func(ctx workflow.Context) (bool, error) {
+				options, predicate := isOpen(key)
+				return workflow.AwaitCondition(ctx, options, predicate)
+			}
+		}
+		_, err = workflow.Parallel(ctx, wait("left"), wait("right"))
+	case "children":
+		call := func(ctx workflow.Context) (string, error) { return workflow.CallChildWorkflow(ctx, child, empty{}) }
+		_, err = workflow.Parallel(ctx, call, call)
+	default:
+		return "", errors.New("no race " + input.Race)
+	}
+	if err == nil {
+		_, err = workflow.CallActivity(ctx, step, labelled{"after"})
+	}
+	var cancelled *workflow.CancellationError
+	if errors.As(err, &cancelled) {
+		if _, failed := workflow.CallActivityWithOptions(ctx, cleanup, labelled{"1"}, workflow.ActivityOptions{RetryPolicy: &workflow.ActivityRetryPolicy{MaxAttempts: 5}}); failed != nil {
+			return "", failed
+		}
+	}
+	return "returned", err
+}
+
 func main() {
 	var registry worker.Registry
 	must := func(err error) {
@@ -220,6 +288,15 @@ func main() {
 	echo := func(_ context.Context, input labelled) (string, error) { return input.Label, nil }
 	must(worker.RegisterWorkflow(&registry, exit, run))
 	must(worker.RegisterWorkflow(&registry, child, func(workflow.Context, empty) (string, error) { return "child", nil }))
+	must(worker.RegisterWorkflow(&registry, raced, race))
+	must(worker.RegisterSignal(&registry, raced, open, func(ctx workflow.Context, _ empty) error {
+		*ctx.Value(wentKey{}).(*bool) = true
+		return nil
+	}))
+	for _, signal := range []durableworkflow.SignalRef[empty]{arrive, other} {
+		must(worker.RegisterSignal(&registry, raced, signal, func(workflow.Context, empty) error { return nil }))
+	}
+	must(worker.RegisterQuery(&registry, raced, trace, func(workflow.ReadOnlyContext, empty) ([]string, error) { return []string{"replayed"}, nil }))
 	must(worker.RegisterActivity(&registry, step, echo))
 	must(worker.RegisterActivity(&registry, cleanup, echo))
 	must(worker.RegisterQuery(&registry, exit, trace, func(workflow.ReadOnlyContext, empty) ([]string, error) { return []string{"replayed"}, nil }))

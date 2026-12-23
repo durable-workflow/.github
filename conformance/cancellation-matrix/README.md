@@ -9,11 +9,12 @@ the proxy are shared. Each SDK adds only a small worker.
 | --- | --- |
 | `cases.py`, `cases-v1.json` | Generates the cases, always the same ones. `cases.py --check` fails if the file is out of date. |
 | `exits.py`, `exits-v1.json` | The same for a second suite: a cancellation that leaves a scope. See below. |
+| `races-v1.json` | A third suite: a cancellation before, in or after a race or a group. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
 | `proxy.py` | Sits between a worker and the Server. It holds requests until history shows an event, and loses requests or answers. So each moment is exact, without waiting for luck. |
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs the pinned TypeScript SDK, starts a Server and runs both suites. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all three, the other SDKs run the third. |
 
 ## Run it
 
@@ -24,7 +25,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 
 - `--case TEXT` runs only the cases whose ID contains the text. Repeat it for more.
 - `--small` runs the cases that cover each pair of target, step and moment.
-- `--suite exits` runs the second suite.
+- `--suite exits` runs the second suite, `--suite races` the third.
 - `--report FILE` writes each case with its events, the worker's log and the last requests.
 
 The exit code is 0 if every case passes, fails as listed or is refused as listed. A full
@@ -114,6 +115,19 @@ for it.
 
 Not covered here: a run that starts in one order and goes on with workers that only know the other.
 
+## The suite for races and groups
+
+The generated cases have a race of an activity and a timer only. This suite has the other shapes: a race with a
+condition, a signal or a child workflow, and a group of conditions or of child workflows. Each run is cancelled
+`before` its first task, while it waits in the race (`open`), or `after` the race, when it waits in an activity.
+It must close as `cancelled`, run its cleanup once, and replay in a new worker.
+
+The case `after` matters most. A worker replays the race in every later task, so an SDK that can't handle a
+cancellation there also loses the cleanup of a run that left the race long ago. Go 1.26.1 did
+([sdk-go#573](https://github.com/durable-workflow/sdk-go/pull/573)).
+
+PHP and Python have no race of signals, and Python has no group of conditions.
+
 ## Add an SDK
 
 Write a program that takes `DW_SERVER_URL`, `DW_AUTH_TOKEN`, `TASK_QUEUE` and `CACHE_SIZE`
@@ -126,7 +140,8 @@ starts with `error` fails the case. It registers:
 
 For the suite of `exits.py` it also registers the workflow `matrix.exit`, which prints
 `caught:run`, `caught:scope`, `caught:wrapped` or `caught:replaced` when the code outside the scope
-catches an error. The Go, Python and Rust workers have only this workflow so far.
+catches an error. For `races-v1.json` it registers `matrix.race`. The Go, Python and Rust workers have only these
+two workflows so far.
 
 `workers/typescript/worker.mts` is the shortest one to read. If an SDK can do something only
 in another way, add it to `DIALECTS` in `run.py`. If it can't do it at all, add the cases to

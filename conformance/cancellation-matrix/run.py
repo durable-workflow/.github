@@ -458,10 +458,59 @@ class ExitRun(Run):
         return wrong
 
 
+class RaceRun(Run):
+    """A case of races-v1.json: a cancellation before, in or after a race or a group."""
+
+    workflow = "matrix.race"
+    opened = {"condition": ("ConditionWaitOpened", 1), "signal": ("SignalWaitOpened", 2), "child": ("ChildWorkflowScheduled", 1),
+              "conditions": ("ConditionWaitOpened", 2), "children": ("ChildWorkflowScheduled", 2)}
+
+    def drive(self) -> list[dict]:
+        race, moment, proxy = self.case["race"], self.case["moment"], self.proxy
+        child = proxy.gate(COMPLETE, "matrix.child", closed=race in ("child", "children"))
+        after = proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "after")
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": race}])["run_id"]
+        if moment == "before":
+            self.request()
+        self.start_worker(0)
+        if moment != "before":
+            self.wait("the race", lambda: self.recorded(*self.opened[race]))
+            if moment == "after":
+                proxy.set(child, False)
+                if race in ("condition", "conditions", "signal"):
+                    self.cp.signal(self.id, "arrive" if race == "signal" else "go", self.dialect.get("input", []))
+                self.wait("the activity after the race", lambda: self.held(after))
+            self.request()
+        self.wait("the run to close", self.closed, CLEANUP_SECONDS + 30)
+        return self.events()
+
+    def request(self) -> None:
+        self.cp.request_cancellation(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
+
+    def check(self, events: list[dict]) -> list[str]:
+        wrong: list[str] = []
+        self.proxy.open()
+        for worker in self.workers:
+            worker.stop()
+        status = self.cp.describe(self.id).get("status")
+        if status != "cancelled":
+            wrong.append(f"the run is {status}, not cancelled")
+        cleaned = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.cleanup" for e in events)
+        if cleaned != 1:
+            wrong.append(f"the cleanup ran {cleaned} times, not once")
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        self.replays(wrong)
+        if "unanswered" in self.dialect:
+            wrong = [line for line in wrong if not re.search(self.dialect["unanswered"], line)]
+        return wrong
+
+SUITES = {"cases": Run, "exits": ExitRun, "races": RaceRun}
+
+
 def run_case(options, case: dict) -> dict:
     started = time.monotonic()
     result = {"id": case["id"], "events": [], "trace": []}
-    run = (ExitRun if case["id"].startswith("exit.") else Run)(options, case)
+    run = SUITES[options.suite](options, case)
     try:
         run.lost, run.trace = True, []
         events = run.drive()
@@ -504,7 +553,7 @@ def main() -> int:
     parser.add_argument("--worker", type=shlex.split, required=True, help="the command that starts the SDK's worker")
     parser.add_argument("--sdk", required=True, help="the SDK's name in known-failures.json")
     parser.add_argument("--case", action="append", help="run only cases whose ID contains this (repeatable)")
-    parser.add_argument("--suite", choices=["cases", "exits"], default="cases", help="cases.py's cases, or those of exits.py")
+    parser.add_argument("--suite", choices=sorted(SUITES), default="cases", help="cases.py's cases, those of exits.py, or those of races-v1.json")
     parser.add_argument("--small", action="store_true", help="run the small set")
     parser.add_argument("--parallel", type=int, default=8)
     parser.add_argument("--poll-seconds", type=float, default=2, help="how long the worker's polls last")
@@ -519,8 +568,8 @@ def main() -> int:
     if options.case:
         cases = [case for case in cases if any(part in case["id"] for part in options.case)]
     known = json.loads((HERE / "known-failures.json").read_text())
-    if options.suite == "exits":
-        failing, refused = known["exits"].get(options.sdk, []), []
+    if options.suite != "cases":
+        failing, refused = [*known[options.suite].get("server", []), *known[options.suite].get(options.sdk, [])], []
     else:
         failing, refused = known["server"], known["refused"].get(options.sdk, [])
     results = []

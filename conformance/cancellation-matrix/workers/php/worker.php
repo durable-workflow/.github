@@ -399,6 +399,44 @@ final class MatrixExit
     }
 }
 
+/** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
+final class MatrixRace
+{
+    /** @param array<string, mixed> $case */
+    #[Workflow('matrix.race')]
+    public function run(WorkflowContext $ctx, array $case): string
+    {
+        $open = static fn (string $key): mixed => $ctx->deferCondition(static fn (): bool => $ctx->signals('go') !== [], $key);
+        $child = static fn (): mixed => $ctx->deferChildWorkflow('matrix.child');
+        try {
+            match ($case['race']) {
+                'condition' => $ctx->select(['went' => $open('go'), 'timeout' => $ctx->deferTimer(600)]),
+                'child' => $ctx->select(['work' => $child(), 'timeout' => $ctx->deferTimer(600)]),
+                'conditions' => $ctx->all([$open('left'), $open('right')]),
+                'children' => $ctx->all([$child(), $child()]),
+            };
+            $ctx->activity('matrix.step', ['after']);
+        } catch (WorkflowCancelled $cancelled) {
+            $ctx->activity('matrix.cleanup', ['1', []], ['retry_policy' => ['max_attempts' => 5]]);
+            throw $cancelled;
+        }
+
+        return 'returned';
+    }
+
+    /** @return list<string> */
+    #[Query('trace')]
+    public function trace(QueryContext $context): array
+    {
+        return ['replayed'];
+    }
+
+    #[Signal('go')]
+    public function go(): void
+    {
+    }
+}
+
 $serve = static function (bool $workflows): never {
     $client = new Client((string) getenv('DW_SERVER_URL'), controlToken: (string) getenv('DW_AUTH_TOKEN'), workerToken: getenv('DW_WORKER_TOKEN') ?: (string) getenv('DW_AUTH_TOKEN'), namespace: 'default');
     $log = static function (string $event, array $context): void {
@@ -416,6 +454,7 @@ $serve = static function (bool $workflows): never {
     if ($workflows) {
         $worker->register(new WorkflowFactory(static fn (): MatrixCase => new MatrixCase()));
         $worker->register(new WorkflowFactory(static fn (): MatrixExit => new MatrixExit()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixRace => new MatrixRace()));
         $worker->registerWorkflow('matrix.child', static fn (WorkflowContext $ctx): string => 'child');
         // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
         $worker->registerActivity('matrix.local', static fn (ActivityContext $ctx, string $label): string => $label);
