@@ -40,6 +40,7 @@ ROUTES = {
 }
 # Shorter than the 60 seconds that a workflow task's lease lasts: a worker that keeps a refused
 # task until then loses the cleanup.
+REASON = "matrix"
 CLEANUP_SECONDS = 30
 OWN_ERROR = "replay failed before query: (wrapped|replaced|(workflow |scope )?cancellation)"
 # Where an SDK can only do the same thing another way.
@@ -152,7 +153,7 @@ class Run:
         """Requests the cancellation, unless the workflow does it itself."""
         by = self.case["by"]
         if by == "client":
-            self.cp.cancel(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
+            self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
         elif by == "signal" and not self.dialect.get("signals_only_record"):
             self.cp.signal(self.id, "stop")
         elif by in ("signal", "update"):
@@ -421,7 +422,7 @@ class ExitRun(Run):
         if origin == "scope_then_run":
             self.wait("the scope's delivery", lambda: self.held(self.deliveries))
         if origin != "scope":
-            self.cp.cancel(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
+            self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
         if origin == "scope_then_run":
             # The first cleanup step runs until the run's cancellation interrupts it. Otherwise it could
             # finish first, for example while a lost delivery is repeated.
@@ -536,7 +537,7 @@ class RaceRun(Run):
             time.sleep(0.1)
 
     def request(self) -> None:
-        self.cp.cancel(self.id, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
+        self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
 
     def check(self, events: list[dict]) -> list[str]:
         wrong: list[str] = []
@@ -572,6 +573,14 @@ class RaceRun(Run):
 SUITES = {"cases": Run, "exits": ExitRun, "races": RaceRun}
 
 
+def reason_lost(events: list[dict]) -> list[str]:
+    """The end of a cancelled run has to name the reason that the caller gave."""
+    asked = [e["payload"].get("reason") for e in events if e["event_type"] == "CooperativeCancellationRequested"]
+    ends = [e["payload"].get("reason") for e in events if e["event_type"] == "WorkflowCancelled"]
+    return [f"the run was cancelled with the reason {REASON!r}, and its end says {end!r}"
+            for end in ends if REASON in asked and end != REASON]
+
+
 def run_case(options, case: dict) -> dict:
     started = time.monotonic()
     result = {"id": case["id"], "events": [], "trace": []}
@@ -579,7 +588,7 @@ def run_case(options, case: dict) -> dict:
     try:
         run.lost, run.trace = True, []
         events = run.drive()
-        result["wrong"] = run.check(events)
+        result["wrong"] = run.check(events) + reason_lost(events)
         result["trace"] = run.trace
         if isinstance(run, ExitRun):
             result.update(order=run.order, shown=run.result)

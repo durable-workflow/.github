@@ -109,17 +109,20 @@ def verify_resume(history, record):
         raise RuntimeError("Recovery replaced the original child wait.")
     signal_wait = record["child"] == "rust"
     received = one(history, "SignalReceived")["payload"]
+    applied = one(history, "SignalApplied")["payload"]
+    # A signal wait ends with its signal. A condition is ended by the worker that finds it true.
     resolved_kind = "SignalApplied" if signal_wait else "ConditionWaitSatisfied"
     resolved = one(history, resolved_kind)["payload"]
     if (received.get("signal_name") != "child-finish" or not received.get("signal_id")
             or received["signal_id"] != record.get("signal_id")
-            or received["signal_id"] != resolved.get("signal_id" if signal_wait else "workflow_signal_id")
-            or resolved.get("signal_name") != "child-finish"
+            or received["signal_id"] != applied.get("signal_id")
+            or applied.get("signal_name") != "child-finish"
             or resolved.get("signal_wait_id" if signal_wait else "condition_wait_id") != record["wait_id"]
             or resolved.get("sequence") != record["wait_sequence"]):
         raise RuntimeError("Recovery did not resolve the original wait with its acknowledged signal once.")
     kinds = [event["event_type"] for event in history["events"]]
-    if not kinds.index("SignalReceived") < kinds.index(resolved_kind) < kinds.index("WorkflowCompleted"):
+    if not (kinds.index("SignalReceived") < kinds.index("SignalApplied") <= kinds.index(resolved_kind)
+            < kinds.index("WorkflowCompleted")):
         raise RuntimeError("Child completion did not follow its acknowledged signal and durable wait resolution.")
 
 
