@@ -594,7 +594,7 @@ def verify_cancellation_transport(pending, receipts):
         path = f"/api/workflows/{quote(record['parent_workflow_id'], safe='')}/runs/{quote(record['parent_run_id'], safe='')}/cancel"
         pair = [row for row in selected if row["path"] == path]
         statuses = [row["status"] for row in receipts if row["kind"] == "cancel" and row["path"] == path]
-        if (statuses != ([403, 202, 200] if record.get("cancellation_mode") == "runtime" else [202, 200])
+        if (statuses != ([403, 401, 202, 200] if record.get("cancellation_mode") == "runtime" else [202, 200])
                 or [(row["status"], row.get("response_duplicate")) for row in pair] != [(202, False), (200, True)]
                 or any(any(row.get("response_cancellation_request", {}).get(key) != record["root_request"][key]
                            for key in ("request_id", "requested_at", "cleanup_deadline_at")) for row in pair)):
