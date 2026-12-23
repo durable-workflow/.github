@@ -13,7 +13,7 @@ share. If you want to use Durable Workflow, start with the
   every new version still has to replay
 - [`qualification/`](qualification/): which GitHub Actions our workflows may use
 - [`sdk-metrics/`](sdk-metrics/): names and units of the metrics that the SDKs report
-- [`visual-evidence/`](visual-evidence/): browser checks for the Rust SDK's site
+- [`visual-evidence/`](visual-evidence/): which page changes need screenshots
 - [`profile/`](profile/): the text on the organization's page
 
 Work is planned in GitHub issues. The releases in this repository are records from
