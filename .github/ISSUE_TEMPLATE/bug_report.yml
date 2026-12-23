@@ -1,0 +1,28 @@
+name: Bug report
+description: Something doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out passwords, tokens and customer data. Report a security problem privately, under **Security** → **Report a vulnerability**.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the error message or the log, if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we see it ourselves?
+      description: The commands you ran, or a small workflow that shows it. If it happened only once, describe what was going on.
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: The Server, the SDK or `dw`, and the Server's database. Whatever you know is enough.
+      placeholder: |
+        Server 3.75.0 with PostgreSQL 17
+        Python SDK 2.59.1
