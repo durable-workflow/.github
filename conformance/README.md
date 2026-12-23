@@ -35,6 +35,7 @@ These folders hold cases as JSON files. The SDKs use them in their own tests.
 | [`argument-comparison`](argument-comparison/README.md) | When replay counts a step's arguments as changed |
 | [`async-ordering`](async-ordering/README.md) | In which order concurrent steps are recorded |
 | [`cross-release-replay`](cross-release-replay/README.md) | Histories of the newest release of each SDK, which the next one must still replay |
+| [`exported-histories`](exported-histories/README.md) | Files that the Server exports, which every SDK must accept |
 | [`failures`](failures/README.md) | Which fields a failure keeps on its way between languages |
 | [`lifecycle`](lifecycle/README.md) | What a worker does when it starts, stops or loses a lease |
 | [`parallel-groups`](parallel-groups/README.md) | What happens to a group of steps when one of them fails |
