@@ -247,14 +247,19 @@ func main() {
 			}
 			return nil
 		}),
-		worker.RegisterUpdate(&registry, runPlan, updateAdd, func(ctx workflow.Context, _ signalInput) (int, error) {
+	); err != nil {
+		panic(err)
+	}
+	// Go refuses a race with a condition in every workflow that has an update handler.
+	if os.Getenv("MODE") == "update-condition-in-race" {
+		if err := worker.RegisterUpdate(&registry, runPlan, updateAdd, func(ctx workflow.Context, _ signalInput) (int, error) {
 			if added, ok := ctx.Value(addedKey{}).(*bool); ok {
 				*added = true
 			}
 			return 1, nil
-		}),
-	); err != nil {
-		panic(err)
+		}); err != nil {
+			panic(err)
+		}
 	}
 	// Zero is the SDK's default, for each of these.
 	poll, _ := strconv.Atoi(os.Getenv("POLL_SECONDS"))
