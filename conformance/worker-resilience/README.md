@@ -254,6 +254,17 @@ when a list holds something else. Rust's types don't allow a change of an
 argument after the call, so `value/changed-argument` runs on the other four
 SDKs.
 
+## Prepared step
+
+This case belongs to the [rule for forgotten steps](https://github.com/durable-workflow/.github/issues/959).
+A check for forgotten steps must not stop a workflow that forgets nothing.
+
+| Case | What the workflow does |
+| --- | --- |
+| `step/failure-before-prepared-step` | It prepares an activity, calls another one that fails with "sold out", and would then await the first. In TypeScript the first activity has already started by then. |
+
+**Passes when** the run fails with "sold out" within 30 seconds.
+
 ## Known failures
 
 A case that fails because of an open issue goes in
@@ -276,14 +287,15 @@ take one plan:
 
 | Field | Meaning |
 | --- | --- |
-| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. `signal-wait` waits for the signal `go`. `signal-race`, `signal-race-first` and `signal-race-twice` race with the signal `halt`; see [Early signal](#early-signal). `signal-count` and `update-earlier-condition` are described under [Open condition](#open-condition). `changed-side-effect` and `changed-argument` are described under [Changed value](#changed-value). |
+| `mode` | `none` returns at once. `activity` and `local` run the activity. `cleanup` sleeps for an hour and runs the activity when the run is cancelled. `signal-wait` waits for the signal `go`. `signal-race`, `signal-race-first` and `signal-race-twice` race with the signal `halt`; see [Early signal](#early-signal). `signal-count` and `update-earlier-condition` are described under [Open condition](#open-condition). `changed-side-effect` and `changed-argument` are described under [Changed value](#changed-value). `failure-before-step` is described under [Prepared step](#prepared-step). |
 | `seconds` | How long the activity takes |
 | `heartbeat` | Whether it sends a heartbeat first |
 | `start_to_close`, `heartbeat_timeout` | The activity's timeouts in seconds, 0 for none |
 | `signals` | How many `go` signals `signal-count` waits for |
 
 It also registers the activity `resilience.echo`, which returns its input,
-unless it is the Rust driver. The activity prints `activity starts` and `activity ends`. The settings come
+unless it is the Rust driver, and `resilience.reserve`, which fails with
+"sold out" and isn't retried. The activity `resilience.work` prints `activity starts` and `activity ends`. The settings come
 from the environment: `SERVER_URL`, `TOKEN`, `TASK_QUEUE`, `WORKER_ID`, `MODE`
 (the plan's), `POLL_SECONDS` (Go and PHP, empty for the default), `ROLE`
 and `ACTIVITY_QUEUE` (PHP, empty for one process and one queue),

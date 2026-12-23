@@ -146,6 +146,8 @@ class Proxy:
         self.open_polls: dict[int, tuple[str, str, float]] = {}  # request to queue, kind and start
         self.deliveries: dict[str, float] = {}  # workflow ID to how long its activity's poll was open
         self.requests: dict[str, list[tuple[str, int]]] = {}  # workflow ID to operations and statuses
+        self.started = time.monotonic()
+        self.times: list[tuple[float, float, str]] = []  # start, duration, and what became of each request
         proxy = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -237,7 +239,9 @@ class Proxy:
         raw = request.rfile.read(int(request.headers.get("Content-Length") or 0))
         path = request.path.split("?", 1)[0]
         body = decode(raw, request.headers.get("Content-Encoding"))
+        arrived = time.monotonic()
         if self._loses(request, operation(path, body)):
+            self._time(arrived, f"{path} lost")
             return
         if self._refuses_token(request_kind(path, body)):
             answer = {"reason": self.token_refusal.reason, "message": "Invalid or missing authentication token."}
@@ -286,6 +290,7 @@ class Proxy:
         self._learn(decode(content, answer.getheader("Content-Encoding")),
                     time.monotonic() - started if delivers else None)
         self._note(workflow, name, answer.status)
+        self._time(arrived, f"{path} {answer.status}")
         # The answer to a request from before the outage is lost too.
         if self._loses(request):
             return
@@ -295,6 +300,11 @@ class Proxy:
             reset(request)
             return
         reply(request, answer.status, dict(answer.getheaders()), content)
+
+    def _time(self, arrived: float, what: str) -> None:
+        """Without the times, a failure doesn't show whether the worker or the Server was slow."""
+        with self.lock:
+            self.times.append((arrived, time.monotonic() - arrived, what))
 
     def _note(self, workflow: str | None, name: str | None, status: int) -> None:
         if workflow is not None and name is not None:

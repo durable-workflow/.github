@@ -32,7 +32,7 @@ from urllib.parse import quote
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, ChangedValue, Connection, CountedSignals, EarlierCondition, EmptyServer, History, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
+from cases import CASES, ChangedValue, Connection, CountedSignals, EarlierCondition, EmptyServer, FailureBeforeStep, History, Idle, Refused, RefusedToken, Signal, Stop, plan  # noqa: E402
 from proxy import Breakage, Fault, Outage, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
@@ -217,6 +217,10 @@ class Server:
 
     def run_status(self, workflow_id: str) -> str:
         return self.expect("GET", f"/workflows/{workflow_id}")["status"]
+
+    def last_event(self, workflow_id: str) -> dict:
+        """For a run with a short history."""
+        return self.expect("GET", f"/workflows/{workflow_id}/runs/{self.run_id(workflow_id)}/history?page_size=1000")["events"][-1]
 
     def events(self, workflow_id: str) -> list[str]:
         """The types of the run's history events."""
@@ -572,6 +576,20 @@ def run_changed_value(case: ChangedValue, queue: str, server: Server, proxy: Pro
     return {"run": "completed"}
 
 
+def run_failure_before_step(case: FailureBeforeStep, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    worker.start()
+    run = f"{queue}-run"
+    server.start(run, queue, case.plan)
+    wait_for("failed activity", 60, lambda: "ActivityFailed" in server.events(run) or server.run_status(run) in CLOSED, worker)
+    wait_for("failed run", SIGNAL_SECONDS, lambda: server.run_status(run) in CLOSED, worker)
+    events = server.events(run)
+    if server.run_status(run) != "failed" or "ActivityFailed" not in events:
+        raise Failed(f"the run is {server.run_status(run)}: {', '.join(events)}")
+    if "sold out" not in json.dumps(server.last_event(run)):
+        raise Failed(f"the run failed for another reason: {json.dumps(server.last_event(run))[:500]}")
+    return {"run": "failed with the activity's error"}
+
+
 def run_history(case: History, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
     worker.start()
     run = f"{queue}-run"
@@ -610,7 +628,7 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
     if isinstance(case, EmptyServer):
         return run_empty_server(case, sdk, tag, queue, server.token, image)
     judged = {Signal: run_signal, CountedSignals: run_counted_signals, EarlierCondition: run_earlier_condition,
-              ChangedValue: run_changed_value, History: run_history, Refused: run_refused, Idle: run_idle}[type(case)]
+              ChangedValue: run_changed_value, FailureBeforeStep: run_failure_before_step, History: run_history, Refused: run_refused, Idle: run_idle}[type(case)]
     return judge(judged, result, tag, queue, case, server, proxy)
 
 
@@ -621,7 +639,8 @@ def judge(run, result: dict, tag: str, queue: str, case: Any, server: Server, pr
             result |= {"passed": True, **run(case, queue, server, proxy, worker)}
         except (Failed, RuntimeError, OSError) as failure:
             result |= {"passed": False, "failure": str(failure), "log": worker.logs()[-3000:],
-                       "requests": {key: value[-20:] for key, value in proxy.requests.copy().items() if key.startswith(queue)}}
+                       "requests": {key: value[-20:] for key, value in proxy.requests.copy().items() if key.startswith(queue)},
+                       "times": [f"{began - proxy.started:.1f}s +{took:.1f}s {what}" for began, took, what in proxy.times[-40:]]}
     result["seconds"] = round(time.monotonic() - started, 1)
     return result
 
@@ -695,7 +714,7 @@ def main(argv: list[str] | None = None) -> int:
     results = run_cases(sdks, names, args.image, f"{args.prefix}-{secrets.token_hex(3)}", args.parallel, known)
     unexpected, stale = classify(results, known)
     for result in unexpected:
-        print(f"\n--- {result['sdk']} {result['case']}: {result['failure']}\n{result['requests']}\n{result['log']}")
+        print(f"\n--- {result['sdk']} {result['case']}: {result['failure']}\n{result['requests']}\n" + "\n".join(result['times']) + f"\n{result['log']}")
     for result in stale:
         print(f"{result['sdk']} {result['case']} passes: remove it from known-failures.json")
     text = summary(results, known, versions, args.image)

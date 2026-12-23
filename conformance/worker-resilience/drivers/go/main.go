@@ -32,6 +32,7 @@ var (
 	runPlan    = dw.Workflow[plan, string]("resilience.run")
 	work       = dw.Activity[plan, string]("resilience.work")
 	echo       = dw.Activity[list, list]("resilience.echo")
+	reserve    = dw.Activity[plan, string]("resilience.reserve")
 	signalGo   = dw.Signal[signalInput]("go")
 	signalHalt = dw.Signal[signalInput]("halt")
 )
@@ -101,6 +102,17 @@ func run(ctx workflow.Context, p plan) (string, error) {
 		return workflow.CallActivity(ctx, work, p)
 	case "changed-side-effect", "changed-argument":
 		return changedValue(ctx, p.Mode)
+	case "failure-before-step":
+		charge, err := workflow.PrepareActivity(work, p)
+		if err != nil {
+			return "", err
+		}
+		if _, err := workflow.CallActivity(ctx, reserve, p); err != nil {
+			return "", err
+		}
+		if _, err := workflow.All(ctx, charge); err != nil {
+			return "", err
+		}
 	case "signal-count":
 		received := new(int)
 		ctx = workflow.WithValue(ctx, receivedKey{}, received)
@@ -206,6 +218,9 @@ func main() {
 		worker.RegisterWorkflow(&registry, runPlan, run),
 		worker.RegisterActivity(&registry, work, doWork),
 		worker.RegisterActivity(&registry, echo, func(_ context.Context, items list) (list, error) { return items, nil }),
+		worker.RegisterActivity(&registry, reserve, func(context.Context, plan) (string, error) {
+			return "", &dw.ApplicationError{Type: "SoldOut", Message: "sold out", NonRetryable: true}
+		}),
 		worker.RegisterSignal(&registry, runPlan, signalGo, func(ctx workflow.Context, _ signalInput) error {
 			if received, ok := ctx.Value(receivedKey{}).(*int); ok {
 				*received++

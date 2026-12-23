@@ -6,6 +6,7 @@
 declare(strict_types=1);
 
 use DurableWorkflow\Client;
+use DurableWorkflow\Exception\ActivityFailure;
 use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Worker;
 use DurableWorkflow\Worker\ActivityContext;
@@ -87,6 +88,12 @@ if ($role !== 'activity') {
                 $context->waitCondition(static fn (): bool => count($context->signals('go')) >= $plan['signals'], 'all');
 
                 return 'done';
+            case 'failure-before-step':
+                $charge = $context->deferActivity('resilience.work', [$plan]);
+                $context->activity('resilience.reserve', [$plan]);
+                $context->all([$charge]);
+
+                return 'done';
             case 'changed-side-effect':
                 $items = $context->sideEffect(static fn (): array => ['book']);
                 $items[] = 'pen';
@@ -122,6 +129,8 @@ if ($role !== 'workflow') {
 
         return 'done';
     });
+    $worker->registerActivity('resilience.reserve', static fn (ActivityContext $context, array $plan): string =>
+        throw ActivityFailure::nonRetryable('SoldOut', 'sold out'));
     $worker->registerActivity('resilience.echo', static fn (ActivityContext $context, array $items): array => $items);
 }
 

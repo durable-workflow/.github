@@ -207,6 +207,17 @@ class ChangedValue:
 
 
 @dataclass(frozen=True)
+class FailureBeforeStep:
+    """An activity fails before the workflow awaits a step that it prepared earlier. The run must fail with that error."""
+
+    name: str
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode="failure-before-step")
+
+
+@dataclass(frozen=True)
 class History:
     """The SDK's client reads a history of several pages."""
 
@@ -246,6 +257,7 @@ CASES = {case.name: case for case in (
     Signal("signal/race-twice", "signal-race-twice", True),
     CountedSignals("signal/beside-open-condition"),
     EarlierCondition("update/earlier-condition"),
+    FailureBeforeStep("step/failure-before-prepared-step"),
     History("history/several-pages"),
     ChangedValue("value/changed-side-effect", ("go", "php", "python", "rust", "typescript")),
     # Rust's types don't let a workflow change an argument after the call.
