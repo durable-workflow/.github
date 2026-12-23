@@ -21,6 +21,8 @@ $worker = new Worker(
     workerId: getenv('WORKER_ID'),
     diagnosticListener: static fn (string $event, array $fields) => $log($event.' '.json_encode($fields)),
     enableCooperativeCancellation: true,
+    refusedTokenTimeout: (float) (getenv('REFUSED_LIMIT_SECONDS') ?: 300),
+    shutdownTimeoutSeconds: getenv('SHUTDOWN_SECONDS') ? (float) getenv('SHUTDOWN_SECONDS') : null,
 );
 
 $role = getenv('ROLE');

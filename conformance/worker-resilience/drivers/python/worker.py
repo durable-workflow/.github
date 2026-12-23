@@ -48,6 +48,7 @@ async def main():
             client, task_queue=os.environ["TASK_QUEUE"], worker_id=os.environ["WORKER_ID"],
             workflows=[Run], activities=[work], capabilities=["cooperative_cancellation"],
             **({"refused_token_timeout": float(limit)} if (limit := os.environ.get("REFUSED_LIMIT_SECONDS")) else {}),
+            **({"shutdown_timeout": float(limit)} if (limit := os.environ.get("SHUTDOWN_SECONDS")) else {}),
         ).run()
 
 

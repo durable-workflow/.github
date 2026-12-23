@@ -1,7 +1,7 @@
 # Worker resilience check
 
 This check runs a worker of each published SDK (Go, PHP, Python, Rust and
-TypeScript) against a published Server and asks three questions:
+TypeScript) against a published Server and asks four questions:
 
 - **Refused requests.** The Server refuses a request about one run for good.
   Does the worker go on with the other runs?
@@ -9,6 +9,9 @@ TypeScript) against a published Server and asks three questions:
   the activity get all of its time?
 - **Refused token.** The Server refuses the worker's token. Does the worker
   keep trying for a while, and stop when that doesn't help?
+- **Stopping worker.** The Server is away when a worker that was asked to stop
+  has finished its activity. Does the result arrive, and does the worker say so
+  when it doesn't?
 
 They found real bugs: a worker that stopped because of one bad task, an
 activity that lost the time that its poll had waited, and workers that ended at
@@ -84,9 +87,12 @@ time too. A worker that took the wait off a limit would have nothing left, or
 
 The Go and PHP workers poll for 1 and 5 seconds by default. In these cases
 they ask for 30. A PHP process also ends each poll before its next heartbeat
-is due, so the check sets the Server's heartbeat interval to 45 seconds. It also
-polls for workflows, activities and queries in turn, and the Server ends its
-activity poll when another task arrives on the queue. So the check runs one PHP
+is due, so the check sets the Server's heartbeat interval to 45 seconds.
+
+An idle PHP process waits only in its workflow poll. The Server ends that poll
+when an activity arrives, and the process then asks for the activity. So for PHP
+the check waits until a workflow poll has been open for 15 seconds, and doesn't
+judge how long the poll that brought the activity was open. It runs one PHP
 process for the workflow and one for the activity, on two task queues. The
 `activity-admission` cases do that too, because a single PHP process gets the
 activity with the answer to its workflow completion, already admitted.
@@ -121,8 +127,28 @@ both times together are longer than that, so a worker that doesn't start its
 time again stops too early. A worker may stop up to 90 seconds after the limit,
 because it sends a heartbeat only every 45 seconds.
 
-When an SDK gets the setting, its driver passes `REFUSED_LIMIT_SECONDS` to it.
-Without that, the limit cases keep failing.
+Each driver passes `REFUSED_LIMIT_SECONDS` to its worker.
+
+## Stopping worker
+
+These cases check the
+[rule for a stopping worker](https://github.com/durable-workflow/.github/issues/933).
+A deployment often restarts the worker and the Server together. The worker gets
+SIGTERM while its activity runs. When it reports the finished activity, its own
+proxy loses that report and every request after it.
+
+| Case | What happens to the requests | Passes when |
+| --- | --- | --- |
+| `refused-for-3-seconds` | The connection is closed without an answer, for 3 s | The result arrives and the worker exits with 0 |
+| `refused-for-good` | The same until the worker has ended | The worker exits with another code than 0, and a line of its log names the activity and the workflow |
+| `hanging-for-3-seconds` | The connection stays open and nothing answers, for 3 s. These requests stay unanswered afterwards, new ones pass. | The result arrives and the worker exits with 0 |
+| `hanging-for-good` | The same until the worker has ended | As for `refused-for-good` |
+
+Both kinds are needed: a closed connection fails at once, and a hanging one
+only when the worker's own limit for a request ends.
+
+The check sets the time to stop to 20 seconds with `SHUTDOWN_SECONDS`, and the
+worker must have ended 30 seconds later. The Rust SDK always takes 25 seconds.
 
 ## Known failures
 
@@ -153,5 +179,6 @@ take one plan:
 The activity prints `activity starts` and `activity ends`. The settings come
 from the environment: `SERVER_URL`, `TOKEN`, `TASK_QUEUE`, `WORKER_ID`, `MODE`
 (the plan's), `POLL_SECONDS` (Go and PHP, empty for the default), `ROLE`
-and `ACTIVITY_QUEUE` (PHP, empty for one process and one queue) and
-`REFUSED_LIMIT_SECONDS` (empty for the SDK's default).
+and `ACTIVITY_QUEUE` (PHP, empty for one process and one queue),
+`REFUSED_LIMIT_SECONDS` and `SHUTDOWN_SECONDS` (empty for the SDK's default).
+SIGTERM stops the worker, and an error that it stops with becomes the exit code.

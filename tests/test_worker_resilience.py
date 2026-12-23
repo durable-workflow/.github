@@ -136,6 +136,27 @@ class ProxyTest(WithServer):
             refusal.on = False
             self.assertEqual(200, self.post(relay.port, "/api/worker/workflow-tasks/poll", {})[0])
 
+    def test_an_outage_starts_with_the_report_and_never_passes_it_on(self):
+        poll, report = "/api/worker/activity-tasks/poll", "/api/worker/activity-tasks/t1/complete"
+        outage = proxy.Outage(hanging=False, seconds=0.5)
+        with proxy.Proxy(self.server.server_address[1], outage=outage) as relay:
+            self.assertEqual(200, self.post(relay.port, poll, {})[0])
+            for path in (report, poll, report):
+                with self.assertRaises(ConnectionError):
+                    self.post(relay.port, path, {})
+            time.sleep(0.6)
+            self.assertEqual(200, self.post(relay.port, report, {})[0])
+            self.assertEqual((3, [("activity-result", 200)]), (outage.reports, relay.requests["first"]))
+
+    def test_a_hanging_server_accepts_requests_and_never_answers(self):
+        outage = proxy.Outage(hanging=True, seconds=None)
+        with proxy.Proxy(self.server.server_address[1], outage=outage) as relay:
+            connection = http.client.HTTPConnection("127.0.0.1", relay.port, timeout=0.5)
+            self.addCleanup(connection.close)
+            connection.request("POST", "/api/worker/activity-tasks/t1/complete", "{}")
+            with self.assertRaises(TimeoutError):
+                connection.getresponse()
+
 
 REQUESTS = {"workflow-poll": "workflow-tasks/poll", "workflow-completion": "workflow-tasks/t1/complete",
             "heartbeat": "heartbeat"}
@@ -234,6 +255,61 @@ class RefusedTokenTest(WithServer):
             with self.subTest(name, **behavior), self.assertRaisesRegex(run.Failed, message):
                 self.judge(name, **behavior)
 
+
+
+class StoppedWorker:
+    """What the check sees of a worker that was asked to stop: its exit code, its log and the history."""
+
+    token = "secret-token"
+
+    def __init__(self, code: int | None, events: str, line: str):
+        self.code, self.history, self.line = code, events.split(), line
+        self.containers = [self]
+
+    def start(self, *_, **__):
+        """The worker and the run have started."""
+
+    stop = start
+
+    def exit_code(self):
+        return self.code
+
+    def logs(self):
+        return f"activity starts\nactivity ends\n{self.line}"
+
+    def events(self, _):
+        return self.history
+
+    def run_status(self, _):
+        return "waiting"
+
+
+class StopTest(unittest.TestCase):
+    NAMED = "lost the result of resilience.work of q-run"
+
+    def judge(self, name: str, code: int | None, events: str, line: str = "") -> dict:
+        case = cases.CASES[name]
+        relay = mock.Mock(outage=proxy.Outage(case.hanging, case.seconds, began=1.0, reports=2))
+        worker = StoppedWorker(code, events, line)
+        with mock.patch.multiple(run, STOP=0, STOP_LATE=0), mock.patch.object(run, "wait_for"):
+            return run.run_stop(case, "q", worker, relay, worker)
+
+    def test_a_result_that_arrives_and_a_loss_that_is_named_pass(self):
+        for kind in ("refused", "hanging"):
+            self.assertEqual("result delivered", self.judge(f"stop/{kind}-for-3-seconds", 0, "ActivityCompleted")["run"])
+            self.assertEqual("result lost", self.judge(f"stop/{kind}-for-good", 1, "ActivityStarted", self.NAMED)["run"])
+
+    def test_a_worker_that_breaks_the_rule_fails(self):
+        short, good = "stop/refused-for-3-seconds", "stop/refused-for-good"
+        for name, code, events, line, message in (
+            (short, 0, "ActivityFailed", "", "the result is lost, although"),
+            (short, 1, "ActivityCompleted", "", "the result arrived, but"),
+            (good, 0, "ActivityStarted", self.NAMED, "ended with exit code 0"),
+            (good, 1, "ActivityStarted", "shutdown timed out", "names the activity"),
+            (good, None, "ActivityStarted", "", "still runs"),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(run.Failed, message):
+                self.judge(name, code, events, line)
 
 
 if __name__ == "__main__":

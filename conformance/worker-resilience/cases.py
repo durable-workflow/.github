@@ -94,6 +94,23 @@ class RefusedToken:
         return plan()
 
 
+@dataclass(frozen=True)
+class Stop:
+    """The worker is asked to stop while its activity runs, and the Server is away when the activity has finished.
+
+    ``hanging`` accepts requests and never answers them, otherwise connections
+    are closed. ``seconds`` is how long that lasts, None for good.
+    """
+
+    name: str
+    hanging: bool
+    seconds: float | None
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode="activity", seconds=4)
+
+
 CASES = {case.name: case for case in (
     *(Refused(f"refused/{operation}/{reason}", operation, reason)
       for operation, reasons in REFUSALS.items() for reason in reasons),
@@ -110,4 +127,8 @@ CASES = {case.name: case for case in (
     Idle("idle/start-to-close-above-wait", plan(mode="activity", seconds=12, start_to_close=20)),
     Idle("idle/first-renewal-fails", plan(mode="activity", seconds=4, start_to_close=8), renewal_fails=True),
     Idle("idle/cancellation-cleanup", plan(mode="cleanup", seconds=2)),
+    Stop("stop/refused-for-3-seconds", hanging=False, seconds=3),
+    Stop("stop/refused-for-good", hanging=False, seconds=None),
+    Stop("stop/hanging-for-3-seconds", hanging=True, seconds=3),
+    Stop("stop/hanging-for-good", hanging=True, seconds=None),
 )}
