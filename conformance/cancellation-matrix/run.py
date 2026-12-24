@@ -600,36 +600,68 @@ class RaceRun(Run):
 
 
 REFUSAL = "the card is closed"
+ENDS = ("continue", "uncaught", "returns", "saga")
 FAILED_CLEANUPS = ("refused", "child_refused", "saga_refused", "own_error")
 
 
 class CleanupRun(RaceRun):
     """A case of cleanups-v1.json: a cancellation in one kind of wait, and one kind of step in the cleanup."""
 
+    @property
+    def delivery(self) -> str:
+        # In a scope, the scope's own cancellation comes first.
+        return "CancellationScopeDelivered" if self.case["wait"].startswith("in_scope") else "CooperativeCancellationDelivered"
+
     def drive(self) -> list[dict]:
         wait, cleanup, proxy = self.case["wait"], self.case["cleanup"], self.proxy
         activity = proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "held")
         child = proxy.gate(COMPLETE, "matrix.child", closed=wait == "child")
         case = {"wait": wait, "cleanup": "activity" if cleanup == "without_reason" else cleanup}
+        if self.ends:
+            case["ends"] = self.ends
+        cache = 100 if self.options.workers == "cached" else 0
         if self.case.get("parent"):
-            self.cp.start(self.workflow, f"{self.id}-parent", self.queue, [{**case, "parent": self.id}])
-            self.start_worker(0)
-            self.wait("the child", lambda: self.cp.describe(self.id).get("run_id"))
+            parent = self.cp.start(self.workflow, f"{self.id}-parent", self.queue, [{**case, "parent": self.id}])
+            self.start_worker(cache)
+            self.wait("the child", lambda: any(e["event_type"] == "ChildRunStarted" for e in self.cp.history(parent["workflow_id"], parent["run_id"])))
             self.run_id = self.cp.describe(self.id)["run_id"]
         else:
             self.run_id = self.cp.start(self.workflow, self.id, self.queue, [case])["run_id"]
-            self.start_worker(0)
+            self.start_worker(cache)
         self.wait("the wait", lambda: self.recorded(*self.options.document["waits"][wait]["opened"]))
+        if self.options.workers == "replaced":
+            polls = proxy.gate(POLL, closed=False)
+            results = [proxy.gate(r"/activity-tasks/[^/]+/(complete|fail)$", *kind) for kind in (("matrix.step", "tidy"), ("matrix.refuse",), ("matrix.cleanup",))]
         self.request()
-        self.wait("the delivery", lambda: self.recorded("CooperativeCancellationDelivered"))
+        self.wait("the delivery", lambda: self.recorded(self.delivery))
         proxy.set(activity, False)
         proxy.set(child, False)
+        if self.options.workers == "replaced":
+            self.replace(polls, results)
         if cleanup in ("condition", "signal_wait"):
             opened = "SignalWaitOpened" if cleanup == "signal_wait" else "ConditionWaitOpened"
             self.wait("the cleanup's wait", lambda: opened in self.cleaned(self.events()))
             self.cp.signal(self.id, "arrive" if cleanup == "signal_wait" else "go", self.dialect.get("input", []))
         self.wait("the run to close", self.closed, CLEANUP_SECONDS + 30)
         return self.events()
+
+    @property
+    def ends(self) -> str | None:
+        """How the workflow ends after its cleanup, where the case doesn't say it."""
+        return self.options.ends if self.case["cleanup"] not in (*ENDS, *FAILED_CLEANUPS) else None
+
+    def replace(self, polls, results: list) -> None:
+        """Gives the rest of the cleanup to a new worker, once an activity of the cleanup has run, or after two seconds."""
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and not any(self.held(gate) for gate in results) and not self.closed():
+            time.sleep(0.05)
+        self.proxy.set(polls, True)
+        self.drained(polls)
+        for gate in results:
+            self.proxy.set(gate, False)
+        self.workers[-1].stop(35)
+        self.proxy.set(polls, False)
+        self.start_worker(0)
 
     def request(self) -> None:
         reason = None if self.case["cleanup"] == "without_reason" else REASON
@@ -638,7 +670,7 @@ class CleanupRun(RaceRun):
     def cleaned(self, events: list[dict]) -> list[str]:
         """What history holds after the delivery, with the names of the activities."""
         kinds = [event["event_type"] for event in events]
-        after = events[kinds.index("CooperativeCancellationDelivered") + 1:] if "CooperativeCancellationDelivered" in kinds else []
+        after = events[kinds.index(self.delivery) + 1:] if self.delivery in kinds else []
         return [name for event in after for name in (event["event_type"], f"{event['event_type']}:{self.activity(event)}")]
 
     def check(self, events: list[dict]) -> list[str]:
@@ -673,7 +705,7 @@ class CleanupRun(RaceRun):
         self.workers[-1].stop()
         shown = self.cp.describe(name)
         closed = next((e["payload"].get("closed_reason") for e in self.cp.history(name, shown["run_id"]) if e["event_type"] == "ChildRunCancelled"), None)
-        expected = "cleanup_failed" if self.case["cleanup"] in FAILED_CLEANUPS else "cancelled"
+        expected = "cleanup_failed" if self.case["cleanup"] in FAILED_CLEANUPS or self.ends == "own_error" else "cancelled"
         wrong = [] if closed == expected else [f"the parent's history says that the child ended with {closed}, not {expected}"]
         if (shown.get("status"), shown.get("output")) != ("completed", "the child ended"):
             wrong.append(f"the parent is {shown.get('status')} with {shown.get('output')!r}")
@@ -715,18 +747,19 @@ def wrong_end(run: Run, events: list[dict]) -> list[str]:
     if end is None or run.case.get("ends") == "wrapped":
         return []  # whether an error around the cancellation is another error differs between the languages
     failure = (end.get("cancellation_cleanup") or {}).get("failure")
-    if run.case.get("cleanup") not in FAILED_CLEANUPS and run.case.get("ends") != "replaced":
+    failed = run.case.get("cleanup") in FAILED_CLEANUPS or getattr(run, "ends", None) == "own_error"
+    if not failed and run.case.get("ends") != "replaced":
         return [f"the history of a clean end says {end.get('message')!r}"] if failure or end.get("closed_reason") == "cleanup_failed" else []
     wrong = []
     if end.get("closed_reason") != "cleanup_failed" or end["cancellation_cleanup"].get("outcome") != "failed":
         wrong.append(f"the cleanup failed, and history says {end.get('closed_reason')} and {end.get('cancellation_cleanup')}")
-    if run.case.get("cleanup") in FAILED_CLEANUPS:
+    if failed:
         if REFUSAL not in str((failure or {}).get("message")) or REFUSAL not in str(end.get("message")):
             wrong.append(f"the failure of the cleanup is {failure}, and the message {end.get('message')!r}")
         if run.case["cleanup"] == "refused" and failure and failure.get("activity_type") != "matrix.refuse":
             wrong.append(f"the failure of the cleanup doesn't name its activity: {failure}")
         shown = run.cp.describe(run.id)
-        if shown.get("closed_reason") != "cleanup_failed" or REFUSAL not in str(shown.get("cleanup_failure")) or shown.get("stop_reason") != REASON:
+        if shown.get("closed_reason") != "cleanup_failed" or REFUSAL not in str(shown.get("cleanup_failure")) or shown.get("stop_reason") != (None if run.case["cleanup"] == "without_reason" else REASON):
             wrong.append(f"the run shows {[shown.get(name) for name in ('closed_reason', 'stop_reason', 'cleanup_failure')]}")
     return wrong
 
@@ -786,6 +819,8 @@ def main() -> int:
     parser.add_argument("--sdk", required=True, help="the SDK's name in known-failures.json")
     parser.add_argument("--case", action="append", help="run only cases whose ID contains this (repeatable)")
     parser.add_argument("--suite", choices=sorted(SUITES), default="cases", help="the cases of cases.py, cleanups.py or exits.py, or those of races-v1.json")
+    parser.add_argument("--workers", choices=("uncached", "cached", "replaced"), default="uncached", help="for cleanups: a worker that replays every task, that keeps runs in memory, or that is replaced during the cleanup")
+    parser.add_argument("--ends", choices=("returns", "own_error"), help="for cleanups: return a result after the cleanup, or raise another error")
     parser.add_argument("--small", action="store_true", help="run the small set")
     parser.add_argument("--parallel", type=int, default=8)
     parser.add_argument("--poll-seconds", type=float, default=2, help="how long the worker's polls last")

@@ -57,6 +57,20 @@
     1
    ]
   },
+  "in_scope": {
+   "what": "a timer in a cancellation scope, whose cancellation goes straight to a shielded cleanup outside it",
+   "opened": [
+    "TimerScheduled",
+    1
+   ]
+  },
+  "in_scope_plain": {
+   "what": "the same, with a cleanup without a shield",
+   "opened": [
+    "TimerScheduled",
+    1
+   ]
+  },
   "scopes": {
    "what": "the same, and then another scope that the workflow cancels itself after a condition that is true from the start",
    "opened": [
@@ -1654,6 +1668,191 @@
    "id": "cleanup.scope.own_error",
    "wait": "scope",
    "cleanup": "own_error"
+  },
+  {
+   "id": "cleanup.in_scope.activity",
+   "wait": "in_scope",
+   "cleanup": "activity"
+  },
+  {
+   "id": "cleanup.in_scope.local_activity",
+   "wait": "in_scope",
+   "cleanup": "local_activity"
+  },
+  {
+   "id": "cleanup.in_scope.local_group",
+   "wait": "in_scope",
+   "cleanup": "local_group",
+   "except": [
+    "go",
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "cleanup.in_scope.timer",
+   "wait": "in_scope",
+   "cleanup": "timer"
+  },
+  {
+   "id": "cleanup.in_scope.side_effect",
+   "wait": "in_scope",
+   "cleanup": "side_effect"
+  },
+  {
+   "id": "cleanup.in_scope.version",
+   "wait": "in_scope",
+   "cleanup": "version"
+  },
+  {
+   "id": "cleanup.in_scope.memo",
+   "wait": "in_scope",
+   "cleanup": "memo"
+  },
+  {
+   "id": "cleanup.in_scope.group",
+   "wait": "in_scope",
+   "cleanup": "group",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "cleanup.in_scope.selection",
+   "wait": "in_scope",
+   "cleanup": "selection",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "cleanup.in_scope.selection_timer",
+   "wait": "in_scope",
+   "cleanup": "selection_timer",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "cleanup.in_scope.child",
+   "wait": "in_scope",
+   "cleanup": "child"
+  },
+  {
+   "id": "cleanup.in_scope.children",
+   "wait": "in_scope",
+   "cleanup": "children",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "cleanup.in_scope.condition",
+   "wait": "in_scope",
+   "cleanup": "condition"
+  },
+  {
+   "id": "cleanup.in_scope.limit",
+   "wait": "in_scope",
+   "cleanup": "limit"
+  },
+  {
+   "id": "cleanup.in_scope.signal_wait",
+   "wait": "in_scope",
+   "cleanup": "signal_wait",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "cleanup.in_scope.external_signal",
+   "wait": "in_scope",
+   "cleanup": "external_signal"
+  },
+  {
+   "id": "cleanup.in_scope.service_call",
+   "wait": "in_scope",
+   "cleanup": "service_call"
+  },
+  {
+   "id": "cleanup.in_scope.scope",
+   "wait": "in_scope",
+   "cleanup": "scope"
+  },
+  {
+   "id": "cleanup.in_scope.scope_child",
+   "wait": "in_scope",
+   "cleanup": "scope_child"
+  },
+  {
+   "id": "cleanup.in_scope.give_up",
+   "wait": "in_scope",
+   "cleanup": "give_up"
+  },
+  {
+   "id": "cleanup.in_scope.give_up_in_shield",
+   "wait": "in_scope",
+   "cleanup": "give_up_in_shield",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "cleanup.in_scope.continue",
+   "wait": "in_scope",
+   "cleanup": "continue"
+  },
+  {
+   "id": "cleanup.in_scope.uncaught",
+   "wait": "in_scope",
+   "cleanup": "uncaught"
+  },
+  {
+   "id": "cleanup.in_scope.returns",
+   "wait": "in_scope",
+   "cleanup": "returns"
+  },
+  {
+   "id": "cleanup.in_scope.saga",
+   "wait": "in_scope",
+   "cleanup": "saga"
+  },
+  {
+   "id": "cleanup.in_scope.without_reason",
+   "wait": "in_scope",
+   "cleanup": "without_reason"
+  },
+  {
+   "id": "cleanup.in_scope.refused",
+   "wait": "in_scope",
+   "cleanup": "refused"
+  },
+  {
+   "id": "cleanup.in_scope.child_refused",
+   "wait": "in_scope",
+   "cleanup": "child_refused"
+  },
+  {
+   "id": "cleanup.in_scope.saga_refused",
+   "wait": "in_scope",
+   "cleanup": "saga_refused"
+  },
+  {
+   "id": "cleanup.in_scope.own_error",
+   "wait": "in_scope",
+   "cleanup": "own_error"
+  },
+  {
+   "id": "cleanup.in_scope_plain.activity",
+   "wait": "in_scope_plain",
+   "cleanup": "activity"
+  },
+  {
+   "id": "cleanup.in_scope_plain.refused",
+   "wait": "in_scope_plain",
+   "cleanup": "refused"
   },
   {
    "id": "cleanup.scopes.activity",

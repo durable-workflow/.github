@@ -216,6 +216,7 @@ type raceCase struct {
 	Cleanup string `json:"cleanup"`
 	// Parent asks for a parent of the case, whose child gets this ID.
 	Parent string `json:"parent"`
+	Ends   string `json:"ends"`
 }
 
 var (
@@ -365,6 +366,11 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 		_, err = held(ctx)
 	case "group":
 		_, err = workflow.Parallel(ctx, held, long)
+	case "in_scope", "in_scope_plain":
+		err = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
+			_, err := long(ctx)
+			return err
+		})
 	case "scope", "scopes":
 		err = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
 			_, err := long(ctx)
@@ -498,13 +504,25 @@ func race(ctx workflow.Context, input raceCase) (string, error) {
 		}
 		return "", saga.Compensate(ctx, err)
 	}
-	if failed := tidy(ctx, input.Cleanup, isOpen); failed != nil {
+	cleanUp := func(ctx workflow.Context) error {
+		if failed := tidy(ctx, input.Cleanup, isOpen); failed != nil {
+			return failed
+		}
+		return clean(ctx)
+	}
+	failed := error(nil)
+	if input.Wait == "in_scope" {
+		failed = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: true}, func(ctx workflow.Context, _ *workflow.CancellationScope) error { return cleanUp(ctx) })
+	} else {
+		failed = cleanUp(ctx)
+	}
+	if failed != nil {
 		return "", failed
 	}
-	if failed := clean(ctx); failed != nil {
-		return "", failed
+	if input.Ends == "own_error" {
+		return "", errors.Join(err, errors.New("the card is closed"))
 	}
-	if input.Cleanup == "returns" {
+	if input.Cleanup == "returns" || input.Ends == "returns" {
 		return "returned", nil
 	}
 	return "", err

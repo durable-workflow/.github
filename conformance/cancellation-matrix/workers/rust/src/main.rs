@@ -295,6 +295,10 @@ async fn wait_for(ctx: &WorkflowContext, wait: &str) -> Result<()> {
         "signal" => ctx.wait_signal("arrive").await.map(|_| ()),
         "race" => ctx.select(vec![ParallelOperation::condition(ConditionWaitOptions::new("go", "v1"), open), ParallelOperation::timer(long)]).await.map(|_| ()),
         "group" => ctx.parallel(vec![ParallelOperation::activity("matrix.step", json!(["held"])), ParallelOperation::timer(long)]).await.map(|_| ()),
+        "in_scope" | "in_scope_plain" => {
+            let scope = ctx.open_cancellation_scope(false).await?;
+            scope.context().sleep(long).await.map(|_| ())
+        }
         "scope" => {
             let scope = ctx.open_cancellation_scope(false).await?;
             match scope.context().sleep(long).await {
@@ -375,9 +379,13 @@ async fn race(ctx: WorkflowContext, mut case: Value) -> Result<Value> {
         if kind == "own_error" {
             return Err(refusal());
         }
+        let _shield = if is(&case, "wait", "in_scope") { Some(ctx.cancellation_shield()?) } else { None };
         tidy(&ctx, kind).await?;
         clean(&ctx, "1").await?;
-        if kind == "returns" {
+        if is(&case, "ends", "own_error") {
+            return Err(refusal());
+        }
+        if kind == "returns" || is(&case, "ends", "returns") {
             return Ok(json!("returned"));
         }
     }

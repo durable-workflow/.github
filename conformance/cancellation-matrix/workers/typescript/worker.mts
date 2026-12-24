@@ -440,7 +440,7 @@ const steps = (ctx: WorkflowContext) => ({
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'scope' | 'scopes'; race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined }): Promise<string> => {
+  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'in_scope' | 'in_scope_plain' | 'scope' | 'scopes'; race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined; ends?: 'returns' | 'own_error' }): Promise<string> => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -477,6 +477,8 @@ const raceFlow = defineWorkflow(
       signal: () => ctx.waitForSignal(arrive),
       race: races.condition,
       group: () => ctx.all([ctx.activity(step, 'held'), ctx.sleep(600)]),
+      in_scope: () => ctx.cancellationScope((scope) => scope.sleep(600)),
+      in_scope_plain: () => ctx.cancellationScope((scope) => scope.sleep(600)),
       // The scope's own cancellation comes first. The run's arrives at the next step.
       scope: () => ctx.cancellationScope((scope) => scope.sleep(600)).catch((error: unknown) => {
         if (!(error instanceof CancelledError) || error.scopeId === 'root') throw error;
@@ -517,7 +519,8 @@ const raceFlow = defineWorkflow(
     };
     if (input.parent) {
       try {
-        await ctx.child(raceFlow, { args: [{ ...input, parent: undefined }], workflowId: input.parent });
+        const { parent, ...own } = input;
+        await ctx.child(raceFlow, { args: [own], workflowId: parent });
         return 'the child finished';
       } catch (error) {
         if (error instanceof ChildWorkflowFailure) return 'the child ended';
@@ -544,9 +547,13 @@ const raceFlow = defineWorkflow(
       if (!(error instanceof CancelledError)) throw error;
       if (kind === 'continue') return ctx.continueAsNew([input]);
       if (kind === 'own_error') throw new Error('the card is closed', { cause: error });
-      await tidy[kind]();
-      await ctx.activity(cleanupStep, '1', []);
-      if (kind === 'returns') return 'returned';
+      const cleanUp = async () => {
+        await tidy[kind]();
+        await ctx.activity(cleanupStep, '1', []);
+      };
+      await (input.wait === 'in_scope' ? ctx.cancellationShield(cleanUp) : cleanUp());
+      if (kind === 'returns' || input.ends === 'returns') return 'returned';
+      if (input.ends === 'own_error') throw new Error('the card is closed', { cause: error });
       throw error;
     }
   },

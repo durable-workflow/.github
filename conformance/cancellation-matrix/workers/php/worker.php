@@ -430,6 +430,8 @@ final class MatrixRace
             'condition' => static fn (): mixed => $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'go'),
             'race' => static fn (): mixed => $ctx->select(['went' => $open('go'), 'timeout' => $ctx->deferTimer(600)]),
             'group' => static fn (): mixed => $ctx->all([$ctx->deferActivity('matrix.step', ['held']), $ctx->deferTimer(600)]),
+            'in_scope' => static fn (): mixed => $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600)),
+            'in_scope_plain' => static fn (): mixed => $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600)),
             'scope' => $inScope,
             'scopes' => function () use ($ctx, $inScope): void {
                 $inScope();
@@ -480,10 +482,17 @@ final class MatrixRace
             if ($kind === 'own_error') {
                 throw new RuntimeException('the card is closed', previous: $cancelled);
             }
-            $this->tidy($ctx, $kind);
-            $ctx->activity('matrix.cleanup', ['1', []], ['retry_policy' => ['max_attempts' => 5]]);
+            $cleanUp = function () use ($ctx, $kind): void {
+                $this->tidy($ctx, $kind);
+                $ctx->activity('matrix.cleanup', ['1', []], ['retry_policy' => ['max_attempts' => 5]]);
+            };
+            ($case['wait'] ?? null) === 'in_scope' ? $ctx->cancellationShield($cleanUp) : $cleanUp();
 
-            return $kind === 'returns' ? 'returned' : throw $cancelled;
+            if (($case['ends'] ?? null) === 'own_error') {
+                throw new RuntimeException('the card is closed', previous: $cancelled);
+            }
+
+            return $kind === 'returns' || ($case['ends'] ?? null) === 'returns' ? 'returned' : throw $cancelled;
         }
     }
 

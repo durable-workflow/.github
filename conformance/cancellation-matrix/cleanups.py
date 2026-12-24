@@ -21,6 +21,9 @@ WAITS = {
     "race": ("a race of a condition and a timer", "ConditionWaitOpened", 1),
     "group": ("a group of an activity and a timer", "ActivityStarted", 1),
     "scope": ("a timer in a cancellation scope", "TimerScheduled", 1),
+    "in_scope": ("a timer in a cancellation scope, whose cancellation goes straight to a shielded cleanup outside it", "TimerScheduled", 1),
+    # The first step of the cleanup gets the run's own cancellation. It fails: https://github.com/durable-workflow/.github/issues/904
+    "in_scope_plain": ("the same, with a cleanup without a shield", "TimerScheduled", 1),
     # The Server cancels the second scope together with the run as soon as it opens, and the worker learns of that with
     # its next task. Both requests are in history: the Server's and the workflow's own.
     "scopes": ("the same, and then another scope that the workflow cancels itself after a condition that is true from the start", "TimerScheduled", 1),
@@ -68,13 +71,17 @@ EXCEPT = {
     # Go has no shield. PHP, Rust and TypeScript have no local activity in a group.
     ("cleanup", "give_up_in_shield"): ["go"],
     ("cleanup", "local_group"): ["php", "rust", "typescript"],
+    # Go's shield is a scope of its own, and a scope in Go holds no group and no race.
+    **{("in_scope", cleanup): ["go"] for cleanup in ("local_group", "group", "selection", "selection_timer", "children")},
 }
 
 
 def document() -> dict:
     cases = []
     for wait, cleanup in itertools.product(WAITS, CLEANUPS):
-        without = sorted({sdk for key in (("wait", wait), ("cleanup", cleanup)) for sdk in EXCEPT.get(key, [])})
+        if wait == "in_scope_plain" and cleanup not in ("activity", "refused"):
+            continue
+        without = sorted({sdk for key in (("wait", wait), ("cleanup", cleanup), (wait, cleanup)) for sdk in EXCEPT.get(key, [])})
         cases.append({"id": f"cleanup.{wait}.{cleanup}", "wait": wait, "cleanup": cleanup, **({"except": without} if without else {})})
     # The parent of a cancelled child learns how the cleanup ended.
     cases += [{"id": f"cleanup.parent.{cleanup}", "wait": "timer", "cleanup": cleanup, "parent": True} for cleanup in ("activity", "refused")]

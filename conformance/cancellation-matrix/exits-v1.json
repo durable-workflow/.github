@@ -103,14 +103,20 @@
      "delivered": "step",
      "caught": "run",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "step",
      "caught": "run",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -134,14 +140,14 @@
      "delivered": "step",
      "caught": "run",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "step",
      "caught": "run",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     }
    }
   },
@@ -583,7 +589,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "cancelled",
@@ -679,7 +685,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "cancelled",
@@ -775,7 +781,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "cancelled",
@@ -1159,7 +1165,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "cancelled",
@@ -1255,7 +1261,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "cancelled",
@@ -1351,7 +1357,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "cancelled",
@@ -2088,7 +2094,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "cancelled",
@@ -2119,7 +2125,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 0,
-     "outcome": "not_delivered"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "cancelled",
@@ -2244,7 +2250,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "cancelled",
@@ -2275,7 +2281,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 0,
-     "outcome": "not_delivered"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "cancelled",
@@ -2391,7 +2397,10 @@
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -2415,14 +2424,20 @@
      "delivered": "step",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -2449,14 +2464,20 @@
      "delivered": "never",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -2487,7 +2508,10 @@
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    },
    "expected": {
@@ -2496,14 +2520,20 @@
      "delivered": "never",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -2692,7 +2722,10 @@
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -2716,14 +2749,20 @@
      "delivered": "step",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -2750,14 +2789,20 @@
      "delivered": "never",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -2788,7 +2833,10 @@
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    },
    "expected": {
@@ -2797,14 +2845,20 @@
      "delivered": "never",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -3113,14 +3167,14 @@
      "delivered": "step",
      "caught": "replaced",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "step",
      "caught": "replaced",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     }
    }
   },
@@ -3147,14 +3201,14 @@
      "delivered": "never",
      "caught": "replaced",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "failed"
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "never",
      "caught": "replaced",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "failed"
     }
    }
   },
@@ -3305,14 +3359,14 @@
      "delivered": "step",
      "caught": "replaced",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "step",
      "caught": "replaced",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     }
    }
   },
@@ -3339,14 +3393,14 @@
      "delivered": "never",
      "caught": "replaced",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "failed"
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "never",
      "caught": "replaced",
      "cleaned": 2,
-     "outcome": "not_delivered"
+     "outcome": "failed"
     }
    }
   },
@@ -4309,7 +4363,10 @@
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -4333,14 +4390,20 @@
      "delivered": "step",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -4433,7 +4496,10 @@
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -4457,14 +4523,20 @@
      "delivered": "step",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "exit",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     }
    }
   },
@@ -5067,7 +5139,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "not_delivered",
+     "outcome": "completed",
      "held": true
     },
     "scope_exit": {
@@ -5175,7 +5247,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "not_delivered",
+     "outcome": "completed",
      "held": true
     },
     "scope_exit": {

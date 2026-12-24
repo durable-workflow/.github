@@ -1,6 +1,7 @@
 """The Python worker of the cancellation matrix, for the cases of exits.py and races-v1.json. See README.md."""
 
 import asyncio
+import contextlib
 import json
 import os
 import signal
@@ -251,6 +252,8 @@ class Race:
                     pass  # the run's own cancellation arrives at the next step
                 if case["wait"] == "scopes":
                     yield from self.give_up(ctx, late=True)
+            elif case.get("wait") in ("in_scope", "in_scope_plain"):
+                yield from ctx.cancellation_scope(in_scope)
             elif case.get("wait"):
                 yield waits[case["wait"]]()
             elif case["race"] in ("local", "locals"):
@@ -285,9 +288,12 @@ class Race:
                 yield ctx.continue_as_new(case)
             if kind == "own_error":
                 raise RuntimeError(REFUSAL) from cancelled
-            yield from self.tidy(ctx, kind)
-            yield ctx.schedule_activity("matrix.cleanup", ["1", []], **RETRY)
-            if kind != "returns":
+            with ctx.cancellation_shield() if case.get("wait") == "in_scope" else contextlib.nullcontext():
+                yield from self.tidy(ctx, kind)
+                yield ctx.schedule_activity("matrix.cleanup", ["1", []], **RETRY)
+            if case.get("ends") == "own_error":
+                raise RuntimeError(REFUSAL) from cancelled
+            if kind != "returns" and case.get("ends") != "returns":
                 raise
         return "returned"
 

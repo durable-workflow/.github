@@ -27,6 +27,9 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 - `--case TEXT` runs only the cases whose ID contains the text. Repeat it for more.
 - `--small` runs the cases that cover each pair of target, step and moment.
 - `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth.
+- `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
+  new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
+  after its cleanup, or raise another error.
 - `--report FILE` writes each case with its events, the worker's log and the last requests.
 
 The exit code is 0 if every case passes, fails as listed or is refused as listed. A full
@@ -171,6 +174,11 @@ timer, can't hide behind the tests of each one. `cleanups-v1.json` explains the 
 `EXCEPT` in `cleanups.py` names what an SDK doesn't have: a signal wait in PHP and Python, where a workflow waits for a
 signal with a condition, a shield in Go, and a group of local activities in PHP, Rust and TypeScript.
 
+**After a scope.** With the wait `in_scope`, the run is cancelled inside a scope, and the cleanup after it runs in a
+shield; in Go that's a second scope with `Shielded`, which can't hold a group or a race. `in_scope_plain` is the same
+without the shield. Its first cleanup step gets the run's own cancellation and never starts. That's a known failure
+until [#904](https://github.com/durable-workflow/.github/issues/904) is fixed, also for a saga in Go.
+
 ## Add an SDK
 
 Write a program that takes `DW_SERVER_URL`, `DW_AUTH_TOKEN`, `TASK_QUEUE` and `CACHE_SIZE`
@@ -188,7 +196,8 @@ catches an error. For `races-v1.json` it registers `matrix.race`, and the activi
 With the argument `fails` it fails.
 `cleanups-v1.json` uses `matrix.race` too, with `wait` instead of `race`, and the local activity `matrix.local`, which
 returns its argument. The activity `matrix.refuse` and the child workflow `matrix.refusing` fail for good with `the card
-is closed`. With `parent`, the workflow only starts itself as a child with that workflow ID, and returns `the child ended`
+is closed`. With `ends`, the workflow returns a result after its cleanup (`returns`) or
+raises another error (`own_error`). With `parent`, the workflow only starts itself as a child with that workflow ID, and returns `the child ended`
 once the child has failed or was cancelled. With `REPLAY`, the name of a file with an exported history, the program replays that history
 offline instead of working, prints `replay ok` if the code fits it, and otherwise fails. `REPLAY_CLEANUP` then replaces
 the step of the cleanup.
