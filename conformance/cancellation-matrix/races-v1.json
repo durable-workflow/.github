@@ -1,0 +1,274 @@
+{
+ "schema": "durable-workflow.cancellation-races/v1",
+ "races": {
+  "condition": "a race of a condition and a timer",
+  "signal": "a race of two signals",
+  "child": "a race of a child workflow and a timer",
+  "conditions": "a group of two conditions",
+  "children": "a group of two child workflows",
+  "local": "a local activity",
+  "locals": "two local activities, one after the other",
+  "local_condition": "a local activity, then a condition",
+  "local_failing": "a local activity that fails, then a condition"
+ },
+ "moments": {
+  "before": "the run is cancelled before its first task, and the race is its first step",
+  "open": "the workflow waits in the race, or the local activity runs",
+  "after": "the race has ended, and the workflow waits in an activity",
+  "unheard": "the local activity has ended, and the worker sends its outcome with the next step before it hears of the cancellation"
+ },
+ "cleanups": {
+  "group": "a group of an activity and a timer",
+  "selection": "a race of an activity and a timer",
+  "child": "a child workflow",
+  "scope": "a cancellation scope with an activity, without a shield",
+  "condition": "a condition that a signal meets",
+  "limit": "a condition that ends by its time limit",
+  "give_up": "a scope that the cleanup cancels itself before a long wait in it",
+  "give_up_in_shield": "the same inside a cancellation shield"
+ },
+ "cases": [
+  {
+   "id": "race.condition.before",
+   "race": "condition",
+   "moment": "before"
+  },
+  {
+   "id": "race.condition.open",
+   "race": "condition",
+   "moment": "open"
+  },
+  {
+   "id": "race.condition.after",
+   "race": "condition",
+   "moment": "after"
+  },
+  {
+   "id": "race.signal.before",
+   "race": "signal",
+   "moment": "before",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "race.signal.open",
+   "race": "signal",
+   "moment": "open",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "race.signal.after",
+   "race": "signal",
+   "moment": "after",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "race.child.before",
+   "race": "child",
+   "moment": "before"
+  },
+  {
+   "id": "race.child.open",
+   "race": "child",
+   "moment": "open"
+  },
+  {
+   "id": "race.child.after",
+   "race": "child",
+   "moment": "after"
+  },
+  {
+   "id": "race.conditions.before",
+   "race": "conditions",
+   "moment": "before",
+   "except": [
+    "python"
+   ]
+  },
+  {
+   "id": "race.conditions.open",
+   "race": "conditions",
+   "moment": "open",
+   "except": [
+    "python"
+   ]
+  },
+  {
+   "id": "race.conditions.after",
+   "race": "conditions",
+   "moment": "after",
+   "except": [
+    "python"
+   ]
+  },
+  {
+   "id": "race.children.before",
+   "race": "children",
+   "moment": "before"
+  },
+  {
+   "id": "race.children.open",
+   "race": "children",
+   "moment": "open"
+  },
+  {
+   "id": "race.children.after",
+   "race": "children",
+   "moment": "after"
+  },
+  {
+   "id": "race.local.before",
+   "race": "local",
+   "moment": "before"
+  },
+  {
+   "id": "race.local.open",
+   "race": "local",
+   "moment": "open"
+  },
+  {
+   "id": "race.local.after",
+   "race": "local",
+   "moment": "after"
+  },
+  {
+   "id": "race.locals.open",
+   "race": "locals",
+   "moment": "open"
+  },
+  {
+   "id": "race.local_condition.open",
+   "race": "local_condition",
+   "moment": "open"
+  },
+  {
+   "id": "race.local_condition.unheard",
+   "race": "local_condition",
+   "moment": "unheard"
+  },
+  {
+   "id": "race.local_failing.unheard",
+   "race": "local_failing",
+   "moment": "unheard"
+  },
+  {
+   "id": "race.local.unheard",
+   "race": "local",
+   "moment": "unheard"
+  },
+  {
+   "id": "race.locals.unheard",
+   "race": "locals",
+   "moment": "unheard"
+  },
+  {
+   "id": "race.condition.open.group.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "group",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.group.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "group",
+   "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.selection.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "selection",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.selection.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "selection",
+   "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.child.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "child",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.child.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "child",
+   "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.scope.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "scope",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.scope.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "scope",
+   "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.condition.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "condition",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.condition.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "condition",
+   "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.limit.same",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "limit",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.limit.replaced",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "limit",
+   "worker": "replaced"
+  },
+  {
+   "id": "race.condition.open.give_up",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "give_up",
+   "worker": "same"
+  },
+  {
+   "id": "race.condition.open.give_up_in_shield",
+   "race": "condition",
+   "moment": "open",
+   "cleanup": "give_up_in_shield",
+   "worker": "same",
+   "except": [
+    "go"
+   ]
+  }
+ ]
+}

@@ -91,7 +91,7 @@ async def inspect():
     paths = [proof / f"verify-namespace-run-{namespace}.json"]
     if namespace != "default":
         paths.append(proof / f"verify-only-{namespace}.json")
-    paths.extend(proof / f"principal-verify-principal-{kind}-{namespace}.json" for kind in ("failure", "cancel"))
+    paths.extend(proof / f"principal-verify-principal-{kind}-{namespace}.json" for kind in ("failure", "terminate"))
     client = Client(os.environ["DURABLE_WORKFLOW_SERVER_URL"], token=None if namespace == "default" else "test-token", namespace=namespace)
     try:
         outcomes = []

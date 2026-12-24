@@ -19,7 +19,7 @@ def transport():
     pending = [{"parent_workflow_id": "original", "parent_run_id": "original-run", "root_request": {
         "request_id": "original-request", "requested_at": "2026-10-09T00:00:00Z",
         "cleanup_deadline_at": "2026-10-09T00:00:30Z"}}]
-    receipts = [{"kind": "cooperative-cancel", "path": "/api/workflows/original/runs/original-run/request-cancellation",
+    receipts = [{"kind": "cancel", "path": "/api/workflows/original/runs/original-run/cancel",
                  "status": status, "namespace": "default", "authorization_present": True,
                  "body_fields": copy.deepcopy(BODY_FIELDS), "headers": copy.deepcopy(HEADERS),
                  "response_duplicate": duplicate, "response_cancellation_request": copy.deepcopy(pending[0]["root_request"])}

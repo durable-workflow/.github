@@ -21,7 +21,8 @@ Previous-package workers register the workflow without an activity handler.
 Each original must reach public waiting status with one unstarted activity,
 version 1/range 1..1, command sequence 2, and its complete retry/timeout policy.
 The runner records all nine original histories, kills those workflow workers,
-retires only their exact registrations and starts cold current-package workers
+retires only their exact registrations, replaces the tuple's
+`previousServerImage` with the current Server on the same database and starts cold current-package workers
 with revision-two application helpers and activity handlers.
 
 Replayed originals must retain version 1 and every event in their original
@@ -133,11 +134,9 @@ suite.
 
 ## Application progress and heartbeat timeout
 
-This case explicitly enables the published cooperative worker mode and
-protocol 1.20 before starting its activity. PHP uses
-`enableCooperativeCancellation: true`, Python advertises
-`cooperative_cancellation`, and Rust uses `.cooperative_cancellation(true)`.
-These workers observe attempt authority independently of application
+Before this case starts its activity, the runner turns on the option that stops
+an activity by force: `activityProcesses: true` in PHP, `activity_processes=True`
+in Python and `.drop_cancelled_activities(true)` in Rust. These workers observe attempt authority independently of application
 heartbeats and stop the expired callback. Releasing the retry's final gate
 must not let the expired callback resume application code. The first four scenarios retain
 their ordinary worker mode. The runner changes modes between cases, then

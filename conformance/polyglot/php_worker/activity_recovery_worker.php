@@ -23,11 +23,11 @@ function recoveryGate(string $caseId, string $suffix): void
 }
 
 $mode = (string) getenv('ACTIVITY_RECOVERY_MODE');
-$cooperative = $mode === 'activity' && getenv('ACTIVITY_RECOVERY_COOPERATIVE_CANCELLATION') === '1';
+$processes = $mode === 'activity' && getenv('ACTIVITY_RECOVERY_FORCED_STOP') === '1';
 $queue = 'activity-recovery-'.$mode.'-php';
 $client = new Client((string) getenv('DURABLE_WORKFLOW_SERVER_URL'),
     token: (string) getenv('DURABLE_WORKFLOW_AUTH_TOKEN'), namespace: 'default');
-$worker = new Worker($client, $queue, $queue.'-'.getenv('HOSTNAME'), enableCooperativeCancellation: $cooperative);
+$worker = new Worker($client, $queue, $queue.'-'.getenv('HOSTNAME'), activityProcesses: $processes);
 if ($mode === 'workflow') {
     $worker->registerWorkflow('sample-app.activity-recovery.php',
         static function (WorkflowContext $context, array $request): array {

@@ -379,17 +379,14 @@ def check_history(h: History, wid: str) -> None:
 def delivered_signals(turn: Turn, name: str) -> list:
     """First arguments of the signals delivered to workflow code, in receipt order.
 
-    A signal reaches workflow code on the task that applies it (the task's
-    workflow_signal_id) and stays delivered once SignalApplied records it. A
-    SignalReceived that is neither is not delivered yet: the Server gives it its
-    own delivery turn.
+    A signal reaches workflow code once SignalApplied records it. The Server
+    does that for everything that has arrived when it hands out a task.
     """
     applied = {e["payload"].get("signal_id") for e in turn.history.of("SignalApplied")}
-    current = turn.task.get("workflow_signal_id")
     values = []
     for event in turn.history.of("SignalReceived", signal_name=name):
         payload = event["payload"]
-        if payload.get("signal_id") in applied or payload.get("signal_id") == current:
+        if payload.get("signal_id") in applied:
             args = avro.decode_envelope(payload["arguments"])
             values.append(args[0] if args else None)
     return values

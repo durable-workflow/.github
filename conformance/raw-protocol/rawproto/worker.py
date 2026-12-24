@@ -137,6 +137,13 @@ class Worker:
             f"/worker/workflow-tasks/{task['task_id']}/cancellation-scopes/{route}", full, plane="worker", expect=expect
         )
 
+    def deliver_cancellation(self, task, request_id, sequence, call_kind, expect=None):
+        body = self._fence(task)
+        body.update({"request_id": request_id, "sequence": sequence, "call_kind": call_kind})
+        return self.t.post(
+            f"/worker/workflow-tasks/{task['task_id']}/deliver-cancellation", body, plane="worker", expect=expect
+        )[1]
+
     # ---------------------------------------------------------- update validation
 
     def approve_update(self, task, expect=None):

@@ -1,30 +1,7 @@
 {
  "schema": "durable-workflow.cancellation-matrix-known-failures/v1",
- "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK.",
- "server": [
-  {
-   "issue": "https://github.com/durable-workflow/server/issues/2073",
-   "what": "a selection in the cleanup of a cancelled run",
-   "where": {
-    "target": [
-     "run",
-     "run_in_scope",
-     "run_in_inner"
-    ],
-    "cleanup": [
-     [
-      "activity",
-      "selection",
-      "timer",
-      "activity"
-     ]
-    ]
-   },
-   "says": [
-    "development_selection_cancellation_unqualified"
-   ]
-  }
- ],
+ "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart, if the failure has one of the words in `says` and the history ends with one of the rows in `ends`. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, `cleanups` for cleanups-v1.json, `refunds` for refunds-v1.json, all by SDK or under `server` for all of them.",
+ "server": [],
  "refused": {
   "typescript": [
    {
@@ -66,29 +43,175 @@
  "exits": {
   "typescript": [
    {
-    "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a shield doesn't hold back the cancellation of the scope around it: the SDK waits for the Server's fix",
+    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/207",
+    "what": "after a shield in a scope that the workflow cancelled, the cancellation comes only when the scope's next step ends",
     "where": {
      "place": [
       "shield_in_scope"
+     ],
+     "origin": [
+      "scope"
      ]
     },
     "says": [
-     "held is False"
+     "timed out waiting for the run to close",
+     "timed out waiting for the cleanup"
+    ],
+    "ends": [
+     "TimerScheduled",
+     "ActivityStarted:matrix.step"
     ]
    }
   ],
   "python": [
    {
     "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a shield doesn't hold back the cancellation of the scope around it: the SDK waits for the Server's fix",
+    "what": "a shield doesn't hold back the cancellation of the scope around it if the workflow cancels the scope: the SDK waits for the Server's fix",
     "where": {
      "place": [
       "shield_in_scope"
+     ],
+     "origin": [
+      "scope"
      ]
     },
     "says": [
      "held is False"
+    ]
+   }
+  ]
+ },
+ "races": {},
+ "cleanups": {
+  "server": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/904",
+    "what": "after a scope, the first step of a cleanup without a shield gets the run's own cancellation and never starts",
+    "where": {
+     "wait": [
+      "in_scope_plain"
+     ]
+    },
+    "says": [
+     "the cleanup's activity ran 0 times",
+     "ActivityFailed:matrix.refuse 0 times"
+    ],
+    "ends": [
+     "WorkflowCancelled"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/904",
+    "what": "after a scope, a shielded cleanup can still continue as new; the new run gets the cancellation again",
+    "where": {
+     "wait": [
+      "in_scope"
+     ],
+     "cleanup": [
+      "continue"
+     ]
+    },
+    "says": [
+     "a cancelled run was continued"
+    ],
+    "ends": [
+     "WorkflowContinuedAsNew"
+    ]
+   }
+  ],
+  "go": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/904",
+    "what": "a saga in Go has no shield, so the same happens to its compensations",
+    "where": {
+     "wait": [
+      "in_scope"
+     ],
+     "cleanup": [
+      "saga",
+      "saga_refused"
+     ]
+    },
+    "says": [
+     "the cleanup's activity ran 0 times",
+     "ActivityFailed:matrix.refuse 0 times"
+    ],
+    "ends": [
+     "WorkflowCancelled"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/904",
+    "what": "Go's shield is a scope, which can't hold a group, a race or a service call, so a cleanup after a scope can't use them",
+    "where": {
+     "wait": [
+      "in_scope"
+     ],
+     "cleanup": [
+      "local_group",
+      "group",
+      "selection",
+      "selection_timer",
+      "children",
+      "service_call"
+     ]
+    },
+    "says": [
+     "the cleanup's activity ran 0 times"
+    ],
+    "ends": [
+     "WorkflowCancelled"
+    ]
+   }
+  ]
+ },
+ "refunds": {
+  "server": [
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2054",
+    "what": "a scope that the workflow cancels has 30 seconds: if its cancellation arrives later, because no worker ran or a shield was open, the run stays open",
+    "where": {
+     "id": [
+      "refund.scope.open",
+      "refund.scope.away"
+     ]
+    },
+    "says": [
+     "the cancellation of its scope was never delivered"
+    ]
+   }
+  ],
+  "python": [
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2054",
+    "what": "a shield doesn't hold back the cancellation of the scope around it if the workflow cancels the scope: the SDK waits for the Server's fix",
+    "where": {
+     "id": [
+      "refund.scope.open",
+      "refund.scope.open.longer"
+     ]
+    },
+    "says": [
+     "ended 0 times"
+    ]
+   }
+  ],
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/207",
+    "what": "after a shield in a scope that the workflow cancelled, the cancellation comes only when the scope's next step ends",
+    "where": {
+     "id": [
+      "refund.scope.open",
+      "refund.scope.open.longer"
+     ]
+    },
+    "says": [
+     "the run didn't close"
+    ],
+    "ends": [
+     "TimerScheduled",
+     "ActivityStarted:matrix.step"
     ]
    }
   ]

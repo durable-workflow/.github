@@ -63,10 +63,6 @@ x-server-env: &server-env
   # shared token, which it accepts for every role.
   DW_AUTH_DRIVER: token
   DW_AUTH_TOKEN: "test-token"
-  # Native 3.50.0 requires every worker's registration token. The upgrade
-  # experiments start earlier SDK packages that predate it, so they select the
-  # explicit declared compatibility mode; every other stack keeps required.
-  DW_WORKER_LEASE_CREDENTIAL: "${DW_WORKER_LEASE_CREDENTIAL:-required}"
 
 x-artifact-defaults:
   server-image: &durable-server-image "${DURABLE_SERVER_IMAGE:?run scripts/resolve-current-artifacts.sh first}"
@@ -148,7 +144,6 @@ services:
       DURABLE_WORKFLOW_NAMESPACE: default
       DURABLE_WORKFLOW_POLL_TIMEOUT_SECONDS: "5"
       POLYGLOT_UPDATE_VALIDATORS: "${POLYGLOT_UPDATE_VALIDATORS:-0}"
-      POLYGLOT_TIMER_COOPERATIVE: "${POLYGLOT_TIMER_COOPERATIVE:-0}"
       POLYGLOT_TIMER_APPLICATION: "${POLYGLOT_TIMER_APPLICATION:-v2}"
       POLYGLOT_PY_TASK_QUEUE: polyglot-python
       POLYGLOT_PY2PHP_TASK_QUEUE: polyglot-python-to-php
@@ -186,7 +181,6 @@ services:
       DURABLE_WORKFLOW_NAMESPACE: default
       POLYGLOT_PHP_TASK_QUEUE: polyglot-php
       POLYGLOT_UPDATE_VALIDATORS: "${POLYGLOT_UPDATE_VALIDATORS:-0}"
-      POLYGLOT_TIMER_COOPERATIVE: "${POLYGLOT_TIMER_COOPERATIVE:-0}"
       POLYGLOT_TIMER_APPLICATION: "${POLYGLOT_TIMER_APPLICATION:-v2}"
       POLYGLOT_WORKER_DIAGNOSTICS: "${POLYGLOT_WORKER_DIAGNOSTICS:-0}"
     depends_on:
@@ -287,6 +281,7 @@ services:
       args:
         DURABLE_WORKFLOW_RUST_SDK_VERSION: *durable-rust-sdk-version
         APACHE_AVRO_RUST_VERSION: *durable-rust-avro-version
+        POLYGLOT_RUST_CURRENT_SDK: "${POLYGLOT_RUST_CURRENT_SDK:-1}"
         POLYGLOT_UPDATE_VALIDATORS: "${POLYGLOT_UPDATE_VALIDATORS:-0}"
     environment:
       DURABLE_WORKFLOW_SERVER_URL: "http://server:8080"
@@ -298,7 +293,6 @@ services:
       POLYGLOT_TIMER_APPLICATION: "${POLYGLOT_TIMER_APPLICATION:-v2}"
       POLYGLOT_RUST_WORKER_ID: "${POLYGLOT_RUST_WORKER_ID:-rust-workflow-worker}"
       POLYGLOT_UPDATE_DIAGNOSTICS: "${POLYGLOT_UPDATE_DIAGNOSTICS:-0}"
-      POLYGLOT_TIMER_COOPERATIVE: "${POLYGLOT_TIMER_COOPERATIVE:-0}"
       POLYGLOT_RUST_TASK_QUEUE: polyglot-rust
       POLYGLOT_PHP2PY_TASK_QUEUE: polyglot-php-to-python
       POLYGLOT_PY2PHP_TASK_QUEUE: polyglot-python-to-php
@@ -351,6 +345,7 @@ services:
       args:
         DURABLE_WORKFLOW_RUST_SDK_VERSION: *durable-rust-sdk-version
         APACHE_AVRO_RUST_VERSION: *durable-rust-avro-version
+        POLYGLOT_RUST_CURRENT_SDK: "${POLYGLOT_RUST_CURRENT_SDK:-1}"
     environment:
       DURABLE_WORKFLOW_SERVER_URL: "http://server:8080"
       DURABLE_WORKFLOW_AUTH_TOKEN: "test-token"

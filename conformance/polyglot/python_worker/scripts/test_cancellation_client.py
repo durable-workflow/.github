@@ -1,4 +1,4 @@
-"""Exercise published Python discovery errors through a real HTTP connection."""
+"""Exercise the published Python client's refused cancellation through a real HTTP connection."""
 
 import contextlib
 import io
@@ -9,26 +9,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 from cancellation_client import main
-from durable_workflow.errors import RuntimeDiscoveryUnavailable, ServerError
+from durable_workflow.errors import ServerError
 
 
 class CancellationClientChecks(unittest.IsolatedAsyncioTestCase):
     async def exercise(self, status):
         requests = []
 
-        class Discovery(BaseHTTPRequestHandler):
+        class Refusal(BaseHTTPRequestHandler):
             def log_message(self, *_):
                 pass
 
-            def do_GET(self):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
                 requests.append((self.command, self.path, self.headers.get("Authorization")))
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(json.dumps({"reason": "unauthorized" if status == 401 else "forbidden",
-                                            "message": "fixture discovery refusal"}).encode())
+                                            "message": "fixture refusal"}).encode())
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Discovery)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Refusal)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         output = io.StringIO()
@@ -46,18 +47,15 @@ class CancellationClientChecks(unittest.IsolatedAsyncioTestCase):
             server.server_close()
             thread.join()
 
-    async def test_missing_credentials_preserve_the_typed_discovery_cause(self):
+    async def test_missing_credentials_are_a_refusal(self):
         record, requests = await self.exercise(401)
         self.assertEqual({"status": 401, "reason": "unauthorized"}, record["refusal"])
-        self.assertEqual("RuntimeDiscoveryUnavailable", record["sdk_exception"])
-        self.assertEqual("Unauthorized", record["discovery_cause"])
-        self.assertEqual([("GET", "/api/cluster/info", None)], requests)
+        self.assertEqual([("POST", "/api/workflows/original/runs/original-run/cancel", None)], requests)
 
-    async def test_another_discovery_failure_is_not_counted_as_missing_credentials(self):
-        with self.assertRaises(RuntimeDiscoveryUnavailable) as caught:
+    async def test_another_refusal_is_not_counted_as_missing_credentials(self):
+        with self.assertRaises(ServerError) as caught:
             await self.exercise(403)
-        self.assertIsInstance(caught.exception.cause, ServerError)
-        self.assertEqual(403, caught.exception.cause.status)
+        self.assertEqual(403, caught.exception.status)
 
 
 if __name__ == "__main__":

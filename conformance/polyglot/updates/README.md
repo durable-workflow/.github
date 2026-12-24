@@ -9,15 +9,14 @@ while IFS= read -r assignment; do export "$assignment"; done \
 SDK_UPDATES_COMPOSE_PROJECT_NAME=conformance-sdk-updates scripts/sdk-updates.sh
 ```
 
-To qualify authored validators on published packages, use the same command as
-the hosted update check:
+To check authored validators, use the same command as the hosted update check,
+with the same assignments:
 
 ```bash
 SDK_UPDATES_COMPOSE_PROJECT_NAME=conformance-update-validators scripts/sdk-updates.sh --validators
 ```
 
-This mode resolves and prints the validator-capable published tuple. From
-every Go/PHP/Python/Rust/TypeScript client to the PHP, Python, Rust and
+From every Go/PHP/Python/Rust/TypeScript client to the PHP, Python, Rust and
 TypeScript workers, the authored echo validator approves the original input
 and the handler returns its recorded result. From the PHP, Python and Rust
 clients, a second input must return the SDK's typed pre-acceptance rejection
@@ -56,6 +55,19 @@ The command requires the original run, exact final state, one workflow completio
 and one application of each signal. Actions runs ten repetitions. This probes
 the replay window without waiting for an extra query or signal-wait checkpoint.
 It uses the same published packages and isolated stack.
+
+A second workflow, `polyglot.<sdk>.update-views`, returns what an update's handler sees. The rule for
+all SDKs: **everything that is applied before the update, never the update itself.** An application that
+adds up its updates would otherwise count one twice.
+
+- **One task:** without a worker, the run gets a signal, two updates, another signal and a third update.
+  The new worker gets all of them with one task. The second handler sees the first update and the first
+  signal, the third one sees all before it.
+- **Replay:** the workers are killed and replaced. The answers, the query and the next update still agree.
+- **Validator** (not Go, see above): it refuses an update that expects anything but what the validator
+  sees. The one it accepts returns the same view from its handler.
+- **Upgrade:** `scripts/sdk-timers.sh --sdk-upgrades` does two updates on the previous release and a third
+  one after the upgrade, for PHP, Python and Rust.
 
 A result error prints the current run, complete history, API diagnostics and registered workers
 before cleanup. These bounded observations retain the original error and help

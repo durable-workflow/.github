@@ -20,12 +20,12 @@ def views(*, anonymous=False, terminal="WorkflowCompleted"):
          "timestamp": "2026-10-09T00:00:00Z", "payload": {"command": {"id": "start"}}},
         {"sequence": 2, "event_type": "SignalWaitOpened", "principal": None,
          "timestamp": "2026-10-09T00:00:01Z", "payload": {"signal_wait_id": "wait"}},
-        {"sequence": 3, "event_type": terminal, "principal": operator if terminal == "WorkflowCancelled" else worker,
-         "timestamp": "2026-10-09T00:00:02Z", "payload": {"command": {"id": "cancel"}} if terminal == "WorkflowCancelled" else {}},
+        {"sequence": 3, "event_type": terminal, "principal": operator if terminal == "WorkflowTerminated" else worker,
+         "timestamp": "2026-10-09T00:00:02Z", "payload": {"command": {"id": "terminate"}} if terminal == "WorkflowTerminated" else {}},
     ]
     expected = {"namespace": "default" if anonymous else "rust-namespace-a", "workflow_id": "original-instance",
                 "run_id": "original-run", "status": {"WorkflowCompleted": "completed", "WorkflowFailed": "failed",
-                                                       "WorkflowCancelled": "cancelled"}[terminal], "history": {"events": events}}
+                                                       "WorkflowTerminated": "terminated"}[terminal], "history": {"events": events}}
     cli = {"namespace": expected["namespace"], "events": copy.deepcopy(events)}
     waterline = {"engine_source": "service", "namespace": expected["namespace"],
                  "workflow_instance_id": expected["workflow_id"], "run_id": expected["run_id"],
@@ -98,7 +98,7 @@ class OperatorViewChecks(unittest.TestCase):
 
     def test_named_and_anonymous_terminal_views(self):
         for anonymous in (False, True):
-            for terminal in ("WorkflowCompleted", "WorkflowFailed", "WorkflowCancelled"):
+            for terminal in ("WorkflowCompleted", "WorkflowFailed", "WorkflowTerminated"):
                 with self.subTest(anonymous=anonymous, terminal=terminal):
                     result = verify_views(*views(anonymous=anonymous, terminal=terminal))
                     self.assertEqual("original-run", result["original_run_id"])
@@ -142,7 +142,7 @@ class OperatorViewChecks(unittest.TestCase):
 
     def test_waterline_rejects_missing_duplicate_or_misattributed_command(self):
         for mutation in ("missing", "duplicate", "principal_type", "principal_id", "principal_label"):
-            expected, cli, table, waterline = views(terminal="WorkflowCancelled")
+            expected, cli, table, waterline = views(terminal="WorkflowTerminated")
             if mutation == "missing":
                 waterline["commands"].pop()
             elif mutation == "duplicate":

@@ -18,6 +18,7 @@ import json
 import re
 import select
 import socket
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +26,10 @@ from urllib.parse import urlsplit
 
 # Without accept-encoding the Server answers in plain JSON, which the proxy reads.
 HOP = {"accept-encoding", "connection", "keep-alive", "transfer-encoding", "content-length", "host"}
+
+# Every connection has a thread. With the default stack of 8 MB, about 33 of them reach an address space limit of 3 GB
+# (`ulimit -v`). The next one can't start then, and its connection ends without an answer.
+threading.stack_size(512 * 1024)
 
 
 class Gate:
@@ -62,7 +67,7 @@ class Proxy:
 
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.http.daemon_threads = True
-        self.http.handle_error = lambda *_args: None
+        self.http.handle_error = lambda *_args: self.closed(repr(sys.exc_info()[1]))
         self.url = f"http://127.0.0.1:{self.http.server_address[1]}"
         threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
 
@@ -135,6 +140,7 @@ class Proxy:
                 self.held_tasks -= task
             # A request that the worker gave up while it was held would take a task that nobody answers.
             if self.stopped or self.gone(handler.connection):
+                self.closed(f"{path}, held until the worker gave up or the run ended")
                 handler.close_connection = True
                 return
             loss = next((entry for entry in self.losses if entry["left"] > 0 and entry["path"].search(path)), None)
@@ -150,13 +156,15 @@ class Proxy:
             headers = {key: value for key, value in handler.headers.items() if key.lower() not in HOP}
             connection.request(handler.command, path, body=body or None, headers=headers)
             if not self.answered(connection.sock, handler.connection):
+                self.closed(f"{path}, given up by the worker")
                 # The worker dropped the request, so the Server has to see that too. A poll left
                 # open would take a task that nobody answers.
                 handler.close_connection = True
                 return
             answer = connection.getresponse()
             data = answer.read()
-        except OSError:
+        except (OSError, http.client.HTTPException) as error:
+            self.closed(f"{path}, no answer from the Server: {error!r}")
             handler.close_connection = True
             return
         finally:
@@ -176,6 +184,10 @@ class Proxy:
         handler.send_header("Content-Length", str(len(data)))
         handler.end_headers()
         handler.wfile.write(data)
+
+    def closed(self, why: str) -> None:
+        """Logs a connection that ends without an answer and isn't one of the losses that a case asks for."""
+        self.log.append(f"closed without an answer: {why}")
 
     def answered(self, server: socket.socket, worker: socket.socket) -> bool:
         """Waits for the Server's answer; false if the worker gives up first."""

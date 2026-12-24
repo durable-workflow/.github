@@ -41,7 +41,7 @@ async fn observed_signal(
     Ok(())
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Counter {
     counter: i64,
     mutations: Vec<String>,
@@ -102,21 +102,21 @@ fn snapshot(ctx: QueryContext) -> Value {
 
 pub fn register(worker: &mut Worker) {
     let diagnostics = std::env::var("POLYGLOT_UPDATE_DIAGNOSTICS").as_deref() == Ok("1");
-    worker.register_replayed_workflow("polyglot.rust.updates", Counter::default, move |ctx, input, state| async move {
+    worker.register_workflow("polyglot.rust.updates", move |ctx, input| async move {
         let identity = if diagnostics { Some(ctx.workflow_identity()?) } else { None };
         trace_update(identity.as_ref(), "workflow_replay_started", None);
         let request = super::first_argument(&input);
-        let mut counter = Counter::default();
-        for arguments in ctx.updates("increment")? {
-            counter.apply(&arguments)?;
-        }
-        state.update(|state| *state = counter)?;
         for index in 0..3 {
             observed_signal(&ctx, identity.as_ref(), "updates-touch", index).await?;
         }
         observed_signal(&ctx, identity.as_ref(), "updates-finish", 0).await?;
+        // A read sees the updates before the workflow's next recorded step, so it comes last.
+        let mut counter = Counter::default();
+        for arguments in ctx.updates("increment")? {
+            counter.apply(&arguments)?;
+        }
         trace_update(identity.as_ref(), "workflow_returned", None);
-        Ok(json!({"workflow_runtime": "rust", "request": request, "state": state.read(Counter::value)?}))
+        Ok(json!({"workflow_runtime": "rust", "request": request, "state": counter.value()}))
     });
     worker
         .declare_workflow_signals(
@@ -159,11 +159,7 @@ pub fn register(worker: &mut Worker) {
         trace_update(identity.as_ref(), "increment_returned", None);
         Ok(json!({"handler_runtime": "rust", "request": request, "state": counter.value()}))
     });
-    worker.register_replayed_query::<Counter, _, _>(
-        "polyglot.rust.updates",
-        "counter",
-        |_ctx, state, _input| async move { Ok(state.value()) },
-    );
+    worker.register_query("polyglot.rust.updates", "counter", |ctx, _input| async move { Ok(applied_counter(&ctx)?.value()) });
     worker.register_update("polyglot.rust.updates", "fail", |_ctx, _input| async move {
         Err(Error::Codec("update-probe-failure".into()))
     });

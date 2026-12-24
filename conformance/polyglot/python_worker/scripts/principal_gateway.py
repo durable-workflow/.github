@@ -61,10 +61,8 @@ def mutation_kind(method, path):
         return "signal"
     if path.startswith("/api/workflows/") and "/query/" in path:
         return "query"
-    if path.startswith("/api/workflows/") and path.endswith("/cancel"):
-        return "cancel"
-    if path.startswith("/api/workflows/") and path.endswith("/request-cancellation"):
-        return "cooperative-cancel"
+    if path.startswith("/api/workflows/") and path.endswith(("/cancel", "/terminate")):
+        return path.rsplit("/", 1)[1]
     if path.startswith("/api/worker/workflow-tasks/") and path.endswith("/complete"):
         return "workflow-task-complete"
     if path.startswith("/api/worker/activity-tasks/") and path.endswith("/complete"):
@@ -118,11 +116,10 @@ class Gateway(BaseHTTPRequestHandler):
             connection.request(self.command, target, body=body or None, headers=headers)
             response = connection.getresponse()
             result = response.read()
-            if self.receipt_path and (kind or (self.command == "GET" and path == "/api/cluster/info" and response.status == 401)):
-                payload = payload or {}
-                receipt = {"at": datetime.now(timezone.utc).isoformat(), "kind": kind or "discovery",
+            if self.receipt_path and kind:
+                receipt = {"at": datetime.now(timezone.utc).isoformat(), "kind": kind,
                            "path": path, "namespace": self.headers.get("X-Namespace"),
-                           "status": response.status, "body_fields": BODY_FIELDS if kind else {}, "headers": HEADERS,
+                           "status": response.status, "body_fields": BODY_FIELDS, "headers": HEADERS,
                            "authorization_present": bool(self.headers.get("Authorization")),
                            "workflow_id": payload.get("workflow_id"),
                            "activity_attempt_id": payload.get("activity_attempt_id"),
@@ -132,7 +129,7 @@ class Gateway(BaseHTTPRequestHandler):
                     receipt["response_principal"] = result_payload.get("principal")
                     receipt["response_run_id"] = result_payload.get("run_id")
                     receipt["result_envelope"] = result_payload.get("result_envelope")
-                if kind == "cooperative-cancel" and response.status in (200, 202):
+                if kind == "cancel" and response.status in (200, 202):
                     result_payload = response_json(response, result)
                     receipt["response_duplicate"] = result_payload.get("duplicate")
                     receipt["response_cancellation_request"] = result_payload.get("cancellation_request")

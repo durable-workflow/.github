@@ -1,0 +1,275 @@
+"""Runs the programs of messages.py with one SDK's worker against a real Server.
+
+python3 message_run.py --worker COMMAND --sdk go [--programs named|FROM:COUNT|FILE] [--cache N]
+
+A run passes if its workflow read every message exactly once, and those of each name in their order.
+One worker runs a batch of programs at once. A failure prints the program's ID, for a random one its seed.
+
+An upgrade takes two calls. `--begin FILE` starts the runs with the old worker on the old Server, sends a part of
+the messages, stops the worker, sends some more, and writes FILE. Then the Server is replaced, with its database
+kept. `--end FILE` continues with the new worker and compares.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol")]
+
+import messages  # noqa: E402
+from rawproto import avro  # noqa: E402
+from rawproto.client import ControlPlane  # noqa: E402
+from rawproto.http import ProtocolError, Transport  # noqa: E402
+from run import Failed, Worker  # noqa: E402
+
+WORKFLOW = "matrix.messages"
+OPEN = {"pending", "running", "waiting"}
+NAMES = (*messages.SIGNALS, *messages.STREAMS)
+CLEANUP_SECONDS = 600
+
+
+class Batch:
+    def __init__(self, options, programs: list[dict], number: int, queue: str | None = None):
+        self.options, self.programs = options, programs
+        self.queue = queue or f"messages-{options.sdk}-{os.getpid()}-{number}"
+        self.errors: dict[str, str] = {}
+        self.cp = ControlPlane(Transport(options.server, options.token))
+        # Go declares only signals with a handler. The Server takes the others only for a run that started before its worker registered.
+        self.starts_first = options.sdk == "go"
+
+    def id(self, program: dict) -> str:
+        return f"{self.queue}-{program['id']}"
+
+    def input(self, **fields) -> list:
+        """Go takes one struct, the others take the value itself."""
+        return [fields] if self.options.sdk == "go" else list(fields.values())
+
+    def start(self, program: dict) -> None:
+        text = json.dumps({key: program[key] for key in ("id", "steps", "totals")}, separators=(",", ":"))
+        kind = WORKFLOW + ".declared" if self.options.sdk == "go" and program.get("declared") else WORKFLOW
+        self.cp.start(kind, self.id(program), self.queue, self.input(program=text))
+
+    def update(self, workflow: str, name: str, value: int) -> None:
+        # An update of a run without a worker's first task is refused until then.
+        for _ in range(120):
+            try:
+                self.cp.update(workflow, name, self.input(value=value), wait_for="accepted")
+                return
+            except ProtocolError as error:
+                if not re.search("contract_pending|unknown_update", str(error)):
+                    raise
+                time.sleep(0.25)
+        raise Failed("the Server never took the update")
+
+    def send(self, program: dict, chosen: list[dict]) -> None:
+        workflow = self.id(program)
+        for one in chosen:
+            time.sleep(one["gap_ms"] / 1000)
+            kind, name, value = one["kind"], one.get("name"), one.get("value", 0)
+            if one.get("twice"):  # The sender got no answer and repeats the message.
+                self.send(program, [{key: field for key, field in one.items() if key != "twice"} | {"gap_ms": 0}])
+            if kind == "signal":
+                self.cp.signal(workflow, name, self.input(value=value), request_id=f"{name}{value}")
+            elif kind == "stream":
+                self.cp.t.post(f"/workflows/{workflow}/message-streams/{name}/messages", {"message_id": f"{name}{value}", "input": avro.envelope(self.input(value=value))})
+            elif kind == "open":
+                self.cp.signal(workflow, "open", self.input(value=0))
+            elif kind == "update":
+                self.update(workflow, "add", value)
+            elif kind == "stop":  # Its handler holds up the task and then cancels the scope that the workflow waits in.
+                self.update(workflow, "stop", 300)
+            else:
+                try:
+                    self.cp.t.post(f"/workflows/{workflow}/{self.options.cancel_route}", {"reason": "matrix", "cleanup_timeout_seconds": CLEANUP_SECONDS})
+                except ProtocolError as error:
+                    if "run_not_active" not in str(error):
+                        raise
+
+    def each(self, action, programs: list[dict]) -> None:
+        """Runs an action for all programs at once and notes an error with its program."""
+        def one(program: dict) -> None:
+            try:
+                action(program)
+            except (Failed, ProtocolError, OSError) as error:
+                self.errors.setdefault(program["id"], f"{type(error).__name__}: {str(error)[:300]}")
+        with ThreadPoolExecutor(max(1, len(programs))) as pool:
+            list(pool.map(one, programs))
+
+    def begin(self) -> dict:
+        """The part of an upgrade before the Server is replaced. Returns what end() needs."""
+        def sent(program: dict) -> tuple[int, int]:
+            """How many messages the old Server gets while its worker runs, and up to which one after that."""
+            split = program.get("split", len(program["sends"]) // 2)
+            if any(one["kind"] == "cancel" for one in program["sends"][:split]):
+                split = len(program["sends"])  # What follows a cancel request belongs to it.
+            more = program["sends"][split:split + program.get("offline", 0)]
+            # Without a worker nobody may cancel the run or update it for the first time.
+            return split, split + (0 if any(one["kind"] in ("update", "cancel") for one in more) else len(more))
+
+        def first(program: dict) -> None:
+            if program not in waiting and not self.starts_first:
+                self.start(program)
+            time.sleep(program["first_gap_ms"] / 1000)
+            self.send(program, program["sends"][program["early"] if program in waiting else 0:sent(program)[0]])
+        if self.starts_first:
+            self.each(self.start, self.programs)
+        waiting = [program for program in self.programs if program.get("waits_for_worker")]
+        self.each(lambda program: (None if self.starts_first else self.start(program), self.send(program, program["sends"][:program["early"]])), waiting)
+        worker = Worker(self.options.worker, self.options.server, self.options.token, self.queue, self.options.cache, {})
+        self.each(first, self.programs)
+        time.sleep(0.5)
+        worker.stop()
+        self.each(lambda program: self.send(program, program["sends"][slice(*sent(program))]), self.programs)
+        return {"queue": self.queue, "programs": [program | {"sent": sent(program)[1]} for program in self.programs], "errors": self.errors}
+
+    def end(self) -> list[dict]:
+        """The part of an upgrade after the Server was replaced."""
+        return self.work(lambda program: self.send(program, program["sends"][program["sent"]:]))
+
+    def run(self) -> list[dict]:
+        early = [program for program in self.programs if program["early"] or self.starts_first]
+        self.each(lambda program: (self.start(program), self.send(program, program["sends"][:program["early"]])), early)
+
+        def rest(program: dict) -> None:
+            if program not in early:
+                self.start(program)
+            time.sleep(program["first_gap_ms"] / 1000)
+            self.send(program, program["sends"][program["early"]:])
+        return self.work(rest)
+
+    def work(self, action) -> list[dict]:
+        """Runs a worker during the action, and until the runs have ended."""
+        worker = Worker(self.options.worker, self.options.server, self.options.token, self.queue, self.options.cache, {})
+        try:
+            self.each(action, self.programs)
+            deadline = time.monotonic() + max(self.options.wait, *(program.get("seconds", 0) + 30 for program in self.programs))
+            results = [self.judge(program, deadline) for program in self.programs]
+        finally:
+            worker.stop()
+        for result in results:
+            if not result["wrong"]:
+                result.pop("history", None)
+            else:
+                result["log"] = [line for line in worker.output if line.strip() != "ready"][-8:]
+                result["worker"] = [line for line in worker.output if self.id({"id": result["id"]}) in line or result["run"] in line][-3:]
+        return results
+
+    def judge(self, program: dict, deadline: float) -> dict:
+        workflow, result = self.id(program), {"id": program["id"], "wrong": "", "run": "", "events": []}
+        try:
+            while True:
+                shown = self.cp.describe(workflow)
+                if shown.get("status") not in OPEN or time.monotonic() > deadline:
+                    break
+                time.sleep(0.5)
+            status, result["run"] = shown.get("status"), shown["run_id"]
+            events = self.cp.history(workflow, result["run"])
+            if status in OPEN:
+                self.cp.terminate(workflow)
+        except (ProtocolError, OSError) as error:
+            return result | {"wrong": f"{type(error).__name__}: {str(error)[:300]}"}
+        steps = [parse(event) for event in events if (event["payload"].get("task") or {}).get("leased_at")]
+        took = (parse(events[-1]) - steps[0]).total_seconds() if steps else 0
+        result["events"], result["history"] = [event["event_type"] for event in events], events
+        cancelled = any(one["kind"] == "cancel" for one in program["sends"])
+        reports = [event["payload"] for event in events if event["event_type"] == "ActivityScheduled" and activity(event["payload"]) == "matrix.report"]
+        if cancelled and status == "cancelled" and not any(re.search("Scheduled|Opened|Delivered|Recorded", name) for name in result["events"]):
+            return result  # No worker had taken a task yet, so there was no cleanup.
+        if cancelled and "CancelRequested" in result["events"]:
+            return result  # Server 3.76.0 closes a run without a cleanup if its worker can't be asked for one.
+        if program["id"] in self.errors:
+            result["wrong"] = self.errors[program["id"]]
+        elif status in OPEN or not reports:
+            result["wrong"] = f"it stands still ({status})"
+        else:
+            read = arguments(reports[-1])
+            result["read"] = read
+            wrong = [f"{name}: {read[name]} of {program['totals'][name]}" for name in NAMES if read[name] != list(range(program["totals"][name]))]
+            if not cancelled and read["updates"] != program["totals"]["updates"]:
+                wrong.append(f"updates: {read['updates']} of {program['totals']['updates']}")
+            # A cancel request can also come after the workflow's last step.
+            if status not in (("cancelled", "completed") if cancelled else ("completed",)):
+                wrong.append(f"the run is {status}")
+            if took > program.get("seconds", took):
+                wrong.append(f"the worker took {took:.0f} s, not {program['seconds']}")
+            result["wrong"] = ", ".join(wrong)
+        return result
+
+
+def parse(event: dict) -> datetime:
+    return datetime.fromisoformat((event.get("timestamp") or event["recorded_at"]).replace("Z", "+00:00"))
+
+
+def activity(payload: dict) -> str | None:
+    return payload.get("activity_type") or (payload.get("activity") or {}).get("activity_type")
+
+
+def arguments(payload: dict) -> dict:
+    value = avro.decode_envelope(payload.get("arguments") or payload["activity"]["arguments"])[0]
+    return json.loads(value["text"] if isinstance(value, dict) else value)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--server", default=os.environ.get("DW_SERVER_URL", "http://127.0.0.1:8080"))
+    parser.add_argument("--token", default=os.environ.get("DW_AUTH_TOKEN", ""))
+    parser.add_argument("--worker", type=shlex.split, required=True, help="the command that starts the SDK's worker")
+    parser.add_argument("--sdk", required=True, choices=("go", "php", "python", "rust", "typescript"))
+    parser.add_argument("--programs", default="named", help="named, FROM:COUNT for random ones, or a file with a JSON list")
+    parser.add_argument("--only", help="a regular expression for the IDs")
+    parser.add_argument("--cache", type=int, default=0, help="how many runs the worker keeps in memory; 0 replays each task from the start")
+    parser.add_argument("--batch", type=int, default=60, help="how many programs run at once")
+    parser.add_argument("--wait", type=float, default=60, help="how many seconds the runs have after the last message")
+    parser.add_argument("--report", type=Path)
+    parser.add_argument("--cancel-route", default="cancel", help="request-cancellation for Server 3.76.0, where cancel leaves no time for a cleanup")
+    parser.add_argument("--begin", type=Path, metavar="FILE", help="the first part of an upgrade")
+    parser.add_argument("--end", type=Path, metavar="FILE", help="the second part of an upgrade, with the FILE of the first")
+    options = parser.parse_args()
+    if options.programs == "named":
+        programs = messages.named()
+    elif re.fullmatch(r"\d+:\d+", options.programs):
+        first, count = map(int, options.programs.split(":"))
+        programs = [messages.program(first + number) for number in range(count)]
+    else:
+        programs = json.loads(Path(options.programs).read_text())
+    programs = [program for program in programs if re.search(options.only or "", program["id"]) and options.sdk in program.get("only", [options.sdk])]
+    results, started = [], time.monotonic()
+    # A program with a time limit runs alone, so that the others can't slow it down, nor it them.
+    alone = [[program] for program in programs if "seconds" in program]
+    programs = [program for program in programs if "seconds" not in program]
+    parts = [programs[number:number + options.batch] for number in range(0, len(programs), options.batch)] + alone
+    batches = [Batch(options, part, number) for number, part in enumerate(parts)]
+    if options.begin:
+        options.begin.write_text(json.dumps([batch.begin() for batch in batches]) + "\n")
+        return 0
+    if options.end:
+        batches = [Batch(options, begun["programs"], 0, begun["queue"]) for begun in json.loads(options.end.read_text())]
+        for batch, begun in zip(batches, json.loads(options.end.read_text())):
+            batch.errors = begun["errors"]
+    for batch in batches:
+        done = batch.end() if options.end else batch.run()
+        results += done
+        for result in done:
+            if result["wrong"]:
+                print(f"FAIL {result['id']}: {result['wrong']}\n     {' '.join(result['events'][-7:])}", flush=True)
+                for line in result.get("worker", [])[-1:]:
+                    print(f"     {line[-400:]}", flush=True)
+    bad = sum(bool(result["wrong"]) for result in results)
+    print(f"{len(results) - bad} of {len(results)} programs passed in {time.monotonic() - started:.0f} s")
+    if options.report:
+        options.report.write_text(json.dumps(results, indent=1) + "\n")
+    return 1 if bad or not results else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

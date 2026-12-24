@@ -943,7 +943,7 @@ class ConcurrentTimerEvidenceTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(scenario=scenario):
                 client = types.SimpleNamespace(start_workflow=AsyncMock())
                 cancellation = {"request_id": "request-1", "cleanup_deadline_at": "2026-10-05T00:00:20Z"}
-                self.handle.request_cancellation = AsyncMock(side_effect=[
+                self.handle.cancel = AsyncMock(side_effect=[
                     {"duplicate": False, "cancellation_request": cancellation},
                     {"duplicate": True, "cancellation_request": cancellation}])
                 with patch.dict("os.environ", {"DURABLE_WORKFLOW_TIMER_ID": "fixture"}), \

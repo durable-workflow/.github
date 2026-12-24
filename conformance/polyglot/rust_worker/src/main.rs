@@ -6,10 +6,12 @@ use durable_workflow::{
     json, ActivityOptions, AvroValue, Client, Error, ParallelOperation, Result, Value, Worker,
 };
 
+mod update_views;
 mod updates;
 mod children;
 mod namespaces;
 mod search_attributes;
+#[cfg(feature = "current-sdk")]
 mod cancellation_client;
 mod timer_upgrades;
 
@@ -71,6 +73,7 @@ async fn main() -> Result<()> {
         "validator-refusal" => updates::validator_refusal(client).await,
         "namespace-worker" => namespaces::worker(client).await,
         "namespace-client" => namespaces::call(client).await,
+        #[cfg(feature = "current-sdk")]
         "cancellation-client" => cancellation_client::call(client).await,
         "search-attribute-worker" => search_attributes::worker(client).await,
         other => panic!("unsupported POLYGLOT_RUST_MODE {other:?}; expected workflow, activity, update-client, validator-refusal, namespace-worker or namespace-client"),
@@ -89,10 +92,10 @@ async fn run_workflow_worker(client: Client) -> Result<()> {
     let mut worker = Worker::new(client, rust_queue.clone())
         .worker_id(worker_id.clone())
         .recover_transient_outages(true)
-        .cooperative_cancellation(env_value("POLYGLOT_TIMER_COOPERATIVE", "0") == "1")
         .poll_timeout(Duration::from_secs(poll_timeout));
 
     updates::register(&mut worker);
+    update_views::register(&mut worker);
     children::register(&mut worker, None);
     timer_upgrades::register(&mut worker, &env_value("POLYGLOT_TIMER_APPLICATION", "v2"))?;
 

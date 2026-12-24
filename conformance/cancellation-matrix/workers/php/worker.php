@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 // The PHP worker of the cancellation matrix. A PHP worker takes one task at a
 // time, and the driver holds some answers, so this starts several processes:
-// two for workflow tasks and four for activities.
+// three for workflow tasks and four for activities.
 //
 // DW_SERVER_URL, DW_AUTH_TOKEN, TASK_QUEUE and CACHE_SIZE come from the
 // environment. It prints "ready" once it runs, and stops on SIGTERM.
@@ -20,15 +20,18 @@ use DurableWorkflow\Codec\AvroPayloadCodec;
 use DurableWorkflow\Worker;
 use DurableWorkflow\Worker\ActivityContext;
 use DurableWorkflow\Worker\CancellationScope;
-use DurableWorkflow\Worker\CancellationScopeCapability;
 use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\Replayer;
 use DurableWorkflow\Worker\ScopedCancellationContext;
 use DurableWorkflow\Worker\WorkflowContext;
 use DurableWorkflow\Worker\WorkflowFactory;
+use DurableWorkflow\Exception\ActivityFailed;
+use DurableWorkflow\Exception\ChildWorkflowFailed;
+use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 
 require (getenv('SDK_AUTOLOAD') ?: __DIR__.'/vendor/autoload.php');
+require __DIR__ . '/messages.php';
 
 final class MatrixCase
 {
@@ -84,8 +87,7 @@ final class MatrixCase
         $input = $codec->decodeEnvelope($context->task['workflow_arguments'] ?? null);
         try {
             $replay = (new Replayer($codec))->replay($flow->run(...), $history, $input, 'matrix', ['workflow_type' => 'matrix.case',
-                'workflow_id' => $context->workflowId, 'run_id' => $context->runId], allowCancellationScopeAuthoring: true, replayCommittedCancellationScopes: true, prepareCancellationScopeDelivery: true,
-                cancellationScopes: CancellationScopeCapability::version1WithAbandon(),
+                'workflow_id' => $context->workflowId, 'run_id' => $context->runId],
                 localActivityExecutor: static fn () => throw new LogicException('A closed run must not run a local activity.'));
         } catch (WorkflowCancelled) {
             return $flow->seen; // the run closed as cancelled
@@ -113,15 +115,20 @@ final class MatrixCase
     public function cancel(QueryContext $context, string $target): string
     {
         $opened = array_column(array_column($context->events('CancellationScopeOpened'), 'payload'), 'scope_id');
-        $context->requestScopeCancellation($opened[$target === 'inner' ? 1 : 0], 'stop');
+        $scope = $opened[$target === 'inner' ? 1 : 0] ?? null;
+        if ($scope === null) {
+            return 'early'; // the workflow cancels the scope itself when it opens it
+        }
+        $context->requestScopeCancellation($scope, 'stop');
 
         return 'asked';
     }
 
     private function cancelled(WorkflowContext $ctx, Closure $body): void
     {
-        $this->guard($ctx, fn (): mixed => $ctx->cancellationScope(function (CancellationScope $scope) use ($body): mixed {
-            if ($this->input['by'] === 'workflow') {
+        $this->guard($ctx, fn (): mixed => $ctx->cancellationScope(function (CancellationScope $scope) use ($ctx, $body): mixed {
+            // An update that came with this task ran before the scope was there.
+            if ($this->input['by'] === 'workflow' || $ctx->updates('cancel') !== []) {
                 $scope->cancel('stop');
             }
 
@@ -399,7 +406,263 @@ final class MatrixExit
     }
 }
 
-$serve = static function (bool $workflows): never {
+/** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
+final class MatrixRace
+{
+    /** @param array<string, mixed> $case */
+    #[Workflow('matrix.race')]
+    public function run(WorkflowContext $ctx, array $case): string
+    {
+        $open = static fn (string $key): mixed => $ctx->deferCondition(static fn (): bool => $ctx->signals('go') !== [], $key);
+        $child = static fn (): mixed => $ctx->deferChildWorkflow('matrix.child');
+        $inScope = static function () use ($ctx): void {
+            try {
+                $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600));
+            } catch (WorkflowCancelled $cancelled) {
+                if (! $cancelled->context instanceof ScopedCancellationContext) {
+                    throw $cancelled;
+                }
+                // The run's own cancellation arrives at the next step.
+            }
+        };
+        $waits = [
+            'timer' => static fn (): mixed => $ctx->sleep(600),
+            'activity' => static fn (): mixed => $ctx->activity('matrix.step', ['held']),
+            'child' => static fn (): mixed => $ctx->childWorkflow('matrix.child'),
+            'condition' => static fn (): mixed => $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'go'),
+            'race' => static fn (): mixed => $ctx->select(['went' => $open('go'), 'timeout' => $ctx->deferTimer(600)]),
+            'group' => static fn (): mixed => $ctx->all([$ctx->deferActivity('matrix.step', ['held']), $ctx->deferTimer(600)]),
+            'in_scope' => static fn (): mixed => $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600)),
+            'in_scope_plain' => static fn (): mixed => $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600)),
+            'scope' => $inScope,
+            'scopes' => function () use ($ctx, $inScope): void {
+                $inScope();
+                $this->giveUp($ctx, late: true);
+            },
+        ];
+        if (isset($case['parent'])) {
+            try {
+                $ctx->childWorkflow('matrix.race', [['parent' => null] + $case], ['workflow_id' => $case['parent']]);
+            } catch (ChildWorkflowFailed) {
+                return 'the child ended';
+            }
+
+            return 'the child finished';
+        }
+        $interrupted = function () use ($ctx, $case, $waits, $open, $child): string {
+            isset($case['wait']) ? $waits[$case['wait']]() : match ($case['race']) {
+                'condition' => $ctx->select(['went' => $open('go'), 'timeout' => $ctx->deferTimer(600)]),
+                'child' => $ctx->select(['work' => $child(), 'timeout' => $ctx->deferTimer(600)]),
+                'conditions' => $ctx->all([$open('left'), $open('right')]),
+                'children' => $ctx->all([$child(), $child()]),
+                'work' => $ctx->activity('matrix.work', [$case['label']]),
+                'local' => $ctx->localActivity('matrix.held', ['1']),
+                'local_condition', 'local_failing' => $this->localFirst($ctx, $case['race'] === 'local_failing'),
+                'locals' => [$ctx->localActivity('matrix.held', ['1']), $ctx->localActivity('matrix.held', ['2'])],
+            };
+            if ($case['third'] ?? false) {
+                $ctx->localActivity('matrix.held', ['3']);
+            }
+            $ctx->activity('matrix.step', ['after']);
+
+            return 'returned';
+        };
+        $kind = getenv('REPLAY_CLEANUP') ?: $case['cleanup'];
+        if ($kind === 'uncaught') {
+            return $interrupted();
+        }
+        if ($kind === 'saga' || $kind === 'saga_refused') {
+            $saga = $ctx->saga();
+            $kind === 'saga'
+                ? $saga->addCompensation('matrix.cleanup', ['1', []], ['retry_policy' => ['max_attempts' => 5]])
+                : $saga->addCompensation('matrix.refuse', ['tidy'], ['retry_policy' => ['max_attempts' => 1]]);
+
+            return $saga->run($interrupted);
+        }
+        try {
+            return $interrupted();
+        } catch (WorkflowCancelled $cancelled) {
+            if ($kind === 'continue') {
+                $ctx->continueAsNew([$case]);
+            }
+            if ($kind === 'own_error') {
+                throw new RuntimeException('the card is closed', previous: $cancelled);
+            }
+            $cleanUp = function () use ($ctx, $kind): void {
+                $this->tidy($ctx, $kind);
+                $ctx->activity('matrix.cleanup', ['1', []], ['retry_policy' => ['max_attempts' => 5]]);
+            };
+            ($case['wait'] ?? null) === 'in_scope' ? $ctx->cancellationShield($cleanUp) : $cleanUp();
+
+            if (($case['ends'] ?? null) === 'own_error') {
+                throw new RuntimeException('the card is closed', previous: $cancelled);
+            }
+
+            return $kind === 'returns' || ($case['ends'] ?? null) === 'returns' ? 'returned' : throw $cancelled;
+        }
+    }
+
+    /** The step that the cleanup takes before its activity. */
+    private function tidy(WorkflowContext $ctx, string $kind): void
+    {
+        $local = static fn (): mixed => $ctx->localActivity('matrix.local', ['tidy']);
+        $met = match ($kind) {
+            'nothing', 'returns' => null,
+            'refused' => $ctx->activity('matrix.refuse', ['tidy'], ['retry_policy' => ['max_attempts' => 1]]),
+            'child_refused' => $ctx->childWorkflow('matrix.refusing'),
+            'activity' => $ctx->activity('matrix.step', ['tidy']),
+            'local_activity' => $local(),
+            'local_group' => $ctx->all([$local, $local]),
+            'timer' => $ctx->sleep(1),
+            'side_effect' => $ctx->sideEffect(static fn (): string => 'tidy'),
+            'version' => $ctx->getVersion('tidy', 1, 1),
+            'memo' => $ctx->upsertMemo(['matrix' => 'tidy']),
+            'selection_timer' => $ctx->select(['work' => $ctx->deferActivity('matrix.step', ['tidy'], ['queue' => 'nobody']), 'timeout' => $ctx->deferTimer(1)]),
+            'children' => $ctx->all([$ctx->deferChildWorkflow('matrix.child'), $ctx->deferChildWorkflow('matrix.child')]),
+            // Nobody has this ID. History shows that the Server got the signal.
+            'external_signal' => $ctx->signalExternalWorkflow('nobody', 'arrive'),
+            'service_call' => self::callNobody($ctx),
+            'scope_child' => $ctx->cancellationScope(static fn (): mixed => $ctx->childWorkflow('matrix.child')),
+            'group' => $ctx->all([$ctx->deferActivity('matrix.step', ['tidy']), $ctx->deferTimer(3)]),
+            'selection' => $ctx->select(['work' => $ctx->deferActivity('matrix.step', ['tidy']), 'timeout' => $ctx->deferTimer(600)]),
+            'child' => $ctx->childWorkflow('matrix.child'),
+            'scope' => $ctx->cancellationScope(static fn (): mixed => $ctx->activity('matrix.step', ['tidy'])),
+            'condition' => $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'tidy'),
+            'limit' => $ctx->waitCondition(static fn (): bool => false, 'tidy', 6),
+            'give_up' => $this->giveUp($ctx),
+            'give_up_in_shield' => $ctx->cancellationShield(fn (): mixed => $this->giveUp($ctx)),
+        };
+        if ($kind === 'limit' && $met) {
+            throw new RuntimeException('a condition that is false was met');
+        }
+    }
+
+    private static function callNobody(WorkflowContext $ctx): void
+    {
+        try {
+            $ctx->serviceOperation('nowhere', 'matrix', 'tidy');
+        } catch (ServiceOperationFailed) {
+            // History shows that the Server got the call.
+        }
+    }
+
+    private function giveUp(WorkflowContext $ctx, bool $late = false): bool
+    {
+        try {
+            $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $late): void {
+                if ($late) {
+                    $ctx->waitCondition(static fn (): bool => true, 'late');
+                }
+                $scope->cancel('too slow');
+                $ctx->sleep(600);
+            });
+        } catch (WorkflowCancelled $cancelled) {
+            return $cancelled->context instanceof ScopedCancellationContext ? true : throw $cancelled;
+        }
+
+        throw new RuntimeException("the wait in a cancelled scope wasn't interrupted");
+    }
+
+    private function localFirst(WorkflowContext $ctx, bool $fails): bool
+    {
+        try {
+            $ctx->localActivity('matrix.held', [$fails ? 'fails' : '1']);
+        } catch (Throwable $error) {
+            if (!$fails || $error instanceof WorkflowCancelled) {
+                throw $error;
+            }
+        }
+
+        return $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'held');
+    }
+
+    /** @return list<string> */
+    #[Query('trace')]
+    public function trace(QueryContext $context): array
+    {
+        return ['replayed'];
+    }
+
+    #[Signal('go')]
+    public function go(): void
+    {
+    }
+}
+
+/** Follows a case of refunds-v1.json: a cleanup that takes a while. */
+final class MatrixRefund
+{
+    /** @param array<string, mixed> $case */
+    #[Workflow('matrix.refund')]
+    public function run(WorkflowContext $ctx, array $case): string
+    {
+        $refunds = static fn () => $ctx->cancellationShield(static function () use ($ctx, $case): void {
+            foreach ($case['seconds'] as $number => $seconds) {
+                $ctx->activity('matrix.refund', [(string) $number, $seconds]);
+            }
+        });
+        try {
+            $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $case, $refunds): void {
+                if ($case['by'] === 'workflow') {
+                    $ctx->sleep(2);
+                    $scope->cancel('stop', $case['time'] ?: null);
+                }
+                if ($case['where'] === 'open') {
+                    $refunds();
+                }
+                if ($case['where'] === 'saga') {
+                    $saga = $ctx->saga();
+                    foreach ($case['seconds'] as $number => $seconds) {
+                        $saga->addCompensation('matrix.refund', [(string) $number, $seconds]);
+                    }
+                    try {
+                        $saga->run(static fn (): mixed => $ctx->activity('matrix.refuse', ['step'], ['retry_policy' => ['max_attempts' => 1]]));
+                    } catch (ActivityFailed) {
+                        // The refunds are done, and the next step gets the cancellation.
+                    }
+                }
+                try {
+                    $ctx->sleep(600);
+                } catch (WorkflowCancelled $request) {
+                    if ($case['where'] === 'inside') {
+                        $refunds();
+                    }
+                    throw $request;
+                }
+            });
+        } catch (WorkflowCancelled $request) {
+            if ($case['where'] === 'after') {
+                $refunds();
+            }
+            if ($case['by'] === 'client') {
+                throw $request;
+            }
+        }
+
+        return $ctx->activity('matrix.step', ['after']);
+    }
+}
+
+if (getenv('REPLAY')) {
+    try {
+        (new Replayer(new AvroPayloadCodec()))->replayPortableHistory((new MatrixRace())->run(...), (string) file_get_contents((string) getenv('REPLAY')), 'matrix');
+        echo "replayed to its last step\n";
+    } catch (WorkflowCancelled) {
+        // The workflow ended as the recorded one did.
+    } catch (Throwable $error) {
+        for ($cause = $error; $cause !== null; $cause = $cause->getPrevious()) {
+            if (str_contains($cause->getMessage(), 'the card is closed')) {
+                exit("replay ok\n"); // its cleanup failed as the recorded one did
+            }
+        }
+        echo 'replay: ', $error::class, ': ', $error->getMessage(), "\n";
+        exit(1);
+    }
+    echo "replay ok\n";
+    exit(0);
+}
+
+$serve = static function (bool $workflows, int $process): never {
     $client = new Client((string) getenv('DW_SERVER_URL'), controlToken: (string) getenv('DW_AUTH_TOKEN'), workerToken: getenv('DW_WORKER_TOKEN') ?: (string) getenv('DW_AUTH_TOKEN'), namespace: 'default');
     $log = static function (string $event, array $context): void {
         if (in_array($event, ['worker.handler_failed', 'worker.fatal_failure', 'worker.task_abandoned', 'worker.claim_aborted'], true)) {
@@ -408,20 +671,51 @@ $serve = static function (bool $workflows): never {
             }
             $error = isset($context['exception']) ? $context['exception']->getMessage() : ($context['reason'] ?? '');
             // "task failed" is what the driver looks for when the same task fails again and again.
-            echo $event === 'worker.claim_aborted' || preg_match('/it fails|^(wrapped|replaced)$/', $error) === 1 ? 'note ' : 'error task failed ', $event, ' ', substr($error, 0, 400), "\n";
+            echo $event === 'worker.claim_aborted' || preg_match('/it fails|the card is closed|^(wrapped|replaced)$/', $error) === 1 ? 'note ' : 'error task failed ', $event, ' ', substr($error, 0, 400), "\n";
         }
     };
-    $worker = new Worker($client, (string) getenv('TASK_QUEUE'), enableCooperativeCancellation: true, parallelGroupPolicies: ['cancel_remaining'],
+    $worker = new Worker($client, (string) getenv('TASK_QUEUE'),
+        workerId: getenv('WORKER_ID') ? getenv('WORKER_ID') . "-{$process}" : null,
         stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log);
     if ($workflows) {
         $worker->register(new WorkflowFactory(static fn (): MatrixCase => new MatrixCase()));
         $worker->register(new WorkflowFactory(static fn (): MatrixExit => new MatrixExit()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixRefund => new MatrixRefund()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixRace => new MatrixRace()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));
         $worker->registerWorkflow('matrix.child', static fn (WorkflowContext $ctx): string => 'child');
+        $worker->registerWorkflow('matrix.refusing', static fn (WorkflowContext $ctx): string => throw new RuntimeException('the card is closed'));
         // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
+        $worker->registerActivity('matrix.held', static function (ActivityContext $ctx, string $label): string {
+            echo "local {$label}\n";
+            while (!file_exists((string) getenv('RELEASE')) && !file_exists(getenv('RELEASE') . "-{$label}")) {
+                usleep(50_000);
+                clearstatcache();
+            }
+
+            return $label === 'fails' ? throw new RuntimeException('it fails') : $label;
+        });
         $worker->registerActivity('matrix.local', static fn (ActivityContext $ctx, string $label): string => $label);
+        $worker->registerActivity('matrix.busy', static function (ActivityContext $ctx, int $ms): void {
+            usleep($ms * 1000);
+        });
     } else {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
+        $worker->registerActivity('matrix.report', static fn (ActivityContext $ctx, string $read): string => $read);
         $worker->registerActivity('matrix.cleanup', static fn (ActivityContext $ctx, string $label, array $trace): string => $label);
+        $worker->registerActivity('matrix.refund', static function (ActivityContext $ctx, string $label, int $seconds): string {
+            echo "refund {$label}\n";
+            sleep($seconds);
+
+            return $label;
+        });
+        $worker->registerActivity('matrix.refuse', static fn (ActivityContext $ctx, string $label): string => throw new RuntimeException('the card is closed'));
+        $worker->registerActivity('matrix.work', static function (ActivityContext $ctx, string $label): string {
+            echo "work {$label}\n";
+            sleep(5);
+
+            return $label;
+        });
         $worker->registerActivity('matrix.failing', static fn (ActivityContext $ctx, string $label): string => throw new RuntimeException('it fails'));
     }
     try {
@@ -434,10 +728,10 @@ $serve = static function (bool $workflows): never {
 };
 
 $children = [];
-foreach ([true, true, false, false, false, false] as $workflows) {
+foreach ([true, true, true, false, false, false, false] as $process => $workflows) {
     $pid = pcntl_fork();
     if ($pid === 0) {
-        $serve($workflows);
+        $serve($workflows, $process);
     }
     $children[$pid] = true;
 }

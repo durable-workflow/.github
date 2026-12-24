@@ -64,7 +64,8 @@ class PackageUpgradeRunnerTest(unittest.TestCase):
             log = root / "commands.jsonl"
             environment = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
                 "FAKE_DOCKER_LOG": str(log), "SDK_TIMERS_COMPOSE_PROJECT_NAME": "owned-sdk-packages",
-                "DURABLE_SERVER_IMAGE": "server:constructed", "DURABLE_WORKFLOW_CLI_VERSION": "0.0.1",
+                "DURABLE_SERVER_IMAGE": "server:constructed", "DURABLE_PREVIOUS_SERVER_IMAGE": "server:previous",
+                "DURABLE_WORKFLOW_CLI_VERSION": "0.0.1",
                 "DURABLE_WORKFLOW_WORKFLOW_VERSION": "0.0.1", "DURABLE_WORKFLOW_WATERLINE_VERSION": "0.0.1",
                 "DURABLE_WORKFLOW_PHP_SDK_PIN": "durable-workflow/sdk:2.5.2@target-reference"}
             for runtime, version in (CURRENT if targets is None else targets).items():
@@ -91,7 +92,8 @@ class PackageUpgradeRunnerTest(unittest.TestCase):
             "sdk-upgrade", "sdk-upgrade-fresh", "concurrent-sdk-upgrade", "concurrent-sdk-upgrade-fresh"])
         self.assertEqual([record["versions"] for record in starts], [PREVIOUS, CURRENT, PREVIOUS, CURRENT])
         self.assertEqual({record["application"] for record in starts}, {"v2"})
-        self.assertEqual({record["server"] for record in records}, {"server:constructed"})
+        self.assertEqual([record["server"] for record in starts],
+                         ["server:previous", "server:constructed", "server:previous", "server:constructed"])
         self.assertTrue(any("down" in record["args"] for record in records))
 
     def test_mislabelled_previous_package_refuses_before_any_original_and_still_cleans_up(self):
@@ -122,7 +124,8 @@ class PackageUpgradeRunnerTest(unittest.TestCase):
                   and record["args"][-2] == "fired"]
         self.assertEqual(len(absent), 2)
         self.assertTrue(all(record["versions"] == PREVIOUS and record["application"] == "v1" for record in absent))
-        self.assertEqual({record["server"] for record in records}, {"server:constructed"})
+        self.assertEqual([record["server"] for record in starts],
+                         ["server:previous", "server:constructed", "server:previous", "server:constructed"])
         self.assertTrue(any("down" in record["args"] for record in records))
 
     def test_combined_change_rejects_a_mislabelled_previous_package_before_admission(self):

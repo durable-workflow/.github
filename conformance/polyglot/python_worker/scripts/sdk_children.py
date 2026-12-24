@@ -35,7 +35,6 @@ POLICY_DIRECTIONS = {
     # Only the parent cleans up.
     "abandon": DIRECTIONS + TYPESCRIPT_CHILDREN,
     "close-abandon": DIRECTIONS + TYPESCRIPT_PAIRS,
-    "close-request_cancel": DIRECTIONS + TYPESCRIPT_PAIRS,
     # Only the child cleans up.
     "close-request_cancellation": DIRECTIONS + TYPESCRIPT_PARENTS,
     "close-terminate": DIRECTIONS + TYPESCRIPT_PAIRS,
@@ -110,17 +109,20 @@ def verify_resume(history, record):
         raise RuntimeError("Recovery replaced the original child wait.")
     signal_wait = record["child"] == "rust"
     received = one(history, "SignalReceived")["payload"]
+    applied = one(history, "SignalApplied")["payload"]
+    # A signal wait ends with its signal. A condition is ended by the worker that finds it true.
     resolved_kind = "SignalApplied" if signal_wait else "ConditionWaitSatisfied"
     resolved = one(history, resolved_kind)["payload"]
     if (received.get("signal_name") != "child-finish" or not received.get("signal_id")
             or received["signal_id"] != record.get("signal_id")
-            or received["signal_id"] != resolved.get("signal_id" if signal_wait else "workflow_signal_id")
-            or resolved.get("signal_name") != "child-finish"
+            or received["signal_id"] != applied.get("signal_id")
+            or applied.get("signal_name") != "child-finish"
             or resolved.get("signal_wait_id" if signal_wait else "condition_wait_id") != record["wait_id"]
             or resolved.get("sequence") != record["wait_sequence"]):
         raise RuntimeError("Recovery did not resolve the original wait with its acknowledged signal once.")
     kinds = [event["event_type"] for event in history["events"]]
-    if not kinds.index("SignalReceived") < kinds.index(resolved_kind) < kinds.index("WorkflowCompleted"):
+    if not (kinds.index("SignalReceived") < kinds.index("SignalApplied") <= kinds.index(resolved_kind)
+            < kinds.index("WorkflowCompleted")):
         raise RuntimeError("Child completion did not follow its acknowledged signal and durable wait resolution.")
 
 
@@ -374,29 +376,17 @@ async def cancellation_denied(client):
     expected_status, expected_reason = {"deny-worker": (403, "forbidden"), "deny-anonymous": (401, "unauthorized")}[phase]
     responses = caller_responses(pending, phase)
     receipts = [json.loads(line) for line in (Path(required("CHILD_PROOF_DIR")).parent / "gateway.jsonl").read_text().splitlines()]
-    if phase == "deny-anonymous":
-        discovery = [row for row in receipts if row["kind"] == "discovery" and row["status"] == 401]
-        if (len(discovery) != len(pending) or any(row["authorization_present"] or row["headers"] != HEADERS
-                or row.get("response_reason") != expected_reason
-                or row["body_fields"] != {} for row in discovery)):
-            raise RuntimeError("Unauthenticated SDK requests lack actual refused capability-discovery receipts.")
     for record in pending:
         response = responses[(record["parent_workflow_id"], record["parent_run_id"])]
         if "response" in response or response.get("refusal") != {"status": expected_status, "reason": expected_reason}:
             raise RuntimeError("An unauthorized SDK cancellation was accepted or lost its diagnostic.")
-        if phase == "deny-anonymous" and response["caller"] == "python" and (
-                response.get("sdk_exception") != "RuntimeDiscoveryUnavailable" or response.get("discovery_cause") != "Unauthorized"):
-            raise RuntimeError("Python lost its typed discovery authorization cause.")
         _, history = await observe(client, record["parent_workflow_id"], record["parent_run_id"])
         if any(row["event_type"].startswith("CooperativeCancellation") or row["event_type"] in TERMINAL_EVENTS
                for row in history["events"]):
             raise RuntimeError("A denied cancellation changed the durable workflow.")
-        path = f"/api/workflows/{quote(record['parent_workflow_id'], safe='')}/runs/{quote(record['parent_run_id'], safe='')}/request-cancellation"
+        path = f"/api/workflows/{quote(record['parent_workflow_id'], safe='')}/runs/{quote(record['parent_run_id'], safe='')}/cancel"
         selected = [row for row in receipts if row["path"] == path and row["status"] == expected_status]
-        if phase == "deny-anonymous":
-            if selected:
-                raise RuntimeError("SDK cancellation proceeded past refused capability discovery.")
-        elif (len(selected) != 1 or selected[0]["authorization_present"] is not True
+        if (len(selected) != 1 or selected[0]["authorization_present"] is not (phase == "deny-worker")
                 or selected[0].get("response_reason") != expected_reason
                 or selected[0]["body_fields"] != BODY_FIELDS or selected[0]["headers"] != HEADERS):
             raise RuntimeError("SDK refusal lacks its actual forged-metadata HTTP request receipt.")
@@ -410,7 +400,7 @@ async def cancellation_request(client):
     for record in pending:
         handle = client.get_workflow_handle(record["parent_workflow_id"], run_id=record["parent_run_id"])
         response = (responses[(record["parent_workflow_id"], record["parent_run_id"])]["response"] if responses else
-                    await handle.request_cancellation(reason="SDK child cancellation conformance", cleanup_timeout_seconds=30))
+                    await handle.cancel(reason="SDK child cancellation conformance", cleanup_timeout_seconds=30))
         root = response["cancellation_request"]
         if response.get("duplicate") or not root.get("request_id") or (instant(root["cleanup_deadline_at"]) - instant(root["requested_at"])).total_seconds() != 30:
             raise RuntimeError("Cancellation did not accept one original 30-second cleanup budget.")
@@ -475,7 +465,7 @@ async def cancellation_duplicate(client):
     for record in pending:
         handle = client.get_workflow_handle(record["parent_workflow_id"], run_id=record["parent_run_id"])
         response = (responses[(record["parent_workflow_id"], record["parent_run_id"])]["response"] if responses else
-                    await handle.request_cancellation(reason="duplicate must not replace original", cleanup_timeout_seconds=60))
+                    await handle.cancel(reason="duplicate must not replace original", cleanup_timeout_seconds=60))
         root = response["cancellation_request"]
         if not response.get("duplicate") or any(root.get(key) != record["root_request"][key] for key in ("request_id", "requested_at", "cleanup_deadline_at")):
             raise RuntimeError("Duplicate cancellation replaced the original identity or deadline.")
@@ -590,9 +580,9 @@ async def inspect_cascade(record, parent, child):
 
 
 def verify_cancellation_transport(pending, receipts):
-    expected_paths = {f"/api/workflows/{quote(row['parent_workflow_id'], safe='')}/runs/{quote(row['parent_run_id'], safe='')}/request-cancellation"
+    expected_paths = {f"/api/workflows/{quote(row['parent_workflow_id'], safe='')}/runs/{quote(row['parent_run_id'], safe='')}/cancel"
                       for row in pending}
-    selected = [row for row in receipts if row["kind"] == "cooperative-cancel" and row["path"] in expected_paths
+    selected = [row for row in receipts if row["kind"] == "cancel" and row["path"] in expected_paths
                 and row["status"] in (200, 202)]
     anonymous = all(row.get("cancellation_mode") == "anonymous" for row in pending)
     if (len(selected) != len(pending) * 2 or {row["path"] for row in selected} != expected_paths
@@ -601,10 +591,10 @@ def verify_cancellation_transport(pending, receipts):
                    or row["body_fields"] != BODY_FIELDS or row["headers"] != HEADERS for row in selected)):
         raise RuntimeError("Original and duplicate cancellation lack actual successful forged-metadata request receipts.")
     for record in pending:
-        path = f"/api/workflows/{quote(record['parent_workflow_id'], safe='')}/runs/{quote(record['parent_run_id'], safe='')}/request-cancellation"
+        path = f"/api/workflows/{quote(record['parent_workflow_id'], safe='')}/runs/{quote(record['parent_run_id'], safe='')}/cancel"
         pair = [row for row in selected if row["path"] == path]
-        statuses = [row["status"] for row in receipts if row["kind"] == "cooperative-cancel" and row["path"] == path]
-        if (statuses != ([403, 202, 200] if record.get("cancellation_mode") == "runtime" else [202, 200])
+        statuses = [row["status"] for row in receipts if row["kind"] == "cancel" and row["path"] == path]
+        if (statuses != ([403, 401, 202, 200] if record.get("cancellation_mode") == "runtime" else [202, 200])
                 or [(row["status"], row.get("response_duplicate")) for row in pair] != [(202, False), (200, True)]
                 or any(any(row.get("response_cancellation_request", {}).get(key) != record["root_request"][key]
                            for key in ("request_id", "requested_at", "cleanup_deadline_at")) for row in pair)):
@@ -703,7 +693,7 @@ async def finish_original_child(client, record):
 
 async def direct_child_policy(client, record, policy):
     parent_handle = client.get_workflow_handle(record["parent_workflow_id"], run_id=record["parent_run_id"])
-    reply = await parent_handle.request_cancellation(reason="SDK child cancellation conformance", cleanup_timeout_seconds=30)
+    reply = await parent_handle.cancel(reason="SDK child cancellation conformance", cleanup_timeout_seconds=30)
     record["root_request"] = reply["cancellation_request"]
     if reply.get("duplicate") or (instant(record["root_request"]["cleanup_deadline_at"])
             - instant(record["root_request"]["requested_at"])).total_seconds() != 30:

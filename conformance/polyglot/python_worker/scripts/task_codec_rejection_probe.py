@@ -53,6 +53,7 @@ class ProbeClient:
         self.workflow_completions: list[dict[str, Any]] = []
         self.activity_failures: list[dict[str, Any]] = []
         self.activity_completions: list[dict[str, Any]] = []
+        self.query_task: dict[str, Any] = {}
         self.query_failures: list[dict[str, Any]] = []
         self.query_completions: list[dict[str, Any]] = []
 
@@ -71,6 +72,9 @@ class ProbeClient:
     async def complete_activity_task(self, **arguments: Any) -> dict[str, bool]:
         self.activity_completions.append(arguments)
         return {"acknowledged": True}
+
+    async def query_task_status(self, **_: Any) -> dict[str, Any]:
+        return {**self.query_task, "server_time": after(0), "can_continue": True, "query_task_status": "leased"}
 
     async def fail_query_task(self, **arguments: Any) -> dict[str, bool]:
         self.query_failures.append(arguments)
@@ -91,6 +95,10 @@ CODEC_CASES: tuple[tuple[str, bool, object], ...] = (
     ("non_string", True, ["avro"]),
     ("malformed", True, "avro\0"),
 )
+
+
+def after(seconds: int) -> str:
+    return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def task(path: str, present: bool, codec: object, arguments: object) -> dict[str, Any]:
@@ -119,9 +127,10 @@ def task(path: str, present: bool, codec: object, arguments: object) -> dict[str
             "query_task_attempt": 1,
             "lease_owner": "probe-worker",
             "task_queue": "probe-queue",
-            "lease_expires_at": (datetime.now(timezone.utc) + timedelta(seconds=60)).strftime(
-                "%Y-%m-%dT%H:%M:%S.%fZ"
-            ),
+            "server_time": after(0),
+            "query_admitted_at": after(0),
+            "lease_expires_at": after(60),
+            "query_deadline_at": after(60),
             "workflow_id": "probe-query-id",
             "run_id": "probe-query-run",
             "workflow_type": "probe.workflow",
@@ -159,6 +168,7 @@ async def run_sdk_path(path: str, payload: dict[str, Any]) -> str | None:
     elif path == "activity":
         return await runtime._run_activity_task(payload["task"])
     else:
+        payload["client"].query_task = payload["task"]
         return await runtime._run_query_task(payload["task"])
 
 

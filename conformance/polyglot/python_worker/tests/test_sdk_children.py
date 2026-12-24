@@ -190,7 +190,7 @@ class ChildRelationshipTest(unittest.TestCase):
         self.assertEqual(set(children.COMPLETION_DIRECTIONS),
                          {(parent, child) for parent in runtimes for child in runtimes})
         self.assertEqual({behavior: len(directions) for behavior, directions in children.POLICY_DIRECTIONS.items()},
-                         {"try_cancel": 9, "abandon": 12, "close-abandon": 16, "close-request_cancel": 16,
+                         {"try_cancel": 9, "abandon": 12, "close-abandon": 16,
                           "close-request_cancellation": 12, "close-terminate": 16})
         for behavior, directions in children.POLICY_DIRECTIONS.items():
             with self.subTest(behavior=behavior):
@@ -201,36 +201,36 @@ class ChildRelationshipTest(unittest.TestCase):
         for runtime in (*children.RUNTIMES, "typescript"):
             signal_wait = runtime == "rust"
             opened_kind = "SignalWaitOpened" if signal_wait else "ConditionWaitOpened"
-            resolved_kind = "SignalApplied" if signal_wait else "ConditionWaitSatisfied"
             wait_key = "signal_wait_id" if signal_wait else "condition_wait_id"
-            signal_key = "signal_id" if signal_wait else "workflow_signal_id"
             history = {"events": [event(opened_kind, **{wait_key: "original-wait", "sequence": 1,
                 "signal_name" if signal_wait else "condition_key": "child-finish"}),
                 event("SignalReceived", signal_id="accepted-signal", signal_name="child-finish"),
-                event(resolved_kind, **{wait_key: "original-wait", "sequence": 1,
-                    signal_key: "accepted-signal", "signal_name": "child-finish"}),
+                event("SignalApplied", signal_id="accepted-signal", signal_name="child-finish",
+                      **({wait_key: "original-wait", "sequence": 1} if signal_wait else {})),
+                *([] if signal_wait else [event("ConditionWaitSatisfied", **{wait_key: "original-wait", "sequence": 1})]),
                 event("WorkflowCompleted")]}
+            end = len(history["events"]) - 2
             record = {**self.record, "child": runtime, "wait_id": "original-wait",
                       "wait_sequence": 1, "signal_id": "accepted-signal"}
             with self.subTest(runtime=runtime):
                 children.verify_resume(history, record)
             changed = copy.deepcopy(history)
             changed["events"][1]["payload"]["signal_id"] = "replacement"
-            changed["events"][2]["payload"][signal_key] = "replacement"
+            changed["events"][2]["payload"]["signal_id"] = "replacement"
             with self.subTest(runtime=runtime, replaced_signal=True), self.assertRaises(RuntimeError):
                 children.verify_resume(changed, record)
-            for index, key in ((0, wait_key), (2, wait_key), (2, signal_key), (2, "sequence"), (2, "signal_name")):
+            for index, key in ((0, wait_key), (end, wait_key), (2, "signal_id"), (end, "sequence"), (2, "signal_name")):
                 changed = copy.deepcopy(history)
                 changed["events"][index]["payload"][key] = "replacement"
                 with self.subTest(runtime=runtime, index=index, key=key), self.assertRaises(RuntimeError):
                     children.verify_resume(changed, record)
-            for index in (0, 1, 2):
+            for index in range(end + 1):
                 changed = copy.deepcopy(history)
                 changed["events"].append(copy.deepcopy(changed["events"][index]))
                 with self.subTest(runtime=runtime, duplicate=index), self.assertRaises(RuntimeError):
                     children.verify_resume(changed, record)
             changed = copy.deepcopy(history)
-            changed["events"][2], changed["events"][3] = changed["events"][3], changed["events"][2]
+            changed["events"][end], changed["events"][end + 1] = changed["events"][end + 1], changed["events"][end]
             with self.subTest(runtime=runtime, out_of_order=True), self.assertRaises(RuntimeError):
                 children.verify_resume(changed, record)
 

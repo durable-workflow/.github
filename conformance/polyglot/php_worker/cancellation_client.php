@@ -20,11 +20,11 @@ foreach (json_decode(getenv('DURABLE_WORKFLOW_CANCELLATION_RUNS'), true, flags: 
     $record = ['caller' => 'php', 'phase' => $phase,
         'workflow_id' => $run['parent_workflow_id'], 'run_id' => $run['parent_run_id']];
     try {
-        $record['response'] = $client->requestWorkflowCancellation(
+        $record['response'] = $client->cancelWorkflow(
             $record['workflow_id'],
             $phase === 'duplicate' ? 'duplicate must not replace original' : 'SDK child cancellation conformance',
-            $phase === 'duplicate' ? 60 : 30,
             $record['run_id'],
+            $phase === 'duplicate' ? 60 : 30,
         );
         if (str_starts_with($phase, 'deny-')) {
             throw new RuntimeException('An unauthorized cancellation succeeded.');

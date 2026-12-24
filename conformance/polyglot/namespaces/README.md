@@ -70,7 +70,7 @@ use the new worker credentials to finish the original runs. The original start
 actors and final signal/completion actors remain the same authenticated subjects.
 Rotation receipts contain identity and authority metadata, without tokens.
 
-## Query, cancellation and failed-workflow actors
+## Query, termination and failed-workflow actors
 
 After the original runs complete, real Rust callers query a selected original
 run in each namespace. The result deliberately includes an application-supplied
@@ -81,12 +81,12 @@ run and remain distinct from the forged application value. Queries must leave
 the completed run's entire history unchanged.
 
 Two additional Rust workflows fail deliberately, and two park at declared
-signal waits before terminal cancellation through `Client::cancel_workflow`.
-Failures must record the authenticated worker, and terminal cancellations the
-authenticated operator. Each original run closes once. Cancellation preserves
+signal waits before `Client::terminate_workflow` closes them.
+Failures must record the authenticated worker, and terminations the
+authenticated operator. Each original run closes once. Termination preserves
 the committed wait history and never resumes the workflow. Starts, queries,
-terminal decisions and cancellations require successful gateway receipts with
-the same forged metadata matrix. Cooperative cleanup and cancellation cascades
+terminal decisions and terminations require successful gateway receipts with
+the same forged metadata matrix. Cleanup after a cancellation and cancellation cascades
 are separate cases in the child-workflow and timer examples.
 
 ## Anonymous actors
@@ -122,7 +122,7 @@ custom-header SDK API or use raw HTTP as a replacement Rust implementation.
 
 ## Operator visibility
 
-The published native CLI reads every original completed, failed and cancelled
+The published native CLI reads every original completed, failed and terminated
 Rust run in both JSON and human table formats. Its complete history must match
 Server's preserved events, with each actor displayed on the correct table row.
 
@@ -142,8 +142,8 @@ Set `SDK_NAMESPACES_RESULT_DIR` to retain raw histories, gateway receipts and
 physical worker-loss records. The hosted job retains these for 30 days. Runtime
 containers, fixture images, volumes, networks and the disposable proof directory
 are removed on exit. This focused case covers named runtime credentials,
-start/signal/completion/query/failure/terminal-cancellation attribution,
+start/signal/completion/query/failure/termination attribution,
 credential rotation and cold replay.
-Cooperative-cancellation attribution remains a separate principal-contract case.
+The attribution of a cancellation remains a separate principal-contract case.
 The focused query case
 observes Server's response metadata without adding a Rust raw-response API.

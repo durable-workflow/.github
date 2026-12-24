@@ -21,7 +21,7 @@ It needs Python 3.11 or later and only the standard library. Docker is needed fo
 
 ```bash
 # Against an image: start one container, run every ordering, remove the container
-python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.76.0
+python3 -I conformance/raw-protocol/run.py --image ghcr.io/durable-workflow/server:3.77.1
 
 # Against a running Server
 python3 -I conformance/raw-protocol/run.py --server http://127.0.0.1:8080 --token "$DW_AUTH_TOKEN"
@@ -62,7 +62,7 @@ Every ordering fails if it sees any of the following:
 | `cancellation-scope`: scope cancellation with a late activity stop acknowledgement, or the activity's result in its place | `ack-within-claim`, `ack-after-claim-ends`, `ack-much-later`, `ack-before-claim-ends`, `result-within-claim`, `result-after-claim-ends` |
 | `continue-as-new`: an unapplied instance signal carries to the new run | `signal-after-transition`, `signal-during-transition` |
 | `heartbeat-and-retry`: heartbeats, heartbeat timeout, start-to-close expiry and retry; a stale attempt's result is refused | `steady-heartbeats`, `heartbeat-stops`, `start-to-close-expires` |
-| `terminate-and-cancel`: cancel and terminate close the run; leased work sees `run_closed` | `cancel-pending-activity`, `terminate-pending-activity`, `terminate-leased-task`, `cancel-waiting-timer` |
+| `terminate-and-cancel`: cancel asks a run to clean up and closes it at once if no worker has taken it; terminate closes it, and leased work sees `run_closed` | `cancel-before-first-turn`, `cancel-pending-activity`, `cancel-waiting-timer`, `cancel-twice`, `cancel-cleanup-too-slow`, `terminate-pending-activity`, `terminate-leased-task` |
 | `worker-registration`: a worker's own heartbeats leave its open polls alone, another process's heartbeat ends them; the current registration token still polls after the stale window; registering again keeps a running activity's lease | `heartbeat-without-identity`, `heartbeat-same-process`, `heartbeat-another-process`, `poll-after-stale-window`, `register-again-during-activity` |
 | `duplicate-start`: a start with the ID of an open run is refused, or returns that run with `use-existing`; the run keeps its input, its worker can follow the history, and it completes | `refused-while-activity-pending`, `refused-while-timer-pending`, `refused-before-first-turn`, `refused-while-first-task-leased`, `refused-while-paging-history`, `refused-while-last-task-leased`, `existing-returned-while-activity-pending`, `existing-returned-while-first-task-leased` |
 
@@ -72,7 +72,7 @@ Each ordering is a fixed sequence of steps, with no timing races, so a failure r
 
 `run.py --image IMAGE` exits 0 only when every ordering passes, apart from the entries in [`known-failures.json`](known-failures.json). Each entry names the Server issue that the current release still has. If a listed ordering starts passing, the gate fails until someone removes the entry, so the list cannot go stale.
 
-`.github/workflows/raw-protocol.yml` runs the gate on pull requests and pushes that touch this directory. It runs every ordering against `ghcr.io/durable-workflow/server:3.76.0`, where every ordering that isn't a known failure must pass. Other repositories can call it with `workflow_call`, passing `image` and `client_ref` (the `durable-workflow/.github` commit to run).
+`.github/workflows/raw-protocol.yml` runs the gate on pull requests and pushes that touch this directory. It runs every ordering against `ghcr.io/durable-workflow/server:3.77.1`, where every ordering that isn't a known failure must pass. Other repositories can call it with `workflow_call`, passing `image` and `client_ref` (the `durable-workflow/.github` commit to run).
 
 Native's release workflow runs the gate as its own job, without secrets, against the pushed candidate digest. That job checks out this repository at a pinned commit and runs `run.py --image`, and publishing the release index waits for it. A release has to pass every ordering, so the job uses `--strict`, which ignores `known-failures.json`. Without it, the first release that fixes a listed issue would fail, because its ordering passes.
 

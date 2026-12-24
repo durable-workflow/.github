@@ -94,12 +94,17 @@ async fn main() -> Result<()> {
         .worker_id(worker_id)
         .poll_timeout(Duration::from_secs(2));
     if mode == "activity"
-        && env::var("ACTIVITY_RECOVERY_COOPERATIVE_CANCELLATION")
+        && env::var("ACTIVITY_RECOVERY_FORCED_STOP")
             .ok()
             .as_deref()
             == Some("1")
     {
-        worker = worker.cooperative_cancellation(true);
+        #[cfg(feature = "current-sdk")]
+        {
+            worker = worker.drop_cancelled_activities(true);
+        }
+        #[cfg(not(feature = "current-sdk"))]
+        panic!("the previous SDK has no forced stop");
     }
     if mode == "workflow" {
         worker.register_workflow(

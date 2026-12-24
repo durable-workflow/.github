@@ -134,16 +134,17 @@ async def record_advance(handle, generation, before, worker_offline):
 def verify_signal_resolution(events, offline_signal_id):
     opened = one(events, "ConditionWaitOpened")["payload"]
     received = one(events, "SignalReceived")
+    applied = one(events, "SignalApplied")
     resolved = one(events, "ConditionWaitSatisfied")
     signal_id = received["payload"].get("signal_id")
     if (not signal_id or offline_signal_id not in (None, signal_id)
             or received["payload"].get("signal_name") != ADVANCE
-            or resolved["payload"].get("workflow_signal_id") != signal_id
-            or resolved["payload"].get("signal_name") != ADVANCE
+            or applied["payload"].get("signal_id") != signal_id
+            or applied["payload"].get("signal_name") != ADVANCE
             or opened.get("condition_key") != ADVANCE or not opened.get("condition_wait_id")
             or resolved["payload"].get("condition_wait_id") != opened["condition_wait_id"]
             or resolved["payload"].get("sequence") != opened.get("sequence")
-            or received["sequence"] >= resolved["sequence"]):
+            or not received["sequence"] < applied["sequence"] < resolved["sequence"]):
         raise RuntimeError("The acknowledged signal did not resolve the original condition wait.")
     return resolved
 

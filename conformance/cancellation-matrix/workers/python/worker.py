@@ -1,13 +1,19 @@
-"""The Python worker of the cancellation matrix, for the cases of exits.py. See README.md."""
+"""The Python worker of the cancellation matrix, for the cases of exits.py and races-v1.json. See README.md."""
 
 import asyncio
+import contextlib
+import json
 import os
 import signal
 
 from durable_workflow import Client, Worker, activity, workflow
-from durable_workflow.errors import CancellationScopeCancelled, WorkflowCancelled
+from durable_workflow.workflow import Replayer
+from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
+
+from messages import Messages, busy, report
 
 RETRY = {"retry_policy": {"max_attempts": 5}}
+REFUSAL = "the card is closed"
 
 
 @activity.defn(name="matrix.step")
@@ -18,6 +24,48 @@ async def step(label):
 @activity.defn(name="matrix.cleanup")
 async def cleanup(label, _trace):
     return label
+
+
+@activity.defn(name="matrix.local")
+async def quick(label):
+    return label
+
+
+@activity.defn(name="matrix.held")
+async def local(label):
+    print("local", label, flush=True)
+    release = os.environ["RELEASE"]
+    while not os.path.exists(release) and not os.path.exists(f"{release}-{label}"):
+        await asyncio.sleep(0.05)
+    if label == "fails":
+        raise RuntimeError("it fails")
+    return label
+
+
+@activity.defn(name="matrix.work")
+async def work(label):
+    print("work", label, flush=True)
+    await asyncio.sleep(5)
+    return label
+
+
+@activity.defn(name="matrix.refund")
+async def refund(label, seconds):
+    print("refund", label, flush=True)
+    await asyncio.sleep(seconds)
+    return label
+
+
+@activity.defn(name="matrix.refuse")
+async def refuse(_label):
+    raise RuntimeError(REFUSAL)
+
+
+@workflow.defn(name="matrix.refusing")
+class Refusing:
+    def run(self, ctx):
+        raise RuntimeError(REFUSAL)
+        yield
 
 
 @workflow.defn(name="matrix.child")
@@ -169,6 +217,219 @@ class Exit:
         return "returned"
 
 
+@workflow.defn(name="matrix.race")
+class Race:
+    def __init__(self):
+        self.open = False
+
+    @workflow.signal("go")
+    def go(self, *_args):
+        self.open = True
+
+    @workflow.query("trace")
+    def trace(self, *_args):
+        return ["replayed"]
+
+    def run(self, ctx, case):
+        def is_open(key):
+            return ctx.wait_condition(lambda: self.open, key=key)
+
+        def child():
+            return ctx.start_child_workflow("matrix.child")
+
+        races = {
+            "condition": lambda: ctx.select([is_open("go"), ctx.start_timer(600)]),
+            "child": lambda: ctx.select([child(), ctx.start_timer(600)]),
+            "conditions": lambda: [is_open("left"), is_open("right")],
+            "children": lambda: [child(), child()],
+            "work": lambda: ctx.schedule_activity("matrix.work", [case["label"]]),
+        }
+        def in_scope(_scope):
+            yield ctx.start_timer(600)
+
+        waits = {
+            "timer": lambda: ctx.start_timer(600),
+            "activity": lambda: ctx.schedule_activity("matrix.step", ["held"]),
+            "child": child,
+            "condition": lambda: is_open("go"),
+            "race": races["condition"],
+            "group": lambda: [ctx.schedule_activity("matrix.step", ["held"]), ctx.start_timer(600)],
+        }
+        if case.get("parent"):
+            try:
+                yield ctx.start_child_workflow("matrix.race", [{**case, "parent": None}], workflow_id=case["parent"])
+            except ChildWorkflowFailed:
+                return "the child ended"
+            return "the child finished"
+
+        def interrupted(_saga=None):
+            if case.get("wait") in ("scope", "scopes"):
+                try:
+                    yield from ctx.cancellation_scope(in_scope)
+                except CancellationScopeCancelled:
+                    pass  # the run's own cancellation arrives at the next step
+                if case["wait"] == "scopes":
+                    yield from self.give_up(ctx, late=True)
+            elif case.get("wait") in ("in_scope", "in_scope_plain"):
+                yield from ctx.cancellation_scope(in_scope)
+            elif case.get("wait"):
+                yield waits[case["wait"]]()
+            elif case["race"] in ("local", "locals"):
+                for label in ("1", "2", "3")[: 1 if case["race"] == "local" else 3 if case.get("third") else 2]:
+                    yield ctx.local_activity("matrix.held", [label])
+            elif case["race"] in ("local_condition", "local_failing"):
+                try:
+                    yield ctx.local_activity("matrix.held", ["fails" if case["race"] == "local_failing" else "1"])
+                except Exception:
+                    if case["race"] == "local_condition":
+                        raise
+                yield is_open("held")
+            else:
+                yield races[case["race"]]()
+            yield ctx.schedule_activity("matrix.step", ["after"])
+
+        kind = os.environ.get("REPLAY_CLEANUP") or case["cleanup"]
+        if kind == "uncaught":
+            yield from interrupted()
+            return "returned"
+        if kind.startswith("saga"):
+            saga = ctx.saga()
+            if kind == "saga":
+                saga.add_compensation("matrix.cleanup", ["1", []], **RETRY)
+            else:
+                saga.add_compensation("matrix.refuse", ["tidy"], retry_policy={"max_attempts": 1})
+            return (yield from saga.run(interrupted))
+        try:
+            yield from interrupted()
+        except WorkflowCancelled as cancelled:
+            if kind == "continue":
+                yield ctx.continue_as_new(case)
+            if kind == "own_error":
+                raise RuntimeError(REFUSAL) from cancelled
+            with ctx.cancellation_shield() if case.get("wait") == "in_scope" else contextlib.nullcontext():
+                yield from self.tidy(ctx, kind)
+                yield ctx.schedule_activity("matrix.cleanup", ["1", []], **RETRY)
+            if case.get("ends") == "own_error":
+                raise RuntimeError(REFUSAL) from cancelled
+            if kind != "returns" and case.get("ends") != "returns":
+                raise
+        return "returned"
+
+    def tidy(self, ctx, kind):
+        """The step that the cleanup takes before its activity."""
+
+        def call():
+            return ctx.schedule_activity("matrix.step", ["tidy"])
+
+        def scoped(_scope):
+            yield call()
+
+        def scoped_child(_scope):
+            yield ctx.start_child_workflow("matrix.child")
+
+        steps = {
+            "activity": call,
+            "refused": lambda: ctx.schedule_activity("matrix.refuse", ["tidy"], retry_policy={"max_attempts": 1}),
+            "child_refused": lambda: ctx.start_child_workflow("matrix.refusing"),
+            "local_activity": lambda: ctx.local_activity("matrix.local", ["tidy"]),
+            "local_group": lambda: [ctx.local_activity("matrix.local", ["tidy"]), ctx.local_activity("matrix.local", ["tidy"])],
+            "timer": lambda: ctx.start_timer(1),
+            "side_effect": lambda: ctx.side_effect(lambda: "tidy"),
+            "version": lambda: ctx.get_version("tidy", 1, 1),
+            "memo": lambda: ctx.upsert_memo({"matrix": "tidy"}),
+            "selection_timer": lambda: ctx.select([ctx.schedule_activity("matrix.step", ["tidy"], queue="nobody"), ctx.start_timer(1)]),
+            "children": lambda: [ctx.start_child_workflow("matrix.child"), ctx.start_child_workflow("matrix.child")],
+            # Nobody has this ID. History shows that the Server got the signal.
+            "external_signal": lambda: ctx.signal_external_workflow("nobody", "arrive"),
+        }
+        if kind in steps:
+            yield steps[kind]()
+        elif kind == "service_call":
+            try:
+                yield ctx.call_nexus_service("nowhere", "matrix", "tidy", [])
+            except NexusOperationFailed:
+                pass
+        elif kind == "scope_child":
+            yield from ctx.cancellation_scope(scoped_child)
+        elif kind == "group":
+            yield [call(), ctx.start_timer(3)]
+        elif kind == "selection":
+            yield ctx.select([call(), ctx.start_timer(600)])
+        elif kind == "child":
+            yield ctx.start_child_workflow("matrix.child")
+        elif kind == "scope":
+            yield from ctx.cancellation_scope(scoped)
+        elif kind == "condition":
+            yield ctx.wait_condition(lambda: self.open, key="tidy")
+        elif kind == "limit":
+            if (yield ctx.wait_condition(lambda: False, key="tidy", timeout=6)):
+                raise RuntimeError("a condition that is false was met")
+        elif kind == "give_up":
+            yield from self.give_up(ctx)
+        elif kind == "give_up_in_shield":
+            with ctx.cancellation_shield():
+                yield from self.give_up(ctx)
+        elif kind not in ("nothing", "returns"):
+            raise ValueError(f"no cleanup {kind}")
+
+    def give_up(self, ctx, late=False):
+        def slow(scope):
+            if late:
+                yield ctx.wait_condition(lambda: True, key="late")
+            yield scope.cancel("too slow")
+            yield ctx.start_timer(600)
+
+        try:
+            yield from ctx.cancellation_scope(slow)
+        except CancellationScopeCancelled:
+            return
+        raise RuntimeError("the wait in a cancelled scope wasn't interrupted")
+
+
+@workflow.defn(name="matrix.refund")
+class Refund:
+    """Follows a case of refunds-v1.json: a cleanup that takes a while."""
+
+    def run(self, ctx, case):
+        def refunds():
+            with ctx.cancellation_shield():
+                for number, seconds in enumerate(case["seconds"]):
+                    yield ctx.schedule_activity("matrix.refund", [str(number), seconds])
+
+        def refused(_saga):
+            yield ctx.schedule_activity("matrix.refuse", ["step"], retry_policy={"max_attempts": 1})
+
+        def body(scope):
+            if case["by"] == "workflow":
+                yield ctx.start_timer(2)
+                yield scope.cancel("stop", cleanup_timeout_seconds=case["time"] or None)
+            if case["where"] == "open":
+                yield from refunds()
+            if case["where"] == "saga":
+                saga = ctx.saga()
+                for number, seconds in enumerate(case["seconds"]):
+                    saga.add_compensation("matrix.refund", [str(number), seconds])
+                try:
+                    yield from saga.run(refused)
+                except ActivityFailed:
+                    pass  # the refunds are done, and the next step gets the cancellation
+            try:
+                yield ctx.start_timer(600)
+            except WorkflowCancelled:
+                if case["where"] == "inside":
+                    yield from refunds()
+                raise
+
+        try:
+            yield from ctx.cancellation_scope(body)
+        except WorkflowCancelled:
+            if case["where"] == "after":
+                yield from refunds()
+            if case["by"] == "client":
+                raise
+        return (yield ctx.schedule_activity("matrix.step", ["after"]))
+
+
 def kind_of(error):
     if isinstance(error, CancellationScopeCancelled):
         return "scope"
@@ -177,14 +438,23 @@ def kind_of(error):
     return "wrapped" if isinstance(error.__cause__, WorkflowCancelled) else "replaced"
 
 
+def replay(file):
+    """Replays an exported history offline."""
+    with open(file, encoding="utf-8") as export:
+        outcome = Replayer(workflows=[Exit, Race, Child, Refusing]).replay(json.load(export))
+    print("replayed to", [type(command).__name__ for command in outcome.commands])
+    print("replay ok")
+
+
 async def main():
     async with Client(os.environ["DW_SERVER_URL"], token=os.environ["DW_AUTH_TOKEN"]) as client:
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Exit, Child],
-            activities=[step, cleanup],
-            capabilities=["cooperative_cancellation"],
+            workflows=[Exit, Race, Refund, Messages, Child, Refusing],
+            activities=[step, cleanup, local, quick, refuse, refund, work, busy, report],
+            worker_id=os.environ.get("WORKER_ID"),
+            capabilities=["local_activities"],
             poll_timeout=2,
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
             shutdown_timeout=10,
@@ -196,4 +466,7 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    if os.environ.get("REPLAY"):
+        replay(os.environ["REPLAY"])
+    else:
+        asyncio.run(main())

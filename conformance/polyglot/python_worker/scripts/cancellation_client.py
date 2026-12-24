@@ -5,7 +5,7 @@ import json
 import os
 
 from durable_workflow import Client
-from durable_workflow.errors import RuntimeDiscoveryUnavailable, ServerError, Unauthorized
+from durable_workflow.errors import ServerError, Unauthorized
 
 
 async def main():
@@ -20,22 +20,17 @@ async def main():
                       "workflow_id": run["parent_workflow_id"], "run_id": run["parent_run_id"]}
             handle = client.get_workflow_handle(record["workflow_id"], run_id=record["run_id"])
             try:
-                record["response"] = await handle.request_cancellation(
+                record["response"] = await handle.cancel(
                     reason="duplicate must not replace original" if phase == "duplicate" else "SDK child cancellation conformance",
                     cleanup_timeout_seconds=60 if phase == "duplicate" else 30)
-            except RuntimeDiscoveryUnavailable as error:
-                if (phase != "deny-anonymous" or not isinstance(error.cause, Unauthorized)
-                        or error.operation != "Client.request_workflow_cancellation"):
+            except Unauthorized:
+                if phase != "deny-anonymous":
                     raise
                 record["refusal"] = {"status": 401, "reason": "unauthorized"}
-                record["sdk_exception"] = type(error).__name__
-                record["discovery_cause"] = type(error.cause).__name__
             except ServerError as error:
-                expected = {"deny-worker": 403, "deny-anonymous": 401}.get(phase)
-                status = getattr(error, "status", None)
-                if expected is None or status != expected:
+                if phase != "deny-worker" or error.status != 403:
                     raise
-                record["refusal"] = {"status": status, "reason": error.reason()}
+                record["refusal"] = {"status": 403, "reason": error.reason()}
             else:
                 if phase.startswith("deny-"):
                     raise RuntimeError("An unauthorized cancellation succeeded.")

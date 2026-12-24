@@ -189,15 +189,15 @@ for namespace in rust-namespace-a rust-namespace-b; do
     | tee "$NAMESPACE_PROOF_DIR/$namespace-query.json"
   caller "$namespace" "$namespace" operator start-failure "principal-failure-$namespace" \
     | tee "$NAMESPACE_PROOF_DIR/start-principal-failure-$namespace.json"
-  caller "$namespace" "$namespace" operator start-cancel "principal-cancel-$namespace" \
-    | tee "$NAMESPACE_PROOF_DIR/start-principal-cancel-$namespace.json"
+  caller "$namespace" "$namespace" operator start-terminate "principal-terminate-$namespace" \
+    | tee "$NAMESPACE_PROOF_DIR/start-principal-terminate-$namespace.json"
 done
 observer operations-park
 for namespace in rust-namespace-a rust-namespace-b; do
-  caller "$namespace" "$namespace" operator cancel "principal-cancel-$namespace" \
-    | tee "$NAMESPACE_PROOF_DIR/$namespace-cancel.json"
+  caller "$namespace" "$namespace" operator terminate "principal-terminate-$namespace" \
+    | tee "$NAMESPACE_PROOF_DIR/$namespace-terminate.json"
   caller "$namespace" "$namespace" operator verify-failed "principal-failure-$namespace"
-  caller "$namespace" "$namespace" operator verify-cancelled "principal-cancel-$namespace"
+  caller "$namespace" "$namespace" operator verify-terminated "principal-terminate-$namespace"
 done
 observer operations-verify
 for namespace in rust-namespace-a rust-namespace-b; do operator_views "$namespace"; done

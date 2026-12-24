@@ -426,7 +426,7 @@ def run_idle(case: Idle, queue: str, server: Server, proxy: Proxy, worker: Worke
     wait_for(f"{held} poll that is open for {case.wait} seconds", 90,
              lambda: proxy.longest_open_poll(activities, held) >= case.wait, worker)
     if cleanup:
-        server.expect("POST", f"/workflows/{run}/request-cancellation", {"cleanup_timeout_seconds": 60})
+        server.expect("POST", f"/workflows/{run}/cancel", {"cleanup_timeout_seconds": 60})
     else:
         server.start(run, queue, case.plan)
     wait_for("closed run", 90, lambda: server.run_status(run) in CLOSED, worker)

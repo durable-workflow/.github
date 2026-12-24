@@ -32,7 +32,7 @@ export COMPOSE_PROJECT_NAME="${SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME:-confo
 [[ "$COMPOSE_PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || exit 2
 export ACTIVITY_RECOVERY_PROOF_DIR="$result_dir/proof"
 export ACTIVITY_RECOVERY_UID="$(id -u)" ACTIVITY_RECOVERY_GID="$(id -g)"
-export ACTIVITY_RECOVERY_COOPERATIVE_CANCELLATION=0
+export ACTIVITY_RECOVERY_FORCED_STOP=0
 export ACTIVITY_RECOVERY_SUITE=activity-recovery
 directions=(php:php php:python php:rust python:php python:python python:rust rust:php rust:python rust:rust)
 scenarios=(retry worker-loss total-deadline retry-exhaustion progress-heartbeat)
@@ -149,10 +149,10 @@ for direction in "${directions[@]}"; do
     export ACTIVITY_RECOVERY_CASE="$COMPOSE_PROJECT_NAME-$scenario-${direction/:/-}"
     activity_service="recovery-activity-$ACTIVITY_RECOVERY_ACTIVITY"
     if [[ "$scenario" == progress-heartbeat ]]; then
-      export ACTIVITY_RECOVERY_COOPERATIVE_CANCELLATION=1
+      export ACTIVITY_RECOVERY_FORCED_STOP=1
       "${compose[@]}" up -d --wait --no-build --force-recreate "$activity_service"
-    elif [[ "$ACTIVITY_RECOVERY_COOPERATIVE_CANCELLATION" == 1 ]]; then
-      export ACTIVITY_RECOVERY_COOPERATIVE_CANCELLATION=0
+    elif [[ "$ACTIVITY_RECOVERY_FORCED_STOP" == 1 ]]; then
+      export ACTIVITY_RECOVERY_FORCED_STOP=0
       "${compose[@]}" up -d --wait --no-build --force-recreate "$activity_service"
     fi
     observer start
