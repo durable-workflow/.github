@@ -49,6 +49,16 @@ The workflow keeps a list of what it has read for each name. It leaves out a ste
 
 After the last step the workflow reads the rest, waits for all updates, and passes its lists to the activity `matrix.report`. A cancelled workflow reads the rest in a shield, without the updates, and reports as well.
 
+## An upgrade
+
+`message_run.py --begin FILE` runs the programs with the released SDK on the released Server up to a point, and
+`--end FILE` continues them with the new pair. Run it twice, with `--cache 0` and with `--cache 100` for both workers.
+A worker without a cache replays each task from the start, and an SDK can record other rows then. The cache is on by
+default, so that's the run that users have.
+
+A run that the released pair alone gets wrong as well isn't explained by that. Read its history and its error: the new
+version can still be the one that stops it.
+
 ## Where an SDK does something else
 
 | SDK | Difference |
