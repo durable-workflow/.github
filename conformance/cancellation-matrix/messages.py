@@ -106,6 +106,11 @@ def named() -> list[dict]:
             # The first signal for the wait that lost arrives while the workflow goes on after the race.
             steps = [{"op": "race", "names": ["a", "b"]}, wait(), wait(), wait()]
             programs.append(finish(f"race-lost-soon.{where}.{gap}", steps if where == "plain" else [{"op": "scope", "steps": steps}], sends(f"b a:{gap} a:{gap} a"), 0, 1200))
+    for soon in (1, 3, 6, 10):
+        for late in (0, 5, 20):
+            # The same, and the run is cancelled at the wait after the race.
+            steps = [{"op": "race", "names": ["a", "b"]}, wait(), {"op": "activity"}]
+            programs.append(finish(f"race-lost-cancelled.{soon}.{late}", steps, sends(f"b a:{soon} a cancel:{late} a:5"), 0, 1200))
     for unread in range(3):
         for first in ("s", "t"):
             # The last message arrives around the moment at which the workflow continues as new, or after it.

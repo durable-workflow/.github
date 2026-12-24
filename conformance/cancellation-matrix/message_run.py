@@ -86,7 +86,7 @@ class Batch:
                 self.update(workflow, value)
             else:
                 try:
-                    self.cp.cancel(workflow, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
+                    self.cp.t.post(f"/workflows/{workflow}/{self.options.cancel_route}", {"reason": "matrix", "cleanup_timeout_seconds": CLEANUP_SECONDS})
                 except ProtocolError as error:
                     if "run_not_active" not in str(error):
                         raise
@@ -217,6 +217,7 @@ def main() -> int:
     parser.add_argument("--batch", type=int, default=60, help="how many programs run at once")
     parser.add_argument("--wait", type=float, default=60, help="how many seconds the runs have after the last message")
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--cancel-route", default="cancel", help="request-cancellation for Server 3.76.0, where cancel leaves no time for a cleanup")
     parser.add_argument("--begin", type=Path, metavar="FILE", help="the first part of an upgrade")
     parser.add_argument("--end", type=Path, metavar="FILE", help="the second part of an upgrade, with the FILE of the first")
     options = parser.parse_args()
