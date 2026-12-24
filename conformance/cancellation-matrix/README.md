@@ -14,11 +14,12 @@ the proxy are shared. Each SDK adds only a small worker.
 | `locals-v1.json` | A fifth suite: a local activity that takes longer than its task's lease. See below. |
 | `refunds-v1.json` | A sixth suite: a cleanup that takes longer than a few seconds. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
+| `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
 | `proxy.py` | Sits between a worker and the Server. It holds requests until history shows an event, and loses requests or answers. So each moment is exact, without waiting for luck. |
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all six. The other SDKs run the last four, and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all six. The other SDKs run the last four, and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -227,6 +228,28 @@ that doesn't renew that lease does the refund again and again.
 `refund.scope.open` and `refund.scope.away` need longer than the 30 seconds that a scope has by default, and fail until
 [server#2054](https://github.com/durable-workflow/server/issues/2054) is fixed. The same two cases with `longer` have 300
 seconds and have to pass, so another fault can't hide behind that issue.
+
+## Values come back as they were sent
+
+The Server records a value as it was sent. If a worker compares it in another form, for example without the spaces at
+its ends, it refuses its own step at the next replay, and the run stands still. A value that the Server refuses does
+the same, because the task comes back again and again. Both happened with ordinary code: a search attribute from a form
+field, and an error that was raised without a message.
+
+`values.py` names the places (search attributes, a memo, arguments and results, signals, updates, stream messages,
+error messages and the reasons of a cancellation) and the forms: spaces at the ends, empty, only spaces, an empty map
+and list, a map with numbers for keys, `2.0`, and a text that's too long only because of its spaces. That makes 100
+cases. The workflow `matrix.values` sets one value, sleeps for a second and waits for a signal. Then a new worker takes
+over, and the run has to finish with the value that was sent. No worker keeps runs in memory, so each task replays the
+run from its start.
+
+```sh
+python3 conformance/cancellation-matrix/value_run.py --server http://127.0.0.1:8080 --token "$TOKEN" \
+  --sdk python --worker "python conformance/cancellation-matrix/workers/python/worker.py" --only '^keyword'
+```
+
+`REFUSES` lists what an SDK refuses with an error of its own before it sends anything. Go's SDK from before this check
+stood still in twelve of the cases.
 
 ## Add a test for a fault
 

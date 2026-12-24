@@ -32,6 +32,7 @@ use DurableWorkflow\Exception\WorkflowCancelled;
 
 require (getenv('SDK_AUTOLOAD') ?: __DIR__.'/vendor/autoload.php');
 require __DIR__ . '/messages.php';
+require __DIR__ . '/values.php';
 
 final class MatrixCase
 {
@@ -683,6 +684,10 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixRefund => new MatrixRefund()));
         $worker->register(new WorkflowFactory(static fn (): MatrixRace => new MatrixRace()));
         $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixValues => new MatrixValues()));
+        $worker->registerWorkflow('matrix.values.child', static fn (WorkflowContext $ctx, mixed $value, bool $fails): mixed => $fails ? throw new RuntimeException($value) : $value);
+        $worker->registerActivity('matrix.echo.local', static fn (ActivityContext $ctx, mixed $value): mixed => $value);
+        $worker->registerActivity('matrix.fail.local', static fn (ActivityContext $ctx, string $message): mixed => throw new RuntimeException($message));
         $worker->registerWorkflow('matrix.child', static fn (WorkflowContext $ctx): string => 'child');
         $worker->registerWorkflow('matrix.refusing', static fn (WorkflowContext $ctx): string => throw new RuntimeException('the card is closed'));
         // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
@@ -701,6 +706,8 @@ $serve = static function (bool $workflows, int $process): never {
         });
     } else {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
+        $worker->registerActivity('matrix.echo', static fn (ActivityContext $ctx, mixed $value): mixed => $value);
+        $worker->registerActivity('matrix.fail', static fn (ActivityContext $ctx, string $message): mixed => throw new RuntimeException($message));
         $worker->registerActivity('matrix.report', static fn (ActivityContext $ctx, string $read): string => $read);
         $worker->registerActivity('matrix.cleanup', static fn (ActivityContext $ctx, string $label, array $trace): string => $label);
         $worker->registerActivity('matrix.refund', static function (ActivityContext $ctx, string $label, int $seconds): string {

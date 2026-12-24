@@ -1,0 +1,108 @@
+"""The workflow of ../../values.py: it sets one value, and then waits while the worker is replaced."""
+import json
+
+from durable_workflow import activity, workflow
+from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, WorkflowCancelled
+
+ATTRIBUTES = {"string": "MatrixText", "keyword": "MatrixKeyword", "keywords": "MatrixTags", "float": "MatrixRatio"}
+ONCE = {"retry_policy": {"max_attempts": 1}}
+
+
+@activity.defn(name="matrix.echo")
+async def echo(value):
+    return value
+
+
+@activity.defn(name="matrix.fail")
+async def fail(message):
+    raise ValueError(*[message] if message else [])
+
+
+@workflow.defn(name="matrix.values.child")
+class ValueChild:
+    def run(self, ctx, value, fails):
+        if fails:
+            raise ValueError(*[value] if value else [])
+        yield ctx.side_effect(lambda: 1)
+        return value
+
+
+@workflow.defn(name="matrix.values")
+class Values:
+    def __init__(self):
+        self.done, self.values = False, []
+
+    @workflow.signal("done")
+    def finish(self, _value):
+        self.done = True
+
+    @workflow.signal("value")
+    def arrive(self, value):
+        self.values.append(value)
+
+    @workflow.update("value")
+    def take(self, value):
+        self.values.append(value)
+        return value
+
+    @workflow.update("fail")
+    def fail(self, value):
+        self.values.append(value)
+        raise ValueError(*[value] if value else [])
+
+    def run(self, ctx, text):
+        case = json.loads(text)
+        place, value = case["place"], case["value"]
+        try:
+            seen = {"value": (yield from self.set(ctx, place, value))}
+        except WorkflowCancelled:
+            with ctx.cancellation_shield():
+                yield ctx.schedule_activity("matrix.echo", ["cleanup"])
+            raise
+        except ValueError as error:
+            seen = {"refused": str(error)}
+        yield ctx.start_timer(1)
+        yield ctx.wait_condition(lambda: self.done, key="done")
+        if place == "workflow_error":
+            raise ValueError(*[value] if value else [])
+        return json.dumps(seen)
+
+    def set(self, ctx, place, value):
+        if place in ATTRIBUTES:
+            yield ctx.upsert_search_attributes({ATTRIBUTES[place]: value})
+        elif place == "memo":
+            yield ctx.upsert_memo({"value": value})
+        elif place == "activity":
+            return (yield ctx.schedule_activity("matrix.echo", [value]))
+        elif place == "local":
+            return (yield ctx.local_activity("matrix.echo", [value]))
+        elif place == "side_effect":
+            return (yield ctx.side_effect(lambda: value))
+        elif place == "child":
+            return (yield ctx.start_child_workflow("matrix.values.child", [value, False]))
+        elif place == "message":
+            return (yield from ctx.message_stream("values").receive(1))[0].arguments[0]
+        elif place in ("signal", "update", "update_error"):
+            yield ctx.wait_condition(lambda: bool(self.values), key="value")
+            return self.values[0]
+        elif place in ("activity_error", "local_error", "child_error"):
+            step = {
+                "activity_error": lambda: ctx.schedule_activity("matrix.fail", [value], **ONCE),
+                "local_error": lambda: ctx.local_activity("matrix.fail", [value]),
+                "child_error": lambda: ctx.start_child_workflow("matrix.values.child", [value, True]),
+            }[place]
+            try:
+                yield step()
+            except (ActivityFailed, ChildWorkflowFailed) as error:
+                return str(error)
+        elif place == "scope_reason":
+            def body(scope):
+                yield scope.cancel(value)
+                yield ctx.start_timer(600)
+            try:
+                yield from ctx.cancellation_scope(body)
+            except CancellationScopeCancelled as error:
+                return error.context.reason
+        elif place == "cancel_reason":
+            yield ctx.wait_condition(lambda: False, key="never")
+        return None
