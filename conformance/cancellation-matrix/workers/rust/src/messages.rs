@@ -1,7 +1,7 @@
 //! The interpreter of the programs of ../../../messages.py. ../../../message-programs.md describes them.
 use std::{collections::BTreeMap, future::Future, pin::Pin, sync::{Arc, Mutex}, time::Duration};
 
-use durable_workflow::{json, ConditionWaitOptions, Error, ParallelOperation, ParallelResult, Result, Value, Worker, WorkflowContext};
+use durable_workflow::{json, AvroValue, ConditionWaitOptions, Error, ParallelOperation, ParallelResult, Result, Value, Worker, WorkflowContext};
 
 const WORKFLOW: &str = "matrix.messages";
 
@@ -52,8 +52,8 @@ impl Program {
 
     async fn take(&self, ctx: &WorkflowContext, name: &str, most: usize) -> Result<()> {
         for message in ctx.message_stream(name)?.receive(most).await? {
-            let values = message.arguments.into_iter().map(|value| value.into_json()).collect::<Result<Vec<_>>>()?;
-            self.push(name, &values);
+            let value = if let Some(AvroValue::Long(value)) = message.arguments.first() { *value } else { -1 };
+            self.push(name, &[json!(value)]);
         }
         Ok(())
     }

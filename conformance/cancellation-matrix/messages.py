@@ -106,6 +106,17 @@ def named() -> list[dict]:
             for gap in (0, 1, 2, 4, 6, 10, 15, 400):
                 steps = [step] if where == "plain" else [{"op": "scope", "steps": [step]}]
                 programs.append(finish(f"cancelled.{name}.{where}.{gap}", steps, sends(f"cancel {name}:{gap} {name}:300"), 0, 1200))
+                programs.append(finish(f"cancelled-one.{name}.{where}.{gap}", steps, sends(f"cancel {name}:{gap}"), 0, 1200))
+    # The signal comes first and ends the wait; the cancellation arrives at the next call.
+    for name, step in (("s", stream()), ("a", wait())):
+        for gap in (0, 1, 2, 4, 6, 10, 15, 400):
+            programs.append(finish(f"cancelled-after.{name}.{gap}", [step, sleep, sleep], sends(f"{name} cancel:{gap} {name}:5"), 0, 1200))
+    # The run is cancelled once the race is decided and its loser is still open.
+    for by in ("race_activity", "race_update", "race_open"):
+        for gap in (0, 50, 100, 200, 400):
+            step = {"op": by, "count": 1, "seconds": 600}
+            words = {"race_activity": "cancel:{gap} s", "race_update": "update cancel:{gap} s", "race_open": "open cancel:{gap} s"}[by].format(gap=gap)
+            programs.append(finish(f"cancelled-race.{by[5:]}.{gap}", [step, sleep, stream()], sends(words), 0, 100 if by == "race_activity" else 1200))
     return programs
 
 
