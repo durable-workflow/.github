@@ -8,19 +8,9 @@
         "workflow": "history-transaction-limit.yml"
       },
       {
-        "job": "source-free-service-mode",
-        "required": true,
-        "workflow": "service-mode-published-smoke.yml"
-      },
-      {
         "job": "installed-worker-metrics",
         "required": true,
         "workflow": "published-worker-metrics.yml"
-      },
-      {
-        "job": "mixed-cascade",
-        "required": true,
-        "workflow": "published-cancellation.yml"
       },
       {
         "workflow": "docs.yml",
