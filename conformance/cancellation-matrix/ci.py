@@ -5,7 +5,7 @@ python3 -I conformance/cancellation-matrix/ci.py
 TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json, locals-v1.json and
 refunds-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
 
-MATRIX_PART   `messages` runs the programs of messages.py instead: always the named ones and 120 random ones,
+MATRIX_PART   `messages` runs values.py and the programs of messages.py instead: always the named ones and 120 random ones,
               the same each time. Unless MATRIX_SMALL is `true`, also 600 random ones that are new each day.
 MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
@@ -89,6 +89,10 @@ def main() -> int:
     try:
         address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
         if os.environ.get("MATRIX_PART") == "messages":
+            print("\n== values", flush=True)
+            run = subprocess.run([sys.executable, str(HERE / "value_run.py"), "--server", address, "--token", TOKEN, "--sdk", sdk,
+                                  "--worker", worker, "--report", str(reports / "values.json")], check=False)
+            failed = run.returncode != 0
             today = int(time.time() // 86400) * 1000
             parts = [("named", "0"), ("1:60", "0"), ("61:60", "100")]
             if os.environ.get("MATRIX_SMALL") != "true":

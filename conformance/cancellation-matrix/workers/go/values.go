@@ -1,0 +1,183 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	durableworkflow "go.durable-workflow.com/sdk"
+	"go.durable-workflow.com/sdk/worker"
+	"go.durable-workflow.com/sdk/workflow"
+)
+
+// The workflow of values.py: it sets one value, and then waits while the worker is replaced.
+
+type (
+	valueCase struct {
+		Case string `json:"case"`
+	}
+	anyValue struct {
+		Value any `json:"value"`
+	}
+	valueChild struct {
+		Value any  `json:"value"`
+		Fails bool `json:"fails"`
+	}
+	updatedKey struct{}
+)
+
+var (
+	valued       = durableworkflow.Workflow[valueCase, string]("matrix.values")
+	valuedChild  = durableworkflow.Workflow[valueChild, anyValue]("matrix.values.child")
+	echoes       = durableworkflow.Activity[anyValue, anyValue]("matrix.echo")
+	fails        = durableworkflow.Activity[anyValue, anyValue]("matrix.fail")
+	valueDone    = durableworkflow.Signal[anyValue]("done")
+	valueArrives = durableworkflow.Signal[anyValue]("value")
+	valueTaken   = durableworkflow.Update[anyValue, any]("value")
+	valueFails   = durableworkflow.Update[anyValue, any]("fail")
+	valueStream  = durableworkflow.MessageStream[anyValue]("values")
+)
+
+func raise(message any) error {
+	return &durableworkflow.ApplicationError{Type: "MatrixError", Message: fmt.Sprint(message)}
+}
+
+// seenError is what the workflow sees of a failed step.
+func seenError(err error) (any, error) {
+	var application *durableworkflow.ApplicationError
+	if errors.As(err, &application) {
+		return application.Message, nil
+	}
+	return nil, err
+}
+
+func registerValues(registry *worker.Registry) error {
+	ignore := func(workflow.Context, anyValue) error { return nil }
+	update := func(ctx workflow.Context, input anyValue) {
+		updated := ctx.Value(updatedKey{}).(*[]any)
+		*updated = append(*updated, input.Value)
+	}
+	return errors.Join(
+		worker.RegisterWorkflow(registry, valued, runValue),
+		worker.RegisterWorkflow(registry, valuedChild, func(_ workflow.Context, input valueChild) (anyValue, error) {
+			if input.Fails {
+				return anyValue{}, raise(input.Value)
+			}
+			return anyValue{input.Value}, nil
+		}),
+		worker.RegisterSignal(registry, valued, valueDone, ignore),
+		worker.RegisterSignal(registry, valued, valueArrives, ignore),
+		worker.RegisterUpdate(registry, valued, valueTaken, func(ctx workflow.Context, input anyValue) (any, error) {
+			update(ctx, input)
+			return input.Value, nil
+		}),
+		worker.RegisterUpdate(registry, valued, valueFails, func(ctx workflow.Context, input anyValue) (any, error) {
+			update(ctx, input)
+			return nil, raise(input.Value)
+		}),
+		worker.RegisterActivity(registry, echoes, func(_ context.Context, input anyValue) (anyValue, error) { return input, nil }),
+		worker.RegisterActivity(registry, fails, func(_ context.Context, input anyValue) (anyValue, error) { return anyValue{}, raise(input.Value) }),
+	)
+}
+
+func runValue(ctx workflow.Context, input valueCase) (string, error) {
+	var given struct {
+		Place string `json:"place"`
+		Value any    `json:"value"`
+	}
+	if err := json.Unmarshal([]byte(input.Case), &given); err != nil {
+		return "", err
+	}
+	updated := &[]any{}
+	ctx = workflow.WithValue(ctx, updatedKey{}, updated)
+	seen, err := setValue(ctx, given.Place, given.Value, updated)
+	if err != nil {
+		return "", err
+	}
+	if err := workflow.Sleep(ctx, time.Second); err != nil {
+		return "", err
+	}
+	if _, err := workflow.AwaitSignal(ctx, valueDone); err != nil {
+		return "", err
+	}
+	if given.Place == "workflow_error" {
+		return "", raise(given.Value)
+	}
+	text, err := json.Marshal(map[string]any{"value": seen})
+	return string(text), err
+}
+
+func setValue(ctx workflow.Context, place string, value any, updated *[]any) (any, error) {
+	text, _ := value.(string)
+	once := workflow.ActivityOptions{RetryPolicy: &workflow.ActivityRetryPolicy{MaxAttempts: 1}}
+	switch place {
+	case "string":
+		return nil, workflow.UpsertSearchAttributes(ctx, workflow.SearchAttributeString("MatrixText", text))
+	case "keyword":
+		return nil, workflow.UpsertSearchAttributes(ctx, workflow.SearchAttributeKeyword("MatrixKeyword", text))
+	case "keywords":
+		tags := []string{}
+		for _, tag := range value.([]any) {
+			tags = append(tags, tag.(string))
+		}
+		return nil, workflow.UpsertSearchAttributes(ctx, workflow.SearchAttributeKeywordList("MatrixTags", tags...))
+	case "float":
+		return nil, workflow.UpsertSearchAttributes(ctx, workflow.SearchAttributeFloat("MatrixRatio", value.(float64)))
+	case "memo":
+		return nil, workflow.UpsertMemo(ctx, map[string]any{"value": value})
+	case "activity":
+		got, err := workflow.CallActivity(ctx, echoes, anyValue{value})
+		return got.Value, err
+	case "local":
+		got, err := workflow.CallLocalActivity(ctx, echoes, anyValue{value})
+		return got.Value, err
+	case "side_effect":
+		got, err := workflow.SideEffect(ctx, func() (anyValue, error) { return anyValue{value}, nil })
+		return got.Value, err
+	case "child":
+		got, err := workflow.CallChildWorkflow(ctx, valuedChild, valueChild{Value: value})
+		return got.Value, err
+	case "signal":
+		got, err := workflow.AwaitSignal(ctx, valueArrives)
+		return got.Value, err
+	case "message":
+		got, err := workflow.ReceiveMessage(ctx, valueStream)
+		return got.Input.Value, err
+	case "update", "update_error":
+		_, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "value", Revision: "v1"}, func() bool { return len(*updated) > 0 })
+		if err != nil {
+			return nil, err
+		}
+		return (*updated)[0], nil
+	case "activity_error":
+		_, err := workflow.CallActivityWithOptions(ctx, fails, anyValue{value}, once)
+		return seenError(err)
+	case "local_error":
+		_, err := workflow.CallLocalActivity(ctx, fails, anyValue{value})
+		return seenError(err)
+	case "child_error":
+		_, err := workflow.CallChildWorkflow(ctx, valuedChild, valueChild{Value: value, Fails: true})
+		return seenError(err)
+	case "scope_reason":
+		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: text}); err != nil {
+				return err
+			}
+			return workflow.Sleep(ctx, 10*time.Minute)
+		})
+		var cancelled *workflow.CancellationError
+		if errors.As(err, &cancelled) && cancelled.ScopeID != "" {
+			return cancelled.Reason, nil
+		}
+		return nil, err
+	case "cancel_reason":
+		_, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
+		if _, cleanup := workflow.CallActivity(ctx, echoes, anyValue{"cleanup"}); cleanup != nil {
+			return nil, cleanup
+		}
+		return nil, err
+	}
+	return nil, nil
+}

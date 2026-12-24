@@ -1,6 +1,7 @@
 //! The Rust worker of the cancellation matrix, for the cases of exits.py and races-v1.json. See README.md.
 
 mod messages;
+mod values;
 
 use durable_workflow::{
     json, ActivityError, ActivityOptions, ActivityRetryPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelOperation, Result,
@@ -481,6 +482,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     worker.register_activity("matrix.step", |_, input| async move { Ok(input[0].clone()) });
     messages::register(&mut worker)?;
+    values::register(&mut worker)?;
     worker.register_workflow("matrix.refund", |ctx, input: Value| async move { refund(ctx, input[0].clone()).await });
     worker.register_activity("matrix.refund", |_, input| async move {
         println!("refund {}", input[0].as_str().unwrap_or_default());

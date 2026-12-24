@@ -1,0 +1,110 @@
+// The workflow of ../../values.py: it sets one value, and then waits while the worker is replaced.
+
+type Sdk = typeof import('@durable-workflow/sdk');
+type WorkflowContext = import('@durable-workflow/sdk').WorkflowContext;
+
+const ATTRIBUTES = {
+  string: ['MatrixText', 'string'], keyword: ['MatrixKeyword', 'keyword'], keywords: ['MatrixTags', 'keyword_list'], float: ['MatrixRatio', 'float'],
+} as const;
+
+const raise = (message: unknown): never => { throw message === '' ? new RangeError() : new RangeError(String(message)); };
+
+export function values({ CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow, implementActivity, withActivityOptions }: Sdk) {
+  const done = defineSignal<[value: unknown]>('done');
+  const arrives = defineSignal<[value: unknown]>('value');
+  const take = defineUpdate<[value: unknown], unknown>('value');
+  const fails = defineUpdate<[value: unknown], unknown>('fail');
+  const echo = defineActivity<[value: unknown], unknown>('matrix.echo');
+  const fail = withActivityOptions(defineActivity<[message: unknown], unknown>('matrix.fail'), { retryPolicy: { maxAttempts: 1 } });
+
+  const child = defineWorkflow('matrix.values.child', async (ctx: WorkflowContext, value: unknown, failing: boolean): Promise<unknown> => {
+    await ctx.sideEffect(() => 1);
+    return failing ? raise(value) : value;
+  });
+
+  const workflow = defineWorkflow(
+    'matrix.values',
+    async (ctx: WorkflowContext, text: string): Promise<string> => {
+      const { place, value } = JSON.parse(text) as { place: string; value: any };
+      const updated: unknown[] = [];
+      ctx.setUpdateHandler(take, (given) => { updated.push(given); return given; });
+      ctx.setUpdateHandler(fails, (given) => { updated.push(given); return raise(given); });
+      const message = async (step: Promise<unknown>) => {
+        try {
+          await step;
+        } catch (error) {
+          return (error as Error).message;
+        }
+        return null;
+      };
+      const set = async (): Promise<unknown> => {
+        switch (place) {
+          case 'string':
+          case 'keyword':
+          case 'keywords':
+          case 'float': {
+            const [name, type] = ATTRIBUTES[place];
+            ctx.upsertSearchAttributes({ [name]: value }, { [name]: type });
+            return null;
+          }
+          case 'memo':
+            ctx.upsertMemo({ value });
+            return null;
+          case 'activity':
+            return ctx.activity(echo, value);
+          case 'local':
+            return ctx.localActivity(echo, value);
+          case 'side_effect':
+            return ctx.sideEffect(() => value);
+          case 'child':
+            return ctx.child(child, { args: [value, false] });
+          case 'signal':
+            return (await ctx.waitForSignal(arrives))[0];
+          case 'message':
+            return (await ctx.messageStream('values').receive(1))[0]!.args[0];
+          case 'update':
+          case 'update_error':
+            await ctx.condition('value', () => updated.length > 0);
+            return updated[0];
+          case 'activity_error':
+            return message(ctx.activity(fail, value));
+          case 'local_error':
+            return message(ctx.localActivity(fail, value));
+          case 'child_error':
+            return message(ctx.child(child, { args: [value, true] }));
+          case 'scope_reason':
+            try {
+              await ctx.cancellationScope(async (scope) => {
+                const waits = scope.sleep(600);
+                scope.cancel(value);
+                await waits;
+              });
+            } catch (error) {
+              if (error instanceof CancelledError && error.scopeId !== null) return error.reason;
+              throw error;
+            }
+            return null;
+          case 'cancel_reason':
+            try {
+              await ctx.condition('never', () => false);
+            } catch (error) {
+              await ctx.cancellationShield(() => ctx.activity(echo, 'cleanup'));
+              throw error;
+            }
+            return null;
+          default:
+            return null;
+        }
+      };
+      const seen = { value: await set() };
+      await ctx.sleep(1);
+      await ctx.waitForSignal(done);
+      return place === 'workflow_error' ? raise(value) : JSON.stringify(seen);
+    },
+    { signals: [done, arrives], updates: [take, fails] },
+  );
+  return {
+    workflows: [workflow, child],
+    activities: [implementActivity(echo, async (_context, value) => value), implementActivity(fail, async (_context, message) => raise(message))],
+  };
+}

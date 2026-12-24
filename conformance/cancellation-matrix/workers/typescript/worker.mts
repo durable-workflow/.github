@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 import { messages } from './messages.mts';
+import { values } from './values.mts';
 
 const sdk = (await import(process.env['SDK_MODULE'] ?? '@durable-workflow/sdk')) as typeof import('@durable-workflow/sdk');
 const {
@@ -625,14 +626,16 @@ if (process.env['REPLAY']) {
 
 const cache = Number(process.env['CACHE_SIZE'] ?? '0');
 const programs = messages(sdk);
+const valueCases = values(sdk);
 const worker = new Worker({
   endpoint: process.env['DW_SERVER_URL'] as string,
   token: process.env['DW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
   ...(process.env['WORKER_ID'] ? { workerId: process.env['WORKER_ID'] } : {}),
-  workflows: [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing],
+  workflows: [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...valueCases.workflows],
   activities: [
     ...programs.activities,
+    ...valueCases.activities,
     implementActivity(step, async (_context, label) => label),
     implementActivity(cleanupStep, async (_context, label) => label),
     implementActivity(refund, async (_context, label, seconds) => {
