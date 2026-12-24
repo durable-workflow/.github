@@ -47,7 +47,7 @@ After the last step the workflow reads the rest, waits for all updates, and pass
 | SDK | Difference |
 | --- | --- |
 | Go | It has no limit for a signal wait, so `timed` does nothing. A scope holds no race and no group, and a group mixes no condition with a timer; the condition, the activity or the timer then stands alone. Go declares only signals with a handler, so its runs start before their worker does. |
-| PHP, Python | They have no wait for a signal by its name. A condition waits for the signals that arrived. |
+| PHP, Python | They have no wait for a signal by its name. A condition waits for the signals that arrived, and one condition for both signals takes the place of their race. |
 | Python | A group holds no condition; the condition stands alone. |
 | PHP, Python, Rust, TypeScript | A program with scopes runs `local` as an ordinary activity. |
 | Rust | It reads a name either with `next_signal`, which has a limit, or with `wait_signal`, which can be in a race. `timed` does nothing in a program with a race. |

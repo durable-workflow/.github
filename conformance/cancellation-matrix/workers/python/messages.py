@@ -106,8 +106,8 @@ class Messages:
                         take(name)
                 elif op in ("race", "any"):
                     if left("a") + left("b"):
-                        won = yield ctx.select([arrived(one["names"][0]), arrived(one["names"][1])])
-                        take(one["names"][won.index])
+                        yield arrived(*one["names"])  # The Server takes no race of two conditions.
+                        take(next(name for name in one["names"] if there(name)))
                 elif op == "stream":
                     if left(name):
                         yield from receive(name, one["max"])

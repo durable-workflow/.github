@@ -83,7 +83,11 @@ class Batch:
             elif kind == "update":
                 self.update(workflow, value)
             else:
-                self.cp.cancel(workflow, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
+                try:
+                    self.cp.cancel(workflow, "matrix", cleanup_timeout_seconds=CLEANUP_SECONDS)
+                except ProtocolError as error:
+                    if "run_not_active" not in str(error):
+                        raise
 
     def each(self, action, programs: list[dict]) -> None:
         """Runs an action for all programs at once and notes an error with its program."""

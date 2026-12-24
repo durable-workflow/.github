@@ -135,7 +135,6 @@ final class MatrixMessages
         foreach ($steps as $step) {
             ['op' => $op, 'name' => $name, 'seconds' => $seconds, 'count' => $count] = $step + ['name' => '', 'seconds' => 1, 'count' => 0];
             $condition = fn (string $what): mixed => $ctx->deferCondition(fn (): bool => $this->arrived($ctx, $what) >= $count, "{$what}-{$count}");
-            $signal = fn (string $name): mixed => $ctx->deferCondition(fn (): bool => $this->there($ctx, $name), "signal-{$name}");
             $activity = static fn (): mixed => $ctx->deferActivity('matrix.step', ['step']);
             if (in_array($op, ['wait', 'stream', 'given_up', 'given_up_stream'], true) && $this->left($name) === 0) {
                 continue;
@@ -152,8 +151,10 @@ final class MatrixMessages
                 case 'race':
                 case 'any':
                     if ($this->left('a') + $this->left('b') > 0) {
-                        $won = $ctx->select(['first' => $signal($step['names'][0]), 'second' => $signal($step['names'][1])]);
-                        $this->take($ctx, $step['names'][$won->index]);
+                        // The Server takes no race of two conditions.
+                        [$first, $second] = $step['names'];
+                        $ctx->waitCondition(fn (): bool => $this->there($ctx, $first) || $this->there($ctx, $second), "either-{$first}-{$second}");
+                        $this->take($ctx, $this->there($ctx, $first) ? $first : $second);
                     }
                     break;
                 case 'stream':
