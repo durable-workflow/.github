@@ -110,8 +110,9 @@ class Run:
         # The local activity of races-v1.json ends once this file exists.
         self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release"
 
-    def start_worker(self, cache: int, group: bool = False) -> Worker:
-        worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, {"RELEASE": str(self.release)}, group)
+    def start_worker(self, cache: int, group: bool = False, worker_id: str | None = None) -> Worker:
+        env = {"RELEASE": str(self.release)} | ({"WORKER_ID": worker_id} if worker_id else {})
+        worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, env, group)
         self.workers.append(worker)
         return worker
 
@@ -604,10 +605,10 @@ class LocalRun(RaceRun):
 
     LEASE = 60
 
-    def run_worker(self) -> Path:
+    def run_worker(self, worker_id: str | None = None) -> Path:
         """Starts a worker that has a release file and a process group of its own."""
         self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release-{len(self.workers)}"
-        self.start_worker(0, group=True)
+        self.start_worker(0, group=True, worker_id=worker_id)
         return self.release
 
     def free(self, release: Path, label: str = "1") -> None:
@@ -615,20 +616,19 @@ class LocalRun(RaceRun):
 
     def share_an_id(self) -> list[dict]:
         """Two workers with the same ID, while a run starts every six seconds for two minutes."""
-        os.environ["WORKER_ID"] = self.worker_id = f"{self.queue}-worker"
-        try:
-            for _ in range(2):
-                self.run_worker()
-        finally:
-            del os.environ["WORKER_ID"]
+        self.worker_id = f"{self.queue}-worker"
+        for _ in range(2):
+            self.run_worker(self.worker_id)
         self.runs = [f"{self.id}.{number}" for number in range(20)]
         for number, name in enumerate(self.runs):
             self.run_id = self.cp.start(self.workflow, name, self.queue, [{"race": "work", "label": str(number), "cleanup": "nothing"}])["run_id"]
             time.sleep(6)
         self.workers[0].stopped = self.workers[0].process.poll() is not None
         self.id = self.runs[-1]
+        # When the second worker registers, the Server can just have reserved an activity for the first
+        # one. Nobody can run or return it then until the lease of 300 seconds is over.
         try:
-            self.wait("all runs to close", lambda: self.finished() == len(self.runs), 60)
+            self.wait("all runs to close", lambda: self.finished() == len(self.runs), 330)
         except Failed as failed:
             raise Failed(f"{failed}: {self.finished()} of {len(self.runs)} are completed") from failed
         return self.events()
