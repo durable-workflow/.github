@@ -330,7 +330,10 @@ async fn interrupted(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
         "conditions" => ctx.parallel(vec![is_open("left"), is_open("right")]).await.map(|_| ()),
         "local" => ctx.local_activity("matrix.held", json!(["1"])).await.map(|_| ()),
         "locals" => match ctx.local_activity("matrix.held", json!(["1"])).await {
-            Ok(_) => ctx.local_activity("matrix.held", json!(["2"])).await.map(|_| ()),
+            Ok(_) => match ctx.local_activity("matrix.held", json!(["2"])).await {
+                Ok(_) if case["third"] == true => ctx.local_activity("matrix.held", json!(["3"])).await.map(|_| ()),
+                ended => ended.map(|_| ()),
+            },
             Err(error) => Err(error),
         },
         name @ ("local_condition" | "local_failing") => {
@@ -419,7 +422,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     worker.register_activity("matrix.held", |_, input| async move {
         println!("local {}", input[0].as_str().unwrap_or_default());
         let release = env::var("RELEASE").unwrap_or_default();
-        while !std::path::Path::new(&release).exists() {
+        let one = format!("{release}-{}", input[0].as_str().unwrap_or_default());
+        while !std::path::Path::new(&release).exists() && !std::path::Path::new(&one).exists() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         if input[0] == "fails" {

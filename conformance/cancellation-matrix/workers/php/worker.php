@@ -457,6 +457,9 @@ final class MatrixRace
                 'local_condition', 'local_failing' => $this->localFirst($ctx, $case['race'] === 'local_failing'),
                 'locals' => [$ctx->localActivity('matrix.held', ['1']), $ctx->localActivity('matrix.held', ['2'])],
             };
+            if ($case['third'] ?? false) {
+                $ctx->localActivity('matrix.held', ['3']);
+            }
             $ctx->activity('matrix.step', ['after']);
 
             return 'returned';
@@ -625,7 +628,7 @@ $serve = static function (bool $workflows): never {
         // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
         $worker->registerActivity('matrix.held', static function (ActivityContext $ctx, string $label): string {
             echo "local {$label}\n";
-            while (!file_exists((string) getenv('RELEASE'))) {
+            while (!file_exists((string) getenv('RELEASE')) && !file_exists(getenv('RELEASE') . "-{$label}")) {
                 usleep(50_000);
                 clearstatcache();
             }

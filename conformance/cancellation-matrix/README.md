@@ -11,11 +11,12 @@ the proxy are shared. Each SDK adds only a small worker.
 | `exits.py`, `exits-v1.json` | The same for a second suite: a cancellation that leaves a scope. See below. |
 | `races-v1.json` | A third suite: a cancellation before, in or after a race or a group. See below. |
 | `cleanups.py`, `cleanups-v1.json` | A fourth suite: each kind of wait that is cancelled, times each kind of step in the cleanup. See below. |
+| `locals-v1.json` | A fifth suite: a local activity that takes longer than its task's lease. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
 | `proxy.py` | Sits between a worker and the Server. It holds requests until history shows an event, and loses requests or answers. So each moment is exact, without waiting for luck. |
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all four. The other SDKs run the third and the fourth, and those with a shield the cases for a scope opened inside one. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all five. The other SDKs run the last three, and those with a shield the cases for a scope opened inside one. |
 
 ## Run it
 
@@ -26,7 +27,8 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 
 - `--case TEXT` runs only the cases whose ID contains the text. Repeat it for more.
 - `--small` runs the cases that cover each pair of target, step and moment.
-- `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth.
+- `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth, `--suite locals`
+  the fifth.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -183,6 +185,21 @@ in a shield after a scope: a new run starts, and gets the cancellation again.
 **Through the parent.** In the cases with `through_parent`, the driver itself is the parent. It starts the run as its child
 and then closes with the policy `request_cancellation`, for each kind of wait.
 
+## The suite for long local activities
+
+A local activity runs inside a workflow task, and the lease of that task is 60 seconds. The worker has to renew it for
+as long as the activity takes, with default settings and without a heartbeat. Nothing is cancelled here.
+
+| Case | What happens | The activity runs |
+| --- | --- | --- |
+| `local.long` | It takes 90 seconds | once |
+| `local.three` | Three of 30 seconds each, one after the other in one task | once each |
+| `local.killed` | The worker is killed, and another one gets the task when the lease is over | twice |
+| `local.given_away` | The worker is frozen until another one has the task, and then sends its result | twice, and only the second result counts |
+
+The run completes, history has each outcome once, and a new worker can replay it. The driver kills or freezes the
+worker's process group. A worker in a container of its own isn't reached by that.
+
 ## Add an SDK
 
 Write a program that takes `DW_SERVER_URL`, `DW_AUTH_TOKEN`, `TASK_QUEUE` and `CACHE_SIZE`
@@ -197,7 +214,8 @@ For the suite of `exits.py` it also registers the workflow `matrix.exit`, which 
 `caught:run`, `caught:scope`, `caught:wrapped` or `caught:replaced` when the code outside the scope
 catches an error. For `races-v1.json` it registers `matrix.race`, and the activity
 `matrix.held`, which prints `local` and its argument, and ends once the file named in `RELEASE` exists.
-With the argument `fails` it fails.
+With the argument `fails` it fails. It also ends once the file `RELEASE-` with its argument exists, for
+`locals-v1.json`, where the race `locals` with `third` has three activities.
 `cleanups-v1.json` uses `matrix.race` too, with `wait` instead of `race`, and the local activity `matrix.local`, which
 returns its argument. The activity `matrix.refuse` and the child workflow `matrix.refusing` fail for good with `the card
 is closed`. With `ends`, the workflow returns a result after its cleanup (`returns`) or

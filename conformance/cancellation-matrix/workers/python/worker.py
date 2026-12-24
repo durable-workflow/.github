@@ -32,7 +32,8 @@ async def quick(label):
 @activity.defn(name="matrix.held")
 async def local(label):
     print("local", label, flush=True)
-    while not os.path.exists(os.environ["RELEASE"]):
+    release = os.environ["RELEASE"]
+    while not os.path.exists(release) and not os.path.exists(f"{release}-{label}"):
         await asyncio.sleep(0.05)
     if label == "fails":
         raise RuntimeError("it fails")
@@ -257,7 +258,7 @@ class Race:
             elif case.get("wait"):
                 yield waits[case["wait"]]()
             elif case["race"] in ("local", "locals"):
-                for label in ("1", "2")[: 1 if case["race"] == "local" else 2]:
+                for label in ("1", "2", "3")[: 1 if case["race"] == "local" else 3 if case.get("third") else 2]:
                     yield ctx.local_activity("matrix.held", [label])
             elif case["race"] in ("local_condition", "local_failing"):
                 try:

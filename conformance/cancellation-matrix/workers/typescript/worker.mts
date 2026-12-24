@@ -440,7 +440,7 @@ const steps = (ctx: WorkflowContext) => ({
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'in_scope' | 'in_scope_plain' | 'scope' | 'scopes'; race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined; ends?: 'returns' | 'own_error' }): Promise<string> => {
+  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'in_scope' | 'in_scope_plain' | 'scope' | 'scopes'; race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined; ends?: 'returns' | 'own_error'; third?: boolean }): Promise<string> => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -457,6 +457,7 @@ const raceFlow = defineWorkflow(
       locals: async () => {
         await ctx.localActivity(held, '1');
         await ctx.localActivity(held, '2');
+        if (input.third) await ctx.localActivity(held, '3');
       },
       local_condition: async () => {
         await ctx.localActivity(held, '1');
@@ -583,7 +584,8 @@ const worker = new Worker({
     implementActivity(quick, async (_context, label) => label),
     implementActivity(held, async (_context, label) => {
       console.log(`local ${label}`);
-      while (!existsSync(process.env['RELEASE'] as string)) {
+      const release = process.env['RELEASE'] as string;
+      while (!existsSync(release) && !existsSync(`${release}-${label}`)) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       if (label === 'fails') throw ApplicationFailure.nonRetryable('it fails', 'MatrixFailure');

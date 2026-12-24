@@ -217,6 +217,8 @@ type raceCase struct {
 	// Parent asks for a parent of the case, whose child gets this ID.
 	Parent string `json:"parent"`
 	Ends   string `json:"ends"`
+	// Third asks for a third local activity.
+	Third bool `json:"third"`
 }
 
 var (
@@ -441,6 +443,9 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 		if err == nil && input.Race == "locals" {
 			_, err = workflow.CallLocalActivity(ctx, local, labelled{"2"})
 		}
+		if err == nil && input.Third {
+			_, err = workflow.CallLocalActivity(ctx, local, labelled{"3"})
+		}
 	case "local_condition", "local_failing":
 		label := "1"
 		if input.Race == "local_failing" {
@@ -555,7 +560,9 @@ func main() {
 	must(worker.RegisterActivity(&registry, local, func(_ context.Context, input labelled) (string, error) {
 		fmt.Println("local", input.Label)
 		for {
-			if _, err := os.Stat(os.Getenv("RELEASE")); err == nil {
+			_, all := os.Stat(os.Getenv("RELEASE"))
+			_, one := os.Stat(os.Getenv("RELEASE") + "-" + input.Label)
+			if all == nil || one == nil {
 				if input.Label == "fails" {
 					return "", errors.New("it fails")
 				}

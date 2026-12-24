@@ -64,12 +64,12 @@ class Failed(Exception):
 
 
 class Worker:
-    def __init__(self, command: list[str], url: str, token: str, queue: str, cache: int, extra: dict[str, str]):
+    def __init__(self, command: list[str], url: str, token: str, queue: str, cache: int, extra: dict[str, str], group: bool = False):
         env = {**os.environ, **extra, "DW_SERVER_URL": url, "DW_AUTH_TOKEN": token, "TASK_QUEUE": queue, "CACHE_SIZE": str(cache)}
         env.pop("GH_TOKEN", None)
         self.output: list[str] = []
         self.stopped = False
-        self.process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=group)
         self.ready = threading.Event()
         threading.Thread(target=self.read, daemon=True).start()
         deadline = time.monotonic() + 60
@@ -110,8 +110,8 @@ class Run:
         # The local activity of races-v1.json ends once this file exists.
         self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release"
 
-    def start_worker(self, cache: int) -> Worker:
-        worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, {"RELEASE": str(self.release)})
+    def start_worker(self, cache: int, group: bool = False) -> Worker:
+        worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, {"RELEASE": str(self.release)}, group)
         self.workers.append(worker)
         return worker
 
@@ -599,6 +599,75 @@ class RaceRun(Run):
         return wrong
 
 
+class LocalRun(RaceRun):
+    """A case of locals-v1.json: a local activity that takes longer than its workflow task's lease."""
+
+    LEASE = 60
+
+    def run_worker(self) -> Path:
+        """Starts a worker that has a release file and a process group of its own."""
+        self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release-{len(self.workers)}"
+        self.start_worker(0, group=True)
+        return self.release
+
+    def free(self, release: Path, label: str = "1") -> None:
+        release.with_name(f"{release.name}-{label}").touch()
+
+    def drive(self) -> list[dict]:
+        how = self.case["how"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how == "three" else "local", "third": how == "three", "cleanup": "nothing"}])["run_id"]
+        first = self.run_worker()
+        self.wait("the local activity", self.ran)
+        if how == "long":
+            time.sleep(1.5 * self.LEASE)
+            self.free(first)
+        elif how == "three":
+            for label in ("1", "2", "3"):
+                self.wait(f"local activity {label}", lambda: f"local {label}" in self.ran())
+                time.sleep(self.LEASE / 2)
+                self.free(first, label)
+        else:
+            os.killpg(self.workers[0].process.pid, signal.SIGKILL if how == "killed" else signal.SIGSTOP)
+            self.workers[0].stopped = how == "killed"
+            second = self.run_worker()
+            self.wait("the other worker's attempt", lambda: len(self.ran()) == 2, self.LEASE + 15)
+            if how == "given_away":
+                os.killpg(self.workers[0].process.pid, signal.SIGCONT)
+                self.free(first)
+                time.sleep(5)
+                if self.recorded("ActivityCompleted"):
+                    raise Failed("the result of the worker that lost the task counted")
+            self.free(second)
+        self.wait("the run to close", self.closed)
+        return self.events()
+
+    def check(self, events: list[dict]) -> list[str]:
+        for worker in self.workers:
+            worker.stop(35)
+        wrong, how = [], self.case["how"]
+        status = self.cp.describe(self.id).get("status")
+        if status != "completed":
+            wrong.append(f"the run is {status}, not completed")
+        labels = {"long": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"]}[how]
+        if self.ran() != [f"local {label}" for label in labels]:
+            wrong.append(f"these local activities ran: {self.ran()}")
+        kept = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.held" for e in events)
+        if kept != len(set(labels)):
+            wrong.append(f"history has the outcome of {kept} local activities, not {len(set(labels))}")
+        self.replays(wrong)
+        return wrong
+
+    def close(self) -> None:
+        for worker in self.workers:
+            try:
+                os.killpg(worker.process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass  # it has ended, or it's the replaying worker, which shares the driver's group
+        super().close()
+        for file in Path(tempfile.gettempdir()).glob(f"{self.queue}-release-*"):
+            file.unlink()
+
+
 REFUSAL = "the card is closed"
 ENDS = ("continue", "uncaught", "returns", "saga")
 FAILED_CLEANUPS = ("refused", "child_refused", "saga_refused", "own_error")
@@ -765,7 +834,7 @@ class CleanupRun(RaceRun):
         return wrong
 
 
-SUITES = {"cases": Run, "cleanups": CleanupRun, "exits": ExitRun, "races": RaceRun}
+SUITES = {"cases": Run, "cleanups": CleanupRun, "exits": ExitRun, "locals": LocalRun, "races": RaceRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
