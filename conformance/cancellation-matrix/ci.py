@@ -54,8 +54,10 @@ def install_sdk(sdk: str, build: Path) -> str:
     if sdk == "rust":
         manifest = worker / "Cargo.toml"
         manifest.write_text(re.sub(r'(?m)^durable-workflow = ".*"$', f'durable-workflow = "={version}"', manifest.read_text()))
-        run("cargo", "build", "--quiet")
-        return str(worker / "target/debug/cancellation-matrix-worker")
+        # The message programs have time limits, which are meant for a worker as users run it.
+        profile = "release" if os.environ.get("MATRIX_PART") == "messages" else "dev"
+        run("cargo", "build", "--quiet", "--profile", profile)
+        return str(worker / "target" / ("release" if profile == "release" else "debug") / "cancellation-matrix-worker")
     run("npm", "install", "--no-save", "--no-package-lock", "--ignore-scripts", f"@durable-workflow/sdk@{version}")
     return f"node {worker / 'worker.mts'}"
 

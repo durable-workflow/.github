@@ -240,7 +240,11 @@ def main() -> int:
         programs = json.loads(Path(options.programs).read_text())
     programs = [program for program in programs if re.search(options.only or "", program["id"])]
     results, started = [], time.monotonic()
-    batches = [Batch(options, programs[number:number + options.batch], number) for number in range(0, len(programs), options.batch)]
+    # A program with a time limit runs alone, so that the others can't slow it down, nor it them.
+    alone = [[program] for program in programs if "seconds" in program]
+    programs = [program for program in programs if "seconds" not in program]
+    parts = [programs[number:number + options.batch] for number in range(0, len(programs), options.batch)] + alone
+    batches = [Batch(options, part, number) for number, part in enumerate(parts)]
     if options.begin:
         options.begin.write_text(json.dumps([batch.begin() for batch in batches]) + "\n")
         return 0
