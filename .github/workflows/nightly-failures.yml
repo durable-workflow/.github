@@ -1,0 +1,35 @@
+name: Report the failures of the night
+
+# Two and a half hours after the nightly run of cancellation-matrix.yml, this opens an issue for each SDK whose
+# message programs failed there, with the seeds that repeat them. It only reads that run's reports and writes issues.
+
+on:
+  schedule:
+    - cron: '47 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-failures
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Open an issue for failures of the night
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Name the failures and their seeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I conformance/cancellation-matrix/report_failures.py
