@@ -453,6 +453,7 @@ final class MatrixRace
                 'child' => $ctx->select(['work' => $child(), 'timeout' => $ctx->deferTimer(600)]),
                 'conditions' => $ctx->all([$open('left'), $open('right')]),
                 'children' => $ctx->all([$child(), $child()]),
+                'work' => $ctx->activity('matrix.work', [$case['label']]),
                 'local' => $ctx->localActivity('matrix.held', ['1']),
                 'local_condition', 'local_failing' => $this->localFirst($ctx, $case['race'] === 'local_failing'),
                 'locals' => [$ctx->localActivity('matrix.held', ['1']), $ctx->localActivity('matrix.held', ['2'])],
@@ -605,7 +606,7 @@ if (getenv('REPLAY')) {
     exit(0);
 }
 
-$serve = static function (bool $workflows): never {
+$serve = static function (bool $workflows, int $process): never {
     $client = new Client((string) getenv('DW_SERVER_URL'), controlToken: (string) getenv('DW_AUTH_TOKEN'), workerToken: getenv('DW_WORKER_TOKEN') ?: (string) getenv('DW_AUTH_TOKEN'), namespace: 'default');
     $log = static function (string $event, array $context): void {
         if (in_array($event, ['worker.handler_failed', 'worker.fatal_failure', 'worker.task_abandoned', 'worker.claim_aborted'], true)) {
@@ -618,6 +619,7 @@ $serve = static function (bool $workflows): never {
         }
     };
     $worker = new Worker($client, (string) getenv('TASK_QUEUE'),
+        workerId: getenv('WORKER_ID') ? getenv('WORKER_ID') . "-{$process}" : null,
         stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log);
     if ($workflows) {
         $worker->register(new WorkflowFactory(static fn (): MatrixCase => new MatrixCase()));
@@ -640,6 +642,12 @@ $serve = static function (bool $workflows): never {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
         $worker->registerActivity('matrix.cleanup', static fn (ActivityContext $ctx, string $label, array $trace): string => $label);
         $worker->registerActivity('matrix.refuse', static fn (ActivityContext $ctx, string $label): string => throw new RuntimeException('the card is closed'));
+        $worker->registerActivity('matrix.work', static function (ActivityContext $ctx, string $label): string {
+            echo "work {$label}\n";
+            sleep(5);
+
+            return $label;
+        });
         $worker->registerActivity('matrix.failing', static fn (ActivityContext $ctx, string $label): string => throw new RuntimeException('it fails'));
     }
     try {
@@ -652,10 +660,10 @@ $serve = static function (bool $workflows): never {
 };
 
 $children = [];
-foreach ([true, true, true, false, false, false, false] as $workflows) {
+foreach ([true, true, true, false, false, false, false] as $process => $workflows) {
     $pid = pcntl_fork();
     if ($pid === 0) {
-        $serve($workflows);
+        $serve($workflows, $process);
     }
     $children[$pid] = true;
 }

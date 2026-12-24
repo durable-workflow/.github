@@ -1,11 +1,12 @@
 {
  "schema": "durable-workflow.long-local-activities/v1",
- "description": "A local activity runs inside a workflow task, whose lease is 60 seconds. With default settings, the worker has to keep the lease for as long as the activity takes.",
+ "description": "A local activity runs inside a workflow task, whose lease is 60 seconds. With default settings, the worker has to keep the lease for as long as the activity takes. The last case is about two workers with the same ID.",
  "how": {
   "long": "one local activity of 90 seconds",
   "three": "three local activities of 30 seconds, one after the other in one task",
   "killed": "the worker is killed while the activity runs; another one gets the task when the lease is over",
-  "given_away": "the worker is frozen until another one has the task, and then sends its own result, which no longer counts; it stays a worker and finishes another run"
+  "given_away": "the worker is frozen until another one has the task, and then sends its own result, which no longer counts; it stays a worker and finishes another run",
+  "same_id": "two workers run with the same worker ID for two minutes"
  },
  "cases": [
   {
@@ -23,6 +24,10 @@
   {
    "id": "local.given_away",
    "how": "given_away"
+  },
+  {
+   "id": "local.same_id",
+   "how": "same_id"
   }
  ]
 }

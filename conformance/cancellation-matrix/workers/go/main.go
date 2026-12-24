@@ -219,6 +219,8 @@ type raceCase struct {
 	Ends   string `json:"ends"`
 	// Third asks for a third local activity.
 	Third bool `json:"third"`
+	// Label is what the activity of the race "work" prints.
+	Label string `json:"label"`
 }
 
 var (
@@ -226,6 +228,7 @@ var (
 	arrive = durableworkflow.Signal[empty]("arrive")
 	other  = durableworkflow.Signal[empty]("other")
 	local  = durableworkflow.Activity[labelled, string]("matrix.held")
+	work   = durableworkflow.Activity[labelled, string]("matrix.work")
 	quick  = durableworkflow.Activity[labelled, string]("matrix.local")
 	refuse = durableworkflow.Activity[labelled, string]("matrix.refuse")
 	// refusing is a child workflow that fails.
@@ -438,6 +441,8 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 	case "children":
 		call := func(ctx workflow.Context) (string, error) { return workflow.CallChildWorkflow(ctx, child, empty{}) }
 		_, err = workflow.Parallel(ctx, call, call)
+	case "work":
+		_, err = workflow.CallActivity(ctx, work, labelled{input.Label})
 	case "local", "locals":
 		_, err = workflow.CallLocalActivity(ctx, local, labelled{"1"})
 		if err == nil && input.Race == "locals" {
@@ -557,6 +562,11 @@ func main() {
 	must(worker.RegisterActivity(&registry, refuse, func(context.Context, labelled) (string, error) { return "", errors.New("the card is closed") }))
 	must(worker.RegisterWorkflow(&registry, refusing, func(workflow.Context, empty) (string, error) { return "", errors.New("the card is closed") }))
 	must(worker.RegisterActivity(&registry, quick, echo))
+	must(worker.RegisterActivity(&registry, work, func(_ context.Context, input labelled) (string, error) {
+		fmt.Println("work", input.Label)
+		time.Sleep(5 * time.Second)
+		return input.Label, nil
+	}))
 	must(worker.RegisterActivity(&registry, local, func(_ context.Context, input labelled) (string, error) {
 		fmt.Println("local", input.Label)
 		for {
@@ -591,12 +601,16 @@ func main() {
 		return
 	}
 	cache, _ := strconv.Atoi(os.Getenv("CACHE_SIZE"))
+	workerID := os.Getenv("WORKER_ID")
+	if workerID == "" {
+		workerID = fmt.Sprintf("%s-%d", os.Getenv("TASK_QUEUE"), os.Getpid())
+	}
 	ctx, done := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer done()
 	fmt.Println("ready")
 	err := worker.New(&registry, worker.Config{
 		Endpoint: os.Getenv("DW_SERVER_URL"), Token: os.Getenv("DW_AUTH_TOKEN"), Namespace: "default", TaskQueue: os.Getenv("TASK_QUEUE"),
-		WorkerID: fmt.Sprintf("%s-%d", os.Getenv("TASK_QUEUE"), os.Getpid()), PollTimeout: 2 * time.Second, ShutdownTimeout: 10 * time.Second,
+		WorkerID: workerID, PollTimeout: 2 * time.Second, ShutdownTimeout: 10 * time.Second,
 		LocalActivities: true, StickyExecution: cache > 0, StickyCacheSize: cache, Logger: slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn})),
 	}).Run(ctx)
 	if err != nil && ctx.Err() == nil {

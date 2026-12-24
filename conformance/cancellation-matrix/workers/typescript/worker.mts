@@ -46,6 +46,7 @@ const refuse = withActivityOptions(defineActivity<[label: string], string>('matr
 const stopping = withActivityOptions(step, { cancellationPolicy: 'wait_cancellation_completed', retryPolicy: { maxAttempts: 1 } });
 // A worker that is replaced during the cleanup leaves its attempt to the next one.
 const cleanupStep = withActivityOptions(defineActivity<[label: string, trace: string[]], string>('matrix.cleanup'), { retryPolicy: { maxAttempts: 5 } });
+const work = defineActivity<[label: string], string>('matrix.work');
 const quick = defineActivity<[label: string], string>('matrix.local');
 const nobody = withActivityOptions(step, { taskQueue: 'nobody' });
 const held = defineActivity<[label: string], string>('matrix.held');
@@ -440,7 +441,7 @@ const steps = (ctx: WorkflowContext) => ({
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'in_scope' | 'in_scope_plain' | 'scope' | 'scopes'; race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined; ends?: 'returns' | 'own_error'; third?: boolean }): Promise<string> => {
+  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'in_scope' | 'in_scope_plain' | 'scope' | 'scopes'; race: 'work' | 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined; ends?: 'returns' | 'own_error'; third?: boolean; label?: string }): Promise<string> => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -453,6 +454,7 @@ const raceFlow = defineWorkflow(
       child: () => ctx.race({ work: ctx.child(child), timeout: ctx.sleep(600) }),
       conditions: () => ctx.all([ctx.condition('left', isOpen), ctx.condition('right', isOpen)]),
       children: () => ctx.all([ctx.child(child), ctx.child(child)]),
+      work: () => ctx.activity(work, input.label ?? ''),
       local: () => ctx.localActivity(held, '1'),
       locals: async () => {
         await ctx.localActivity(held, '1');
@@ -574,6 +576,7 @@ const worker = new Worker({
   endpoint: process.env['DW_SERVER_URL'] as string,
   token: process.env['DW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
+  ...(process.env['WORKER_ID'] ? { workerId: process.env['WORKER_ID'] } : {}),
   workflows: [flow, exitFlow, raceFlow, child, refusing],
   activities: [
     implementActivity(step, async (_context, label) => label),
@@ -589,6 +592,11 @@ const worker = new Worker({
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       if (label === 'fails') throw ApplicationFailure.nonRetryable('it fails', 'MatrixFailure');
+      return label;
+    }),
+    implementActivity(work, async (_context, label) => {
+      console.log(`work ${label}`);
+      await new Promise((resolve) => setTimeout(resolve, 5000));
       return label;
     }),
     implementActivity(failing, async () => {

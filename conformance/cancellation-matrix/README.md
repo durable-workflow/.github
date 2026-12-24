@@ -198,9 +198,11 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | `local.three` | Three of 30 seconds each, one after the other in one task | once each |
 | `local.killed` | The worker is killed, and another one gets the task when the lease is over | twice |
 | `local.given_away` | The worker is frozen until another one has the task, and then sends its result | twice, and only the second result counts. Then the first worker, now alone, finishes another run |
+| `local.same_id` | Two workers register with the same ID, and a run starts every six seconds for two minutes | An ordinary activity, 5 seconds: once per run. The worker that registered first stops with an error that names the ID, and the other one finishes all runs |
 
 The run completes, history has each outcome once, and a new worker can replay it. The driver kills or freezes the
-worker's process group. A worker in a container of its own isn't reached by that.
+worker's process group. A worker in a container of its own isn't reached by that. In `local.same_id` the variable
+`WORKER_ID` sets the ID; a worker with several processes adds the number of the process.
 
 ## Add an SDK
 

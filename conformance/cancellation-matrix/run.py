@@ -613,8 +613,47 @@ class LocalRun(RaceRun):
     def free(self, release: Path, label: str = "1") -> None:
         release.with_name(f"{release.name}-{label}").touch()
 
+    def share_an_id(self) -> list[dict]:
+        """Two workers with the same ID, while a run starts every six seconds for two minutes."""
+        os.environ["WORKER_ID"] = self.worker_id = f"{self.queue}-worker"
+        try:
+            for _ in range(2):
+                self.run_worker()
+        finally:
+            del os.environ["WORKER_ID"]
+        self.runs = [f"{self.id}.{number}" for number in range(20)]
+        for number, name in enumerate(self.runs):
+            self.run_id = self.cp.start(self.workflow, name, self.queue, [{"race": "work", "label": str(number), "cleanup": "nothing"}])["run_id"]
+            time.sleep(6)
+        self.workers[0].stopped = self.workers[0].process.poll() is not None
+        self.id = self.runs[-1]
+        try:
+            self.wait("all runs to close", lambda: self.finished() == len(self.runs), 60)
+        except Failed as failed:
+            raise Failed(f"{failed}: {self.finished()} of {len(self.runs)} are completed") from failed
+        return self.events()
+
+    def finished(self) -> int:
+        return sum(self.cp.describe(name).get("status") == "completed" for name in self.runs)
+
+    def check_shared_id(self) -> list[str]:
+        """The worker that registered first has stopped and says why. The other one has done the work."""
+        first, second = self.workers
+        wrong = []
+        if not first.stopped or not any(self.worker_id in line and "own" in line for line in first.output):
+            wrong.append(f"the first worker didn't stop with an error that names the shared ID: {first.output[-5:]}")
+        if second.process.poll() is not None:
+            wrong.append(f"the second worker ended: {second.output[-5:]}")
+        started = [line for worker in self.workers for line in worker.output if line.startswith("work ")]
+        again = [line for line in set(started) if started.count(line) > 2]
+        if again or len(started) > len(self.runs) + 2:
+            wrong.append(f"{len(started)} activities started for {len(self.runs)} runs, and these more than twice: {again}")
+        return wrong
+
     def drive(self) -> list[dict]:
         how = self.case["how"]
+        if how == "same_id":
+            return self.share_an_id()
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how == "three" else "local", "third": how == "three", "cleanup": "nothing"}])["run_id"]
         first = self.run_worker()
         self.wait("the local activity", self.ran)
@@ -651,9 +690,11 @@ class LocalRun(RaceRun):
         self.wait("the worker that lost its task to finish another run", lambda: self.cp.describe(f"{self.id}.next").get("status") == "completed", 90)
 
     def check(self, events: list[dict]) -> list[str]:
+        wrong, how = [], self.case["how"]
+        if how == "same_id":
+            return self.check_shared_id()
         for worker in self.workers:
             worker.stop(35)
-        wrong, how = [], self.case["how"]
         status = self.cp.describe(self.id).get("status")
         if status != "completed":
             wrong.append(f"the run is {status}, not completed")

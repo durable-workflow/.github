@@ -328,6 +328,7 @@ async fn interrupted(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
         "signal" => ctx.select(vec![ParallelOperation::signal("arrive"), ParallelOperation::signal("other")]).await.map(|_| ()),
         "child" => ctx.select(vec![child(), timer()]).await.map(|_| ()),
         "conditions" => ctx.parallel(vec![is_open("left"), is_open("right")]).await.map(|_| ()),
+        "work" => ctx.activity("matrix.work", json!([case["label"]])).await.map(|_| ()),
         "local" => ctx.local_activity("matrix.held", json!(["1"])).await.map(|_| ()),
         "locals" => match ctx.local_activity("matrix.held", json!(["1"])).await {
             Ok(_) => match ctx.local_activity("matrix.held", json!(["2"])).await {
@@ -412,6 +413,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let client = Client::builder(env::var("DW_SERVER_URL")?).token(env::var("DW_AUTH_TOKEN").ok()).build()?;
     let mut worker = Worker::new(client, env::var("TASK_QUEUE")?).local_activities(true).poll_timeout(Duration::from_secs(2));
     let cache: usize = env::var("CACHE_SIZE")?.parse()?;
+    if let Ok(id) = env::var("WORKER_ID") {
+        worker = worker.worker_id(id);
+    }
     if cache > 0 {
         worker = worker.sticky_cache(StickyCacheOptions::new(cache))?;
     }
@@ -419,6 +423,11 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     worker.register_activity("matrix.refuse", |_, _| async move { Err::<Value, _>(refusal()) });
     worker.register_activity("matrix.local", |_, input| async move { Ok(input[0].clone()) });
     worker.register_activity("matrix.cleanup", |_, input| async move { Ok(input[0].clone()) });
+    worker.register_activity("matrix.work", |_, input| async move {
+        println!("work {}", input[0].as_str().unwrap_or_default());
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        Ok(input[0].clone())
+    });
     worker.register_activity("matrix.held", |_, input| async move {
         println!("local {}", input[0].as_str().unwrap_or_default());
         let release = env::var("RELEASE").unwrap_or_default();

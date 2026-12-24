@@ -40,6 +40,13 @@ async def local(label):
     return label
 
 
+@activity.defn(name="matrix.work")
+async def work(label):
+    print("work", label, flush=True)
+    await asyncio.sleep(5)
+    return label
+
+
 @activity.defn(name="matrix.refuse")
 async def refuse(_label):
     raise RuntimeError(REFUSAL)
@@ -226,6 +233,7 @@ class Race:
             "child": lambda: ctx.select([child(), ctx.start_timer(600)]),
             "conditions": lambda: [is_open("left"), is_open("right")],
             "children": lambda: [child(), child()],
+            "work": lambda: ctx.schedule_activity("matrix.work", [case["label"]]),
         }
         def in_scope(_scope):
             yield ctx.start_timer(600)
@@ -391,7 +399,8 @@ async def main():
             client,
             task_queue=os.environ["TASK_QUEUE"],
             workflows=[Exit, Race, Child, Refusing],
-            activities=[step, cleanup, local, quick, refuse],
+            activities=[step, cleanup, local, quick, refuse, work],
+            worker_id=os.environ.get("WORKER_ID"),
             capabilities=["local_activities"],
             poll_timeout=2,
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
