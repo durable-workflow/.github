@@ -34,12 +34,12 @@ class ControlPlane:
         return self.t.get(f"/workflows/{_q(workflow_id)}/runs")[1]
 
     def history(self, workflow_id, run_id):
-        """Every history event of a run, following next_page_token."""
+        """Every history event of a run, following next_page_token to the last page."""
         events, token = [], None
         while True:
             path = f"/workflows/{_q(workflow_id)}/runs/{_q(run_id)}/history"
             if token:
-                path += "?page_token=" + _q(token)
+                path += "?next_page_token=" + _q(token)
             data = self.t.get(path)[1]
             events.extend(data["events"])
             token = data.get("next_page_token")

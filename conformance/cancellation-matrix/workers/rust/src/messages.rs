@@ -27,7 +27,8 @@ fn is_cancelled(error: &Error) -> bool {
 impl Program {
     fn new(program: Value) -> Self {
         let read = ["a", "b", "s", "t"].map(|name| (name.to_string(), program["read"][name].as_array().into_iter().flatten().filter_map(Value::as_i64).collect()));
-        let has_scopes = any(&program["steps"], &|op| op == "scope" || op.starts_with("given_up"));
+        // A worker of 6.16 has either local activities or cancellations with a cleanup.
+        let has_scopes = std::env::var("NO_LOCAL").is_ok() || any(&program["steps"], &|op| op == "scope" || op.starts_with("given_up"));
         let timed = any(&program["steps"], &|op| op == "timed") && !any(&program["steps"], &|op| op == "race" || op == "any");
         Self { program: Arc::new(program), read: Arc::new(Mutex::new(BTreeMap::from(read))), has_scopes, timed }
     }

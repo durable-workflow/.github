@@ -111,6 +111,10 @@ def named() -> list[dict]:
             # The same, and the run is cancelled at the wait after the race.
             steps = [{"op": "race", "names": ["a", "b"]}, wait(), {"op": "activity"}]
             programs.append(finish(f"race-lost-cancelled.{soon}.{late}", steps, sends(f"b a:{soon} a cancel:{late} a:5"), 0, 1200))
+    # A worker comes back, and many messages have waited for it. `seconds` limits the time from its first task on.
+    # Go's worker doesn't declare the signal, so the Server hands these out one per task.
+    for name, step in (("s", stream()), ("a", wait())):
+        programs.append(finish(f"thousand.{name}", [step], sends(" ".join([name] * 1000)), 1000, 0, seconds=20, **({"except": ["go"]} if name == "a" else {})))
     for unread in range(3):
         for first in ("s", "t"):
             # The last message arrives around the moment at which the workflow continues as new, or after it.

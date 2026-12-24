@@ -20,6 +20,7 @@ import shlex
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -172,6 +173,7 @@ class Batch:
                 self.cp.terminate(workflow)
         except (ProtocolError, OSError) as error:
             return result | {"wrong": f"{type(error).__name__}: {str(error)[:300]}"}
+        took = (parse(events[-1]) - next(parse(event) for event in events if (event["payload"].get("task") or {}).get("leased_at"))).total_seconds()
         result["events"], result["history"] = [event["event_type"] for event in events], events
         cancelled = any(one["kind"] == "cancel" for one in program["sends"])
         reports = [event["payload"] for event in events if event["event_type"] == "ActivityScheduled" and activity(event["payload"]) == "matrix.report"]
@@ -192,8 +194,14 @@ class Batch:
             # A cancel request can also come after the workflow's last step.
             if status not in (("cancelled", "completed") if cancelled else ("completed",)):
                 wrong.append(f"the run is {status}")
+            if took > program.get("seconds", took):
+                wrong.append(f"the worker took {took:.0f} s, not {program['seconds']}")
             result["wrong"] = ", ".join(wrong)
         return result
+
+
+def parse(event: dict) -> datetime:
+    return datetime.fromisoformat((event.get("timestamp") or event["recorded_at"]).replace("Z", "+00:00"))
 
 
 def activity(payload: dict) -> str | None:
@@ -228,7 +236,7 @@ def main() -> int:
         programs = [messages.program(first + number) for number in range(count)]
     else:
         programs = json.loads(Path(options.programs).read_text())
-    programs = [program for program in programs if re.search(options.only or "", program["id"])]
+    programs = [program for program in programs if re.search(options.only or "", program["id"]) and options.sdk not in program.get("except", [])]
     results, started = [], time.monotonic()
     batches = [Batch(options, programs[number:number + options.batch], number) for number in range(0, len(programs), options.batch)]
     if options.begin:
