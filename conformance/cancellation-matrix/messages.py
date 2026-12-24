@@ -134,14 +134,17 @@ def named() -> list[dict]:
         for where in ("plain", "scope"):
             steps = [wait()] if where == "plain" else [{"op": "scope", "steps": [wait()]}]
             programs.append(finish(f"cancelled-update.{where}.{gap}", steps, sends(f"update cancel:{gap}"), 0, 1200))
-    # Messages arrive while the run's first task opens a scope and gives up its wait for them. The workflow reads them
-    # after the scope. For an upgrade: the released worker gets as far as the next wait, and the last message comes after it.
+    # Messages are there before the run's first task, which opens a scope and gives up its wait for one of them. The
+    # workflow reads them after the scope. For an upgrade: the released worker gets as far as the next wait, and the last
+    # message comes after it. In `kept-late`, they arrive while the first task is held up.
     for name, given_up, step, words in (
         ("signal", "given_up", wait(), "a a t:4000 a"), ("signals", "given_up", wait(), "a a a a t:4000 a"),
-        ("late-signal", "given_up", wait(), "a t:4000 a a"), ("stream", "given_up_stream", stream(), "s s t:4000 s"),
+        ("one-signal", "given_up", wait(), "a t:4000 a a"), ("stream", "given_up_stream", stream(), "s s t:4000 s"),
     ):
-        steps = [{"op": "block", "ms": 300}, {"op": given_up, "name": step["name"]}, {"op": "activity"}, step, step, {"op": "activity"}]
-        programs.append(finish(f"kept.{name}", steps, sends(words), 0, 0, split=len(words.split(" t:")[0].split()) + 1))
+        steps = [{"op": given_up, "name": step["name"]}, {"op": "activity"}, step, step, {"op": "activity"}]
+        first = len(words.split(" t:")[0].split())
+        programs.append(finish(f"kept.{name}", steps, sends(words), first, 0, split=first + 1, waits_for_worker=True))
+        programs.append(finish(f"kept-late.{name}", [{"op": "block", "ms": 300}, *steps], sends(words), 0, 0, split=first + 1))
     # A worker comes back, and many messages have waited for it. `seconds` limits the time from its first task on.
     # Each of the 1,000 conditions of the last two is true when it begins. The last one needs no message for that.
     for name, step in (("s", stream()), ("a", wait())):

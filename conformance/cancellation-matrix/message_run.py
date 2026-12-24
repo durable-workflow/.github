@@ -117,12 +117,14 @@ class Batch:
             return split, split + (0 if any(one["kind"] in ("update", "cancel") for one in more) else len(more))
 
         def first(program: dict) -> None:
-            if not self.starts_first:
+            if program not in waiting and not self.starts_first:
                 self.start(program)
             time.sleep(program["first_gap_ms"] / 1000)
-            self.send(program, program["sends"][:sent(program)[0]])
+            self.send(program, program["sends"][program["early"] if program in waiting else 0:sent(program)[0]])
         if self.starts_first:
             self.each(self.start, self.programs)
+        waiting = [program for program in self.programs if program.get("waits_for_worker")]
+        self.each(lambda program: (None if self.starts_first else self.start(program), self.send(program, program["sends"][:program["early"]])), waiting)
         worker = Worker(self.options.worker, self.options.server, self.options.token, self.queue, self.options.cache, {})
         self.each(first, self.programs)
         time.sleep(0.5)
