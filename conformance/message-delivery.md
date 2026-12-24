@@ -7,7 +7,7 @@ This is the contract for signals, updates and message streams between Durable Wo
 ## What the Server promises
 
 1. It applies the messages of a stream in the order of their position, and the signals of one name in the order of their arrival. That also holds if a cancellation ends the wait that a message had reserved.
-2. From the moment a cancellation is requested, a wait that it reaches takes no signal and no message. The next wait for that name or stream gets it. That holds for a run's cancellation and for a scope's.
+2. If a cancellation ends a wait before the Server has applied a signal or message to it, the next wait for that name or stream gets it. That holds for a run's cancellation and for a scope's.
 3. A run that continues as new passes on each stream's position first and then all unread messages, in their order. The position is a `SignalReceived` with `through_position`. It has no `SignalApplied` before the new run's first task.
 4. Within one stream of a workflow ID, a message ID has one position. A sender that got no answer can repeat a message: the Server answers with the first position and stores nothing, also after the message was read and after the workflow continued as new. The same ID with other content is refused with `message_identity_conflict`. So an SDK can tell messages apart by their position. Once the run has closed, a repeat gets `run_not_active`, even if the first one had arrived.
 
@@ -22,8 +22,9 @@ This is the contract for signals, updates and message streams between Durable Wo
 
 - **The recorded wait wins.** If the next recorded step is a wait for this stream or signal, the workflow waits there, even if a message is available. The message stays available, and that wait returns it.
 - **A batch keeps its size.** On replay, a read of several messages returns those that it returned the first time, and none that arrived later.
-- **A message that came before the cancellation is read.** If the Server applied a message to a wait before the cancellation was requested, the read returns it, and the cancellation comes at the workflow's next call.
+- **A cancellation at a wait leaves its message unread.** If the Server applied a message to a wait, and the workflow gets a cancellation at that wait instead, the next read returns the message. That holds for a run's cancellation and for a scope's.
 - **What was read stays read.** Once a read has returned a message to the workflow, a later cancellation doesn't make it unread again.
+- **A message that came before the cancellation is read.** If the Server applied a message to a wait before the cancellation was requested, the read returns it, and the cancellation comes at the workflow's next call.
 - **A decided race takes no more signals.** After history has decided a race, a signal goes to the next wait for its name, even if its `SignalApplied` names a wait of the race.
 - **A signal that names no wait** doesn't take a wait that an earlier `SignalApplied` names.
 - **Look back only.** No decision may need a row that a later task brings. Otherwise the first run and the replay decide differently.

@@ -154,6 +154,7 @@ class Batch:
             if not result["wrong"]:
                 result.pop("history", None)
             else:
+                result["log"] = [line for line in worker.output if line.strip() != "ready"][-8:]
                 result["worker"] = [line for line in worker.output if self.id({"id": result["id"]}) in line or result["run"] in line][-3:]
         return results
 
