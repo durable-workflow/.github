@@ -24,9 +24,7 @@ python_identity = importlib.util.module_from_spec(probe_spec)
 probe_spec.loader.exec_module(python_identity)
 FIXTURE = json.loads(matrix.FIXTURE.read_text())
 EXPECTED = next(case["expected"] for case in FIXTURE["application_cases"] if case["id"] == matrix.CASE)
-RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.53.0.json"
-TYPESCRIPT_RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.69.0-typescript.json"
-FULL_TYPESCRIPT_RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.69.0.json"
+RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.77.1.json"
 
 
 def example():
@@ -108,17 +106,21 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
             root = Path(name)
             artifact = root / "package"
             artifact.write_bytes(b"published fixture")
-            config = {"rust": {"version": "1.0.0", "artifact": str(artifact), "argv": [str(artifact)]}}
+            config = {"rust": {"version": "1.0.0", "artifact": str(artifact), "argv": [str(artifact)]}, "typescript": {}}
             path = root / "adapters.json"
             path.write_text(json.dumps(config))
-            with patch.object(matrix, "PACKAGES", {"rust": ("1.0.0", sha256(artifact.read_bytes()).hexdigest())}):
+            with (
+                patch.object(matrix, "PACKAGES", {"rust": ("1.0.0", sha256(artifact.read_bytes()).hexdigest())}),
+                patch.object(matrix, "LANGUAGES", ("rust", "typescript")),
+                patch.object(matrix, "load_typescript_adapter"),
+            ):
                 self.assertEqual(matrix.load_adapters(path), config)
                 for field, value, message in (
                     ("version", "2.0.0", "wrong package identity"),
                     ("argv", ["fixture", ""], "invalid adapter command"),
                 ):
                     with self.subTest(field=field):
-                        path.write_text(json.dumps({"rust": {**config["rust"], field: value}}))
+                        path.write_text(json.dumps({**config, "rust": {**config["rust"], field: value}}))
                         with self.assertRaisesRegex(ValueError, message):
                             matrix.load_adapters(path)
                 path.write_text(json.dumps(config))
@@ -126,7 +128,7 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "wrong package identity"):
                     matrix.load_adapters(path)
                 path.write_text("{}")
-                with self.assertRaisesRegex(ValueError, "all four"):
+                with self.assertRaisesRegex(ValueError, "all five"):
                     matrix.load_adapters(path)
 
     def test_cell_uses_distinct_queues_and_exports_the_started_run(self):
@@ -389,66 +391,13 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "typescript installed SDK identity"):
                         matrix.installed_identity("typescript", adapter, {})
 
-    def test_load_adapters_requires_typescript_only_on_its_runtime(self):
+    def test_load_adapters_requires_all_five(self):
         with tempfile.TemporaryDirectory() as name:
             path = Path(name) / "adapters.json"
-            path.write_text(json.dumps({language: {} for language in (*matrix.PACKAGES, "typescript")}))
-            with self.assertRaisesRegex(ValueError, "all four installed SDK adapters$"):
-                matrix.load_adapters(path)
-            path.write_text(json.dumps({language: {} for language in matrix.PACKAGES}))
-            with self.assertRaisesRegex(ValueError, "and typescript"):
-                matrix.load_adapters(path, typescript=True)
-
-    def test_typescript_matrix_runs_the_eight_typescript_directions_on_its_runtime(self):
-        for flags, scope, count in ((["--typescript"], "typescript", 8), ([], "full", 20)):
-            with tempfile.TemporaryDirectory() as name, self.subTest(scope=scope):
-                root = Path(name)
-                args = ["run.py", "config.json", "--work", str(root), "--container-prefix", "fixture",
-                        "--native", matrix.TYPESCRIPT_NATIVE_VERSION, *flags]
-                with (
-                    patch("sys.argv", args),
-                    patch.object(matrix, "load_adapters", return_value={}) as load,
-                    patch.object(matrix, "native", return_value=nullcontext({})) as start,
-                    patch.object(matrix, "run_cell", side_effect=example_cell) as run,
-                    redirect_stdout(io.StringIO()),
-                ):
-                    matrix.main()
-                load.assert_called_once_with(Path("config.json"), typescript=True)
-                self.assertTrue(start.call_args.kwargs["image"].endswith(matrix.RUNTIMES[matrix.TYPESCRIPT_NATIVE_VERSION]))
-                output, = root.glob("failure-matrix-*/receipt.json")
-                result = json.loads(output.read_text())
-                self.assertEqual(run.call_count, count)
-                self.assertEqual(result["scope"], scope)
-                self.assertEqual(result["runtime"]["version"], matrix.TYPESCRIPT_NATIVE_VERSION)
-                self.assertEqual(result["packages"]["typescript"]["source_revision"], matrix.TYPESCRIPT_REVISION)
-                if scope == "typescript":
-                    self.assertEqual(set(result["pairs"]), matrix.TYPESCRIPT_PAIRS)
-                    self.assertTrue(all("typescript" in pair for pair in result["pairs"]))
-                matrix.validate_receipt(result)
-        for flags in (["--typescript"], ["--pair", "typescript:go"]):
-            with self.subTest(flags=flags), patch("sys.argv", ["run.py", "config.json", "--work", "w", "--container-prefix", "fixture", *flags]):
-                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                    matrix.main()
-
-    def test_typescript_receipt_rejects_other_runtimes_and_selections(self):
-        pairs = {pair: deepcopy(example_cell(*pair.split("->"))) for pair in matrix.TYPESCRIPT_PAIRS}
-        receipt = {**matrix.receipt_identity("typescript", matrix.TYPESCRIPT_PAIRS, matrix.TYPESCRIPT_NATIVE_VERSION),
-                   "pairs": pairs, "unqualified": {"portable_cause": matrix.CAUSE_GAP}}
-        matrix.validate_receipt(receipt)
-        changes = (
-            (lambda row: row["selected_pairs"].remove("typescript->go"), "all 8 TypeScript directions"),
-            (lambda row: row["runtime"].update(version=matrix.NATIVE_VERSION), "runs on the TypeScript Native"),
-            (lambda row: row["runtime"].update(version="0.0.0"), "unknown Native runtime"),
-            (lambda row: row["packages"]["typescript"].update(source_revision="0" * 40), "receipt metadata"),
-            (lambda row: row["pairs"]["typescript->go"]["installed"]["producer"].update(installed_sha256="0" * 64), "typescript->go receipt"),
-            (lambda row: row.update(selected_pairs=sorted([*row["selected_pairs"], "go->php"])), "all 8 TypeScript directions"),
-        )
-        for change, message in changes:
-            with self.subTest(message=message):
-                altered = deepcopy(receipt)
-                change(altered)
-                with self.assertRaisesRegex(RuntimeError, message):
-                    matrix.validate_receipt(altered)
+            for languages in (matrix.PACKAGES, (*matrix.LANGUAGES, "other")):
+                path.write_text(json.dumps({language: {} for language in languages}))
+                with self.assertRaisesRegex(ValueError, "all five installed SDK adapters"):
+                    matrix.load_adapters(path)
 
     def test_full_matrix_runs_all_directions_including_go_receivers(self):
         with tempfile.TemporaryDirectory() as name:
@@ -464,9 +413,8 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                 matrix.main()
             output, = root.glob("failure-matrix-*/receipt.json")
             result = json.loads(output.read_text())
-            self.assertEqual(run.call_count, 12)
+            self.assertEqual(run.call_count, 20)
             self.assertEqual(result["scope"], "full")
-            self.assertEqual(result["unqualified"], {"portable_cause": matrix.CAUSE_GAP})
             self.assertEqual(set(result["pairs"]), matrix.ALL_PAIRS)
 
     def test_partial_run_is_labeled_and_failed_cells_report_the_direction(self):
@@ -496,36 +444,20 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "php->go: wrong envelope"):
                     matrix.main()
 
-    def test_checked_in_typescript_receipts_pin_the_tarball_and_commit(self):
-        for path, scope, count in ((TYPESCRIPT_RECEIPT, "typescript", 8), (FULL_TYPESCRIPT_RECEIPT, "full", 20)):
-            with self.subTest(receipt=path.name):
-                result = json.loads(path.read_text())
-                matrix.validate_receipt(result)
-                self.assertEqual((result["scope"], len(result["pairs"])), (scope, count))
-                self.assertEqual(result["runtime"]["version"], matrix.TYPESCRIPT_NATIVE_VERSION)
-                self.assertEqual(result["packages"]["typescript"]["source_revision"], matrix.TYPESCRIPT_REVISION)
-                for pair, cell in result["pairs"].items():
-                    producer, consumer = pair.split("->")
-                    for role, language in (("producer", producer), ("consumer", consumer)):
-                        if language == "typescript":
-                            self.assertEqual(cell["installed"][role], matrix.IDENTITIES["typescript"])
-                altered = deepcopy(result)
-                altered["packages"]["typescript"]["artifact_sha256"] = "0" * 64
-                with self.assertRaisesRegex(RuntimeError, "receipt metadata"):
-                    matrix.validate_receipt(altered)
-
     def test_checked_in_receipt_is_full_and_rejects_invalid_claims(self):
         result = json.loads(RECEIPT.read_text())
         matrix.validate_receipt(result)
         changes = (
-            (lambda row: row["selected_pairs"].pop(), "select all 12"),
+            (lambda row: row["selected_pairs"].pop(), "select all 20"),
             (lambda row: row["pairs"].pop("php->go"), "directions differ from the selection"),
-            (lambda row: row["unqualified"].update({"php->go": "receiver unavailable"}), "open qualification gaps"),
-            (lambda row: row["unqualified"].pop("portable_cause"), "open qualification gaps"),
+            (lambda row: row.update(unqualified={}), "receipt metadata"),
+            (lambda row: row["runtime"].update(version="0.0.0"), "receipt metadata"),
             (lambda row: row["packages"]["rust"].update(version="0.0.0"), "receipt metadata"),
+            (lambda row: row["packages"]["typescript"].update(source_revision="0" * 40), "receipt metadata"),
             (lambda row: row["pairs"]["go->rust"].update(run_id="/home/fixture"), "is not portable"),
             (lambda row: row["pairs"]["go->rust"].update(extra="field"), "go->rust receipt"),
             (lambda row: row["pairs"]["go->rust"]["installed"]["producer"].update(sum="invalid"), "go->rust receipt"),
+            (lambda row: row["pairs"]["typescript->go"]["installed"]["producer"].update(installed_sha256="0" * 64), "typescript->go receipt"),
         )
         for change, message in changes:
             with self.subTest(message=message):
@@ -533,7 +465,7 @@ class FailureEnvelopePairwiseTest(unittest.TestCase):
                 change(altered)
                 with self.assertRaisesRegex(RuntimeError, message):
                     matrix.validate_receipt(altered)
-        partial = {**matrix.receipt_identity("partial", {"rust->go"}), "unqualified": {"portable_cause": matrix.CAUSE_GAP},
+        partial = {**matrix.receipt_identity("partial", {"rust->go"}),
                    "pairs": {"rust->go": result["pairs"]["rust->go"]}}
         matrix.validate_receipt(partial, allow_partial=True)
         with self.assertRaisesRegex(RuntimeError, "full installed"):

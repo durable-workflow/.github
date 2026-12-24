@@ -279,19 +279,13 @@ dependencies = [
 
 [[package]]
 name = "durable-workflow"
-version = "5.12.1"
+version = "6.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a"
+checksum = "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89"
 dependencies = [
  "apache-avro",
  "base64 0.22.1",
- "bon",
  "futures-util",
- "icu_collections",
- "icu_locale_core",
- "icu_normalizer",
- "icu_properties",
- "icu_provider",
  "jiff",
  "reqwest",
  "ring",
@@ -306,7 +300,6 @@ dependencies = [
  "url",
  "uuid",
  "webpki-roots",
- "yoke-derive",
 ]
 
 [[package]]

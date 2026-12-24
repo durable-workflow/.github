@@ -2,25 +2,25 @@
   "case": "retryable_outer_classification_keeps_inner_stop",
   "packages": {
     "go": {
-      "artifact_sha256": "0b575b3d7c788c6b6b0bfd77bf1beade9f4004df0bef59d73f2d7e830f067f82",
-      "version": "v1.0.0"
+      "artifact_sha256": "676ba0ea50dbb3125ac6e345ab8a2f072d4ee2c2db47f267660057f68bae73ef",
+      "version": "v1.27.0"
     },
     "php": {
-      "artifact_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
-      "version": "3.52.0"
+      "artifact_sha256": "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce",
+      "version": "3.70.0"
     },
     "python": {
-      "artifact_sha256": "d9a12a5ad6d5db0d62a1d4ad8da8d1cd42f2a244c6f0df52ce81c7200a6df1a4",
-      "version": "2.44.0"
+      "artifact_sha256": "a9cf422d7c983d6c388e8ca90073652b0d22e275937cc93895400cf42d576dd0",
+      "version": "2.64.0"
     },
     "rust": {
-      "artifact_sha256": "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a",
-      "version": "5.12.1"
+      "artifact_sha256": "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89",
+      "version": "6.17.0"
     },
     "typescript": {
-      "artifact_sha256": "8c1fd369eecc3e8cf08c5075d59f012489a13a72e3327d013ab7245bc6d5a621",
-      "source_revision": "7802ed8466f4260bfe958926ec91d5d51dec380d",
-      "version": "0.6.2"
+      "artifact_sha256": "09a25e2bd058db3a2e70e1f572a85029b27ad6adc0aa85227abfb9d02a81c597",
+      "source_revision": "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6",
+      "version": "0.7.0"
     }
   },
   "pairs": {
@@ -43,21 +43,21 @@
       },
       "installed": {
         "consumer": {
-          "archive_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
-          "dist_reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
+          "archive_sha256": "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce",
+          "dist_reference": "c745ec37d219168f8385717b91b1f48c635f622a",
           "dist_type": "zip",
           "installation_source": "dist",
-          "reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
-          "sources_sha256": "e4962e1eacc867e8872151b78758702d75a56f9ddc7867b01b7857e4d892c1c8",
-          "version": "3.52.0"
+          "reference": "c745ec37d219168f8385717b91b1f48c635f622a",
+          "sources_sha256": "027eaba656a076077ccbeb597fccf3f0ddf2b9a1265a44e5ba981005cba97891",
+          "version": "3.70.0"
         },
         "producer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
-          "version": "v1.0.0"
+          "sum": "h1:lobQBg16vWMegpR/8NNnN+4KNO1ILN+u3ejpRNBb1DM=",
+          "version": "v1.27.0"
         }
       },
-      "run_id": "01MAHD43809SXCT2YFFS8ZH1P5"
+      "run_id": "01MAMRAA2GCWRBVJWYBSEA919N"
     },
     "go->python": {
       "attempts": 1,
@@ -79,16 +79,16 @@
       "installed": {
         "consumer": {
           "index_install": true,
-          "sources_sha256": "909d8bae543388604f2f62e7176d0cf8c106da7f45361f8bcb0d042ec3691452",
-          "version": "2.44.0"
+          "sources_sha256": "f0f619e4b03527ffa687454298b8bf52bc8c57c3480efd776144849a553ba774",
+          "version": "2.64.0"
         },
         "producer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
-          "version": "v1.0.0"
+          "sum": "h1:lobQBg16vWMegpR/8NNnN+4KNO1ILN+u3ejpRNBb1DM=",
+          "version": "v1.27.0"
         }
       },
-      "run_id": "01MAHD4515REH7FY5ZYPY2CJ66"
+      "run_id": "01MAMRABNEKVZKVV6YMK8P1Y31"
     },
     "go->rust": {
       "attempts": 1,
@@ -109,16 +109,16 @@
       },
       "installed": {
         "consumer": {
-          "checksum": "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a",
-          "version": "5.12.1"
+          "checksum": "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89",
+          "version": "6.17.0"
         },
         "producer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
-          "version": "v1.0.0"
+          "sum": "h1:lobQBg16vWMegpR/8NNnN+4KNO1ILN+u3ejpRNBb1DM=",
+          "version": "v1.27.0"
         }
       },
-      "run_id": "01MAHD45F02BF3E1X9B2SQV6J5"
+      "run_id": "01MAMRABW1T232ZHGZ5H2CJBD4"
     },
     "go->typescript": {
       "attempts": 1,
@@ -139,18 +139,18 @@
       },
       "installed": {
         "consumer": {
-          "installed_sha256": "368ae35950d8803ab2a2e6b391750b763c292f48034807542e5a376013a3adb6",
-          "source_revision": "7802ed8466f4260bfe958926ec91d5d51dec380d",
-          "tarball_sha256": "8c1fd369eecc3e8cf08c5075d59f012489a13a72e3327d013ab7245bc6d5a621",
-          "version": "0.6.2"
+          "installed_sha256": "a90b1c2f43f75b538258923f467796415e25a79355f5388e6cfaa7b510f8893e",
+          "source_revision": "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6",
+          "tarball_sha256": "09a25e2bd058db3a2e70e1f572a85029b27ad6adc0aa85227abfb9d02a81c597",
+          "version": "0.7.0"
         },
         "producer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
-          "version": "v1.0.0"
+          "sum": "h1:lobQBg16vWMegpR/8NNnN+4KNO1ILN+u3ejpRNBb1DM=",
+          "version": "v1.27.0"
         }
       },
-      "run_id": "01MAHD46CJZJ8NTQBG7SJ3MP87"
+      "run_id": "01MAMRAC85AA6S1SYXCM44DAP5"
     },
     "php->go": {
       "attempts": 1,
@@ -172,20 +172,20 @@
       "installed": {
         "consumer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
-          "version": "v1.0.0"
+          "sum": "h1:lobQBg16vWMegpR/8NNnN+4KNO1ILN+u3ejpRNBb1DM=",
+          "version": "v1.27.0"
         },
         "producer": {
-          "archive_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
-          "dist_reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
+          "archive_sha256": "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce",
+          "dist_reference": "c745ec37d219168f8385717b91b1f48c635f622a",
           "dist_type": "zip",
           "installation_source": "dist",
-          "reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
-          "sources_sha256": "e4962e1eacc867e8872151b78758702d75a56f9ddc7867b01b7857e4d892c1c8",
-          "version": "3.52.0"
+          "reference": "c745ec37d219168f8385717b91b1f48c635f622a",
+          "sources_sha256": "027eaba656a076077ccbeb597fccf3f0ddf2b9a1265a44e5ba981005cba97891",
+          "version": "3.70.0"
         }
       },
-      "run_id": "01MAHD477GKDW1GCVNKNKX8FFG"
+      "run_id": "01MAMRAD0Q43PJ8BEJEQBBAB9K"
     },
     "php->python": {
       "attempts": 1,
@@ -207,20 +207,20 @@
       "installed": {
         "consumer": {
           "index_install": true,
-          "sources_sha256": "909d8bae543388604f2f62e7176d0cf8c106da7f45361f8bcb0d042ec3691452",
-          "version": "2.44.0"
+          "sources_sha256": "f0f619e4b03527ffa687454298b8bf52bc8c57c3480efd776144849a553ba774",
+          "version": "2.64.0"
         },
         "producer": {
-          "archive_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
-          "dist_reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
+          "archive_sha256": "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce",
+          "dist_reference": "c745ec37d219168f8385717b91b1f48c635f622a",
           "dist_type": "zip",
           "installation_source": "dist",
-          "reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
-          "sources_sha256": "e4962e1eacc867e8872151b78758702d75a56f9ddc7867b01b7857e4d892c1c8",
-          "version": "3.52.0"
+          "reference": "c745ec37d219168f8385717b91b1f48c635f622a",
+          "sources_sha256": "027eaba656a076077ccbeb597fccf3f0ddf2b9a1265a44e5ba981005cba97891",
+          "version": "3.70.0"
         }
       },
-      "run_id": "01MAHD4AXRHQ9RWFDTHTJ5E5Q9"
+      "run_id": "01MAMRAGQ6QQNPZQT86B7NV43T"
     },
     "php->rust": {
       "attempts": 1,
@@ -241,20 +241,20 @@
       },
       "installed": {
         "consumer": {
-          "checksum": "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a",
-          "version": "5.12.1"
+          "checksum": "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89",
+          "version": "6.17.0"
         },
         "producer": {
-          "archive_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
-          "dist_reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
+          "archive_sha256": "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce",
+          "dist_reference": "c745ec37d219168f8385717b91b1f48c635f622a",
           "dist_type": "zip",
           "installation_source": "dist",
-          "reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
-          "sources_sha256": "e4962e1eacc867e8872151b78758702d75a56f9ddc7867b01b7857e4d892c1c8",
-          "version": "3.52.0"
+          "reference": "c745ec37d219168f8385717b91b1f48c635f622a",
+          "sources_sha256": "027eaba656a076077ccbeb597fccf3f0ddf2b9a1265a44e5ba981005cba97891",
+          "version": "3.70.0"
         }
       },
-      "run_id": "01MAHD4CTJM5VNXT94ZC356NVS"
+      "run_id": "01MAMRAKTKKDXXDVRDZ43EP059"
     },
     "php->typescript": {
       "attempts": 1,
@@ -275,22 +275,22 @@
       },
       "installed": {
         "consumer": {
-          "installed_sha256": "368ae35950d8803ab2a2e6b391750b763c292f48034807542e5a376013a3adb6",
-          "source_revision": "7802ed8466f4260bfe958926ec91d5d51dec380d",
-          "tarball_sha256": "8c1fd369eecc3e8cf08c5075d59f012489a13a72e3327d013ab7245bc6d5a621",
-          "version": "0.6.2"
+          "installed_sha256": "a90b1c2f43f75b538258923f467796415e25a79355f5388e6cfaa7b510f8893e",
+          "source_revision": "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6",
+          "tarball_sha256": "09a25e2bd058db3a2e70e1f572a85029b27ad6adc0aa85227abfb9d02a81c597",
+          "version": "0.7.0"
         },
         "producer": {
-          "archive_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
-          "dist_reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
+          "archive_sha256": "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce",
+          "dist_reference": "c745ec37d219168f8385717b91b1f48c635f622a",
           "dist_type": "zip",
           "installation_source": "dist",
-          "reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
-          "sources_sha256": "e4962e1eacc867e8872151b78758702d75a56f9ddc7867b01b7857e4d892c1c8",
-          "version": "3.52.0"
+          "reference": "c745ec37d219168f8385717b91b1f48c635f622a",
+          "sources_sha256": "027eaba656a076077ccbeb597fccf3f0ddf2b9a1265a44e5ba981005cba97891",
+          "version": "3.70.0"
         }
       },
-      "run_id": "01MAHD4GPAN3BQMV1T59WJE1ZJ"
+      "run_id": "01MAMRAQCGYJ8914MA74D5KRKA"
     },
     "python->go": {
       "attempts": 1,
@@ -312,16 +312,16 @@
       "installed": {
         "consumer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
-          "version": "v1.0.0"
+          "sum": "h1:lobQBg16vWMegpR/8NNnN+4KNO1ILN+u3ejpRNBb1DM=",
+          "version": "v1.27.0"
         },
         "producer": {
           "index_install": true,
-          "sources_sha256": "909d8bae543388604f2f62e7176d0cf8c106da7f45361f8bcb0d042ec3691452",
-          "version": "2.44.0"
+          "sources_sha256": "f0f619e4b03527ffa687454298b8bf52bc8c57c3480efd776144849a553ba774",
+          "version": "2.64.0"
         }
       },
-      "run_id": "01MAHD4KM42C32PJ2TJ7ANHQKZ"
+      "run_id": "01MAMRATG1M1HN7P1MHZ4CDC3R"
     },
     "python->php": {
       "attempts": 1,
@@ -342,21 +342,21 @@
       },
       "installed": {
         "consumer": {
-          "archive_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
-          "dist_reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
+          "archive_sha256": "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce",
+          "dist_reference": "c745ec37d219168f8385717b91b1f48c635f622a",
           "dist_type": "zip",
           "installation_source": "dist",
-          "reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
-          "sources_sha256": "e4962e1eacc867e8872151b78758702d75a56f9ddc7867b01b7857e4d892c1c8",
-          "version": "3.52.0"
+          "reference": "c745ec37d219168f8385717b91b1f48c635f622a",
+          "sources_sha256": "027eaba656a076077ccbeb597fccf3f0ddf2b9a1265a44e5ba981005cba97891",
+          "version": "3.70.0"
         },
         "producer": {
           "index_install": true,
-          "sources_sha256": "909d8bae543388604f2f62e7176d0cf8c106da7f45361f8bcb0d042ec3691452",
-          "version": "2.44.0"
+          "sources_sha256": "f0f619e4b03527ffa687454298b8bf52bc8c57c3480efd776144849a553ba774",
+          "version": "2.64.0"
         }
       },
-      "run_id": "01MAHD4NB1WK3KX5QQ0EEVN6KB"
+      "run_id": "01MAMRAWJD17AQAFAEQSR0W4PS"
     },
     "python->rust": {
       "attempts": 1,
@@ -377,16 +377,16 @@
       },
       "installed": {
         "consumer": {
-          "checksum": "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a",
-          "version": "5.12.1"
+          "checksum": "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89",
+          "version": "6.17.0"
         },
         "producer": {
           "index_install": true,
-          "sources_sha256": "909d8bae543388604f2f62e7176d0cf8c106da7f45361f8bcb0d042ec3691452",
-          "version": "2.44.0"
+          "sources_sha256": "f0f619e4b03527ffa687454298b8bf52bc8c57c3480efd776144849a553ba774",
+          "version": "2.64.0"
         }
       },
-      "run_id": "01MAHD4Q1GPW8V5PHDMRY9KZQA"
+      "run_id": "01MAMRAYQMC0R3N48VM0PKY3MS"
     },
     "python->typescript": {
       "attempts": 1,
@@ -407,18 +407,18 @@
       },
       "installed": {
         "consumer": {
-          "installed_sha256": "368ae35950d8803ab2a2e6b391750b763c292f48034807542e5a376013a3adb6",
-          "source_revision": "7802ed8466f4260bfe958926ec91d5d51dec380d",
-          "tarball_sha256": "8c1fd369eecc3e8cf08c5075d59f012489a13a72e3327d013ab7245bc6d5a621",
-          "version": "0.6.2"
+          "installed_sha256": "a90b1c2f43f75b538258923f467796415e25a79355f5388e6cfaa7b510f8893e",
+          "source_revision": "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6",
+          "tarball_sha256": "09a25e2bd058db3a2e70e1f572a85029b27ad6adc0aa85227abfb9d02a81c597",
+          "version": "0.7.0"
         },
         "producer": {
           "index_install": true,
-          "sources_sha256": "909d8bae543388604f2f62e7176d0cf8c106da7f45361f8bcb0d042ec3691452",
-          "version": "2.44.0"
+          "sources_sha256": "f0f619e4b03527ffa687454298b8bf52bc8c57c3480efd776144849a553ba774",
+          "version": "2.64.0"
         }
       },
-      "run_id": "01MAHD4RRDAY3569S2B5GEVYEN"
+      "run_id": "01MAMRB09S1N28BBE8QE9AZZE2"
     },
     "rust->go": {
       "attempts": 1,
@@ -440,15 +440,15 @@
       "installed": {
         "consumer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
-          "version": "v1.0.0"
+          "sum": "h1:lobQBg16vWMegpR/8NNnN+4KNO1ILN+u3ejpRNBb1DM=",
+          "version": "v1.27.0"
         },
         "producer": {
-          "checksum": "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a",
-          "version": "5.12.1"
+          "checksum": "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89",
+          "version": "6.17.0"
         }
       },
-      "run_id": "01MAHD4SCW6GYVJ40C88M2XR2V"
+      "run_id": "01MAMRB1G8656QJTASBX4RQH2K"
     },
     "rust->php": {
       "attempts": 1,
@@ -469,20 +469,20 @@
       },
       "installed": {
         "consumer": {
-          "archive_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
-          "dist_reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
+          "archive_sha256": "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce",
+          "dist_reference": "c745ec37d219168f8385717b91b1f48c635f622a",
           "dist_type": "zip",
           "installation_source": "dist",
-          "reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
-          "sources_sha256": "e4962e1eacc867e8872151b78758702d75a56f9ddc7867b01b7857e4d892c1c8",
-          "version": "3.52.0"
+          "reference": "c745ec37d219168f8385717b91b1f48c635f622a",
+          "sources_sha256": "027eaba656a076077ccbeb597fccf3f0ddf2b9a1265a44e5ba981005cba97891",
+          "version": "3.70.0"
         },
         "producer": {
-          "checksum": "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a",
-          "version": "5.12.1"
+          "checksum": "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89",
+          "version": "6.17.0"
         }
       },
-      "run_id": "01MAHD4VGXR3621WWRXDT1NZSV"
+      "run_id": "01MAMRB29E9GKH2RB5EG89FGDQ"
     },
     "rust->python": {
       "attempts": 1,
@@ -504,15 +504,15 @@
       "installed": {
         "consumer": {
           "index_install": true,
-          "sources_sha256": "909d8bae543388604f2f62e7176d0cf8c106da7f45361f8bcb0d042ec3691452",
-          "version": "2.44.0"
+          "sources_sha256": "f0f619e4b03527ffa687454298b8bf52bc8c57c3480efd776144849a553ba774",
+          "version": "2.64.0"
         },
         "producer": {
-          "checksum": "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a",
-          "version": "5.12.1"
+          "checksum": "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89",
+          "version": "6.17.0"
         }
       },
-      "run_id": "01MAHD4XQK461R9WP7C78KW2W7"
+      "run_id": "01MAMRB3Y2BNRN756MGXEG93AT"
     },
     "rust->typescript": {
       "attempts": 1,
@@ -533,17 +533,17 @@
       },
       "installed": {
         "consumer": {
-          "installed_sha256": "368ae35950d8803ab2a2e6b391750b763c292f48034807542e5a376013a3adb6",
-          "source_revision": "7802ed8466f4260bfe958926ec91d5d51dec380d",
-          "tarball_sha256": "8c1fd369eecc3e8cf08c5075d59f012489a13a72e3327d013ab7245bc6d5a621",
-          "version": "0.6.2"
+          "installed_sha256": "a90b1c2f43f75b538258923f467796415e25a79355f5388e6cfaa7b510f8893e",
+          "source_revision": "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6",
+          "tarball_sha256": "09a25e2bd058db3a2e70e1f572a85029b27ad6adc0aa85227abfb9d02a81c597",
+          "version": "0.7.0"
         },
         "producer": {
-          "checksum": "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a",
-          "version": "5.12.1"
+          "checksum": "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89",
+          "version": "6.17.0"
         }
       },
-      "run_id": "01MAHD4YQABAY93BCYDRGBGCHF"
+      "run_id": "01MAMRB4CWB72MHTXSNBZGKCTM"
     },
     "typescript->go": {
       "attempts": 1,
@@ -565,17 +565,17 @@
       "installed": {
         "consumer": {
           "module": "go.durable-workflow.com/sdk",
-          "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc=",
-          "version": "v1.0.0"
+          "sum": "h1:lobQBg16vWMegpR/8NNnN+4KNO1ILN+u3ejpRNBb1DM=",
+          "version": "v1.27.0"
         },
         "producer": {
-          "installed_sha256": "368ae35950d8803ab2a2e6b391750b763c292f48034807542e5a376013a3adb6",
-          "source_revision": "7802ed8466f4260bfe958926ec91d5d51dec380d",
-          "tarball_sha256": "8c1fd369eecc3e8cf08c5075d59f012489a13a72e3327d013ab7245bc6d5a621",
-          "version": "0.6.2"
+          "installed_sha256": "a90b1c2f43f75b538258923f467796415e25a79355f5388e6cfaa7b510f8893e",
+          "source_revision": "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6",
+          "tarball_sha256": "09a25e2bd058db3a2e70e1f572a85029b27ad6adc0aa85227abfb9d02a81c597",
+          "version": "0.7.0"
         }
       },
-      "run_id": "01MAHD4Z67RD20CXD8FSMEFMAS"
+      "run_id": "01MAMRB4SVKS0NTRZ0NKH9NM5S"
     },
     "typescript->php": {
       "attempts": 1,
@@ -596,22 +596,22 @@
       },
       "installed": {
         "consumer": {
-          "archive_sha256": "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06",
-          "dist_reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
+          "archive_sha256": "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce",
+          "dist_reference": "c745ec37d219168f8385717b91b1f48c635f622a",
           "dist_type": "zip",
           "installation_source": "dist",
-          "reference": "bf3525f62559ba598afe6f486a6e450c543e80d1",
-          "sources_sha256": "e4962e1eacc867e8872151b78758702d75a56f9ddc7867b01b7857e4d892c1c8",
-          "version": "3.52.0"
+          "reference": "c745ec37d219168f8385717b91b1f48c635f622a",
+          "sources_sha256": "027eaba656a076077ccbeb597fccf3f0ddf2b9a1265a44e5ba981005cba97891",
+          "version": "3.70.0"
         },
         "producer": {
-          "installed_sha256": "368ae35950d8803ab2a2e6b391750b763c292f48034807542e5a376013a3adb6",
-          "source_revision": "7802ed8466f4260bfe958926ec91d5d51dec380d",
-          "tarball_sha256": "8c1fd369eecc3e8cf08c5075d59f012489a13a72e3327d013ab7245bc6d5a621",
-          "version": "0.6.2"
+          "installed_sha256": "a90b1c2f43f75b538258923f467796415e25a79355f5388e6cfaa7b510f8893e",
+          "source_revision": "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6",
+          "tarball_sha256": "09a25e2bd058db3a2e70e1f572a85029b27ad6adc0aa85227abfb9d02a81c597",
+          "version": "0.7.0"
         }
       },
-      "run_id": "01MAHD50V8XJ61534ERA2YAG3Z"
+      "run_id": "01MAMRB61VNS4FVABTX1Q8QQQ0"
     },
     "typescript->python": {
       "attempts": 1,
@@ -633,17 +633,17 @@
       "installed": {
         "consumer": {
           "index_install": true,
-          "sources_sha256": "909d8bae543388604f2f62e7176d0cf8c106da7f45361f8bcb0d042ec3691452",
-          "version": "2.44.0"
+          "sources_sha256": "f0f619e4b03527ffa687454298b8bf52bc8c57c3480efd776144849a553ba774",
+          "version": "2.64.0"
         },
         "producer": {
-          "installed_sha256": "368ae35950d8803ab2a2e6b391750b763c292f48034807542e5a376013a3adb6",
-          "source_revision": "7802ed8466f4260bfe958926ec91d5d51dec380d",
-          "tarball_sha256": "8c1fd369eecc3e8cf08c5075d59f012489a13a72e3327d013ab7245bc6d5a621",
-          "version": "0.6.2"
+          "installed_sha256": "a90b1c2f43f75b538258923f467796415e25a79355f5388e6cfaa7b510f8893e",
+          "source_revision": "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6",
+          "tarball_sha256": "09a25e2bd058db3a2e70e1f572a85029b27ad6adc0aa85227abfb9d02a81c597",
+          "version": "0.7.0"
         }
       },
-      "run_id": "01MAHD538GTC2Z4SC8TWGSQ7N1"
+      "run_id": "01MAMRB7Q3KJ34NEJ1YP3JN5Q3"
     },
     "typescript->rust": {
       "attempts": 1,
@@ -664,22 +664,22 @@
       },
       "installed": {
         "consumer": {
-          "checksum": "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a",
-          "version": "5.12.1"
+          "checksum": "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89",
+          "version": "6.17.0"
         },
         "producer": {
-          "installed_sha256": "368ae35950d8803ab2a2e6b391750b763c292f48034807542e5a376013a3adb6",
-          "source_revision": "7802ed8466f4260bfe958926ec91d5d51dec380d",
-          "tarball_sha256": "8c1fd369eecc3e8cf08c5075d59f012489a13a72e3327d013ab7245bc6d5a621",
-          "version": "0.6.2"
+          "installed_sha256": "a90b1c2f43f75b538258923f467796415e25a79355f5388e6cfaa7b510f8893e",
+          "source_revision": "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6",
+          "tarball_sha256": "09a25e2bd058db3a2e70e1f572a85029b27ad6adc0aa85227abfb9d02a81c597",
+          "version": "0.7.0"
         }
       },
-      "run_id": "01MAHD53XKYEWDXX1R01T3WZ4M"
+      "run_id": "01MAMRB8022TWGSXK8JPMWD4F8"
     }
   },
   "runtime": {
-    "image_index": "sha256:58ebf3f30c8988551e693ea697dca1438426ec0766229c6af43a1a57d0926078",
-    "version": "3.69.0"
+    "image_index": "sha256:a0e0a16f07e90571d69612c1c95263dcded04e0beee32802dc919485889fe418",
+    "version": "3.77.1"
   },
   "schema": "durable-workflow.failure-envelope-pairwise/v1",
   "scope": "full",
@@ -704,8 +704,5 @@
     "typescript->php",
     "typescript->python",
     "typescript->rust"
-  ],
-  "unqualified": {
-    "portable_cause": "The portable cause carrier is tracked in durable-workflow/server#1477."
-  }
+  ]
 }
