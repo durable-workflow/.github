@@ -135,6 +135,15 @@ def named() -> list[dict]:
             step = {"op": by, "count": 1, "seconds": 600}
             words = {"race_activity": "cancel:{gap} s", "race_update": "update cancel:{gap} s", "race_open": "open cancel:{gap} s"}[by].format(gap=gap)
             programs.append(finish(f"cancelled-race.{by[5:]}.{gap}", [step, sleep, stream()], sends(words), 0, 100 if by == "race_activity" else 1200))
+    # The race is decided when it begins, and the run is cancelled at the step after it.
+    for by, first in (("race_open", "open"), ("race_update", "update"), ("race", "b")):
+        for after in ("wait", "stream", "sleep", "side_effect", "activity"):
+            for where in ("plain", "scope"):
+                race = {"op": by, "count": 1, "seconds": 600} if by != "race" else {"op": by, "names": ["a", "b"]}
+                then = {"op": after, **({"name": "s", "max": 1} if after == "stream" else {"name": "a"} if after == "wait" else {"seconds": 600} if after == "sleep" else {})}
+                steps = [{"op": "sleep", "seconds": 2}, race, then, wait()]
+                late = "a s" if by != "race" else "s a"
+                programs.append(finish(f"cancelled-decided.{by}.{after}.{where}", steps if where == "plain" else [{"op": "scope", "steps": steps}], sends(f"{first} cancel:2500 {late}"), 0, 300))
     return programs
 
 
