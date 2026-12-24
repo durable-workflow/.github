@@ -205,6 +205,46 @@
   "continue": {
    "what": "continue-as-new, which closes the run and starts no other",
    "records": []
+  },
+  "uncaught": {
+   "what": "nothing: the workflow doesn't handle the cancellation",
+   "records": []
+  },
+  "returns": {
+   "what": "nothing, and the workflow returns a result after its activity",
+   "records": []
+  },
+  "saga": {
+   "what": "a saga whose compensation is the activity",
+   "records": []
+  },
+  "without_reason": {
+   "what": "an activity, after a cancellation without a reason",
+   "records": [
+    "ActivityCompleted:matrix.step"
+   ]
+  },
+  "refused": {
+   "what": "an activity that fails for good, whose error the workflow lets through",
+   "records": [
+    "ActivityFailed:matrix.refuse"
+   ]
+  },
+  "child_refused": {
+   "what": "a child workflow that fails, whose error the workflow lets through",
+   "records": [
+    "ChildRunFailed"
+   ]
+  },
+  "saga_refused": {
+   "what": "a saga whose compensation fails for good",
+   "records": [
+    "ActivityFailed:matrix.refuse"
+   ]
+  },
+  "own_error": {
+   "what": "an error of the workflow's own, raised because of the cancellation",
+   "records": []
   }
  },
  "cases": [
@@ -331,6 +371,46 @@
    "cleanup": "continue"
   },
   {
+   "id": "cleanup.timer.uncaught",
+   "wait": "timer",
+   "cleanup": "uncaught"
+  },
+  {
+   "id": "cleanup.timer.returns",
+   "wait": "timer",
+   "cleanup": "returns"
+  },
+  {
+   "id": "cleanup.timer.saga",
+   "wait": "timer",
+   "cleanup": "saga"
+  },
+  {
+   "id": "cleanup.timer.without_reason",
+   "wait": "timer",
+   "cleanup": "without_reason"
+  },
+  {
+   "id": "cleanup.timer.refused",
+   "wait": "timer",
+   "cleanup": "refused"
+  },
+  {
+   "id": "cleanup.timer.child_refused",
+   "wait": "timer",
+   "cleanup": "child_refused"
+  },
+  {
+   "id": "cleanup.timer.saga_refused",
+   "wait": "timer",
+   "cleanup": "saga_refused"
+  },
+  {
+   "id": "cleanup.timer.own_error",
+   "wait": "timer",
+   "cleanup": "own_error"
+  },
+  {
    "id": "cleanup.activity.activity",
    "wait": "activity",
    "cleanup": "activity"
@@ -451,6 +531,46 @@
    "id": "cleanup.activity.continue",
    "wait": "activity",
    "cleanup": "continue"
+  },
+  {
+   "id": "cleanup.activity.uncaught",
+   "wait": "activity",
+   "cleanup": "uncaught"
+  },
+  {
+   "id": "cleanup.activity.returns",
+   "wait": "activity",
+   "cleanup": "returns"
+  },
+  {
+   "id": "cleanup.activity.saga",
+   "wait": "activity",
+   "cleanup": "saga"
+  },
+  {
+   "id": "cleanup.activity.without_reason",
+   "wait": "activity",
+   "cleanup": "without_reason"
+  },
+  {
+   "id": "cleanup.activity.refused",
+   "wait": "activity",
+   "cleanup": "refused"
+  },
+  {
+   "id": "cleanup.activity.child_refused",
+   "wait": "activity",
+   "cleanup": "child_refused"
+  },
+  {
+   "id": "cleanup.activity.saga_refused",
+   "wait": "activity",
+   "cleanup": "saga_refused"
+  },
+  {
+   "id": "cleanup.activity.own_error",
+   "wait": "activity",
+   "cleanup": "own_error"
   },
   {
    "id": "cleanup.child.activity",
@@ -575,6 +695,46 @@
    "cleanup": "continue"
   },
   {
+   "id": "cleanup.child.uncaught",
+   "wait": "child",
+   "cleanup": "uncaught"
+  },
+  {
+   "id": "cleanup.child.returns",
+   "wait": "child",
+   "cleanup": "returns"
+  },
+  {
+   "id": "cleanup.child.saga",
+   "wait": "child",
+   "cleanup": "saga"
+  },
+  {
+   "id": "cleanup.child.without_reason",
+   "wait": "child",
+   "cleanup": "without_reason"
+  },
+  {
+   "id": "cleanup.child.refused",
+   "wait": "child",
+   "cleanup": "refused"
+  },
+  {
+   "id": "cleanup.child.child_refused",
+   "wait": "child",
+   "cleanup": "child_refused"
+  },
+  {
+   "id": "cleanup.child.saga_refused",
+   "wait": "child",
+   "cleanup": "saga_refused"
+  },
+  {
+   "id": "cleanup.child.own_error",
+   "wait": "child",
+   "cleanup": "own_error"
+  },
+  {
    "id": "cleanup.condition.activity",
    "wait": "condition",
    "cleanup": "activity"
@@ -695,6 +855,46 @@
    "id": "cleanup.condition.continue",
    "wait": "condition",
    "cleanup": "continue"
+  },
+  {
+   "id": "cleanup.condition.uncaught",
+   "wait": "condition",
+   "cleanup": "uncaught"
+  },
+  {
+   "id": "cleanup.condition.returns",
+   "wait": "condition",
+   "cleanup": "returns"
+  },
+  {
+   "id": "cleanup.condition.saga",
+   "wait": "condition",
+   "cleanup": "saga"
+  },
+  {
+   "id": "cleanup.condition.without_reason",
+   "wait": "condition",
+   "cleanup": "without_reason"
+  },
+  {
+   "id": "cleanup.condition.refused",
+   "wait": "condition",
+   "cleanup": "refused"
+  },
+  {
+   "id": "cleanup.condition.child_refused",
+   "wait": "condition",
+   "cleanup": "child_refused"
+  },
+  {
+   "id": "cleanup.condition.saga_refused",
+   "wait": "condition",
+   "cleanup": "saga_refused"
+  },
+  {
+   "id": "cleanup.condition.own_error",
+   "wait": "condition",
+   "cleanup": "own_error"
   },
   {
    "id": "cleanup.signal.activity",
@@ -898,6 +1098,78 @@
    ]
   },
   {
+   "id": "cleanup.signal.uncaught",
+   "wait": "signal",
+   "cleanup": "uncaught",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "cleanup.signal.returns",
+   "wait": "signal",
+   "cleanup": "returns",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "cleanup.signal.saga",
+   "wait": "signal",
+   "cleanup": "saga",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "cleanup.signal.without_reason",
+   "wait": "signal",
+   "cleanup": "without_reason",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "cleanup.signal.refused",
+   "wait": "signal",
+   "cleanup": "refused",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "cleanup.signal.child_refused",
+   "wait": "signal",
+   "cleanup": "child_refused",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "cleanup.signal.saga_refused",
+   "wait": "signal",
+   "cleanup": "saga_refused",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "cleanup.signal.own_error",
+   "wait": "signal",
+   "cleanup": "own_error",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
    "id": "cleanup.race.activity",
    "wait": "race",
    "cleanup": "activity"
@@ -1018,6 +1290,46 @@
    "id": "cleanup.race.continue",
    "wait": "race",
    "cleanup": "continue"
+  },
+  {
+   "id": "cleanup.race.uncaught",
+   "wait": "race",
+   "cleanup": "uncaught"
+  },
+  {
+   "id": "cleanup.race.returns",
+   "wait": "race",
+   "cleanup": "returns"
+  },
+  {
+   "id": "cleanup.race.saga",
+   "wait": "race",
+   "cleanup": "saga"
+  },
+  {
+   "id": "cleanup.race.without_reason",
+   "wait": "race",
+   "cleanup": "without_reason"
+  },
+  {
+   "id": "cleanup.race.refused",
+   "wait": "race",
+   "cleanup": "refused"
+  },
+  {
+   "id": "cleanup.race.child_refused",
+   "wait": "race",
+   "cleanup": "child_refused"
+  },
+  {
+   "id": "cleanup.race.saga_refused",
+   "wait": "race",
+   "cleanup": "saga_refused"
+  },
+  {
+   "id": "cleanup.race.own_error",
+   "wait": "race",
+   "cleanup": "own_error"
   },
   {
    "id": "cleanup.group.activity",
@@ -1142,6 +1454,46 @@
    "cleanup": "continue"
   },
   {
+   "id": "cleanup.group.uncaught",
+   "wait": "group",
+   "cleanup": "uncaught"
+  },
+  {
+   "id": "cleanup.group.returns",
+   "wait": "group",
+   "cleanup": "returns"
+  },
+  {
+   "id": "cleanup.group.saga",
+   "wait": "group",
+   "cleanup": "saga"
+  },
+  {
+   "id": "cleanup.group.without_reason",
+   "wait": "group",
+   "cleanup": "without_reason"
+  },
+  {
+   "id": "cleanup.group.refused",
+   "wait": "group",
+   "cleanup": "refused"
+  },
+  {
+   "id": "cleanup.group.child_refused",
+   "wait": "group",
+   "cleanup": "child_refused"
+  },
+  {
+   "id": "cleanup.group.saga_refused",
+   "wait": "group",
+   "cleanup": "saga_refused"
+  },
+  {
+   "id": "cleanup.group.own_error",
+   "wait": "group",
+   "cleanup": "own_error"
+  },
+  {
    "id": "cleanup.scope.activity",
    "wait": "scope",
    "cleanup": "activity"
@@ -1264,6 +1616,46 @@
    "cleanup": "continue"
   },
   {
+   "id": "cleanup.scope.uncaught",
+   "wait": "scope",
+   "cleanup": "uncaught"
+  },
+  {
+   "id": "cleanup.scope.returns",
+   "wait": "scope",
+   "cleanup": "returns"
+  },
+  {
+   "id": "cleanup.scope.saga",
+   "wait": "scope",
+   "cleanup": "saga"
+  },
+  {
+   "id": "cleanup.scope.without_reason",
+   "wait": "scope",
+   "cleanup": "without_reason"
+  },
+  {
+   "id": "cleanup.scope.refused",
+   "wait": "scope",
+   "cleanup": "refused"
+  },
+  {
+   "id": "cleanup.scope.child_refused",
+   "wait": "scope",
+   "cleanup": "child_refused"
+  },
+  {
+   "id": "cleanup.scope.saga_refused",
+   "wait": "scope",
+   "cleanup": "saga_refused"
+  },
+  {
+   "id": "cleanup.scope.own_error",
+   "wait": "scope",
+   "cleanup": "own_error"
+  },
+  {
    "id": "cleanup.scopes.activity",
    "wait": "scopes",
    "cleanup": "activity"
@@ -1384,6 +1776,58 @@
    "id": "cleanup.scopes.continue",
    "wait": "scopes",
    "cleanup": "continue"
+  },
+  {
+   "id": "cleanup.scopes.uncaught",
+   "wait": "scopes",
+   "cleanup": "uncaught"
+  },
+  {
+   "id": "cleanup.scopes.returns",
+   "wait": "scopes",
+   "cleanup": "returns"
+  },
+  {
+   "id": "cleanup.scopes.saga",
+   "wait": "scopes",
+   "cleanup": "saga"
+  },
+  {
+   "id": "cleanup.scopes.without_reason",
+   "wait": "scopes",
+   "cleanup": "without_reason"
+  },
+  {
+   "id": "cleanup.scopes.refused",
+   "wait": "scopes",
+   "cleanup": "refused"
+  },
+  {
+   "id": "cleanup.scopes.child_refused",
+   "wait": "scopes",
+   "cleanup": "child_refused"
+  },
+  {
+   "id": "cleanup.scopes.saga_refused",
+   "wait": "scopes",
+   "cleanup": "saga_refused"
+  },
+  {
+   "id": "cleanup.scopes.own_error",
+   "wait": "scopes",
+   "cleanup": "own_error"
+  },
+  {
+   "id": "cleanup.parent.activity",
+   "wait": "timer",
+   "cleanup": "activity",
+   "parent": true
+  },
+  {
+   "id": "cleanup.parent.refused",
+   "wait": "timer",
+   "cleanup": "refused",
+   "parent": true
   }
  ]
 }

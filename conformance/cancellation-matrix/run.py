@@ -599,6 +599,10 @@ class RaceRun(Run):
         return wrong
 
 
+REFUSAL = "the card is closed"
+FAILED_CLEANUPS = ("refused", "child_refused", "saga_refused", "own_error")
+
+
 class CleanupRun(RaceRun):
     """A case of cleanups-v1.json: a cancellation in one kind of wait, and one kind of step in the cleanup."""
 
@@ -606,8 +610,15 @@ class CleanupRun(RaceRun):
         wait, cleanup, proxy = self.case["wait"], self.case["cleanup"], self.proxy
         activity = proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "held")
         child = proxy.gate(COMPLETE, "matrix.child", closed=wait == "child")
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"wait": wait, "cleanup": cleanup}])["run_id"]
-        self.start_worker(0)
+        case = {"wait": wait, "cleanup": "activity" if cleanup == "without_reason" else cleanup}
+        if self.case.get("parent"):
+            self.cp.start(self.workflow, f"{self.id}-parent", self.queue, [{**case, "parent": self.id}])
+            self.start_worker(0)
+            self.wait("the child", lambda: self.cp.describe(self.id).get("run_id"))
+            self.run_id = self.cp.describe(self.id)["run_id"]
+        else:
+            self.run_id = self.cp.start(self.workflow, self.id, self.queue, [case])["run_id"]
+            self.start_worker(0)
         self.wait("the wait", lambda: self.recorded(*self.options.document["waits"][wait]["opened"]))
         self.request()
         self.wait("the delivery", lambda: self.recorded("CooperativeCancellationDelivered"))
@@ -619,6 +630,10 @@ class CleanupRun(RaceRun):
             self.cp.signal(self.id, "arrive" if cleanup == "signal_wait" else "go", self.dialect.get("input", []))
         self.wait("the run to close", self.closed, CLEANUP_SECONDS + 30)
         return self.events()
+
+    def request(self) -> None:
+        reason = None if self.case["cleanup"] == "without_reason" else REASON
+        self.cp.cancel(self.id, reason, cleanup_timeout_seconds=CLEANUP_SECONDS)
 
     def cleaned(self, events: list[dict]) -> list[str]:
         """What history holds after the delivery, with the names of the activities."""
@@ -641,12 +656,28 @@ class CleanupRun(RaceRun):
             if not 0 <= recorded.count(name) - wanted.count(name) <= late:
                 wrong.append(f"history has {name} {recorded.count(name)} times after the delivery, not {wanted.count(name)}")
         ran = recorded.count("ActivityCompleted:matrix.cleanup")
-        if ran != (cleanup != "continue"):
+        if ran != (cleanup not in ("continue", "uncaught", *FAILED_CLEANUPS)):
             wrong.append(f"the cleanup's activity ran {ran} times")
         if self.cp.describe(self.id).get("run_id") != self.run_id:
             wrong.append("a cancelled run was continued")
         wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        if self.case.get("parent"):
+            wrong.extend(self.parent())
         return wrong + self.replayed()
+
+    def parent(self) -> list[str]:
+        """The parent goes on, and its history has how the child ended."""
+        name = f"{self.id}-parent"
+        self.start_worker(0)
+        self.wait("the parent to close", lambda: self.cp.describe(name).get("status") not in ("pending", "running", "waiting"))
+        self.workers[-1].stop()
+        shown = self.cp.describe(name)
+        closed = next((e["payload"].get("closed_reason") for e in self.cp.history(name, shown["run_id"]) if e["event_type"] == "ChildRunCancelled"), None)
+        expected = "cleanup_failed" if self.case["cleanup"] in FAILED_CLEANUPS else "cancelled"
+        wrong = [] if closed == expected else [f"the parent's history says that the child ended with {closed}, not {expected}"]
+        if (shown.get("status"), shown.get("output")) != ("completed", "the child ended"):
+            wrong.append(f"the parent is {shown.get('status')} with {shown.get('output')!r}")
+        return wrong
 
     def replayed(self) -> list[str]:
         """Replays the exported history offline, with this workflow and with one whose cleanup takes another step."""
@@ -658,7 +689,7 @@ class CleanupRun(RaceRun):
             if os.environ.get("KEEP"):
                 (Path(os.environ["KEEP"]) / f"{self.case['id']}.json").write_text(json.dumps(export))
             # The end of a run that wanted to continue as new shows no step that another one could contradict.
-            others = [] if self.case["cleanup"] == "continue" else ["child" if self.case["cleanup"] == "timer" else "timer"]
+            others = [] if self.case["cleanup"] in ("continue", "uncaught", "own_error") else ["child" if self.case["cleanup"] == "timer" else "timer"]
             for step in ["", *others]:
                 environment = {**os.environ, "REPLAY": file.name, "REPLAY_CLEANUP": step, "TASK_QUEUE": self.queue}
                 try:
@@ -678,6 +709,28 @@ class CleanupRun(RaceRun):
 SUITES = {"cases": Run, "cleanups": CleanupRun, "exits": ExitRun, "races": RaceRun}
 
 
+def wrong_end(run: Run, events: list[dict]) -> list[str]:
+    """A cancelled run says when its cleanup failed, with the error, and only then."""
+    end = next((event["payload"] for event in events if event["event_type"] == "WorkflowCancelled"), None)
+    if end is None or run.case.get("ends") == "wrapped":
+        return []  # whether an error around the cancellation is another error differs between the languages
+    failure = (end.get("cancellation_cleanup") or {}).get("failure")
+    if run.case.get("cleanup") not in FAILED_CLEANUPS and run.case.get("ends") != "replaced":
+        return [f"the history of a clean end says {end.get('message')!r}"] if failure or end.get("closed_reason") == "cleanup_failed" else []
+    wrong = []
+    if end.get("closed_reason") != "cleanup_failed" or end["cancellation_cleanup"].get("outcome") != "failed":
+        wrong.append(f"the cleanup failed, and history says {end.get('closed_reason')} and {end.get('cancellation_cleanup')}")
+    if run.case.get("cleanup") in FAILED_CLEANUPS:
+        if REFUSAL not in str((failure or {}).get("message")) or REFUSAL not in str(end.get("message")):
+            wrong.append(f"the failure of the cleanup is {failure}, and the message {end.get('message')!r}")
+        if run.case["cleanup"] == "refused" and failure and failure.get("activity_type") != "matrix.refuse":
+            wrong.append(f"the failure of the cleanup doesn't name its activity: {failure}")
+        shown = run.cp.describe(run.id)
+        if shown.get("closed_reason") != "cleanup_failed" or REFUSAL not in str(shown.get("cleanup_failure")) or shown.get("stop_reason") != REASON:
+            wrong.append(f"the run shows {[shown.get(name) for name in ('closed_reason', 'stop_reason', 'cleanup_failure')]}")
+    return wrong
+
+
 def reason_lost(events: list[dict]) -> list[str]:
     """The end of a cancelled run has to name the reason that the caller gave."""
     asked = [e["payload"].get("reason") for e in events if e["event_type"] == "CooperativeCancellationRequested"]
@@ -693,7 +746,7 @@ def run_case(options, case: dict) -> dict:
     try:
         run.lost, run.trace = True, []
         events = run.drive()
-        result["wrong"] = run.check(events) + reason_lost(events)
+        result["wrong"] = run.check(events) + reason_lost(events) + wrong_end(run, events)
         result["trace"] = run.trace
         if isinstance(run, ExitRun):
             result.update(order=run.order, shown=run.result)

@@ -7,9 +7,10 @@ import signal
 
 from durable_workflow import Client, Worker, activity, workflow
 from durable_workflow.workflow import Replayer
-from durable_workflow.errors import CancellationScopeCancelled, NexusOperationFailed, WorkflowCancelled
+from durable_workflow.errors import CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
 
 RETRY = {"retry_policy": {"max_attempts": 5}}
+REFUSAL = "the card is closed"
 
 
 @activity.defn(name="matrix.step")
@@ -35,6 +36,18 @@ async def local(label):
     if label == "fails":
         raise RuntimeError("it fails")
     return label
+
+
+@activity.defn(name="matrix.refuse")
+async def refuse(_label):
+    raise RuntimeError(REFUSAL)
+
+
+@workflow.defn(name="matrix.refusing")
+class Refusing:
+    def run(self, ctx):
+        raise RuntimeError(REFUSAL)
+        yield
 
 
 @workflow.defn(name="matrix.child")
@@ -223,7 +236,14 @@ class Race:
             "race": races["condition"],
             "group": lambda: [ctx.schedule_activity("matrix.step", ["held"]), ctx.start_timer(600)],
         }
-        try:
+        if case.get("parent"):
+            try:
+                yield ctx.start_child_workflow("matrix.race", [{**case, "parent": None}], workflow_id=case["parent"])
+            except ChildWorkflowFailed:
+                return "the child ended"
+            return "the child finished"
+
+        def interrupted(_saga=None):
             if case.get("wait") in ("scope", "scopes"):
                 try:
                     yield from ctx.cancellation_scope(in_scope)
@@ -246,13 +266,29 @@ class Race:
             else:
                 yield races[case["race"]]()
             yield ctx.schedule_activity("matrix.step", ["after"])
-        except WorkflowCancelled:
-            kind = os.environ.get("REPLAY_CLEANUP") or case["cleanup"]
+
+        kind = os.environ.get("REPLAY_CLEANUP") or case["cleanup"]
+        if kind == "uncaught":
+            yield from interrupted()
+            return "returned"
+        if kind.startswith("saga"):
+            saga = ctx.saga()
+            if kind == "saga":
+                saga.add_compensation("matrix.cleanup", ["1", []], **RETRY)
+            else:
+                saga.add_compensation("matrix.refuse", ["tidy"], retry_policy={"max_attempts": 1})
+            return (yield from saga.run(interrupted))
+        try:
+            yield from interrupted()
+        except WorkflowCancelled as cancelled:
             if kind == "continue":
                 yield ctx.continue_as_new(case)
+            if kind == "own_error":
+                raise RuntimeError(REFUSAL) from cancelled
             yield from self.tidy(ctx, kind)
             yield ctx.schedule_activity("matrix.cleanup", ["1", []], **RETRY)
-            raise
+            if kind != "returns":
+                raise
         return "returned"
 
     def tidy(self, ctx, kind):
@@ -269,6 +305,8 @@ class Race:
 
         steps = {
             "activity": call,
+            "refused": lambda: ctx.schedule_activity("matrix.refuse", ["tidy"], retry_policy={"max_attempts": 1}),
+            "child_refused": lambda: ctx.start_child_workflow("matrix.refusing"),
             "local_activity": lambda: ctx.local_activity("matrix.local", ["tidy"]),
             "local_group": lambda: [ctx.local_activity("matrix.local", ["tidy"]), ctx.local_activity("matrix.local", ["tidy"])],
             "timer": lambda: ctx.start_timer(1),
@@ -307,7 +345,7 @@ class Race:
         elif kind == "give_up_in_shield":
             with ctx.cancellation_shield():
                 yield from self.give_up(ctx)
-        elif kind != "nothing":
+        elif kind not in ("nothing", "returns"):
             raise ValueError(f"no cleanup {kind}")
 
     def give_up(self, ctx, late=False):
@@ -335,7 +373,7 @@ def kind_of(error):
 def replay(file):
     """Replays an exported history offline."""
     with open(file, encoding="utf-8") as export:
-        outcome = Replayer(workflows=[Exit, Race, Child]).replay(json.load(export))
+        outcome = Replayer(workflows=[Exit, Race, Child, Refusing]).replay(json.load(export))
     print("replayed to", [type(command).__name__ for command in outcome.commands])
     print("replay ok")
 
@@ -345,8 +383,8 @@ async def main():
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Exit, Race, Child],
-            activities=[step, cleanup, local, quick],
+            workflows=[Exit, Race, Child, Refusing],
+            activities=[step, cleanup, local, quick, refuse],
             capabilities=["local_activities"],
             poll_timeout=2,
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),

@@ -214,6 +214,8 @@ type raceCase struct {
 	Race    string `json:"race"`
 	Wait    string `json:"wait"`
 	Cleanup string `json:"cleanup"`
+	// Parent asks for a parent of the case, whose child gets this ID.
+	Parent string `json:"parent"`
 }
 
 var (
@@ -222,6 +224,9 @@ var (
 	other  = durableworkflow.Signal[empty]("other")
 	local  = durableworkflow.Activity[labelled, string]("matrix.held")
 	quick  = durableworkflow.Activity[labelled, string]("matrix.local")
+	refuse = durableworkflow.Activity[labelled, string]("matrix.refuse")
+	// refusing is a child workflow that fails.
+	refusing = durableworkflow.Workflow[empty, string]("matrix.refusing")
 )
 
 type wentKey struct{}
@@ -252,11 +257,16 @@ func giveUp(ctx workflow.Context, late bool) error {
 // tidy is the step that a cleanup takes before its activity.
 func tidy(ctx workflow.Context, kind string, isOpen func(string) (workflow.ConditionOptions, func() bool)) error {
 	call := func(ctx workflow.Context) (string, error) { return workflow.CallActivity(ctx, step, labelled{"tidy"}) }
-	quickly := func(ctx workflow.Context) (string, error) { return workflow.CallLocalActivity(ctx, quick, labelled{"tidy"}) }
+	quickly := func(ctx workflow.Context) (string, error) {
+		return workflow.CallLocalActivity(ctx, quick, labelled{"tidy"})
+	}
 	begin := func(ctx workflow.Context) (string, error) { return workflow.CallChildWorkflow(ctx, child, empty{}) }
 	switch kind {
-	case "nothing":
+	case "nothing", "returns":
 		return nil
+	case "child_refused":
+		_, err := workflow.CallChildWorkflow(ctx, refusing, empty{})
+		return err
 	case "activity":
 		_, err := call(ctx)
 		return err
@@ -331,18 +341,18 @@ func tidy(ctx workflow.Context, kind string, isOpen func(string) (workflow.Condi
 		}
 		return err
 	}
+	if kind == "refused" {
+		_, err := workflow.CallActivityWithOptions(ctx, refuse, labelled{"tidy"}, workflow.ActivityOptions{RetryPolicy: &workflow.ActivityRetryPolicy{MaxAttempts: 1}})
+		return err
+	}
 	if kind == "give_up" {
 		return giveUp(ctx, false)
 	}
 	return errors.New("no cleanup " + kind)
 }
 
-func race(ctx workflow.Context, input raceCase) (string, error) {
-	went := false
-	ctx = workflow.WithValue(ctx, wentKey{}, &went)
-	isOpen := func(key string) (workflow.ConditionOptions, func() bool) {
-		return workflow.ConditionOptions{Key: key, Revision: "v1"}, func() bool { return went }
-	}
+// interrupted waits as the case says, and takes one more step if nothing interrupts it.
+func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (workflow.ConditionOptions, func() bool)) (string, error) {
 	held := func(ctx workflow.Context) (string, error) {
 		return workflow.CallActivityWithOptions(ctx, step, labelled{"held"}, workflow.ActivityOptions{StartToCloseTimeout: 5 * time.Minute})
 	}
@@ -442,22 +452,62 @@ func race(ctx workflow.Context, input raceCase) (string, error) {
 	if err == nil {
 		_, err = workflow.CallActivity(ctx, step, labelled{"after"})
 	}
-	var cancelled *workflow.CancellationError
-	if errors.As(err, &cancelled) {
-		if other := os.Getenv("REPLAY_CLEANUP"); other != "" {
-			input.Cleanup = other
-		}
-		if input.Cleanup == "continue" {
-			return "", workflow.ContinueAsNew(ctx, input)
-		}
-		if failed := tidy(ctx, input.Cleanup, isOpen); failed != nil {
-			return "", failed
-		}
-		if _, failed := workflow.CallActivityWithOptions(ctx, cleanup, labelled{"1"}, workflow.ActivityOptions{RetryPolicy: &workflow.ActivityRetryPolicy{MaxAttempts: 5}}); failed != nil {
-			return "", failed
-		}
-	}
 	return "returned", err
+}
+
+func race(ctx workflow.Context, input raceCase) (string, error) {
+	if input.Parent != "" {
+		id := input.Parent
+		input.Parent = ""
+		_, err := workflow.CallChildWorkflowWithOptions(ctx, raced, input, workflow.ChildWorkflowOptions{WorkflowID: id})
+		var ended *durableworkflow.ChildWorkflowError
+		if errors.As(err, &ended) {
+			return "the child ended", nil
+		}
+		return "the child finished", err
+	}
+	went := false
+	ctx = workflow.WithValue(ctx, wentKey{}, &went)
+	isOpen := func(key string) (workflow.ConditionOptions, func() bool) {
+		return workflow.ConditionOptions{Key: key, Revision: "v1"}, func() bool { return went }
+	}
+	if other := os.Getenv("REPLAY_CLEANUP"); other != "" {
+		input.Cleanup = other
+	}
+	clean := func(ctx workflow.Context) error {
+		_, err := workflow.CallActivityWithOptions(ctx, cleanup, labelled{"1"}, workflow.ActivityOptions{RetryPolicy: &workflow.ActivityRetryPolicy{MaxAttempts: 5}})
+		return err
+	}
+	refused := func(ctx workflow.Context) error { return tidy(ctx, "refused", isOpen) }
+	result, err := interrupted(ctx, input, isOpen)
+	var cancelled *workflow.CancellationError
+	if input.Cleanup == "uncaught" || !errors.As(err, &cancelled) {
+		return result, err
+	}
+	switch input.Cleanup {
+	case "continue":
+		return "", workflow.ContinueAsNew(ctx, input)
+	case "own_error":
+		return "", errors.Join(err, errors.New("the card is closed"))
+	case "saga", "saga_refused":
+		var saga workflow.Saga
+		if input.Cleanup == "saga" {
+			saga.AddCompensation("1", clean)
+		} else {
+			saga.AddCompensation("1", refused)
+		}
+		return "", saga.Compensate(ctx, err)
+	}
+	if failed := tidy(ctx, input.Cleanup, isOpen); failed != nil {
+		return "", failed
+	}
+	if failed := clean(ctx); failed != nil {
+		return "", failed
+	}
+	if input.Cleanup == "returns" {
+		return "returned", nil
+	}
+	return "", err
 }
 
 func main() {
@@ -481,6 +531,8 @@ func main() {
 	must(worker.RegisterQuery(&registry, raced, trace, func(workflow.ReadOnlyContext, empty) ([]string, error) { return []string{"replayed"}, nil }))
 	must(worker.RegisterActivity(&registry, step, echo))
 	must(worker.RegisterActivity(&registry, cleanup, echo))
+	must(worker.RegisterActivity(&registry, refuse, func(context.Context, labelled) (string, error) { return "", errors.New("the card is closed") }))
+	must(worker.RegisterWorkflow(&registry, refusing, func(workflow.Context, empty) (string, error) { return "", errors.New("the card is closed") }))
 	must(worker.RegisterActivity(&registry, quick, echo))
 	must(worker.RegisterActivity(&registry, local, func(_ context.Context, input labelled) (string, error) {
 		fmt.Println("local", input.Label)

@@ -162,7 +162,11 @@ timer, can't hide behind the tests of each one. `cleanups-v1.json` explains the 
    After `continue`, the run is closed, no activity ran and no other run started.
 3. The exported history replays offline, with the SDK's own replay function.
 4. The same replay with another step in the cleanup fails. This shows that the replay reads the cleanup at all.
-   (Not for `continue`, because history shows nothing of it.)
+   (Not for `continue`, `uncaught` and `own_error`, because history shows no step of them.)
+5. The end says whether the cleanup failed, in the history, in the run and in the history of a parent. After `refused`,
+   `child_refused`, `saga_refused` and `own_error`, the close reason is `cleanup_failed`, with the error and the caller's
+   reason beside each other. After everything else it's `cancelled`, with no error. All suites check this, because a clean
+   end that looks like a failed cleanup would be as wrong as the reverse.
 
 `EXCEPT` in `cleanups.py` names what an SDK doesn't have: a signal wait in PHP and Python, where a workflow waits for a
 signal with a condition, a shield in Go, and a group of local activities in PHP, Rust and TypeScript.
@@ -183,7 +187,9 @@ catches an error. For `races-v1.json` it registers `matrix.race`, and the activi
 `matrix.held`, which prints `local` and its argument, and ends once the file named in `RELEASE` exists.
 With the argument `fails` it fails.
 `cleanups-v1.json` uses `matrix.race` too, with `wait` instead of `race`, and the local activity `matrix.local`, which
-returns its argument. With `REPLAY`, the name of a file with an exported history, the program replays that history
+returns its argument. The activity `matrix.refuse` and the child workflow `matrix.refusing` fail for good with `the card
+is closed`. With `parent`, the workflow only starts itself as a child with that workflow ID, and returns `the child ended`
+once the child has failed or was cancelled. With `REPLAY`, the name of a file with an exported history, the program replays that history
 offline instead of working, prints `replay ok` if the code fits it, and otherwise fails. `REPLAY_CLEANUP` then replaces
 the step of the cleanup.
 The Go, Python and Rust workers have only these two workflows so far.

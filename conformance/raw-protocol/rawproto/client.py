@@ -64,7 +64,7 @@ class ControlPlane:
         return self.t.post(f"/workflows/{_q(workflow_id)}/update/{_q(name)}", body, expect=expect, timeout=timeout)
 
     def cancel(self, workflow_id, reason="raw-protocol", cleanup_timeout_seconds=60):
-        body = {"reason": reason, "cleanup_timeout_seconds": cleanup_timeout_seconds}
+        body = {"cleanup_timeout_seconds": cleanup_timeout_seconds, **({"reason": reason} if reason is not None else {})}
         return self.t.post(f"/workflows/{_q(workflow_id)}/cancel", body)[1]
 
     def terminate(self, workflow_id, reason="raw-protocol"):

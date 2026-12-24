@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 const {
   ApplicationFailure,
   CancelledError,
+  ChildWorkflowFailure,
   defineActivity,
   defineQuery,
   defineServiceOperation,
@@ -40,6 +41,7 @@ interface Case {
 }
 
 const step = defineActivity<[label: string], string>('matrix.step');
+const refuse = withActivityOptions(defineActivity<[label: string], string>('matrix.refuse'), { retryPolicy: { maxAttempts: 1 } });
 // It sends no heartbeat, so it never learns that it was cancelled.
 const stopping = withActivityOptions(step, { cancellationPolicy: 'wait_cancellation_completed', retryPolicy: { maxAttempts: 1 } });
 // A worker that is replaced during the cleanup leaves its attempt to the next one.
@@ -55,6 +57,9 @@ const cancelScope = defineUpdate<[], string>('cancel');
 const trace = defineQuery<[], string[]>('trace');
 
 const child = defineWorkflow('matrix.child', async () => 'child');
+const refusing = defineWorkflow('matrix.refusing', async (): Promise<string> => {
+  throw new Error('the card is closed');
+});
 
 const flow = defineWorkflow(
   'matrix.case',
@@ -411,6 +416,8 @@ const other = defineSignal<[]>('other');
 /** The steps of cleanups-v1.json that no other suite uses in a cleanup. */
 const steps = (ctx: WorkflowContext) => ({
   activity: () => ctx.activity(step, 'tidy'),
+  refused: () => ctx.activity(refuse, 'tidy'),
+  child_refused: () => ctx.child(refusing),
   local_activity: () => ctx.localActivity(quick, 'tidy'),
   local_group: () => ctx.all([ctx.localActivity(quick, 'tidy'), ctx.localActivity(quick, 'tidy')]),
   timer: () => ctx.sleep(1),
@@ -433,7 +440,7 @@ const steps = (ctx: WorkflowContext) => ({
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'scope' | 'scopes'; race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' }) => {
+  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'scope' | 'scopes'; race: 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined }): Promise<string> => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -498,6 +505,7 @@ const raceFlow = defineWorkflow(
       give_up: () => giveUp(),
       give_up_in_shield: () => ctx.cancellationShield(() => giveUp()),
       nothing: async () => undefined,
+      returns: async () => undefined,
       group: () => ctx.all([ctx.activity(step, 'tidy'), ctx.sleep(3)]),
       selection: () => ctx.race({ work: ctx.activity(step, 'tidy'), timeout: ctx.sleep(600) }),
       child: () => ctx.child(child),
@@ -507,19 +515,40 @@ const raceFlow = defineWorkflow(
         if (await ctx.condition('tidy', () => false, { timeout: 6 })) throw new Error('a condition that is false was met');
       },
     };
-    try {
+    if (input.parent) {
+      try {
+        await ctx.child(raceFlow, { args: [{ ...input, parent: undefined }], workflowId: input.parent });
+        return 'the child finished';
+      } catch (error) {
+        if (error instanceof ChildWorkflowFailure) return 'the child ended';
+        throw error;
+      }
+    }
+    const interrupted = async (): Promise<string> => {
       await (input.wait === undefined ? races[input.race]() : waits[input.wait]());
       await ctx.activity(step, 'after');
+      return 'returned';
+    };
+    const kind = (process.env['REPLAY_CLEANUP'] || input.cleanup) as typeof input.cleanup;
+    if (kind === 'uncaught') return interrupted();
+    if (kind === 'saga' || kind === 'saga_refused') {
+      return ctx.saga().run(async (saga) => {
+        if (kind === 'saga') saga.addCompensation(cleanupStep, '1', []);
+        else saga.addCompensation(refuse, 'tidy');
+        return interrupted();
+      });
+    }
+    try {
+      return await interrupted();
     } catch (error) {
-      if (error instanceof CancelledError) {
-        const kind = (process.env['REPLAY_CLEANUP'] || input.cleanup) as typeof input.cleanup | 'continue';
-        if (kind === 'continue') return ctx.continueAsNew([input]);
-        await tidy[kind]();
-        await ctx.activity(cleanupStep, '1', []);
-      }
+      if (!(error instanceof CancelledError)) throw error;
+      if (kind === 'continue') return ctx.continueAsNew([input]);
+      if (kind === 'own_error') throw new Error('the card is closed', { cause: error });
+      await tidy[kind]();
+      await ctx.activity(cleanupStep, '1', []);
+      if (kind === 'returns') return 'returned';
       throw error;
     }
-    return 'returned';
   },
   { signals: [go, arrive, other], queries: [trace] },
 );
@@ -537,10 +566,13 @@ const worker = new Worker({
   endpoint: process.env['DW_SERVER_URL'] as string,
   token: process.env['DW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
-  workflows: [flow, exitFlow, raceFlow, child],
+  workflows: [flow, exitFlow, raceFlow, child, refusing],
   activities: [
     implementActivity(step, async (_context, label) => label),
     implementActivity(cleanupStep, async (_context, label) => label),
+    implementActivity(refuse, async () => {
+      throw ApplicationFailure.nonRetryable('the card is closed', 'RefundRefused');
+    }),
     implementActivity(quick, async (_context, label) => label),
     implementActivity(held, async (_context, label) => {
       console.log(`local ${label}`);

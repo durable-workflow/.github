@@ -26,6 +26,7 @@ WAITS = {
     "scopes": ("the same, and then another scope that the workflow cancels itself after a condition that is true from the start", "TimerScheduled", 1),
 }
 STEP, LOCAL = "ActivityCompleted:matrix.step", "ActivityCompleted:matrix.local"
+REFUSED = "ActivityFailed:matrix.refuse"
 # The step that the cleanup takes before its activity, and what history then holds after the delivery.
 CLEANUPS = {
     "activity": ("an activity", [STEP]),
@@ -50,6 +51,15 @@ CLEANUPS = {
     "give_up": ("a scope that the cleanup cancels itself before a long wait in it", ["CancellationScopeOpened", "CancellationScopeDelivered"]),
     "give_up_in_shield": ("the same inside a cancellation shield", ["CancellationScopeOpened", "CancellationScopeDelivered"]),
     "continue": ("continue-as-new, which closes the run and starts no other", []),
+    # These say how the workflow ends. The Server records the first four as a clean end, and the last four as a failed cleanup.
+    "uncaught": ("nothing: the workflow doesn't handle the cancellation", []),
+    "returns": ("nothing, and the workflow returns a result after its activity", []),
+    "saga": ("a saga whose compensation is the activity", []),
+    "without_reason": ("an activity, after a cancellation without a reason", [STEP]),
+    "refused": ("an activity that fails for good, whose error the workflow lets through", [REFUSED]),
+    "child_refused": ("a child workflow that fails, whose error the workflow lets through", ["ChildRunFailed"]),
+    "saga_refused": ("a saga whose compensation fails for good", [REFUSED]),
+    "own_error": ("an error of the workflow's own, raised because of the cancellation", []),
 }
 EXCEPT = {
     # In PHP and Python, a workflow waits for a signal with a condition.
@@ -66,6 +76,8 @@ def document() -> dict:
     for wait, cleanup in itertools.product(WAITS, CLEANUPS):
         without = sorted({sdk for key in (("wait", wait), ("cleanup", cleanup)) for sdk in EXCEPT.get(key, [])})
         cases.append({"id": f"cleanup.{wait}.{cleanup}", "wait": wait, "cleanup": cleanup, **({"except": without} if without else {})})
+    # The parent of a cancelled child learns how the cleanup ended.
+    cases += [{"id": f"cleanup.parent.{cleanup}", "wait": "timer", "cleanup": cleanup, "parent": True} for cleanup in ("activity", "refused")]
     return {
         "schema": "durable-workflow.cancellation-cleanups/v1",
         "waits": {name: {"what": what, "opened": [event, count]} for name, (what, event, count) in WAITS.items()},

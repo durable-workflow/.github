@@ -138,6 +138,10 @@ fn retried() -> ActivityOptions {
     ActivityOptions::new().retry_policy(ActivityRetryPolicy::new(5))
 }
 
+fn once() -> ActivityOptions {
+    ActivityOptions::new().retry_policy(ActivityRetryPolicy::new(1))
+}
+
 async fn clean(ctx: &WorkflowContext, label: &str) -> Result<()> {
     ctx.activity_with_options("matrix.cleanup", retried(), json!([label])).await.map(|_| ())
 }
@@ -194,8 +198,13 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
 async fn tidy(ctx: &WorkflowContext, kind: &str) -> Result<()> {
     let call = || ParallelOperation::activity("matrix.step", json!(["tidy"]));
     match kind {
-        "nothing" => Ok(()),
+        "nothing" | "returns" => Ok(()),
+        "child_refused" => {
+            let queue = env::var("TASK_QUEUE").unwrap_or_default();
+            ctx.start_child_workflow("matrix.refusing", ChildWorkflowOptions::new(queue), json!([])).await.map(|_| ())
+        }
         "activity" => ctx.activity("matrix.step", json!(["tidy"])).await.map(|_| ()),
+        "refused" => ctx.activity_with_options("matrix.refuse", once(), json!(["tidy"])).await.map(|_| ()),
         "local_activity" => ctx.local_activity("matrix.local", json!(["tidy"])).await.map(|_| ()),
         "timer" => ctx.sleep(Duration::from_secs(1)).await.map(|_| ()),
         "side_effect" => ctx.side_effect(|| "tidy".to_owned()).map(|_| ()),
@@ -302,14 +311,15 @@ async fn wait_for(ctx: &WorkflowContext, wait: &str) -> Result<()> {
     }
 }
 
-async fn race(ctx: WorkflowContext, case: Value) -> Result<Value> {
+/// Waits as the case says, and takes one more step if nothing interrupts it.
+async fn interrupted(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
     let is_open = |key: &str| {
         let state = ctx.clone();
         ParallelOperation::condition(ConditionWaitOptions::new(key, "v1"), move || Ok(!state.signals("go")?.is_empty()))
     };
     let timer = || ParallelOperation::timer(Duration::from_secs(600));
     let raced = match case["race"].as_str().unwrap_or_default() {
-        "" => wait_for(&ctx, case["wait"].as_str().unwrap_or_default()).await,
+        "" => wait_for(ctx, case["wait"].as_str().unwrap_or_default()).await,
         "condition" => ctx.select(vec![is_open("go"), timer()]).await.map(|_| ()),
         "signal" => ctx.select(vec![ParallelOperation::signal("arrive"), ParallelOperation::signal("other")]).await.map(|_| ()),
         "child" => ctx.select(vec![child(), timer()]).await.map(|_| ()),
@@ -331,20 +341,51 @@ async fn race(ctx: WorkflowContext, case: Value) -> Result<Value> {
         }
         _ => ctx.parallel(vec![child(), child()]).await.map(|_| ()),
     };
-    let outcome = match raced {
-        Ok(()) => ctx.activity("matrix.step", json!(["after"])).await,
-        Err(error) => Err(error),
-    };
-    if outcome.as_ref().is_err_and(cancelled) {
-        let other = env::var("REPLAY_CLEANUP").unwrap_or_default();
-        let kind = if other.is_empty() { case["cleanup"].as_str().unwrap_or_default() } else { &other };
+    raced?;
+    ctx.activity("matrix.step", json!(["after"])).await
+}
+
+async fn race(ctx: WorkflowContext, mut case: Value) -> Result<Value> {
+    if let Some(id) = case["parent"].as_str().map(str::to_owned) {
+        case["parent"] = Value::Null;
+        let options = ChildWorkflowOptions::new(env::var("TASK_QUEUE").unwrap_or_default()).workflow_id(id);
+        return match ctx.start_child_workflow("matrix.race", options, json!([case])).await {
+            Err(Error::ChildWorkflowFailed(_)) => Ok(json!("the child ended")),
+            Err(error) => Err(error),
+            Ok(_) => Ok(json!("the child finished")),
+        };
+    }
+    let other = env::var("REPLAY_CLEANUP").unwrap_or_default();
+    let kind = if other.is_empty() { case["cleanup"].as_str().unwrap_or_default() } else { &other };
+    if kind == "saga" || kind == "saga_refused" {
+        let mut saga = ctx.saga();
+        if kind == "saga" {
+            saga.add_compensation_with_options("matrix.cleanup", retried(), json!(["1"]))?;
+        } else {
+            saga.add_compensation_with_options("matrix.refuse", once(), json!(["tidy"]))?;
+        }
+        let outcome = interrupted(&ctx, &case).await;
+        return saga.finish(outcome).await;
+    }
+    let outcome = interrupted(&ctx, &case).await;
+    if kind != "uncaught" && outcome.as_ref().is_err_and(cancelled) {
         if kind == "continue" {
             return ctx.continue_as_new(json!([case]));
         }
+        if kind == "own_error" {
+            return Err(refusal());
+        }
         tidy(&ctx, kind).await?;
         clean(&ctx, "1").await?;
+        if kind == "returns" {
+            return Ok(json!("returned"));
+        }
     }
     outcome
+}
+
+fn refusal() -> Error {
+    Error::WorkerLoop("the card is closed".into())
 }
 
 #[tokio::main]
@@ -364,6 +405,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         worker = worker.sticky_cache(StickyCacheOptions::new(cache))?;
     }
     worker.register_activity("matrix.step", |_, input| async move { Ok(input[0].clone()) });
+    worker.register_activity("matrix.refuse", |_, _| async move { Err::<Value, _>(refusal()) });
     worker.register_activity("matrix.local", |_, input| async move { Ok(input[0].clone()) });
     worker.register_activity("matrix.cleanup", |_, input| async move { Ok(input[0].clone()) });
     worker.register_activity("matrix.held", |_, input| async move {
@@ -377,6 +419,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         }
         Ok(input[0].clone())
     });
+    worker.register_workflow("matrix.refusing", |_, _| async move { Err(refusal()) });
     worker.register_workflow("matrix.child", |_, _| async move { Ok(json!("child")) });
     worker.register_replayed_workflow("matrix.exit", || (), |ctx, input: Value, _| async move { run(ctx, input[0].clone()).await });
     worker.register_replayed_query("matrix.exit", "trace", |_, _: std::sync::Arc<()>, _| async move { Ok(json!(["replayed"])) });

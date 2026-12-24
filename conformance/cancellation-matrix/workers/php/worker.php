@@ -25,6 +25,7 @@ use DurableWorkflow\Worker\Replayer;
 use DurableWorkflow\Worker\ScopedCancellationContext;
 use DurableWorkflow\Worker\WorkflowContext;
 use DurableWorkflow\Worker\WorkflowFactory;
+use DurableWorkflow\Exception\ChildWorkflowFailed;
 use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 
@@ -435,7 +436,16 @@ final class MatrixRace
                 $this->giveUp($ctx, late: true);
             },
         ];
-        try {
+        if (isset($case['parent'])) {
+            try {
+                $ctx->childWorkflow('matrix.race', [['parent' => null] + $case], ['workflow_id' => $case['parent']]);
+            } catch (ChildWorkflowFailed) {
+                return 'the child ended';
+            }
+
+            return 'the child finished';
+        }
+        $interrupted = function () use ($ctx, $case, $waits, $open, $child): string {
             isset($case['wait']) ? $waits[$case['wait']]() : match ($case['race']) {
                 'condition' => $ctx->select(['went' => $open('go'), 'timeout' => $ctx->deferTimer(600)]),
                 'child' => $ctx->select(['work' => $child(), 'timeout' => $ctx->deferTimer(600)]),
@@ -446,17 +456,35 @@ final class MatrixRace
                 'locals' => [$ctx->localActivity('matrix.held', ['1']), $ctx->localActivity('matrix.held', ['2'])],
             };
             $ctx->activity('matrix.step', ['after']);
+
+            return 'returned';
+        };
+        $kind = getenv('REPLAY_CLEANUP') ?: $case['cleanup'];
+        if ($kind === 'uncaught') {
+            return $interrupted();
+        }
+        if ($kind === 'saga' || $kind === 'saga_refused') {
+            $saga = $ctx->saga();
+            $kind === 'saga'
+                ? $saga->addCompensation('matrix.cleanup', ['1', []], ['retry_policy' => ['max_attempts' => 5]])
+                : $saga->addCompensation('matrix.refuse', ['tidy'], ['retry_policy' => ['max_attempts' => 1]]);
+
+            return $saga->run($interrupted);
+        }
+        try {
+            return $interrupted();
         } catch (WorkflowCancelled $cancelled) {
-            $kind = getenv('REPLAY_CLEANUP') ?: $case['cleanup'];
             if ($kind === 'continue') {
                 $ctx->continueAsNew([$case]);
             }
+            if ($kind === 'own_error') {
+                throw new RuntimeException('the card is closed', previous: $cancelled);
+            }
             $this->tidy($ctx, $kind);
             $ctx->activity('matrix.cleanup', ['1', []], ['retry_policy' => ['max_attempts' => 5]]);
-            throw $cancelled;
-        }
 
-        return 'returned';
+            return $kind === 'returns' ? 'returned' : throw $cancelled;
+        }
     }
 
     /** The step that the cleanup takes before its activity. */
@@ -464,7 +492,9 @@ final class MatrixRace
     {
         $local = static fn (): mixed => $ctx->localActivity('matrix.local', ['tidy']);
         $met = match ($kind) {
-            'nothing' => null,
+            'nothing', 'returns' => null,
+            'refused' => $ctx->activity('matrix.refuse', ['tidy'], ['retry_policy' => ['max_attempts' => 1]]),
+            'child_refused' => $ctx->childWorkflow('matrix.refusing'),
             'activity' => $ctx->activity('matrix.step', ['tidy']),
             'local_activity' => $local(),
             'local_group' => $ctx->all([$local, $local]),
@@ -551,6 +581,11 @@ if (getenv('REPLAY')) {
     } catch (WorkflowCancelled) {
         // The workflow ended as the recorded one did.
     } catch (Throwable $error) {
+        for ($cause = $error; $cause !== null; $cause = $cause->getPrevious()) {
+            if (str_contains($cause->getMessage(), 'the card is closed')) {
+                exit("replay ok\n"); // its cleanup failed as the recorded one did
+            }
+        }
         echo 'replay: ', $error::class, ': ', $error->getMessage(), "\n";
         exit(1);
     }
@@ -567,7 +602,7 @@ $serve = static function (bool $workflows): never {
             }
             $error = isset($context['exception']) ? $context['exception']->getMessage() : ($context['reason'] ?? '');
             // "task failed" is what the driver looks for when the same task fails again and again.
-            echo $event === 'worker.claim_aborted' || preg_match('/it fails|^(wrapped|replaced)$/', $error) === 1 ? 'note ' : 'error task failed ', $event, ' ', substr($error, 0, 400), "\n";
+            echo $event === 'worker.claim_aborted' || preg_match('/it fails|the card is closed|^(wrapped|replaced)$/', $error) === 1 ? 'note ' : 'error task failed ', $event, ' ', substr($error, 0, 400), "\n";
         }
     };
     $worker = new Worker($client, (string) getenv('TASK_QUEUE'),
@@ -577,6 +612,7 @@ $serve = static function (bool $workflows): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixExit => new MatrixExit()));
         $worker->register(new WorkflowFactory(static fn (): MatrixRace => new MatrixRace()));
         $worker->registerWorkflow('matrix.child', static fn (WorkflowContext $ctx): string => 'child');
+        $worker->registerWorkflow('matrix.refusing', static fn (WorkflowContext $ctx): string => throw new RuntimeException('the card is closed'));
         // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
         $worker->registerActivity('matrix.held', static function (ActivityContext $ctx, string $label): string {
             echo "local {$label}\n";
@@ -591,6 +627,7 @@ $serve = static function (bool $workflows): never {
     } else {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
         $worker->registerActivity('matrix.cleanup', static fn (ActivityContext $ctx, string $label, array $trace): string => $label);
+        $worker->registerActivity('matrix.refuse', static fn (ActivityContext $ctx, string $label): string => throw new RuntimeException('the card is closed'));
         $worker->registerActivity('matrix.failing', static fn (ActivityContext $ctx, string $label): string => throw new RuntimeException('it fails'));
     }
     try {
