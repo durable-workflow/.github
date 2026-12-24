@@ -639,7 +639,16 @@ class LocalRun(RaceRun):
                     raise Failed("the result of the worker that lost the task counted")
             self.free(second)
         self.wait("the run to close", self.closed)
+        if how == "given_away":
+            self.serves_again(first)
         return self.events()
+
+    def serves_again(self, release: Path) -> None:
+        """The worker that lost its task, now alone, finishes another run."""
+        self.workers[1].stop(35)
+        self.free(release, "2")
+        self.cp.start(self.workflow, f"{self.id}.next", self.queue, [{"race": "locals", "cleanup": "nothing"}])
+        self.wait("the worker that lost its task to finish another run", lambda: self.cp.describe(f"{self.id}.next").get("status") == "completed", 90)
 
     def check(self, events: list[dict]) -> list[str]:
         for worker in self.workers:
@@ -649,11 +658,14 @@ class LocalRun(RaceRun):
         if status != "completed":
             wrong.append(f"the run is {status}, not completed")
         labels = {"long": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"]}[how]
-        if self.ran() != [f"local {label}" for label in labels]:
+        if how == "given_away":
+            labels += ["1", "2"]  # the next run
+        if sorted(self.ran()) != sorted(f"local {label}" for label in labels):
             wrong.append(f"these local activities ran: {self.ran()}")
         kept = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.held" for e in events)
-        if kept != len(set(labels)):
-            wrong.append(f"history has the outcome of {kept} local activities, not {len(set(labels))}")
+        expected = 3 if how == "three" else 1
+        if kept != expected:
+            wrong.append(f"history has the outcome of {kept} local activities, not {expected}")
         self.replays(wrong)
         return wrong
 

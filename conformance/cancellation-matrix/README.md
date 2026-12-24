@@ -197,7 +197,7 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | `local.long` | It takes 90 seconds | once |
 | `local.three` | Three of 30 seconds each, one after the other in one task | once each |
 | `local.killed` | The worker is killed, and another one gets the task when the lease is over | twice |
-| `local.given_away` | The worker is frozen until another one has the task, and then sends its result | twice, and only the second result counts |
+| `local.given_away` | The worker is frozen until another one has the task, and then sends its result | twice, and only the second result counts. Then the first worker, now alone, finishes another run |
 
 The run completes, history has each outcome once, and a new worker can replay it. The driver kills or freezes the
 worker's process group. A worker in a container of its own isn't reached by that.
