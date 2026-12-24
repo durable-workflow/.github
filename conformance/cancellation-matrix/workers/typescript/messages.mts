@@ -26,10 +26,14 @@ interface Program {
   updates?: number;
 }
 
+/** Holds up the worker. */
+const block = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
 export function messages({ CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow, implementActivity }: Sdk) {
   const signals: Record<string, ReturnType<typeof defineSignal<[value: number]>>> = { a: defineSignal<[value: number]>('a'), b: defineSignal<[value: number]>('b') };
   const open = defineSignal<[value: number]>('open');
   const add = defineUpdate<[value: number], number>('add');
+  const stop = defineUpdate<[ms: number], boolean>('stop');
   const step = defineActivity<[label: string], string>('matrix.step');
   const report = defineActivity<[read: string], string>('matrix.report');
   const busy = defineActivity<[ms: number], null>('matrix.busy');
@@ -41,9 +45,15 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
       const read: Record<string, number[]> = program.read ?? { a: [], b: [], s: [], t: [] };
       let { opens = 0, updates = 0 } = program;
       // A local activity can't run in a scope, nor in a task that has opened one.
-      const hasScopes = /"op":"(scope|given_up)/.test(text);
+      const hasScopes = /"op":"(scope|given_up|stoppable)/.test(text);
       ctx.setSignalHandler(open, () => { opens += 1; });
       ctx.setUpdateHandler(add, (value) => { updates += 1; return value; });
+      let stoppable: { cancel(reason: string): void } | undefined;
+      ctx.setUpdateHandler(stop, (ms) => {
+        block(ms);
+        stoppable?.cancel('given up');
+        return stoppable !== undefined;
+      });
 
       const left = (name: string) => program.totals[name]! - read[name]!.length;
       const wait = async (at: Context, name: string) => { read[name]!.push((await at.waitForSignal(signals[name]!))[0]); };
@@ -52,14 +62,17 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
       };
       const opened = (at: Context, count: number, timeout?: number) => at.condition(`opens-${count}`, () => opens >= count, timeout ? { timeout } : undefined);
       const updated = (at: Context, count: number, timeout?: number) => at.condition(`updates-${count}`, () => updates >= count, timeout ? { timeout } : undefined);
-      const givenUp = async (body: (at: Context) => Promise<void>) => {
+      const givenUp = async (body: (at: Context) => Promise<void>, byUpdate = false) => {
         try {
           await ctx.cancellationScope(async (scope) => {
-            scope.cancel('given up');
+            if (byUpdate) stoppable = scope;
+            else scope.cancel('given up');
             await body(scope);
           });
         } catch (error) {
           if (!(error instanceof CancelledError) || ctx.signal.aborted) throw error;
+        } finally {
+          stoppable = undefined;
         }
       };
       const follow = async (at: Context, steps: Step[]): Promise<void> => {
@@ -91,7 +104,10 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
               if (left(one.name) > 0) await givenUp((scope) => take(scope, one.name, 1));
               break;
             case 'block':
-              Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, one.ms);
+              block(one.ms);
+              break;
+            case 'stoppable':
+              if (left(one.name) > 0) await givenUp((scope) => (one.name in signals ? wait(scope, one.name) : take(scope, one.name, 1)), true);
               break;
             case 'sleep':
               await at.sleep(one.seconds);

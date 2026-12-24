@@ -17,7 +17,7 @@ def busy(ms):
 
 
 def scoped(steps):
-    return any(step["op"].startswith(("scope", "given_up")) or scoped(step.get("steps", [])) for step in steps)
+    return any(step["op"].startswith(("scope", "given_up", "stoppable")) or scoped(step.get("steps", [])) for step in steps)
 
 
 @workflow.defn(name="matrix.messages")
@@ -45,7 +45,16 @@ class Messages:
         self.updates += 1
         return value
 
+    @workflow.update("stop")
+    def stop(self, ms):
+        time.sleep(ms / 1000)
+        scope = self.ctx.cancellation_scope_id()
+        if scope is not None:
+            self.ctx.request_scope_cancellation(scope, "given up")
+        return scope is not None
+
     def run(self, ctx, text):
+        self.ctx = ctx
         program = json.loads(text)
         totals = program["totals"]
         read = program.get("read") or {name: [] for name in "abst"}
@@ -85,9 +94,10 @@ class Messages:
         def step():
             return ctx.schedule_activity("matrix.step", ["step"])
 
-        def given_up(body):
+        def given_up(body, by_update=False):
             def cancelled(scope):
-                yield scope.cancel("given up")
+                if not by_update:
+                    yield scope.cancel("given up")
                 yield from body
 
             try:
@@ -114,6 +124,9 @@ class Messages:
                 elif op == "given_up":
                     if left(name):
                         yield from given_up(wait(name))
+                elif op == "stoppable":
+                    if left(name):
+                        yield from given_up(wait(name) if name in "ab" else receive(name, 1), by_update=True)
                 elif op == "given_up_stream":
                     if left(name):
                         yield from given_up(receive(name, 1))

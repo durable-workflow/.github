@@ -59,11 +59,11 @@ class Batch:
         kind = WORKFLOW + ".declared" if self.options.sdk == "go" and program.get("declared") else WORKFLOW
         self.cp.start(kind, self.id(program), self.queue, self.input(program=text))
 
-    def update(self, workflow: str, value: int) -> None:
+    def update(self, workflow: str, name: str, value: int) -> None:
         # An update of a run without a worker's first task is refused until then.
         for _ in range(120):
             try:
-                self.cp.update(workflow, "add", self.input(value=value), wait_for="accepted")
+                self.cp.update(workflow, name, self.input(value=value), wait_for="accepted")
                 return
             except ProtocolError as error:
                 if not re.search("contract_pending|unknown_update", str(error)):
@@ -85,7 +85,9 @@ class Batch:
             elif kind == "open":
                 self.cp.signal(workflow, "open", self.input(value=0))
             elif kind == "update":
-                self.update(workflow, value)
+                self.update(workflow, "add", value)
+            elif kind == "stop":  # Its handler holds up the task and then cancels the scope that the workflow waits in.
+                self.update(workflow, "stop", 300)
             else:
                 try:
                     self.cp.t.post(f"/workflows/{workflow}/{self.options.cancel_route}", {"reason": "matrix", "cleanup_timeout_seconds": CLEANUP_SECONDS})
@@ -238,7 +240,7 @@ def main() -> int:
         programs = [messages.program(first + number) for number in range(count)]
     else:
         programs = json.loads(Path(options.programs).read_text())
-    programs = [program for program in programs if re.search(options.only or "", program["id"])]
+    programs = [program for program in programs if re.search(options.only or "", program["id"]) and options.sdk in program.get("only", [options.sdk])]
     results, started = [], time.monotonic()
     # A program with a time limit runs alone, so that the others can't slow it down, nor it them.
     alone = [[program] for program in programs if "seconds" in program]

@@ -114,9 +114,17 @@ def named() -> list[dict]:
     # The workflow cancels its scope, and something arrives before that task ends. So the next one delivers the
     # cancellation and has the message, too. The task is held up for that, and with it the worker: these run alone.
     # Without a signal to come, given_up would do nothing.
-    for name, words in (("update", "s update:100 a:900"), ("updates", "s update:100 update a:900"), ("signal", "s b:100 a:900"), ("open", "s open:100 a:900"), ("stream", "s s:100 a:900"), ("all", "s update:100 b open s update a:900")):
-        steps = [stream(), {"op": "block", "ms": 300}, {"op": "given_up", "name": "a"}, {"op": "activity"}]
+    for name, words in (("update", "b update:100 a:900"), ("updates", "b update:100 update a:900"), ("signal", "b b:100 a:900"), ("open", "b open:100 a:900"), ("stream", "b s:100 a:900"), ("all", "b update:100 b open s update a:900"), ("after-stream", "s update:100 a:900")):
+        steps = [wait("b") if words[0] == "b" else stream(), {"op": "block", "ms": 300}, {"op": "given_up", "name": "a"}, {"op": "activity"}]
         programs.append(finish(f"given-up.{name}", steps, sends(words), 0, 1200, seconds=30))
+    # An update's handler cancels the scope. In Go and Rust, a handler can't do that. A message arrives while the task
+    # with the update is held up, so the Server may give it to the wait that is then cancelled; or right before or after.
+    for name, first, words in (
+        ("signal", "a", "stop a:100 a:900"), ("stream", "s", "stop s:100 s:900"), ("update", "a", "stop update:100 a:900"),
+        ("signal-first", "a", "a stop a:900"), ("signals", "a", "stop b:100 a a b:900"), ("streams", "s", "stop s:100 t s t:900"),
+    ):
+        steps = [{"op": "stoppable", "name": first}, {"op": "activity"}]
+        programs.append(finish(f"stopped.{name}", steps, sends(words), 0, 1500, seconds=30, only=["php", "python", "typescript"]))
     for gap in (0, 1, 2, 4, 7, 12, 20):
         # A client's cancellation, which comes together with an update.
         for where in ("plain", "scope"):

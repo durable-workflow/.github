@@ -35,7 +35,7 @@ final class MatrixMessages
         $this->read = $this->program['read'] ?? ['a' => [], 'b' => [], 's' => [], 't' => []];
         $this->before = array_map(count(...), $this->read);
         // A local activity can't run in a scope, nor after one was opened.
-        $this->hasScopes = str_contains($text, '"scope"') || str_contains($text, '"given_up');
+        $this->hasScopes = str_contains($text, '"scope"') || str_contains($text, '"given_up') || str_contains($text, '"stoppable"');
         try {
             foreach ($this->program['steps'] as $index => $step) {
                 // Signals that a run took and nobody read end with it.
@@ -77,6 +77,18 @@ final class MatrixMessages
         return $value;
     }
 
+    #[Update('stop')]
+    public function stop(QueryContext $context, int $ms): bool
+    {
+        usleep($ms * 1000);
+        $scope = $context->cancellationScopeId();
+        if ($scope !== null) {
+            $context->requestScopeCancellation($scope, 'given up');
+        }
+
+        return $scope !== null;
+    }
+
     private function left(string $name): int
     {
         return $this->program['totals'][$name] - count($this->read[$name]);
@@ -115,11 +127,13 @@ final class MatrixMessages
         $ctx->waitCondition(fn (): bool => $this->arrived($ctx, $what) >= $count, "{$what}-{$count}", $seconds);
     }
 
-    private function givenUp(WorkflowContext $ctx, callable $body): void
+    private function givenUp(WorkflowContext $ctx, callable $body, bool $byUpdate = false): void
     {
         try {
-            $ctx->cancellationScope(static function (CancellationScope $scope) use ($body): void {
-                $scope->cancel('given up');
+            $ctx->cancellationScope(static function (CancellationScope $scope) use ($body, $byUpdate): void {
+                if (! $byUpdate) {
+                    $scope->cancel('given up');
+                }
                 $body();
             });
         } catch (WorkflowCancelled $cancelled) {
@@ -136,7 +150,7 @@ final class MatrixMessages
             ['op' => $op, 'name' => $name, 'seconds' => $seconds, 'count' => $count] = $step + ['name' => '', 'seconds' => 1, 'count' => 0];
             $condition = fn (string $what): mixed => $ctx->deferCondition(fn (): bool => $this->arrived($ctx, $what) >= $count, "{$what}-{$count}");
             $activity = static fn (): mixed => $ctx->deferActivity('matrix.step', ['step']);
-            if (in_array($op, ['wait', 'stream', 'given_up', 'given_up_stream'], true) && $this->left($name) === 0) {
+            if (in_array($op, ['wait', 'stream', 'given_up', 'given_up_stream', 'stoppable'], true) && $this->left($name) === 0) {
                 continue;
             }
             switch ($op) {
@@ -162,6 +176,9 @@ final class MatrixMessages
                     break;
                 case 'given_up':
                     $this->givenUp($ctx, fn () => $this->wait($ctx, $name));
+                    break;
+                case 'stoppable':
+                    $this->givenUp($ctx, fn () => in_array($name, ['a', 'b'], true) ? $this->wait($ctx, $name) : $this->receive($ctx, $name, 1), true);
                     break;
                 case 'given_up_stream':
                     $this->givenUp($ctx, fn () => $this->receive($ctx, $name, 1));
