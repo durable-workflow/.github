@@ -71,8 +71,6 @@ EXCEPT = {
     # Go has no shield. PHP, Rust and TypeScript have no local activity in a group.
     ("cleanup", "give_up_in_shield"): ["go"],
     ("cleanup", "local_group"): ["php", "rust", "typescript"],
-    # Go's shield is a scope of its own, and a scope in Go holds no group, no race and no service call.
-    **{("in_scope", cleanup): ["go"] for cleanup in ("local_group", "group", "selection", "selection_timer", "children", "service_call")},
 }
 
 

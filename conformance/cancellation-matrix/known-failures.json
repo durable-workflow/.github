@@ -119,6 +119,26 @@
      "the cleanup's activity ran 0 times",
      "ActivityFailed:matrix.refuse 0 times"
     ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/904",
+    "what": "Go's shield is a scope, which can't hold a group, a race or a service call, so a cleanup after a scope can't use them",
+    "where": {
+     "wait": [
+      "in_scope"
+     ],
+     "cleanup": [
+      "local_group",
+      "group",
+      "selection",
+      "selection_timer",
+      "children",
+      "service_call"
+     ]
+    },
+    "says": [
+     "the cleanup's activity ran 0 times"
+    ]
    }
   ]
  }

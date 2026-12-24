@@ -1684,7 +1684,6 @@
    "wait": "in_scope",
    "cleanup": "local_group",
    "except": [
-    "go",
     "php",
     "rust",
     "typescript"
@@ -1713,26 +1712,17 @@
   {
    "id": "cleanup.in_scope.group",
    "wait": "in_scope",
-   "cleanup": "group",
-   "except": [
-    "go"
-   ]
+   "cleanup": "group"
   },
   {
    "id": "cleanup.in_scope.selection",
    "wait": "in_scope",
-   "cleanup": "selection",
-   "except": [
-    "go"
-   ]
+   "cleanup": "selection"
   },
   {
    "id": "cleanup.in_scope.selection_timer",
    "wait": "in_scope",
-   "cleanup": "selection_timer",
-   "except": [
-    "go"
-   ]
+   "cleanup": "selection_timer"
   },
   {
    "id": "cleanup.in_scope.child",
@@ -1742,10 +1732,7 @@
   {
    "id": "cleanup.in_scope.children",
    "wait": "in_scope",
-   "cleanup": "children",
-   "except": [
-    "go"
-   ]
+   "cleanup": "children"
   },
   {
    "id": "cleanup.in_scope.condition",
@@ -1774,10 +1761,7 @@
   {
    "id": "cleanup.in_scope.service_call",
    "wait": "in_scope",
-   "cleanup": "service_call",
-   "except": [
-    "go"
-   ]
+   "cleanup": "service_call"
   },
   {
    "id": "cleanup.in_scope.scope",
