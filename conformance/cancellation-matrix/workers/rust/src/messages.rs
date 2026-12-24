@@ -123,7 +123,11 @@ impl Program {
                     read?;
                 }
             }
-            "block" => std::thread::sleep(Duration::from_millis(step["ms"].as_u64().unwrap_or_default())),
+            // The workflow's own code is busy, so its task takes this long.
+            "block" => {
+                let busy = Duration::from_millis(step["ms"].as_u64().unwrap_or_default());
+                tokio::task::block_in_place(|| std::thread::sleep(busy));
+            }
             "sleep" => ctx.sleep(Duration::from_secs(seconds)).await?,
             "local" if !self.has_scopes => drop(ctx.local_activity("matrix.busy", json!([step["ms"]])).await?),
             "activity" | "local" => drop(ctx.activity("matrix.step", json!(["step"])).await?),
