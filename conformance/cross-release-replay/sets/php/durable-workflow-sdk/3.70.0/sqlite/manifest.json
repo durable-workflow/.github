@@ -5,27 +5,27 @@
   "artifact": {
     "registry": "packagist",
     "package": "durable-workflow/sdk",
-    "version": "3.69.2",
-    "artifact_sha256": "fef40f7e585f14fd3af981e8fc8f32932d9581109c8a772498d3b8244b2a4fed"
+    "version": "3.70.0",
+    "artifact_sha256": "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce"
   },
-  "source_revision": "527b7d4539eb1f86c63933609bf8b7f7306b3eee",
+  "source_revision": "c745ec37d219168f8385717b91b1f48c635f622a",
   "predecessor": {
     "registry": "packagist",
     "package": "durable-workflow/sdk",
-    "version": "3.69.1",
-    "artifact_sha256": "33779e305d92153794d8df55a0707849e17d57d4e08297d5061c39044a376c4a"
+    "version": "3.69.2",
+    "artifact_sha256": "fef40f7e585f14fd3af981e8fc8f32932d9581109c8a772498d3b8244b2a4fed"
   },
   "runtime": {
     "kind": "native",
     "backend": "sqlite",
-    "version": "3.35.0",
-    "image_index": "sha256:c23dd7b7e288fab2c69d04e6e837998d3f4684e4140a02247d8db16aa5097ec0"
+    "version": "3.77.1",
+    "image_index": "sha256:a0e0a16f07e90571d69612c1c95263dcded04e0beee32802dc919485889fe418"
   },
   "cases": {
     "single-activity": {
       "golden_family": "activity",
       "variant": "default",
-      "sha256": "a51deaff022b887cda5fd19efb25202867a6a1306ba6dd42a2228aa0717750db",
+      "sha256": "81a13cef005fc57816dbcf2b0151bd73f79ce5d81b2017f5acb4ac89075d0a8a",
       "checkpoint_history_sequence": 6,
       "decisions": [
         {
@@ -43,7 +43,26 @@
                 },
                 "options": {
                   "queue": "php-cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "snapshot_version": 1,
+                    "max_attempts": null,
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "non_retryable_error_types": [],
+                    "start_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "schedule_to_close_timeout": null,
+                    "heartbeat_timeout": null
+                  }
                 }
               }
             }
@@ -59,10 +78,7 @@
               "authored": {
                 "name": "cross-release-resume",
                 "predicate": "dwphp2:sha256:98f078f0cc30097874caeac4fecea70eccc6f9ff8046cc7d01a034297d5973a2",
-                "options": {
-                  "condition_wait_occurrence_id": "php:condition-wait:0",
-                  "condition_wait_resolution_clock_policy": "task_start_v1"
-                }
+                "options": {}
               }
             }
           ]
@@ -90,7 +106,26 @@
                 },
                 "options": {
                   "queue": "php-cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "snapshot_version": 1,
+                    "max_attempts": null,
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "non_retryable_error_types": [],
+                    "start_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "schedule_to_close_timeout": null,
+                    "heartbeat_timeout": null
+                  }
                 }
               }
             }
@@ -124,7 +159,7 @@
     "signal-wait": {
       "golden_family": "signal-update",
       "variant": "default",
-      "sha256": "ba8444ddc2bb02c1ccbee53d81d5b6d712d86c2d61d080f4ace5c5c445a6e05b",
+      "sha256": "8f3e8213b44ca7273ec48ca355724f667b8bd374fb6fb69c2af9d8e20759862b",
       "checkpoint_history_sequence": 8,
       "decisions": [
         {
@@ -137,10 +172,7 @@
               "authored": {
                 "name": "until-input",
                 "predicate": "dwphp2:sha256:98f078f0cc30097874caeac4fecea70eccc6f9ff8046cc7d01a034297d5973a2",
-                "options": {
-                  "condition_wait_occurrence_id": "php:condition-wait:0",
-                  "condition_wait_resolution_clock_policy": "task_start_v1"
-                }
+                "options": {}
               }
             }
           ]
@@ -163,10 +195,7 @@
               "authored": {
                 "name": "cross-release-resume",
                 "predicate": "dwphp2:sha256:98f078f0cc30097874caeac4fecea70eccc6f9ff8046cc7d01a034297d5973a2",
-                "options": {
-                  "condition_wait_occurrence_id": "php:condition-wait:1",
-                  "condition_wait_resolution_clock_policy": "task_start_v1"
-                }
+                "options": {}
               }
             }
           ]
@@ -194,7 +223,26 @@
                 },
                 "options": {
                   "queue": "php-cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "snapshot_version": 1,
+                    "max_attempts": null,
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "non_retryable_error_types": [],
+                    "start_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "schedule_to_close_timeout": null,
+                    "heartbeat_timeout": null
+                  }
                 }
               }
             }
@@ -228,7 +276,7 @@
     "condition-timeout": {
       "golden_family": "wait-condition",
       "variant": "default",
-      "sha256": "a87cf0737426f714b862cb8841aa1f71046cf77356ffa434dd8a2bcd88a510c4",
+      "sha256": "8ce7c3e13e24e09ed118cd33ec38574d4023ea7cb7b888a6a31925b32adbc309",
       "checkpoint_history_sequence": 6,
       "decisions": [
         {
@@ -242,9 +290,7 @@
                 "name": "timeout",
                 "predicate": "dwphp2:sha256:02a95ef3eef2f4aec3dbd83735628c87719b16370c73743a0bd4fc7b91abc15c",
                 "options": {
-                  "timeout_seconds": 1,
-                  "condition_wait_occurrence_id": "php:condition-wait:0",
-                  "condition_wait_resolution_clock_policy": "task_start_v1"
+                  "timeout_seconds": 1
                 }
               }
             }
@@ -260,10 +306,7 @@
               "authored": {
                 "name": "cross-release-resume",
                 "predicate": "dwphp2:sha256:98f078f0cc30097874caeac4fecea70eccc6f9ff8046cc7d01a034297d5973a2",
-                "options": {
-                  "condition_wait_occurrence_id": "php:condition-wait:1",
-                  "condition_wait_resolution_clock_policy": "task_start_v1"
-                }
+                "options": {}
               }
             }
           ]
@@ -291,7 +334,26 @@
                 },
                 "options": {
                   "queue": "php-cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "snapshot_version": 1,
+                    "max_attempts": null,
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "non_retryable_error_types": [],
+                    "start_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "schedule_to_close_timeout": null,
+                    "heartbeat_timeout": null
+                  }
                 }
               }
             }
@@ -325,8 +387,8 @@
     "update-wait": {
       "golden_family": "wait-condition",
       "variant": "default",
-      "sha256": "7cd82d4740dd11927d2ad90505f46284ce81ea06c46f958b4c26aed7cca3a12c",
-      "checkpoint_history_sequence": 12,
+      "sha256": "285c6096680894f025ca252dd68f5294a886564afc35e06431a0ef9ee8eecb2c",
+      "checkpoint_history_sequence": 9,
       "decisions": [
         {
           "index": 1,
@@ -338,10 +400,7 @@
               "authored": {
                 "name": "until-update",
                 "predicate": "dwphp2:sha256:8a5e88e44e03d64c59e08de2cd6bacdf6a1ff2b545768c985c086f5c36d31348",
-                "options": {
-                  "condition_wait_occurrence_id": "php:condition-wait:0",
-                  "condition_wait_resolution_clock_policy": "task_start_v1"
-                }
+                "options": {}
               }
             }
           ]
@@ -360,13 +419,7 @@
                   "blob": "wwHioz3/VYAiNwwCChp1cGRhdGUtcmVzdWx0AA=="
                 }
               }
-            }
-          ]
-        },
-        {
-          "index": 3,
-          "history_sequence": 8,
-          "commands": [
+            },
             {
               "sequence": 1,
               "command_type": "resolve_condition_wait",
@@ -381,16 +434,13 @@
               "authored": {
                 "name": "cross-release-resume",
                 "predicate": "dwphp2:sha256:98f078f0cc30097874caeac4fecea70eccc6f9ff8046cc7d01a034297d5973a2",
-                "options": {
-                  "condition_wait_occurrence_id": "php:condition-wait:1",
-                  "condition_wait_resolution_clock_policy": "task_start_v1"
-                }
+                "options": {}
               }
             }
           ]
         },
         {
-          "index": 4,
+          "index": 3,
           "history_sequence": 13,
           "commands": [
             {
@@ -412,14 +462,33 @@
                 },
                 "options": {
                   "queue": "php-cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "snapshot_version": 1,
+                    "max_attempts": null,
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "non_retryable_error_types": [],
+                    "start_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "schedule_to_close_timeout": null,
+                    "heartbeat_timeout": null
+                  }
                 }
               }
             }
           ]
         },
         {
-          "index": 5,
+          "index": 4,
           "history_sequence": 19,
           "commands": [
             {
@@ -446,7 +515,7 @@
     "version-marker": {
       "golden_family": "version-marker",
       "variant": "default",
-      "sha256": "5be46a8d9a4421adc0e1e6dc359b1500136c99c9891339ac95a9c251d95d79ce",
+      "sha256": "935b5a49831669274a42e985869ed42d6044ddb636d9d454433d831c9542284b",
       "checkpoint_history_sequence": 4,
       "decisions": [
         {
@@ -471,10 +540,7 @@
               "authored": {
                 "name": "cross-release-resume",
                 "predicate": "dwphp2:sha256:98f078f0cc30097874caeac4fecea70eccc6f9ff8046cc7d01a034297d5973a2",
-                "options": {
-                  "condition_wait_occurrence_id": "php:condition-wait:0",
-                  "condition_wait_resolution_clock_policy": "task_start_v1"
-                }
+                "options": {}
               }
             }
           ]
@@ -502,7 +568,26 @@
                 },
                 "options": {
                   "queue": "php-cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "snapshot_version": 1,
+                    "max_attempts": null,
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "non_retryable_error_types": [],
+                    "start_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "schedule_to_close_timeout": null,
+                    "heartbeat_timeout": null
+                  }
                 }
               }
             }
@@ -536,7 +621,7 @@
     "saga-compensation": {
       "golden_family": "saga-compensation",
       "variant": "default",
-      "sha256": "ba79adbf0c453418ceb61d6b1d28190ed9a795fc12de6065a3372e3f54ec5153",
+      "sha256": "354675bfcc02a08c0044d6e226ea4579336bdd472f641af0139b1af49eb15e12",
       "checkpoint_history_sequence": 9,
       "decisions": [
         {
@@ -578,7 +663,26 @@
                 },
                 "options": {
                   "queue": "php-cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "snapshot_version": 1,
+                    "max_attempts": null,
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "non_retryable_error_types": [],
+                    "start_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "schedule_to_close_timeout": null,
+                    "heartbeat_timeout": null
+                  }
                 }
               }
             }
@@ -594,10 +698,7 @@
               "authored": {
                 "name": "cross-release-resume",
                 "predicate": "dwphp2:sha256:98f078f0cc30097874caeac4fecea70eccc6f9ff8046cc7d01a034297d5973a2",
-                "options": {
-                  "condition_wait_occurrence_id": "php:condition-wait:0",
-                  "condition_wait_resolution_clock_policy": "task_start_v1"
-                }
+                "options": {}
               }
             }
           ]
@@ -625,7 +726,26 @@
                 },
                 "options": {
                   "queue": "php-cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "snapshot_version": 1,
+                    "max_attempts": null,
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "non_retryable_error_types": [],
+                    "start_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "schedule_to_close_timeout": null,
+                    "heartbeat_timeout": null
+                  }
                 }
               }
             }
@@ -659,7 +779,7 @@
   },
   "controls": {
     "reorder-after-restart": {
-      "sha256": "740b22c3f68f39fa7d95101b07812ede73eab3fc61fd1bea6475f3172c5d3514",
+      "sha256": "968e221b5abfc7ea884b289103de0eb00225d33805a09c2459648878aa865b50",
       "expected": {
         "type": "workflow_history_shape_mismatch",
         "history_sequence": 6,
