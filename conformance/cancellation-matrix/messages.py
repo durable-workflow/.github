@@ -113,7 +113,8 @@ def named() -> list[dict]:
             programs.append(finish(f"race-lost-cancelled.{soon}.{late}", steps, sends(f"b a:{soon} a cancel:{late} a:5"), 0, 1200))
     for gap in (0, 1, 2, 4, 7, 12, 20):
         # The workflow cancels its scope, and something arrives before the scope's cancellation is delivered.
-        for name, words in (("update", f"s update:{gap} update"), ("signal", f"s a:{gap} b"), ("open", f"s open:{gap} open"), ("stream", f"s s:{gap} s")):
+        # Without a signal to come, given_up would do nothing.
+        for name, words in (("update", f"s update:{gap} update a:400"), ("signal", f"s b:{gap} a b"), ("open", f"s open:{gap} open a:400"), ("stream", f"s s:{gap} s a:400")):
             steps = [stream(), {"op": "given_up", "name": "a"}, {"op": "activity"}]
             programs.append(finish(f"given-up.{name}.{gap}", steps, sends(words), 0, 1200))
         # The same for a client's cancellation, which comes together with an update.
