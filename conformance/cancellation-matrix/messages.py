@@ -17,6 +17,10 @@ SIGNALS, STREAMS = ("a", "b"), ("s", "t")
 MOMENTS = ("before", "early", "between", "after")
 
 
+# Rust gets one task for each waiting stream message (6.16.0 as well), so 1,000 take minutes. They must still be read.
+SLOWER = {"rust": {"seconds": 600, "issue": "https://github.com/durable-workflow/sdk-rust/issues/718"}}
+
+
 def finish(name: str, steps: list[dict], sends: list[dict], early: int = 0, first_gap_ms: int = 0, **more) -> dict:
     """Numbers the messages of each name and counts them."""
     totals = {"a": 0, "b": 0, "s": 0, "t": 0, "updates": 0}
@@ -133,7 +137,7 @@ def named() -> list[dict]:
     # A worker comes back, and many messages have waited for it. `seconds` limits the time from its first task on.
     # Each of the 1,000 conditions of the last two is true when it begins. The last one needs no message for that.
     for name, step in (("s", stream()), ("a", wait())):
-        programs.append(finish(f"thousand.{name}", [step], sends(" ".join([name] * 1000)), 1000, 0, seconds=20, **({"declared": True} if name == "a" else {})))
+        programs.append(finish(f"thousand.{name}", [step], sends(" ".join([name] * 1000)), 1000, 0, seconds=20, **({"declared": True} if name == "a" else {"slower": SLOWER})))
     programs.append(finish("thousand.counted", [{"op": "condition", "count": n + 1, "seconds": 600} for n in range(1000)], sends(" ".join(["open"] * 1000)), 1000, 0, seconds=20))
     programs.append(finish("thousand.true", [{"op": "condition", "count": 0, "seconds": 600}] * 1000, [], 0, 0, seconds=20))
     for unread in range(3):

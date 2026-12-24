@@ -150,7 +150,7 @@ class Batch:
         worker = Worker(self.options.worker, self.options.server, self.options.token, self.queue, self.options.cache, {})
         try:
             self.each(action, self.programs)
-            deadline = time.monotonic() + self.options.wait
+            deadline = time.monotonic() + max(self.options.wait, *(program.get("seconds", 0) + 30 for program in self.programs))
             results = [self.judge(program, deadline) for program in self.programs]
         finally:
             worker.stop()
@@ -242,6 +242,7 @@ def main() -> int:
         programs = json.loads(Path(options.programs).read_text())
     programs = [program for program in programs if re.search(options.only or "", program["id"]) and options.sdk in program.get("only", [options.sdk])]
     results, started = [], time.monotonic()
+    programs = [program | {key: value for key, value in program.get("slower", {}).get(options.sdk, {}).items() if key == "seconds"} for program in programs]
     # A program with a time limit runs alone, so that the others can't slow it down, nor it them.
     alone = [[program] for program in programs if "seconds" in program]
     programs = [program for program in programs if "seconds" not in program]
