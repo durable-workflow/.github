@@ -16,7 +16,6 @@ A program says what a workflow does and what it's sent. Each SDK's worker has on
 | `first_gap_ms` | the time before the first of the others |
 | `totals` | how many messages of each name there are: the signals `a` and `b`, the streams `s` and `t`, and `updates` |
 | `seconds` | only for a program with many messages: how long the run may take from its first task on. Such a program runs alone |
-| `slower` | another limit for one SDK, with the issue that will remove it |
 | `only` | the SDKs that have the program |
 | `declared` | only for Go: a workflow type whose worker declares `a` and `b`. A signal needs a handler for that, and a condition uses up what a handler got. So only programs without a condition can use it |
 | `waits_for_worker` | only for an upgrade: `early` counts there, too |
