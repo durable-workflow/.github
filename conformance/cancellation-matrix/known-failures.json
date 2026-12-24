@@ -1,6 +1,6 @@
 {
  "schema": "durable-workflow.cancellation-matrix-known-failures/v1",
- "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, `cleanups` for cleanups-v1.json, `refunds` for refunds-v1.json, all by SDK or under `server` for all of them.",
+ "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart, if the failure has one of the words in `says` and the history ends with one of the rows in `ends`. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, `cleanups` for cleanups-v1.json, `refunds` for refunds-v1.json, all by SDK or under `server` for all of them.",
  "server": [],
  "refused": {
   "typescript": [
@@ -56,6 +56,10 @@
     "says": [
      "timed out waiting for the run to close",
      "timed out waiting for the cleanup"
+    ],
+    "ends": [
+     "TimerScheduled",
+     "ActivityStarted:matrix.step"
     ]
    }
   ],
@@ -91,6 +95,9 @@
     "says": [
      "the cleanup's activity ran 0 times",
      "ActivityFailed:matrix.refuse 0 times"
+    ],
+    "ends": [
+     "WorkflowCancelled"
     ]
    },
    {
@@ -106,6 +113,9 @@
     },
     "says": [
      "a cancelled run was continued"
+    ],
+    "ends": [
+     "WorkflowContinuedAsNew"
     ]
    }
   ],
@@ -125,6 +135,9 @@
     "says": [
      "the cleanup's activity ran 0 times",
      "ActivityFailed:matrix.refuse 0 times"
+    ],
+    "ends": [
+     "WorkflowCancelled"
     ]
    },
    {
@@ -145,6 +158,9 @@
     },
     "says": [
      "the cleanup's activity ran 0 times"
+    ],
+    "ends": [
+     "WorkflowCancelled"
     ]
    }
   ]
@@ -192,6 +208,10 @@
     },
     "says": [
      "the run didn't close"
+    ],
+    "ends": [
+     "TimerScheduled",
+     "ActivityStarted:matrix.step"
     ]
    }
   ]
