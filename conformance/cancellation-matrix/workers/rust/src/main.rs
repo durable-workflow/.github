@@ -256,7 +256,11 @@ fn child() -> ParallelOperation {
 async fn give_up(ctx: &WorkflowContext, late: bool) -> Result<()> {
     let scope = ctx.open_cancellation_scope(false).await?;
     if late {
-        scope.context().wait_condition(ConditionWaitOptions::new("late", "v1"), || Ok(true)).await?;
+        match scope.context().wait_condition(ConditionWaitOptions::new("late", "v1"), || Ok(true)).await {
+            // The condition takes the cancellation that the Server requested, and the workflow still cancels the scope.
+            Ok(_) | Err(Error::CancellationScopeRequested(_)) => {}
+            Err(error) => return Err(error),
+        }
     }
     scope.cancel(Some("too slow"))?;
     match scope.context().sleep(Duration::from_secs(600)).await {
