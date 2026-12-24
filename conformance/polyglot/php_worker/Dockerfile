@@ -31,7 +31,8 @@ RUN test -n "$DURABLE_WORKFLOW_PHP_SDK_VERSION" \
     && if [ "$locked" = "$constraint" ]; then \
         composer install --no-interaction --prefer-dist --optimize-autoloader; \
     else \
-        composer require --no-interaction --prefer-dist --optimize-autoloader --update-with-all-dependencies \
+        composer config --json audit.ignore '{"PKSA-7m4c-1nmg-786n": {"apply": "block", "reason": "The upgrade tests begin runs with the PHP SDK before 3.70.0 on purpose."}}' \
+        && composer require --no-interaction --prefer-dist --optimize-autoloader --update-with-all-dependencies \
             "durable-workflow/sdk:${constraint}"; \
     fi \
     && composer show durable-workflow/sdk \

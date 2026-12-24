@@ -22,7 +22,7 @@ DEFINITIONS = {
 REGISTERED_TYPES = {key: "double" if kind == "float" else kind for key, kind in DEFINITIONS.items()}
 INITIAL = {
     "SearchText": "界" * 682 + "ab", "SearchKeyword": "界" * 85,
-    "SearchTags": ["urgent", "界" * 85, "urgent"],
+    "SearchTags": [" urgent ", "界" * 85, "urgent"],
     "SearchCount": 9_007_199_254_740_993, "SearchRatio": 1.25, "SearchFlag": True,
     "SearchTime": "2026-10-08T12:34:56.123456Z", "SearchRemoved": "erase",
 }
