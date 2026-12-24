@@ -4,6 +4,10 @@ python3 message_run.py --worker COMMAND --sdk go [--programs named|FROM:COUNT|FI
 
 A run passes if its workflow read every message exactly once, and those of each name in their order.
 One worker runs a batch of programs at once. A failure prints the program's ID, for a random one its seed.
+
+An upgrade takes two calls. `--begin FILE` starts the runs with the old worker on the old Server, sends a part of
+the messages, stops the worker, sends some more, and writes FILE. Then the Server is replaced, with its database
+kept. `--end FILE` continues with the new worker and compares.
 """
 
 from __future__ import annotations
@@ -34,9 +38,10 @@ CLEANUP_SECONDS = 60
 
 
 class Batch:
-    def __init__(self, options, programs: list[dict], number: int):
+    def __init__(self, options, programs: list[dict], number: int, queue: str | None = None):
         self.options, self.programs = options, programs
-        self.queue = f"messages-{options.sdk}-{os.getpid()}-{number}"
+        self.queue = queue or f"messages-{options.sdk}-{os.getpid()}-{number}"
+        self.errors: dict[str, str] = {}
         self.cp = ControlPlane(Transport(options.server, options.token))
         # Go declares only signals with a handler. The Server takes the others only for a run that started before its worker registered.
         self.starts_first = options.sdk == "go"
@@ -90,18 +95,49 @@ class Batch:
         with ThreadPoolExecutor(max(1, len(programs))) as pool:
             list(pool.map(one, programs))
 
+    def begin(self) -> dict:
+        """The part of an upgrade before the Server is replaced. Returns what end() needs."""
+        def sent(program: dict) -> tuple[int, int]:
+            """How many messages the old Server gets while its worker runs, and up to which one after that."""
+            split = program.get("split", len(program["sends"]) // 2)
+            more = program["sends"][split:split + program.get("offline", 0)]
+            # Without a worker nobody may cancel the run or update it for the first time.
+            return split, split + (0 if any(one["kind"] in ("update", "cancel") for one in more) else len(more))
+
+        def first(program: dict) -> None:
+            if not self.starts_first:
+                self.start(program)
+            time.sleep(program["first_gap_ms"] / 1000)
+            self.send(program, program["sends"][:sent(program)[0]])
+        if self.starts_first:
+            self.each(self.start, self.programs)
+        worker = Worker(self.options.worker, self.options.server, self.options.token, self.queue, self.options.cache, {})
+        self.each(first, self.programs)
+        time.sleep(0.5)
+        worker.stop()
+        self.each(lambda program: self.send(program, program["sends"][slice(*sent(program))]), self.programs)
+        return {"queue": self.queue, "programs": [program | {"sent": sent(program)[1]} for program in self.programs], "errors": self.errors}
+
+    def end(self) -> list[dict]:
+        """The part of an upgrade after the Server was replaced."""
+        return self.work(lambda program: self.send(program, program["sends"][program["sent"]:]))
+
     def run(self) -> list[dict]:
-        self.errors: dict[str, str] = {}
         early = [program for program in self.programs if program["early"] or self.starts_first]
         self.each(lambda program: (self.start(program), self.send(program, program["sends"][:program["early"]])), early)
+
+        def rest(program: dict) -> None:
+            if program not in early:
+                self.start(program)
+            time.sleep(program["first_gap_ms"] / 1000)
+            self.send(program, program["sends"][program["early"]:])
+        return self.work(rest)
+
+    def work(self, action) -> list[dict]:
+        """Runs a worker during the action, and until the runs have ended."""
         worker = Worker(self.options.worker, self.options.server, self.options.token, self.queue, self.options.cache, {})
         try:
-            def rest(program: dict) -> None:
-                if program not in early:
-                    self.start(program)
-                time.sleep(program["first_gap_ms"] / 1000)
-                self.send(program, program["sends"][program["early"]:])
-            self.each(rest, self.programs)
+            self.each(action, self.programs)
             deadline = time.monotonic() + self.options.wait
             results = [self.judge(program, deadline) for program in self.programs]
         finally:
@@ -168,6 +204,8 @@ def main() -> int:
     parser.add_argument("--batch", type=int, default=60, help="how many programs run at once")
     parser.add_argument("--wait", type=float, default=60, help="how many seconds the runs have after the last message")
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--begin", type=Path, metavar="FILE", help="the first part of an upgrade")
+    parser.add_argument("--end", type=Path, metavar="FILE", help="the second part of an upgrade, with the FILE of the first")
     options = parser.parse_args()
     if options.programs == "named":
         programs = messages.named()
@@ -178,10 +216,18 @@ def main() -> int:
         programs = json.loads(Path(options.programs).read_text())
     programs = [program for program in programs if re.search(options.only or "", program["id"])]
     results, started = [], time.monotonic()
-    for number in range(0, len(programs), options.batch):
-        batch = Batch(options, programs[number:number + options.batch], number)
-        results += batch.run()
-        for result in results[number:]:
+    batches = [Batch(options, programs[number:number + options.batch], number) for number in range(0, len(programs), options.batch)]
+    if options.begin:
+        options.begin.write_text(json.dumps([batch.begin() for batch in batches]) + "\n")
+        return 0
+    if options.end:
+        batches = [Batch(options, begun["programs"], 0, begun["queue"]) for begun in json.loads(options.end.read_text())]
+        for batch, begun in zip(batches, json.loads(options.end.read_text())):
+            batch.errors = begun["errors"]
+    for batch in batches:
+        done = batch.end() if options.end else batch.run()
+        results += done
+        for result in done:
             if result["wrong"]:
                 print(f"FAIL {result['id']}: {result['wrong']}\n     {' '.join(result['events'][-7:])}", flush=True)
                 for line in result.get("worker", [])[-1:]:
