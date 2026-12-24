@@ -66,6 +66,8 @@ def named() -> list[dict]:
         "unread-update": ([opened, sleep, stream()], "s update open"),
         "unread-stream": ([stream("t"), sleep, stream()], "s t"),
         # A signal after the one that decides the race, and three in a row for the wait that lost.
+        # Nothing makes this condition true, whatever arrives while the race is open.
+        "race-never": ([wait(), {"op": "race_timer", "seconds": 2}, stream()], "a s:900 a open"),
         "race-lost": ([{"op": "race", "names": ["a", "b"]}, wait(), wait(), wait()], "b a a a"),
     }
     # Something is applied between two unread messages, and then a race or a group ends.

@@ -194,7 +194,10 @@ final class MatrixMessages
                     $ctx->select(['updates' => $condition('updates'), 'late' => $ctx->deferTimer($seconds)]);
                     break;
                 case 'race_timer':
-                    $ctx->select(['never' => $ctx->deferCondition(static fn (): bool => false, 'never'), 'late' => $ctx->deferTimer($seconds)]);
+                    $won = $ctx->select(['never' => $ctx->deferCondition(static fn (): bool => false, 'never'), 'late' => $ctx->deferTimer($seconds)]);
+                    if ($won->index === 0) {
+                        throw new LogicException("a condition that's never true won the race");
+                    }
                     break;
                 case 'race_activity':
                     $ctx->select(['step' => $activity(), 'late' => $ctx->deferTimer(600)]);

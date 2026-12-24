@@ -202,7 +202,14 @@ func (p *program) step(ctx workflow.Context, s programStep) (err error) {
 		return against(ctx, condition, failed, s.Seconds)
 	case "race_timer":
 		condition, failed := workflow.PrepareCondition(workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
-		return against(ctx, condition, failed, s.Seconds)
+		if failed != nil {
+			return failed
+		}
+		won, err := workflow.Select(ctx, condition, workflow.PrepareTimer(time.Duration(s.Seconds)*time.Second))
+		if err == nil && won.Index() == 0 {
+			err = errors.New("a condition that's never true won the race")
+		}
+		return err
 	case "race_activity":
 		activity, failed := workflow.PrepareActivity(step, labelled{"race"})
 		return against(ctx, activity, failed, 600)

@@ -134,7 +134,9 @@ class Messages:
                 elif op == "race_update":
                     yield ctx.select([updated(count), ctx.start_timer(seconds)])
                 elif op == "race_timer":
-                    yield ctx.select([ctx.wait_condition(lambda: False, key="never"), ctx.start_timer(seconds)])
+                    won = yield ctx.select([ctx.wait_condition(lambda: False, key="never"), ctx.start_timer(seconds)])
+                    if won.index == 0:
+                        raise ValueError("a condition that's never true won the race")
                 elif op == "race_activity":
                     yield ctx.select([step(), ctx.start_timer(600)])
                 elif op in ("group_activity", "group_timer"):

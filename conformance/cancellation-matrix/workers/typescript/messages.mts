@@ -115,7 +115,9 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
               await at.race({ updates: updated(at, one.count), late: at.sleep(one.seconds) });
               break;
             case 'race_timer':
-              await at.race({ never: at.condition('never', () => false), late: at.sleep(one.seconds) });
+              if ((await at.race({ never: at.condition('never', () => false), late: at.sleep(one.seconds) })).key === 'never') {
+                throw new Error("a condition that's never true won the race");
+              }
               break;
             case 'race_activity':
               await at.race({ step: at.activity(step, 'race'), late: at.sleep(600) });

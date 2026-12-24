@@ -130,7 +130,12 @@ impl Program {
             "wait_update" => self.until(ctx, "updates", count, Some(seconds)).await?,
             "race_open" => drop(ctx.select(vec![condition("opens"), timer(seconds)]).await?),
             "race_update" => drop(ctx.select(vec![condition("updates"), timer(seconds)]).await?),
-            "race_timer" => drop(ctx.select(vec![ParallelOperation::condition(ConditionWaitOptions::new("never", "v1"), || Ok(false)), timer(seconds)]).await?),
+            "race_timer" => {
+                let never = ParallelOperation::condition(ConditionWaitOptions::new("never", "v1"), || Ok(false));
+                if ctx.select(vec![never, timer(seconds)]).await?.index == 0 {
+                    return Err(Error::WorkerLoop("a condition that's never true won the race".into()));
+                }
+            }
             "race_activity" => drop(ctx.select(vec![activity(), timer(600)]).await?),
             // The Server refuses a group with this condition, so it stands alone.
             "group_open" => self.until(ctx, "opens", count, Some(seconds)).await?,
