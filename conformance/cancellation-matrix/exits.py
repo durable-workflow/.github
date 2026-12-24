@@ -117,7 +117,7 @@ def expected(case: dict, order: str, shield: bool = True) -> dict:
     result = {"status": "cancelled" if case["by"] == "client" else "timed_out", "delivered": delivered, "caught": caught, "cleaned": cleaned}
     if case["by"] == "client":
         # The scope's cancellation ends a run that a client cancelled as cleanly as the run's own.
-        clean = interrupted or ends == "returns" or ends == "same" and leaves != "replaced"
+        clean = interrupted or ends == "returns" or ends == "same" and leaves not in ("replaced", "implicit")
         wrapped = "wrapped" in (leaves, ends) and not interrupted and ends in ("same", "wrapped") and leaves != "replaced"
         result["outcome"] = {"default": "failed", **{sdk: "completed" for sdk in LOOKS_THROUGH_CAUSES}} if wrapped else "completed" if clean else "failed"
         return result

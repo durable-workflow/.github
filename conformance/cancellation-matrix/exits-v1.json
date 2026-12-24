@@ -3557,14 +3557,14 @@
      "delivered": "step",
      "caught": "replaced",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "step",
      "caught": "replaced",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     }
    }
   },
