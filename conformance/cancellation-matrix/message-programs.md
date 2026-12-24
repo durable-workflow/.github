@@ -16,7 +16,7 @@ A program says what a workflow does and what it's sent. Each SDK's worker has on
 | `first_gap_ms` | the time before the first of the others |
 | `totals` | how many messages of each name there are: the signals `a` and `b`, the streams `s` and `t`, and `updates` |
 | `seconds` | only for a program with many messages: how long the run may take from its first task on |
-| `except` | the SDKs that leave the program out |
+| `declared` | only for Go: a workflow type whose worker declares `a` and `b`. A signal needs a handler for that, and a condition uses up what a handler got. So only programs without a condition can use it |
 | `split`, `offline` | only for an upgrade: how many go to the old Server while its worker runs, and how many after that worker has stopped |
 
 A send has a `gap_ms` to wait first and a `kind`: `signal`, `stream`, `update`, `open` (a signal that a handler counts) or `cancel`. The values of each name count from 0. With `twice`, the driver sends the same signal or message again, with the same ID, as a sender does that got no answer. The workflow still reads it once.

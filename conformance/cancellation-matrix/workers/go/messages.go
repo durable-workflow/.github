@@ -49,6 +49,7 @@ type (
 
 var (
 	messages = durableworkflow.Workflow[programInput, string]("matrix.messages")
+	declared = durableworkflow.Workflow[programInput, string]("matrix.messages.declared")
 	report   = durableworkflow.Activity[text, string]("matrix.report")
 	busy     = durableworkflow.Activity[number, string]("matrix.busy")
 	opens    = durableworkflow.Signal[number]("open")
@@ -303,7 +304,11 @@ func messagesFlow(ctx workflow.Context, input programInput) (string, error) {
 }
 
 func registerMessages(registry *worker.Registry) error {
+	unused := func(workflow.Context, number) error { return nil }
 	return errors.Join(
+		worker.RegisterWorkflow(registry, declared, messagesFlow),
+		worker.RegisterSignal(registry, declared, durableworkflow.Signal[number]("a"), unused),
+		worker.RegisterSignal(registry, declared, durableworkflow.Signal[number]("b"), unused),
 		worker.RegisterWorkflow(registry, messages, messagesFlow),
 		worker.RegisterSignal(registry, messages, opens, func(ctx workflow.Context, _ number) error {
 			ctx.Value(programKey{}).(*program).Opens++

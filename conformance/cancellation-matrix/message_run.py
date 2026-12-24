@@ -56,7 +56,8 @@ class Batch:
 
     def start(self, program: dict) -> None:
         text = json.dumps({key: program[key] for key in ("id", "steps", "totals")}, separators=(",", ":"))
-        self.cp.start(WORKFLOW, self.id(program), self.queue, self.input(program=text))
+        kind = WORKFLOW + ".declared" if self.options.sdk == "go" and program.get("declared") else WORKFLOW
+        self.cp.start(kind, self.id(program), self.queue, self.input(program=text))
 
     def update(self, workflow: str, value: int) -> None:
         # An update of a run without a worker's first task is refused until then.
@@ -173,7 +174,8 @@ class Batch:
                 self.cp.terminate(workflow)
         except (ProtocolError, OSError) as error:
             return result | {"wrong": f"{type(error).__name__}: {str(error)[:300]}"}
-        took = (parse(events[-1]) - next(parse(event) for event in events if (event["payload"].get("task") or {}).get("leased_at"))).total_seconds()
+        steps = [parse(event) for event in events if (event["payload"].get("task") or {}).get("leased_at")]
+        took = (parse(events[-1]) - steps[0]).total_seconds() if steps else 0
         result["events"], result["history"] = [event["event_type"] for event in events], events
         cancelled = any(one["kind"] == "cancel" for one in program["sends"])
         reports = [event["payload"] for event in events if event["event_type"] == "ActivityScheduled" and activity(event["payload"]) == "matrix.report"]
@@ -236,7 +238,7 @@ def main() -> int:
         programs = [messages.program(first + number) for number in range(count)]
     else:
         programs = json.loads(Path(options.programs).read_text())
-    programs = [program for program in programs if re.search(options.only or "", program["id"]) and options.sdk not in program.get("except", [])]
+    programs = [program for program in programs if re.search(options.only or "", program["id"])]
     results, started = [], time.monotonic()
     batches = [Batch(options, programs[number:number + options.batch], number) for number in range(0, len(programs), options.batch)]
     if options.begin:
