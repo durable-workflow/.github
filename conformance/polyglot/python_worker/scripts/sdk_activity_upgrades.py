@@ -100,7 +100,7 @@ def check_completed(original, execution, history, result, current_workers, targe
     require(not events(history, "ActivityRetryScheduled") and not events(history, "ActivityFailed"),
             "Pending activity unexpectedly retried or failed.")
     require(timestamp(started["timestamp"]) >= timestamp(restarted_at),
-            "Activity executed before the current-package workers started.")
+            "Activity executed before the replacement workers started.")
     total = scheduled["activity"]["retry_policy"]["schedule_to_close_timeout"]
     scheduled_at = timestamp(one(history, "ActivityScheduled")["timestamp"])
     require(scheduled_at <= timestamp(started["timestamp"]) <= timestamp(completed["timestamp"])
@@ -132,7 +132,8 @@ def original_records(scenario):
 
 def ready_snapshot(roster, common, selected):
     workers = []
-    current = selected == common.sdk_versions("DURABLE_WORKFLOW_TIMER_SDK_TARGETS")
+    # Revision one of the application has no activities, so nobody takes them before the upgrade.
+    current = common.required("POLYGLOT_TIMER_APPLICATION") == "v2"
     for runtime in RUNTIMES:
         matches = common.active_workers(roster, runtime)
         require(len(matches) <= 1, "Ambiguous active upgrade workers.")
@@ -188,20 +189,20 @@ async def start_original(client, common, scenario, selected, workflow, activity)
     scheduled = check_commands(history, activity, version)
     if not fresh:
         require(execution.status == "waiting" and not events(history, "ActivityStarted"),
-                "Previous-package activity was not genuinely pending before replacement.")
+                "The activity was not genuinely pending before the replacement.")
     emit(phase="pending", scenario=scenario, workflow_runtime=workflow, activity_runtime=activity,
          workflow_id=workflow_id, run_id=execution.run_id, version=version, worker_id=worker["worker_id"],
          sdk_version=selected[workflow], scheduled=scheduled, history_prefix=history["events"])
 
 
-async def verify_original(client, common, scenario, original, targets, previous):
+async def verify_original(client, common, scenario, original, targets):
     from durable_workflow import serializer
 
     fresh = scenario.endswith("-fresh")
     workflow = original["workflow_runtime"]
     require(type(original.get("version")) is int and original["version"] == (2 if fresh else 1),
             "Original observation changed its old/fresh version branch.")
-    require(original["sdk_version"] == (targets if fresh else previous)[workflow], "Original used the wrong SDK package.")
+    require(original["sdk_version"] == targets[workflow], "Original used the wrong SDK package.")
     handle, _, _ = await observe(client, original["workflow_id"], workflow)
     result = await handle.result(timeout=120, poll_interval=0.25)
     _, execution, history = await observe(client, original["workflow_id"], workflow)
@@ -209,7 +210,7 @@ async def verify_original(client, common, scenario, original, targets, previous)
         common.required("DURABLE_WORKFLOW_WORKER_RESTART_AT"), lambda value: serializer.decode_envelope(value, codec="avro"))
     emit(phase="verified", scenario=scenario, workflow_runtime=workflow, activity_runtime=original["activity_runtime"],
          workflow_id=execution.workflow_id, run_id=execution.run_id, result=result,
-         original_sdk=original["sdk_version"], current_sdk=targets[workflow],
+         sdk_version=targets[workflow],
          marker=one(history, "VersionMarkerRecorded")["payload"], scheduled=original["scheduled"],
          history_events=[row["event_type"] for row in history["events"]])
 
@@ -228,11 +229,7 @@ async def main(phase, scenario):
         elif phase == "start":
             await asyncio.gather(*(start_original(client, common, scenario, selected, *direction) for direction in DIRECTIONS))
         elif phase == "verify":
-            targets = common.sdk_versions("DURABLE_WORKFLOW_TIMER_SDK_TARGETS")
-            previous = common.sdk_versions("DURABLE_WORKFLOW_TIMER_SDK_PREVIOUS")
-            require(selected == targets and all(previous[runtime] != targets[runtime] for runtime in RUNTIMES),
-                    "Verification did not select distinct previous/current packages.")
-            await asyncio.gather(*(verify_original(client, common, scenario, original, targets, previous)
+            await asyncio.gather(*(verify_original(client, common, scenario, original, selected)
                                    for original in original_records(scenario)))
         elif phase == "diagnose":
             for workflow, activity in DIRECTIONS:

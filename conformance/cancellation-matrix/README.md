@@ -20,7 +20,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all six. The other SDKs run the last four, and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all six. The other SDKs run the last four, and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. With `MATRIX_PART=upgrade` it begins those programs on the previous Server and ends them on this one. |
 
 ## Run it
 

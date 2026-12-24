@@ -48,10 +48,10 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
       const hasScopes = /"op":"(scope|given_up|stoppable)/.test(text);
       ctx.setSignalHandler(open, () => { opens += 1; });
       ctx.setUpdateHandler(add, (value) => { updates += 1; return value; });
-      let stoppable: { cancel(reason: string): void } | undefined;
+      let stoppable: { cancel(reason: string, options: { cleanupTimeoutSeconds: number }): void } | undefined;
       ctx.setUpdateHandler(stop, (ms) => {
         block(ms);
-        stoppable?.cancel('given up');
+        stoppable?.cancel('given up', { cleanupTimeoutSeconds: 600 });
         return stoppable !== undefined;
       });
 
@@ -66,7 +66,7 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
         try {
           await ctx.cancellationScope(async (scope) => {
             if (byUpdate) stoppable = scope;
-            else scope.cancel('given up');
+            else scope.cancel('given up', { cleanupTimeoutSeconds: 600 });
             await body(scope);
           });
         } catch (error) {

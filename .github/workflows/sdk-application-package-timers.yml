@@ -1,4 +1,4 @@
-name: published SDK and application timer upgrades
+name: timers across Server and application upgrades
 
 on:
   push:
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   timers:
-    name: SDK and application timer upgrades (PHP/Python/Rust)
+    name: Server and application timer upgrades (PHP/Python/Rust)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -39,5 +39,5 @@ jobs:
           persist-credentials: false
       - name: Resolve the exact published tuple
         run: python3 -I conformance/polyglot/scripts/ci.py resolve
-      - name: Replay original timers across SDK and application replacements
+      - name: Replay original timers across Server and application replacements
         run: python3 -I conformance/polyglot/scripts/ci.py experiment sdk-timers --sdk-application-upgrades

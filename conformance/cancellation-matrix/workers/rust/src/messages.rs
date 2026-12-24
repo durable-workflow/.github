@@ -117,7 +117,7 @@ impl Program {
             "stream" => self.take(ctx, name, step["max"].as_u64().unwrap_or(1) as usize).await?,
             "given_up" | "given_up_stream" => {
                 let scope = ctx.open_cancellation_scope(false).await?;
-                scope.cancel(Some("given up"))?;
+                scope.cancel_with_cleanup_timeout(Some("given up"), Duration::from_secs(600))?;
                 let read = if op == "given_up" { self.wait(scope.context(), name).await } else { self.take(scope.context(), name, 1).await };
                 if !matches!(read, Err(Error::CancellationScopeRequested(_))) {
                     read?;

@@ -7,8 +7,13 @@ refunds-v1.json, and those with a shield the cases of exits-v1.json for a scope 
 
 MATRIX_PART   `messages` runs values.py and the programs of messages.py instead: always the named ones and 120 random ones,
               the same each time. Unless MATRIX_SMALL is `true`, also 600 random ones that are new each day.
+              `upgrade` begins the programs of messages.py on the previous Server, replaces it with the new one, whose
+              database is the same, and ends them there. The named ones run with and without runs in the worker's
+              memory. The SDK is the same before and after.
 MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
+MATRIX_PREVIOUS  the image before it, for `upgrade`, by default `previousServerImage` in qualified-artifact-tuple.json.
+              The SDK has to work with both.
 MATRIX_SMALL  `true` runs the small set of cases.py. The other suites always run whole.
 """
 import json
@@ -25,6 +30,7 @@ import urllib.request
 HERE = Path(__file__).resolve().parent
 PINS = json.loads((HERE.parent / "polyglot/qualified-artifact-tuple.json").read_text(encoding="utf-8"))
 CONTAINER = "cancellation-matrix-server"
+VOLUME = "cancellation-matrix-data"
 # The Server lives only as long as this run and listens on the loopback address; the token protects nothing.
 TOKEN = "matrix-token"
 
@@ -55,17 +61,19 @@ def install_sdk(sdk: str, build: Path) -> str:
         manifest = worker / "Cargo.toml"
         manifest.write_text(re.sub(r'(?m)^durable-workflow = ".*"$', f'durable-workflow = "={version}"', manifest.read_text()))
         # The message programs have time limits, which are meant for a worker as users run it.
-        profile = "release" if os.environ.get("MATRIX_PART") == "messages" else "dev"
+        profile = "release" if os.environ.get("MATRIX_PART") in ("messages", "upgrade") else "dev"
         run("cargo", "build", "--quiet", "--profile", profile)
         return str(worker / "target" / ("release" if profile == "release" else "debug") / "cancellation-matrix-worker")
     run("npm", "install", "--no-save", "--no-package-lock", "--ignore-scripts", f"@durable-workflow/sdk@{version}")
     return f"node {worker / 'worker.mts'}"
 
 
-def start_server(image: str) -> str:
-    """Starts the Server on a free port and returns its address once it is ready."""
+def start_server(image: str, keep: bool = False) -> str:
+    """Starts the Server on a free port and returns its address once it is ready. `keep` puts its database into a volume."""
     print(f"Server {image}", flush=True)
-    subprocess.run(["docker", "run", "-d", "--name", CONTAINER, "--tmpfs", "/dw:mode=1777", "-p", "127.0.0.1::8080", "-e", "DW_AUTH_DRIVER=token",
+    if keep:
+        subprocess.run(["docker", "run", "--rm", "--user", "0", "-v", f"{VOLUME}:/dw", "--entrypoint", "chmod", image, "777", "/dw"], check=True)
+    subprocess.run(["docker", "run", "-d", "--name", CONTAINER, *(["-v", f"{VOLUME}:/dw"] if keep else ["--tmpfs", "/dw:mode=1777"]), "-p", "127.0.0.1::8080", "-e", "DW_AUTH_DRIVER=token",
                     "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DB_DATABASE=/dw/database.sqlite", image], check=True)
     port = subprocess.run(["docker", "port", CONTAINER, "8080/tcp"], check=True, capture_output=True, text=True).stdout.splitlines()[0].rsplit(":", 1)[1]
     address = f"http://127.0.0.1:{port}"
@@ -78,6 +86,33 @@ def start_server(image: str) -> str:
     raise SystemExit("the Server didn't get ready within 60 seconds")
 
 
+def remove_server() -> None:
+    subprocess.run(["docker", "rm", "-f", "-v", CONTAINER], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def upgrade(sdk: str, worker: str, reports: Path) -> bool:
+    """Runs programs across the step from the previous Server to this one. Returns whether all passed."""
+    images = [os.environ.get("MATRIX_PREVIOUS") or PINS["previousServerImage"], os.environ.get("MATRIX_IMAGE") or PINS["serverImage"]]
+    today, passed = int(time.time() // 86400) * 1000, True
+    for programs, cache in (("named", "0"), ("named", "100"), ("1:120", "0"), (f"{today + 600}:180", "100")):
+        print(f"\n== upgrade: {programs}, {'cached' if cache != '0' else 'uncached'}", flush=True)
+        name = f"upgrade-{programs.replace(':', '-')}-{cache}"
+        state = reports.parent / f"{name}.state"
+        # The programs with hundreds of messages measure one worker.
+        options = ["--token", TOKEN, "--sdk", sdk, "--worker", worker, "--programs", programs, "--cache", cache, "--only", "^(?!thousand|three-hundred)"]
+        try:
+            for image, step in zip(images, (["--begin", str(state)], ["--end", str(state), "--report", str(reports / f"{name}.json")])):
+                address = start_server(image, keep=True)
+                run = subprocess.run([sys.executable, str(HERE / "message_run.py"), "--server", address, *options, *step], check=False)
+                passed = passed and run.returncode == 0
+                subprocess.run(["docker", "stop", CONTAINER], check=True, stdout=subprocess.DEVNULL)
+                remove_server()
+        finally:
+            remove_server()
+            subprocess.run(["docker", "volume", "rm", "-f", VOLUME], check=False, stdout=subprocess.DEVNULL)
+    return passed
+
+
 def main() -> int:
     sdk = os.environ.get("MATRIX_SDK") or "typescript"
     for generator in ("cases.py", "cleanups.py", "exits.py"):
@@ -85,6 +120,8 @@ def main() -> int:
     reports = Path("build/cancellation-matrix").resolve()
     reports.mkdir(parents=True, exist_ok=True)
     worker = install_sdk(sdk, reports / "workers")
+    if os.environ.get("MATRIX_PART") == "upgrade":
+        return 0 if upgrade(sdk, worker, reports) else 1
     failed = False
     try:
         address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
@@ -116,7 +153,7 @@ def main() -> int:
                                   "--worker", worker, "--report", str(reports / f"{name}.json"), *options], check=False)
             failed = failed or run.returncode != 0
     finally:
-        subprocess.run(["docker", "rm", "-f", "-v", CONTAINER], check=False, stdout=subprocess.DEVNULL)
+        remove_server()
     return 1 if failed else 0
 
 

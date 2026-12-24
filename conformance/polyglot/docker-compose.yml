@@ -281,7 +281,6 @@ services:
       args:
         DURABLE_WORKFLOW_RUST_SDK_VERSION: *durable-rust-sdk-version
         APACHE_AVRO_RUST_VERSION: *durable-rust-avro-version
-        POLYGLOT_RUST_CURRENT_SDK: "${POLYGLOT_RUST_CURRENT_SDK:-1}"
         POLYGLOT_UPDATE_VALIDATORS: "${POLYGLOT_UPDATE_VALIDATORS:-0}"
     environment:
       DURABLE_WORKFLOW_SERVER_URL: "http://server:8080"
@@ -345,7 +344,6 @@ services:
       args:
         DURABLE_WORKFLOW_RUST_SDK_VERSION: *durable-rust-sdk-version
         APACHE_AVRO_RUST_VERSION: *durable-rust-avro-version
-        POLYGLOT_RUST_CURRENT_SDK: "${POLYGLOT_RUST_CURRENT_SDK:-1}"
     environment:
       DURABLE_WORKFLOW_SERVER_URL: "http://server:8080"
       DURABLE_WORKFLOW_AUTH_TOKEN: "test-token"

@@ -83,7 +83,7 @@ final class MatrixMessages
         usleep($ms * 1000);
         $scope = $context->cancellationScopeId();
         if ($scope !== null) {
-            $context->requestScopeCancellation($scope, 'given up');
+            $context->requestScopeCancellation($scope, 'given up', 600);
         }
 
         return $scope !== null;
@@ -132,7 +132,7 @@ final class MatrixMessages
         try {
             $ctx->cancellationScope(static function (CancellationScope $scope) use ($body, $byUpdate): void {
                 if (! $byUpdate) {
-                    $scope->cancel('given up');
+                    $scope->cancel('given up', 600);
                 }
                 $body();
             });

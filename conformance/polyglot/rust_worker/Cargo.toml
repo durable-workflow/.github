@@ -5,9 +5,6 @@ edition = "2021"
 publish = false
 
 [features]
-default = ["current-sdk"]
-# The calls that the previous SDK release doesn't have.
-current-sdk = []
 update-validators = []
 
 [dependencies]

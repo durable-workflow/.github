@@ -141,7 +141,7 @@ func (p *program) step(ctx workflow.Context, s programStep) (err error) {
 	}
 	givenUp := func(body func(workflow.Context) error) error {
 		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
-			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "given up"}); err != nil {
+			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "given up", CleanupTimeout: 600 * time.Second}); err != nil {
 				return err
 			}
 			return body(ctx)

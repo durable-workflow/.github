@@ -3,8 +3,8 @@ set -euo pipefail
 
 if [[ "${1:-}" == --help ]]; then
   printf '%s\n' 'Usage: scripts/sdk-activity-upgrades.sh' \
-    'Runs eighteen SDK/application upgrade originals across all nine PHP/Python/Rust workflow/activity directions.' \
-    'Builds both package generations before admission; previous workers leave activities unclaimed, cold current workers complete the same runs.' \
+    'Runs eighteen Server/application upgrade originals across all nine PHP/Python/Rust workflow/activity directions.' \
+    'On the previous Server nobody takes the activities; cold workers complete the same runs on the current one.' \
     'Requires Docker Compose, Python 3 and scripts/resolve-current-artifacts.sh assignments. All project resources are removed on exit.'
   exit 0
 fi

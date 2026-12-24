@@ -18,13 +18,15 @@ class NightlyFailures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             for name, results in {
                 "messages-20811300-300-100": [{"id": messages.program(20811342)["id"], "wrong": "it stands still\n(waiting)"}, {"id": "r20811343", "wrong": ""}],
+                "upgrade-20811600-180-100": [{"id": "r20811732", "wrong": "row 3 changed"}],
                 "messages-named-0": [{"id": "race.a", "wrong": "a: [1, 0] of 2"}],
                 "values": [{"id": "keyword.pad", "wrong": "x came `back`"}, {"id": "memo.map", "wrong": ""}],
             }.items():
                 Path(directory, f"{name}.json").write_text(json.dumps(results))
             failed = report_failures.failures(Path(directory))
         text = report_failures.text("rust", failed, "https://example.test/run")
-        self.assertEqual(3, len(failed))
+        self.assertEqual(4, len(failed))
+        self.assertIn("`message_run.py --sdk rust --programs 20811732:1 --cache 100`, first with `--begin FILE`", text)
         self.assertIn("`r20811342`: `it stands still (waiting)`\n  `message_run.py --sdk rust --programs 20811342:1 --cache 100`", text)
         self.assertIn("`message_run.py --sdk rust --programs named --only '^race.a$' --cache 0`", text)
         self.assertIn("`x came 'back'`\n  `value_run.py --sdk rust --only '^keyword.pad$'`", text)
