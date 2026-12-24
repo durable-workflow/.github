@@ -2,4 +2,4 @@ module github.com/durable-workflow/.github/conformance/cancellation-matrix/worke
 
 go 1.26
 
-require go.durable-workflow.com/sdk v1.26.1
+require go.durable-workflow.com/sdk v1.27.0
