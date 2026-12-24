@@ -111,6 +111,15 @@ def named() -> list[dict]:
             # The same, and the run is cancelled at the wait after the race.
             steps = [{"op": "race", "names": ["a", "b"]}, wait(), {"op": "activity"}]
             programs.append(finish(f"race-lost-cancelled.{soon}.{late}", steps, sends(f"b a:{soon} a cancel:{late} a:5"), 0, 1200))
+    for gap in (0, 1, 2, 4, 7, 12, 20):
+        # The workflow cancels its scope, and something arrives before the scope's cancellation is delivered.
+        for name, words in (("update", f"s update:{gap} update"), ("signal", f"s a:{gap} b"), ("open", f"s open:{gap} open"), ("stream", f"s s:{gap} s")):
+            steps = [stream(), {"op": "given_up", "name": "a"}, {"op": "activity"}]
+            programs.append(finish(f"given-up.{name}.{gap}", steps, sends(words), 0, 1200))
+        # The same for a client's cancellation, which comes together with an update.
+        for where in ("plain", "scope"):
+            steps = [wait()] if where == "plain" else [{"op": "scope", "steps": [wait()]}]
+            programs.append(finish(f"cancelled-update.{where}.{gap}", steps, sends(f"update cancel:{gap}"), 0, 1200))
     # A worker comes back, and many messages have waited for it. `seconds` limits the time from its first task on.
     # Each of the 1,000 conditions of the last two is true when it begins. The last one needs no message for that.
     for name, step in (("s", stream()), ("a", wait())):
