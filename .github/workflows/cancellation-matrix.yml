@@ -2,7 +2,8 @@ name: Cancellation matrix
 
 # Runs the cancellation test (conformance/cancellation-matrix) with the pinned SDKs against a Native
 # Server image. TypeScript runs all suites: pull requests run the small set of the generated cases, the
-# nightly run and a manual run all of them. The other SDKs run the suite for races and groups.
+# nightly run and a manual run all of them. The other SDKs run the suite for races and groups. A job of its
+# own checks for each SDK that workflows read every message once and in order.
 
 on:
   pull_request:
@@ -10,6 +11,7 @@ on:
     paths:
       - .github/workflows/cancellation-matrix.yml
       - conformance/cancellation-matrix/**
+      - conformance/message-delivery.md
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -83,6 +85,46 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: cancellation-races-${{ matrix.sdk }}
+          path: build/cancellation-matrix/*.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+  messages:
+    name: Messages (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { sdk: go, name: Go }
+          - { sdk: php, name: PHP }
+          - { sdk: python, name: Python }
+          - { sdk: rust, name: Rust }
+          - { sdk: typescript, name: TypeScript }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.sdk == 'typescript'
+        with:
+          node-version: 24.22.1
+
+      - name: Run the programs
+        env:
+          MATRIX_IMAGE: ${{ inputs.image }}
+          MATRIX_PART: messages
+          MATRIX_SDK: ${{ matrix.sdk }}
+          MATRIX_SMALL: ${{ github.event_name == 'pull_request' }}
+        run: python3 -I conformance/cancellation-matrix/ci.py
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: messages-${{ matrix.sdk }}
           path: build/cancellation-matrix/*.json
           retention-days: 14
           if-no-files-found: ignore

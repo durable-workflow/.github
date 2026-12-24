@@ -5,6 +5,8 @@ python3 -I conformance/cancellation-matrix/ci.py
 TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json, locals-v1.json and
 refunds-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
 
+MATRIX_PART   `messages` runs the programs of messages.py instead: always the named ones and 120 random ones,
+              the same each time. Unless MATRIX_SMALL is `true`, also 600 random ones that are new each day.
 MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
 MATRIX_SMALL  `true` runs the small set of cases.py. The other suites always run whole.
@@ -84,6 +86,18 @@ def main() -> int:
     failed = False
     try:
         address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
+        if os.environ.get("MATRIX_PART") == "messages":
+            today = int(time.time() // 86400) * 1000
+            parts = [("named", "0"), ("1:60", "0"), ("61:60", "100")]
+            if os.environ.get("MATRIX_SMALL") != "true":
+                parts += [("named", "100"), (f"{today}:300", "0"), (f"{today + 300}:300", "100")]
+            for programs, cache in parts:
+                print(f"\n== messages: {programs}, {'cached' if cache != '0' else 'uncached'}", flush=True)
+                report = reports / f"messages-{programs.replace(':', '-')}-{cache}.json"
+                run = subprocess.run([sys.executable, str(HERE / "message_run.py"), "--server", address, "--token", TOKEN, "--sdk", sdk,
+                                      "--worker", worker, "--programs", programs, "--cache", cache, "--report", str(report)], check=False)
+                failed = failed or run.returncode != 0
+            return 1 if failed else 0
         small = ["--small"] if os.environ.get("MATRIX_SMALL") == "true" else []
         suites = [("races", ["--suite", "races"]), ("cleanups", ["--suite", "cleanups"]), ("locals", ["--suite", "locals"]), ("refunds", ["--suite", "refunds"])]
         if sdk == "typescript":

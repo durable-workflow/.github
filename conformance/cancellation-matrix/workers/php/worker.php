@@ -31,6 +31,7 @@ use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 
 require (getenv('SDK_AUTOLOAD') ?: __DIR__.'/vendor/autoload.php');
+require __DIR__ . '/messages.php';
 
 final class MatrixCase
 {
@@ -681,6 +682,7 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixExit => new MatrixExit()));
         $worker->register(new WorkflowFactory(static fn (): MatrixRefund => new MatrixRefund()));
         $worker->register(new WorkflowFactory(static fn (): MatrixRace => new MatrixRace()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));
         $worker->registerWorkflow('matrix.child', static fn (WorkflowContext $ctx): string => 'child');
         $worker->registerWorkflow('matrix.refusing', static fn (WorkflowContext $ctx): string => throw new RuntimeException('the card is closed'));
         // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
@@ -694,8 +696,12 @@ $serve = static function (bool $workflows, int $process): never {
             return $label === 'fails' ? throw new RuntimeException('it fails') : $label;
         });
         $worker->registerActivity('matrix.local', static fn (ActivityContext $ctx, string $label): string => $label);
+        $worker->registerActivity('matrix.busy', static function (ActivityContext $ctx, int $ms): void {
+            usleep($ms * 1000);
+        });
     } else {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
+        $worker->registerActivity('matrix.report', static fn (ActivityContext $ctx, string $read): string => $read);
         $worker->registerActivity('matrix.cleanup', static fn (ActivityContext $ctx, string $label, array $trace): string => $label);
         $worker->registerActivity('matrix.refund', static function (ActivityContext $ctx, string $label, int $seconds): string {
             echo "refund {$label}\n";

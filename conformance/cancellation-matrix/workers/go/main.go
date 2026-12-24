@@ -642,6 +642,7 @@ func main() {
 	must(worker.RegisterQuery(&registry, raced, trace, func(workflow.ReadOnlyContext, empty) ([]string, error) { return []string{"replayed"}, nil }))
 	must(worker.RegisterActivity(&registry, step, echo))
 	must(worker.RegisterActivity(&registry, cleanup, echo))
+	must(registerMessages(&registry))
 	must(worker.RegisterWorkflow(&registry, refunded, refundFlow))
 	must(worker.RegisterActivity(&registry, refund, func(_ context.Context, input refunding) (string, error) {
 		fmt.Println("refund", input.Label)

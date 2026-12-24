@@ -1,0 +1,156 @@
+"""Programs for the message suite: a workflow reads every signal, stream message and update once, and each name in order.
+
+message-programs.md describes a program. named() has a program for each shape that once went wrong, or that a
+guide shows. program(seed) makes a random one; the same seed always makes the same program.
+
+python3 -I messages.py named            prints the named programs
+python3 -I messages.py FROM COUNT       prints the random programs with the seeds FROM, FROM+1, ...
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import sys
+
+SIGNALS, STREAMS = ("a", "b"), ("s", "t")
+MOMENTS = ("before", "early", "between", "after")
+
+
+def finish(name: str, steps: list[dict], sends: list[dict], early: int = 0, first_gap_ms: int = 0, **more) -> dict:
+    """Numbers the messages of each name and counts them."""
+    totals = {"a": 0, "b": 0, "s": 0, "t": 0, "updates": 0}
+    for send in sends:
+        key = "updates" if send["kind"] == "update" else send.get("name")
+        if key:
+            send["value"] = totals[key]
+            totals[key] += 1
+    # Without a worker the Server refuses an update, and a cancelled run closes without a cleanup.
+    early = min(early, next((i for i, one in enumerate(sends) if one["kind"] in ("update", "cancel")), len(sends)))
+    return {"id": name, "steps": steps, "totals": totals, "sends": sends, "early": early, "first_gap_ms": first_gap_ms, **more}
+
+
+def send(what: str, gap_ms: int = 0) -> dict:
+    kind = "signal" if what in SIGNALS else "stream" if what in STREAMS else what
+    return {"gap_ms": gap_ms, "kind": kind, **({"name": what} if kind in ("signal", "stream") else {})}
+
+
+def sends(words: str) -> list[dict]:
+    """`s a:700` is a message of the stream s, and 700 ms later a signal a."""
+    return [send(word.partition(":")[0], int(word.partition(":")[2] or 0)) for word in words.split()]
+
+
+def named() -> list[dict]:
+    def stream(name="s", most=1):
+        return {"op": "stream", "name": name, "max": most}
+
+    def wait(name="a"):
+        return {"op": "wait", "name": name}
+
+    sleep = {"op": "sleep", "seconds": 2}
+    opened = {"op": "condition", "count": 1, "seconds": 30}
+    # What the workflow does, and what it's sent.
+    forms = {
+        "stream": ([stream(), stream()], "s s"),
+        "stream-slow": ([stream(), stream()], "s s:700"),
+        "signals": ([wait(), wait(), wait()], "a a a"),
+        "signals-slow": ([wait(), wait(), wait()], "a a:700 a:700"),
+        "signals-update": ([wait(), wait(), wait()], "a update a a"),
+        "two-names": ([wait("a"), wait("b"), wait("a")], "a b a"),
+        "updates": ([{"op": "wait_update", "count": 1, "seconds": 30}, {"op": "wait_update", "count": 2, "seconds": 30}], "update update"),
+        # A stream message is unread while the workflow waits for something else.
+        "unread-signal": ([opened, sleep, stream()], "s open"),
+        "unread-update": ([opened, sleep, stream()], "s update open"),
+        "unread-stream": ([stream("t"), sleep, stream()], "s t"),
+        # A signal after the one that decides the race, and three in a row for the wait that lost.
+        "race-lost": ([{"op": "race", "names": ["a", "b"]}, wait(), wait(), wait()], "b a a a"),
+    }
+    # Something is applied between two unread messages, and then a race or a group ends.
+    decided = {
+        "race-signals": ({"op": "race", "names": ["a", "b"]}, "open", "a"),
+        "race-signal": ({"op": "race_open", "count": 1, "seconds": 600}, "a", "open"),
+        "race-update": ({"op": "race_update", "count": 1, "seconds": 600}, "a", "update"),
+        "race-timer": ({"op": "race_timer", "seconds": 3}, "a", ""),
+        "race-activity": ({"op": "race_activity"}, "a", ""),
+        "group-signal": ({"op": "group_open", "count": 1, "seconds": 30}, "a", "open"),
+        "group-update": ({"op": "group_update", "count": 1, "seconds": 30}, "a", "update"),
+        "group-timer": ({"op": "group_timer", "seconds": 3}, "a", ""),
+        "group-activity": ({"op": "group_activity"}, "a", ""),
+    }
+    for name, (step, between, decides) in decided.items():
+        forms[name] = ([step, stream(), stream()], f"s {between} s {decides}")
+        forms[f"{name}-slow"] = ([step, stream(), stream()], f"s {between}:600 s:600 {decides and decides + ':600'}")
+    programs = []
+    for name, (steps, words) in forms.items():
+        for where in ("plain", "scope", "nested", "shield"):
+            for moment in MOMENTS:
+                # A signal wait in each place and at each moment; the rest at the top level and in a scope.
+                if where in ("nested", "shield") and name not in ("stream", "signals", "unread-signal", "race-signals"):
+                    continue
+                inner = [{"op": "sleep", "seconds": 3}, *steps] if moment in ("early", "between") else steps
+                if where != "plain":
+                    inner = [{"op": "shield" if where == "shield" else "scope", "steps": inner}]
+                if where == "nested":
+                    inner = [{"op": "scope", "steps": inner}]
+                messages = sends(words)
+                programs.append(finish(f"{name}.{where}.{moment}", inner, messages, len(messages) if moment in ("before", "early") else 0, 0 if moment in ("before", "early") else 1200))
+    for moment, early, gap in (("before", 2, 1500), ("after", 0, 1500)):
+        programs.append(finish(f"batch.{moment}", [stream(most=10), {"op": "sleep", "seconds": 4}, stream(most=10)], sends(f"s s s:{gap} s s"), early, 800))
+    for unread in range(3):
+        for first in ("s", "t"):
+            # The last message arrives around the moment at which the workflow continues as new, or after it.
+            for late in (1900, 2000, 2100, 4000):
+                programs.append(finish(f"continued.{first}.{unread}.{late}", [stream(first), sleep, {"op": "again"}, stream(), stream(most=10)], sends(" ".join([first, *["s"] * unread, f"s:{late}"])), 0, 500))
+    for name, step in (("s", stream()), ("a", wait())):
+        for where in ("plain", "scope"):
+            for gap in (0, 1, 2, 4, 6, 10, 15, 400):
+                steps = [step] if where == "plain" else [{"op": "scope", "steps": [step]}]
+                programs.append(finish(f"cancelled.{name}.{where}.{gap}", steps, sends(f"cancel {name}:{gap} {name}:300"), 0, 1200))
+    return programs
+
+
+def program(seed: int) -> dict:
+    r = random.Random(seed)
+    pick = r.choice
+    before, cancel = r.random() < 0.15, r.random() < 0.25
+
+    def step(depth: int, inside: bool = False) -> list[dict]:
+        op = pick(
+            ["wait"] * 4 + ["race"] * 3 + ["timed"] * 2 + ["stream"] * 4 + ["activity"] * 2
+            + ["any", "sleep", "local", "side_effect", "condition", "race_timer", "race_activity", "race_open", "race_update"]
+            + ["group_activity", "group_open", "group_update", "group_timer", "wait_update"]
+            + (["scope", "scope", "shield"] if depth else []) + ([] if inside else ["again", "given_up", "given_up_stream"])
+        )
+        if op in ("wait", "timed", "given_up"):
+            one = {"op": op, "name": pick(["a", "a", "b"]), **({"seconds": 1} if op == "timed" else {})}
+        elif op in ("race", "any"):
+            one = {"op": op, "names": pick([["a", "b"], ["b", "a"]])}
+        elif op in ("stream", "given_up_stream"):
+            one = {"op": op, "name": pick(["s", "s", "t"]), **({"max": pick([1, 1, 2, 10])} if op == "stream" else {})}
+        elif op == "local":
+            one = {"op": op, "ms": r.randrange(200, 1100)}
+        elif op in ("condition", "race_open", "race_update", "group_open", "group_update", "wait_update"):
+            one = {"op": op, "count": r.randrange(1, 3), "seconds": 1}
+        elif op in ("scope", "shield"):
+            one = {"op": op, "steps": [inner for _ in range(r.randrange(1, 4)) for inner in step(depth - 1, True)]}
+        elif op in ("sleep", "race_timer", "group_timer"):
+            one = {"op": op, "seconds": 1}
+        else:
+            one = {"op": op}
+        # TypeScript opens a scope only in a task that has recorded nothing it can't send ahead.
+        return [{"op": "activity"}, one] if op in ("scope", "shield", "given_up", "given_up_stream") else [one]
+
+    steps = [one for _ in range(r.randrange(2, 8)) for one in step(2)]
+    kinds = ["a"] * 3 + ["b"] * 2 + ["s"] * 3 + ["t", "open"] + ["update"] * (0 if before else 2)
+    messages = [send(pick(kinds), pick([0, 0, 0, 0, 0, 30, 200, 700])) for _ in range(r.randrange(4, 13))]
+    if cancel:
+        messages.append(send("cancel", pick([0, 0, 100, 600, 1500])))
+        # The cleanup reads these.
+        messages.extend(send(pick(["a", "b", "s", "t"]), r.randrange(16)) for _ in range(r.randrange(3)))
+    split = r.randrange(len(messages) + 1)
+    return finish(f"r{seed}", steps, messages, len(messages) if before else 0, pick([0, 300, 1200, 1200]), seed=seed, split=split, offline=pick([0, 0, 1, 2, 3]))
+
+
+if __name__ == "__main__":
+    chosen = named() if sys.argv[1] == "named" else [program(int(sys.argv[1]) + n) for n in range(int(sys.argv[2]))]
+    print("[" + ",\n".join(json.dumps(one, separators=(",", ":")) for one in chosen) + "]")
