@@ -2,36 +2,30 @@
 set -euo pipefail
 
 if [[ "${1:-}" == --help ]]; then
-  printf '%s\n' 'Usage: scripts/sdk-timers.sh [--unversioned-upgrades|--sdk-upgrades|--sdk-application-upgrades|--sdk-activity-upgrades]' \
+  printf '%s\n' 'Usage: scripts/sdk-timers.sh [--unversioned-upgrades|--sdk-application-upgrades|--sdk-activity-upgrades]' \
     'Runs completion, worker SIGKILL/cold replay, Server restart and cooperative cancellation for Go/PHP/Python/Rust/TypeScript timers.' \
-    'Go runs every case except concurrent-timer cancellation and the application, class and package upgrades.' \
-    'TypeScript runs every case except the class, version-introduction and package upgrades.' \
+    'Go runs every case except concurrent-timer cancellation and the application, class and Server upgrades.' \
+    'TypeScript runs every case except the class, version-introduction and Server upgrades.' \
     'Runs each interruption/cancellation case for both one timer and three concurrent deadlines in one original per SDK.' \
     'Replaces compatible business helpers across the PHP, Python, Rust and TypeScript SDKs and checks pinned Python class refusal, restoration and fresh v2 runs.' \
     '--unversioned-upgrades instead runs twelve originals introducing versioning into already pending single/concurrent timers.' \
-    '--sdk-upgrades instead runs twelve originals across the previous and current Server and SDK packages with unchanged application code (requires Python 3).' \
-    '--sdk-application-upgrades instead changes both SDK packages and versioned application helpers in twelve originals (requires Python 3).' \
+    '--sdk-application-upgrades instead replaces the previous Server and versioned application helpers in twelve originals (requires Python 3).' \
     '--sdk-activity-upgrades selects the separate eighteen-original pending-activity experiment (see scripts/sdk-activity-upgrades.sh).' \
     'Requires Docker Compose and exact artifact assignments from scripts/resolve-current-artifacts.sh.' \
     'SDK_TIMERS_COMPOSE_PROJECT_NAME selects an isolated project. All project resources are removed on exit.'
   exit 0
 fi
 unversioned_only=0
-sdk_packages_only=0
-sdk_application_upgrade=0
+server_upgrade=0
 sdk_activity_upgrade=0
 if [[ "${1:-}" == --unversioned-upgrades && $# == 1 ]]; then
   unversioned_only=1
   shift
-elif [[ "${1:-}" == --sdk-upgrades && $# == 1 ]]; then
-  sdk_packages_only=1
-  shift
 elif [[ "${1:-}" == --sdk-application-upgrades && $# == 1 ]]; then
-  sdk_packages_only=1
-  sdk_application_upgrade=1
+  server_upgrade=1
   shift
 elif [[ "${1:-}" == --sdk-activity-upgrades && $# == 1 ]]; then
-  sdk_packages_only=1
+  server_upgrade=1
   sdk_activity_upgrade=1
   shift
 fi
@@ -47,8 +41,8 @@ export POLYGLOT_WORKER_DIAGNOSTICS=1
 export DURABLE_WORKFLOW_TIMER_ID="${COMPOSE_PROJECT_NAME}"
 compose=(docker compose --project-directory "$repo_root" -f "$repo_root/docker-compose.yml")
 workers=(php-same-workflow-worker python-workflow-worker rust-workflow-worker)
-if (( !unversioned_only && !sdk_packages_only )); then
-  # The upgrade modes select PHP/Python/Rust baselines; Go and TypeScript join the main command.
+if (( !unversioned_only && !server_upgrade )); then
+  # The upgrade modes run PHP, Python and Rust; Go and TypeScript join the main command.
   workers+=(go-workflow-worker typescript-matrix-worker)
 fi
 
@@ -56,40 +50,16 @@ package_json() {
   python3 - "$@" <<'PY'
 import json
 import os
-from pathlib import Path
-import re
 import sys
 
 runtimes = ("php", "python", "rust")
-
-def versions(value):
-    if (not isinstance(value, dict) or set(value) != set(runtimes)
-            or any(not isinstance(version, str) or not version.strip() for version in value.values())):
-        raise SystemExit("Select one exact package version per runtime")
-    return value
-
-operation = sys.argv[1]
-if operation == "baseline":
-    # The set of the newest release names the release before it.
-    manifests = {path.parts[-5]: path for path in Path(sys.argv[2]).glob("*/durable-workflow*/*/sqlite/manifest.json")}
-    result = versions({runtime: json.loads(manifests[runtime].read_text())["predecessor"]["version"] for runtime in runtimes})
-    if not all(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) for value in result.values()):
-        raise SystemExit("Select stable published SDK baselines")
-elif operation == "targets":
-    result = versions({runtime: os.environ.get(f"DURABLE_WORKFLOW_{runtime.upper()}_SDK_VERSION")
-                       for runtime in runtimes})
-elif operation == "different":
-    previous = versions(json.loads(os.environ["DURABLE_WORKFLOW_TIMER_SDK_PREVIOUS"]))
-    target = versions(json.loads(os.environ["DURABLE_WORKFLOW_TIMER_SDK_TARGETS"]))
-    if any(previous[runtime] == target[runtime] for runtime in runtimes):
-        raise SystemExit("Previous and current SDK packages must differ for every runtime")
-    sys.exit(0)
-elif operation == "get":
-    print(versions(json.loads(sys.argv[3]))[sys.argv[2]])
-    sys.exit(0)
-elif operation == "installed":
-    runtime = sys.argv[2]
-    selected = versions(json.loads(os.environ["DURABLE_WORKFLOW_TIMER_SDK_VERSIONS"]))[runtime]
+versions = {runtime: os.environ.get(f"DURABLE_WORKFLOW_{runtime.upper()}_SDK_VERSION", "").strip() for runtime in runtimes}
+if not all(versions.values()):
+    raise SystemExit("Select one exact package version per runtime")
+if sys.argv[1] == "versions":
+    result = versions
+elif sys.argv[1] == "installed":
+    runtime, selected = sys.argv[2], versions[sys.argv[2]]
     result = json.loads(sys.argv[3])
     if not isinstance(result, dict):
         raise SystemExit("Package metadata must be a JSON object")
@@ -99,23 +69,17 @@ elif operation == "installed":
         result["sdk_version"] = selected
     if result.get("sdk_version") != selected:
         raise SystemExit("Installed SDK differs from the selected package")
-    result.update(phase="package_installed", runtime=runtime,
-                  generation=os.environ["SDK_TIMERS_PACKAGE_GENERATION"])
+    result.update(phase="package_installed", runtime=runtime)
 else:
     raise SystemExit("Unknown SDK package metadata operation")
 print(json.dumps(result, sort_keys=True))
 PY
 }
 
-if (( sdk_packages_only )); then
-  command -v python3 >/dev/null || { printf '%s\n' 'SDK package upgrades require Python 3.' >&2; exit 2; }
-  compose+=(-f "$repo_root/timers/compose-sdk-upgrades.yml")
-  export DURABLE_WORKFLOW_TIMER_SDK_PREVIOUS
-  DURABLE_WORKFLOW_TIMER_SDK_PREVIOUS=$(package_json baseline "$repo_root/../cross-release-replay/sets")
-  export DURABLE_WORKFLOW_TIMER_SDK_TARGETS
-  DURABLE_WORKFLOW_TIMER_SDK_TARGETS=$(package_json targets)
-  package_json different
-  target_php_pin="${DURABLE_WORKFLOW_PHP_SDK_PIN:-}"
+if (( server_upgrade )); then
+  command -v python3 >/dev/null || { printf '%s\n' 'Server upgrades require Python 3.' >&2; exit 2; }
+  export DURABLE_WORKFLOW_TIMER_SDK_VERSIONS
+  DURABLE_WORKFLOW_TIMER_SDK_VERSIONS=$(package_json versions)
   target_server_image="${DURABLE_SERVER_IMAGE:?resolve exact published artifacts first}"
   : "${DURABLE_PREVIOUS_SERVER_IMAGE:?resolve exact published artifacts first}"
 fi
@@ -136,11 +100,6 @@ cleanup() {
   "${compose[@]}" down --volumes --remove-orphans || return 1
   local suffix image
   local suffixes=(php-sdk-worker python-workflow-worker rust-workflow-worker go-workflow-worker typescript-matrix-worker smoke)
-  if (( sdk_packages_only )); then
-    for suffix in php-sdk-worker python-workflow-worker rust-workflow-worker; do
-      suffixes+=("$suffix-previous" "$suffix-current")
-    done
-  fi
   for suffix in "${suffixes[@]}"; do
     image="${COMPOSE_PROJECT_NAME}-${suffix}:latest"
     if docker image inspect "$image" >/dev/null 2>&1; then
@@ -150,27 +109,6 @@ cleanup() {
   return "$code"
 }
 trap cleanup EXIT
-
-package_generation() {
-  local generation="$1" versions
-  case "$generation" in
-    previous) versions="$DURABLE_WORKFLOW_TIMER_SDK_PREVIOUS" ;;
-    current) versions="$DURABLE_WORKFLOW_TIMER_SDK_TARGETS" ;;
-    *) return 2 ;;
-  esac
-  export SDK_TIMERS_PACKAGE_GENERATION="$generation"
-  export DURABLE_WORKFLOW_TIMER_SDK_VERSIONS="$versions"
-  export DURABLE_WORKFLOW_PHP_SDK_VERSION DURABLE_WORKFLOW_PYTHON_SDK_VERSION DURABLE_WORKFLOW_RUST_SDK_VERSION
-  DURABLE_WORKFLOW_PHP_SDK_VERSION=$(package_json get php "$versions")
-  DURABLE_WORKFLOW_PYTHON_SDK_VERSION=$(package_json get python "$versions")
-  DURABLE_WORKFLOW_RUST_SDK_VERSION=$(package_json get rust "$versions")
-  export DURABLE_WORKFLOW_PHP_SDK_PIN="$target_php_pin"
-  export DURABLE_SERVER_IMAGE="$target_server_image" POLYGLOT_RUST_CURRENT_SDK=1
-  if [[ "$generation" == previous ]]; then
-    export DURABLE_SERVER_IMAGE="$DURABLE_PREVIOUS_SERVER_IMAGE" POLYGLOT_RUST_CURRENT_SDK=0
-    export DURABLE_WORKFLOW_PHP_SDK_PIN="durable-workflow/sdk:$DURABLE_WORKFLOW_PHP_SDK_VERSION"
-  fi
-}
 
 installed_packages() {
   local runtime metadata
@@ -199,19 +137,12 @@ for name in DURABLE_SERVER_IMAGE DURABLE_WORKFLOW_PHP_SDK_VERSION DURABLE_WORKFL
 done
 printf 'Go SDK (go_worker/go.mod): %s\n' "$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { print $3 }' "$repo_root/go_worker/go.mod")"
 printf 'TypeScript SDK (typescript_worker/package.json): %s\n' "$(node -p 'require(process.argv[1]).dependencies["@durable-workflow/sdk"]' "$repo_root/typescript_worker/package.json")"
-if (( sdk_packages_only )); then
-  package_generation current
-  "${compose[@]}" build smoke "${workers[@]}"
-  "${compose[@]}" pull --policy always server
-  installed_packages
-  package_generation previous
-  "${compose[@]}" build "${workers[@]}"
-  installed_packages
-else
-  "${compose[@]}" build smoke "${workers[@]}"
-fi
+"${compose[@]}" build smoke "${workers[@]}"
 "${compose[@]}" pull --policy always server
-if (( ! sdk_packages_only )); then
+if (( server_upgrade )); then
+  installed_packages
+  DURABLE_SERVER_IMAGE="$DURABLE_PREVIOUS_SERVER_IMAGE" "${compose[@]}" pull --policy always server
+else
   "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server "${workers[@]}"
 fi
 docker image inspect "$DURABLE_SERVER_IMAGE" --format '{{json .RepoDigests}}'
@@ -225,7 +156,7 @@ client() {
     -e DURABLE_WORKFLOW_TIMER_PENDING \
     -e DURABLE_WORKFLOW_TIMER_WORKERS \
     -e DURABLE_WORKFLOW_TIMER_REFUSAL \
-    -e DURABLE_WORKFLOW_TIMER_SDK_VERSIONS -e DURABLE_WORKFLOW_TIMER_SDK_PREVIOUS -e DURABLE_WORKFLOW_TIMER_SDK_TARGETS \
+    -e DURABLE_WORKFLOW_TIMER_SDK_VERSIONS -e POLYGLOT_TIMER_APPLICATION \
     smoke python "$observer" "$@"
 }
 
@@ -308,11 +239,11 @@ class_replacement() {
   client verify "$scenario-fresh"
 }
 
-# The previous Server and SDKs, on an empty database.
+# The previous Server, on an empty database.
 start_previous_release() {
   local scenario="$1"
   "${compose[@]}" down --volumes --remove-orphans
-  package_generation previous
+  export DURABLE_SERVER_IMAGE="$DURABLE_PREVIOUS_SERVER_IMAGE"
   worker_generation=$((worker_generation + 1))
   export POLYGLOT_RUST_WORKER_ID="timer-$scenario-previous-$worker_generation"
   "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server "${workers[@]}"
@@ -324,7 +255,7 @@ upgrade_release() {
   local scenario="$1"
   "${compose[@]}" stop --timeout 10 "${workers[@]}"
   client retire "$scenario"
-  package_generation current
+  export DURABLE_SERVER_IMAGE="$target_server_image"
   "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server
   worker_generation=$((worker_generation + 1))
   export POLYGLOT_RUST_WORKER_ID="timer-$scenario-current-$worker_generation"
@@ -335,16 +266,14 @@ upgrade_release() {
 
 # An update that the previous release answered still counts once after the upgrade.
 update_views() {
-  [[ "$1" == sdk-upgrade ]] || return 0
+  [[ "$1" == sdk-application-upgrade ]] || return 0
   "${compose[@]}" run --rm --no-deps --user 1000:1000 -e DURABLE_WORKFLOW_VIEW_ID="$COMPOSE_PROJECT_NAME" \
     -e DURABLE_WORKFLOW_VIEW_RUNTIMES="php python rust" smoke python /app/scripts/sdk_update_views.py "$2"
 }
 
-package_upgrade() {
+upgrade_timers() {
   local scenario="$1"
-  if (( sdk_application_upgrade )); then
-    export POLYGLOT_TIMER_APPLICATION=v1
-  fi
+  export POLYGLOT_TIMER_APPLICATION=v1
   start_previous_release "$scenario"
   update_views "$scenario" before_upgrade
   start "$scenario"
@@ -370,13 +299,9 @@ if (( sdk_activity_upgrade )); then
   client verify activity-upgrade
   start activity-upgrade-fresh
   client verify activity-upgrade-fresh
-elif (( sdk_packages_only )); then
-  package_scenario=sdk-upgrade
-  if (( sdk_application_upgrade )); then
-    package_scenario=sdk-application-upgrade
-  fi
-  package_upgrade "$package_scenario"
-  package_upgrade "concurrent-$package_scenario"
+elif (( server_upgrade )); then
+  upgrade_timers sdk-application-upgrade
+  upgrade_timers concurrent-sdk-application-upgrade
 elif (( unversioned_only )); then
   remember_workers unversioned-upgrade
   application_upgrade unversioned-upgrade

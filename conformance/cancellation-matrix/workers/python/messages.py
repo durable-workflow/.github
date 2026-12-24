@@ -50,7 +50,7 @@ class Messages:
         time.sleep(ms / 1000)
         scope = self.ctx.cancellation_scope_id()
         if scope is not None:
-            self.ctx.request_scope_cancellation(scope, "given up")
+            self.ctx.request_scope_cancellation(scope, "given up", cleanup_timeout_seconds=600)
         return scope is not None
 
     def run(self, ctx, text):
@@ -97,7 +97,7 @@ class Messages:
         def given_up(body, by_update=False):
             def cancelled(scope):
                 if not by_update:
-                    yield scope.cancel("given up")
+                    yield scope.cancel("given up", cleanup_timeout_seconds=600)
                 yield from body
 
             try:

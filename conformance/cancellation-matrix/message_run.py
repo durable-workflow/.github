@@ -43,6 +43,7 @@ class Batch:
         self.options, self.programs = options, programs
         self.queue = queue or f"messages-{options.sdk}-{os.getpid()}-{number}"
         self.errors: dict[str, str] = {}
+        self.before: dict[str, dict] = {}  # what begin() saw
         self.cp = ControlPlane(Transport(options.server, options.token))
         # Go declares only signals with a handler. The Server takes the others only for a run that started before its worker registered.
         self.starts_first = options.sdk == "go"
@@ -90,7 +91,7 @@ class Batch:
                 self.update(workflow, "stop", 300)
             else:
                 try:
-                    self.cp.t.post(f"/workflows/{workflow}/{self.options.cancel_route}", {"reason": "matrix", "cleanup_timeout_seconds": CLEANUP_SECONDS})
+                    self.cp.t.post(f"/workflows/{workflow}/cancel", {"reason": "matrix", "cleanup_timeout_seconds": CLEANUP_SECONDS})
                 except ProtocolError as error:
                     if "run_not_active" not in str(error):
                         raise
@@ -130,11 +131,34 @@ class Batch:
         time.sleep(0.5)
         worker.stop()
         self.each(lambda program: self.send(program, program["sends"][slice(*sent(program))]), self.programs)
-        return {"queue": self.queue, "programs": [program | {"sent": sent(program)[1]} for program in self.programs], "errors": self.errors}
+        before = {}
+
+        def keep(program: dict) -> None:
+            run = self.cp.describe(self.id(program))["run_id"]
+            before[program["id"]] = {"run": run, "events": self.cp.history(self.id(program), run)}
+        self.each(keep, self.programs)
+        return {"queue": self.queue, "programs": [program | {"sent": sent(program)[1]} for program in self.programs], "errors": self.errors, "before": before}
 
     def end(self) -> list[dict]:
-        """The part of an upgrade after the Server was replaced."""
-        return self.work(lambda program: self.send(program, program["sends"][program["sent"]:]))
+        """The part of an upgrade after the Server was replaced. What a run had recorded before has to stay as it was."""
+        results = self.work(lambda program: self.send(program, program["sends"][program["sent"]:]))
+        for program, result in zip(self.programs, results):
+            if program["id"] in self.before and (changed := self.changed(program)):
+                result["wrong"] = ", ".join(filter(None, (result["wrong"], changed)))
+        return results
+
+    def changed(self, program: dict) -> str:
+        """The first row from before the upgrade that's no longer the same."""
+        before = self.before[program["id"]]
+        try:
+            now = self.cp.history(self.id(program), before["run"])
+        except (ProtocolError, OSError) as error:
+            return f"the history from before can't be read: {str(error)[:200]}"
+        for number, event in enumerate(before["events"]):
+            # Compared as JSON, because Python takes 1, 1.0 and True for equal.
+            if number >= len(now) or json.dumps(event, sort_keys=True) != json.dumps(now[number], sort_keys=True):
+                return f"row {number + 1} from before the upgrade changed ({event['event_type']})"
+        return ""
 
     def run(self) -> list[dict]:
         early = [program for program in self.programs if program["early"] or self.starts_first]
@@ -185,8 +209,6 @@ class Batch:
         reports = [event["payload"] for event in events if event["event_type"] == "ActivityScheduled" and activity(event["payload"]) == "matrix.report"]
         if cancelled and status == "cancelled" and not any(re.search("Scheduled|Opened|Delivered|Recorded", name) for name in result["events"]):
             return result  # No worker had taken a task yet, so there was no cleanup.
-        if cancelled and "CancelRequested" in result["events"]:
-            return result  # Server 3.76.0 closes a run without a cleanup if its worker can't be asked for one.
         if program["id"] in self.errors:
             result["wrong"] = self.errors[program["id"]]
         elif status in OPEN or not reports:
@@ -200,7 +222,8 @@ class Batch:
             # A cancel request can also come after the workflow's last step.
             if status not in (("cancelled", "completed") if cancelled else ("completed",)):
                 wrong.append(f"the run is {status}")
-            if took > program.get("seconds", took):
+            # Across an upgrade the time without a worker counts too, so there the limit says nothing.
+            if "sent" not in program and took > program.get("seconds", took):
                 wrong.append(f"the worker took {took:.0f} s, not {program['seconds']}")
             result["wrong"] = ", ".join(wrong)
         return result
@@ -231,7 +254,6 @@ def main() -> int:
     parser.add_argument("--batch", type=int, default=60, help="how many programs run at once")
     parser.add_argument("--wait", type=float, default=60, help="how many seconds the runs have after the last message")
     parser.add_argument("--report", type=Path)
-    parser.add_argument("--cancel-route", default="cancel", help="request-cancellation for Server 3.76.0, where cancel leaves no time for a cleanup")
     parser.add_argument("--begin", type=Path, metavar="FILE", help="the first part of an upgrade")
     parser.add_argument("--end", type=Path, metavar="FILE", help="the second part of an upgrade, with the FILE of the first")
     options = parser.parse_args()
@@ -255,7 +277,7 @@ def main() -> int:
     if options.end:
         batches = [Batch(options, begun["programs"], 0, begun["queue"]) for begun in json.loads(options.end.read_text())]
         for batch, begun in zip(batches, json.loads(options.end.read_text())):
-            batch.errors = begun["errors"]
+            batch.errors, batch.before = begun["errors"], begun["before"]
     for batch in batches:
         done = batch.end() if options.end else batch.run()
         results += done

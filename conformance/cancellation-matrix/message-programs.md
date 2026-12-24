@@ -50,10 +50,14 @@ After the last step the workflow reads the rest, waits for all updates, and pass
 
 ## An upgrade
 
-`message_run.py --begin FILE` runs the programs with the released SDK on the released Server up to a point, and
-`--end FILE` continues them with the new pair. Run it twice, with `--cache 0` and with `--cache 100` for both workers.
+`message_run.py --begin FILE` runs the programs on the previous Server up to a point, and `--end FILE` continues them on
+the new one, with the same or another version of the SDK. What a run had recorded before has to stay as it was.
+`MATRIX_PART=upgrade` of `ci.py` does this with the pinned SDK. By hand, run it twice, with `--cache 0` and with `--cache 100` for both workers.
 A worker without a cache replays each task from the start, and an SDK can record other rows then. The cache is on by
 default, so that's the run that users have.
+
+A scope that a program gives up has a cleanup time of 600 seconds. With the default of 30 seconds, a run stands still if
+no worker runs for that long at that moment ([server#2054](https://github.com/durable-workflow/server/issues/2054)).
 
 A run that the released pair alone gets wrong as well isn't explained by that. Read its history and its error: the new
 version can still be the one that stops it.

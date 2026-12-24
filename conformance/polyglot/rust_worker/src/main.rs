@@ -11,7 +11,6 @@ mod updates;
 mod children;
 mod namespaces;
 mod search_attributes;
-#[cfg(feature = "current-sdk")]
 mod cancellation_client;
 mod timer_upgrades;
 
@@ -73,7 +72,6 @@ async fn main() -> Result<()> {
         "validator-refusal" => updates::validator_refusal(client).await,
         "namespace-worker" => namespaces::worker(client).await,
         "namespace-client" => namespaces::call(client).await,
-        #[cfg(feature = "current-sdk")]
         "cancellation-client" => cancellation_client::call(client).await,
         "search-attribute-worker" => search_attributes::worker(client).await,
         other => panic!("unsupported POLYGLOT_RUST_MODE {other:?}; expected workflow, activity, update-client, validator-refusal, namespace-worker or namespace-client"),

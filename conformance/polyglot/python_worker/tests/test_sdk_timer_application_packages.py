@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import test_sdk_timers as fixtures
-from test_sdk_timer_packages import CURRENT, PREVIOUS
+from test_sdk_timer_packages import CURRENT
 
 
 timers = fixtures.timers
@@ -25,8 +25,6 @@ class CombinedUpgradeEvidenceTest(unittest.IsolatedAsyncioTestCase):
         environment = patch.dict("os.environ", {
             "DURABLE_WORKFLOW_NAMESPACE": "default", "DURABLE_WORKFLOW_TIMER_ID": "owned-project",
             "DURABLE_WORKFLOW_TIMER_SDK_VERSIONS": json.dumps(CURRENT),
-            "DURABLE_WORKFLOW_TIMER_SDK_TARGETS": json.dumps(CURRENT),
-            "DURABLE_WORKFLOW_TIMER_SDK_PREVIOUS": json.dumps(PREVIOUS),
             "DURABLE_WORKFLOW_WORKER_STOPPED_AT": "2026-10-05T00:00:10Z",
             "DURABLE_WORKFLOW_WORKER_RESTART_AT": "2026-10-05T00:01:01Z",
         })
@@ -40,7 +38,7 @@ class CombinedUpgradeEvidenceTest(unittest.IsolatedAsyncioTestCase):
         self.fixture.case(version=2 if fresh else 1, concurrent=concurrent)
         self.fixture.result["workflow_runtime"] = runtime
         self.scenario = ("concurrent-" if concurrent else "") + "sdk-application-upgrade" + ("-fresh" if fresh else "")
-        self.fixture.original.update(sdk_version=(CURRENT if fresh else PREVIOUS)[runtime],
+        self.fixture.original.update(sdk_version=CURRENT[runtime],
                                      worker_id=f"owned-{runtime}" if fresh else f"old-{runtime}")
         self.workers = [fixtures.WorkerRosterEvidenceTest.worker(language) for language in timers.RUNTIMES]
         fingerprint = self.fixture.history["events"][0]["payload"]["workflow_definition_fingerprint"]
@@ -71,7 +69,6 @@ class CombinedUpgradeEvidenceTest(unittest.IsolatedAsyncioTestCase):
                         self.case(runtime=runtime, concurrent=concurrent, fresh=fresh)
                         result = await self.verify()
                         self.assertEqual(result["sdk_version"], CURRENT[runtime])
-                        self.assertEqual(result["previous_sdk_version"], (CURRENT if fresh else PREVIOUS)[runtime])
                         self.assertEqual(result["version_marker"], self.fixture.original["version_marker"])
 
     async def test_replacement_sdk_must_match_the_selected_package(self):
@@ -80,7 +77,7 @@ class CombinedUpgradeEvidenceTest(unittest.IsolatedAsyncioTestCase):
             await self.verify()
 
     async def test_original_package_identity_is_required_even_with_a_valid_version_marker(self):
-        self.fixture.original["sdk_version"] = CURRENT["python"]
+        self.fixture.original["sdk_version"] = "0.0.1"
         with self.assertRaisesRegex(RuntimeError, "SDK"):
             await self.verify()
 
@@ -127,6 +124,27 @@ class CombinedUpgradeEvidenceTest(unittest.IsolatedAsyncioTestCase):
             worker.supported_workflow_types = [f"polyglot.{worker.runtime}.timer", f"polyglot.{worker.runtime}.concurrent-timers"]
         self.assertIsNone(timers.ready_snapshot(self.roster(), self.scenario))
 
+    def test_ready_refuses_another_sdk_language_or_a_missing_version(self):
+        for value in ("durable-workflow-rust/0.0.1", f"durable-workflow-python/{CURRENT['rust']}", None, 17, True, ""):
+            with self.subTest(value=value):
+                self.workers[-1].raw["sdk_version"] = value
+                self.assertIsNone(timers.ready_snapshot(self.roster(), self.scenario))
+
+    async def test_an_original_needs_its_worker_and_another_one_after_it(self):
+        for value in (None, "", True, "owned-python"):
+            with self.subTest(value=value):
+                self.fixture.original["worker_id"] = value
+                with self.assertRaisesRegex(RuntimeError, "worker"):
+                    await self.verify()
+
+    async def test_the_result_keeps_integer_types(self):
+        for concurrent in (False, True):
+            with self.subTest(concurrent=concurrent):
+                self.case(concurrent=concurrent)
+                self.fixture.result["timer_seconds"] = [60.0, 30.0, 45.0] if concurrent else 30.0
+                with self.assertRaises(RuntimeError):
+                    await self.verify()
+
     def test_combined_readiness_cannot_omit_the_package_selection(self):
         roster = self.roster()
         with patch.dict("os.environ", {"DURABLE_WORKFLOW_TIMER_SDK_VERSIONS": ""}):
@@ -137,9 +155,6 @@ class CombinedUpgradeEvidenceTest(unittest.IsolatedAsyncioTestCase):
         for fresh in (False, True):
             with self.subTest(fresh=fresh):
                 self.case(fresh=fresh)
-                selected = CURRENT if fresh else PREVIOUS
-                for worker in self.workers:
-                    worker.raw["sdk_version"] = f"durable-workflow-{worker.runtime}/{selected[worker.runtime]}"
                 snapshot = {"phase": "workers_ready", "project": "owned-project",
                             "workers": [timers.worker_snapshot(worker) for worker in self.workers]}
                 workflow_id = f"owned-project-{self.scenario}-python"
@@ -147,14 +162,13 @@ class CombinedUpgradeEvidenceTest(unittest.IsolatedAsyncioTestCase):
                 history = {"events": copy.deepcopy(self.fixture.original["history_prefix"])}
                 history["events"][0]["payload"]["input"] = [workflow_id]
                 client = types.SimpleNamespace(start_workflow=AsyncMock())
-                with patch.dict("os.environ", {"DURABLE_WORKFLOW_TIMER_WORKERS": json.dumps(snapshot),
-                        "DURABLE_WORKFLOW_TIMER_SDK_VERSIONS": json.dumps(selected)}), \
+                with patch.dict("os.environ", {"DURABLE_WORKFLOW_TIMER_WORKERS": json.dumps(snapshot)}), \
                         patch.object(timers, "observe", AsyncMock(return_value=(None, execution, history))), \
                         patch.object(timers, "datetime", wraps=datetime) as clock, patch.object(timers, "emit") as output:
                     clock.now.return_value = datetime(2026, 10, 5, tzinfo=timezone.utc)
                     await timers.pending(client, "python", self.scenario)
                 recorded = output.call_args.kwargs
-                self.assertEqual(recorded["sdk_version"], selected["python"])
+                self.assertEqual(recorded["sdk_version"], CURRENT["python"])
                 self.assertEqual(recorded["worker_id"], "owned-python")
                 self.assertEqual(recorded["version_marker"], self.fixture.original["version_marker"])
                 self.assertEqual(recorded["history_prefix"], history["events"])

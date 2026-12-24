@@ -147,14 +147,14 @@ class ActivityUpgradeEvidenceTest(unittest.TestCase):
                     upgrades.original_records("activity-upgrade")
 
     def roster_case(self, current):
-        selected = TARGETS if current else {runtime: "1.0.0" for runtime in upgrades.RUNTIMES}
+        selected = TARGETS
         workers = [types.SimpleNamespace(runtime=runtime,
             supported_workflow_types=[f"polyglot.{runtime}.activity-upgrade"],
             supported_activity_types=[f"polyglot.{runtime}.upgrade-activity"] if current else [],
             raw={"sdk_version": f"durable-workflow-{runtime}/{selected[runtime]}"})
             for runtime in upgrades.RUNTIMES]
         common = types.SimpleNamespace(
-            sdk_versions=lambda key: TARGETS,
+            required=lambda key: "v2" if current else "v1",
             active_workers=lambda roster, runtime: [worker for worker in roster if worker.runtime == runtime],
             worker_snapshot=lambda worker: {"runtime": worker.runtime})
         return workers, common, selected

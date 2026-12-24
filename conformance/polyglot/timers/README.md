@@ -51,8 +51,8 @@ selects the helper before each worker starts and uses `SIGKILL` plus replacement
 processes between revisions. Their registered wrappers remain the same, including
 Python's worker-advertised class fingerprints. The version marker protects the
 original commands while the new helper executes the retained branch. This uses
-one published SDK tuple; SDK package upgrades, worker-build routing and Server
-version upgrades require separate qualification.
+one published SDK tuple; worker-build routing and the step to a new Server
+require separate qualification.
 
 Python additionally runs four class-identity cases: single/concurrent originals
 and fresh replacements. The original records its worker-sourced definition
@@ -103,9 +103,8 @@ The remaining cases are not applicable to Go:
 | Case | Why Go is not applicable |
 | --- | --- |
 | Concurrent-group cancellation | A Go parallel group cannot receive cooperative cancellation delivery (`workflow.Parallel` and `workflow.All`). |
-| Application upgrade, version introduction and SDK/application upgrade | Go's `workflow.Patched` records a patched-or-legacy decision. It has no numbered version or supported range for `sample-timer-application` versions 1 and 2. |
+| Application upgrade, version introduction and Server/application upgrade | Go's `workflow.Patched` records a patched-or-legacy decision. It has no numbered version or supported range for `sample-timer-application` versions 1 and 2. |
 | Class replacement | This is a Python definition-fingerprint case. |
-| SDK package upgrades | The run covers PHP, Python and Rust packages only. Go's cross-release replay runs in sdk-go's own release assets. |
 
 ### TypeScript cases
 
@@ -125,7 +124,7 @@ The remaining cases are not applicable to TypeScript:
 | Case | Why TypeScript is not applicable |
 | --- | --- |
 | Class replacement | This is a Python definition-fingerprint case. |
-| Version introduction, SDK package and SDK/application upgrades | These separate commands select PHP, Python and Rust only. |
+| Version introduction and Server/application upgrades | These separate commands select PHP, Python and Rust only. |
 
 Every start also checks the public API's `waiting` status. The Python SDK is the
 observer and control client. Go, PHP, Python, Rust and TypeScript author and execute their own
@@ -184,86 +183,48 @@ Report these twelve outcomes separately from the fifty-nine above in
 [the SDK audit](https://github.com/durable-workflow/.github/issues/122).
 Include the exact runner commit, artifact tuple and original outcomes. Keep
 observer source tests distinct from actual installed-package replay. Build-ID
-rollouts and incompatible class adoption remain separate cases. SDK package
-upgrades use their own command below.
+rollouts and incompatible class adoption remain separate cases. The step to a new
+Server uses its own command below.
 
-## Upgrade SDK packages with pending timers
+## Upgrade the Server and application logic together
 
 With the same prepared checkout and resolved published tuple, run:
-
-```bash
-SDK_TIMERS_COMPOSE_PROJECT_NAME=conformance-sdk-package-timers \
-  scripts/sdk-timers.sh --sdk-upgrades
-```
-
-This separate twelve-original experiment uses Python 3 from the prepared image.
-The previous version of
-each SDK is the predecessor that its [replay set](../../cross-release-replay/README.md)
-names; targets come from the existing qualified artifact tuple. Neither changes the ordinary
-tuple or earlier outcomes. The application source and registered workflow types
-are identical across both builds.
-
-Before admission, build distinct previous/current worker images and verify each
-installed package. PHP reports Composer's installed version/reference, Python
-uses installed package metadata, and Rust reports the SDK identity compiled into
-the executable. The worker roster must identify that exact language/package
-before an original starts. A current image labelled as a previous package must
-fail before workflow admission.
-
-For each SDK, start single and concurrent originals on the previous package and
-the tuple's `previousServerImage`, kill the workers and let every original timer fire during absence. Then
-the current Server takes over the same database, and cold current workers must complete those same runs with unchanged complete history prefixes,
-timer/barrier identities, sequences and deadlines. Python's recorded definition
-must match the replacement's unchanged source. No version marker is authored or
-introduced. Fresh current-package controls use the same application and timer
-durations. All twelve results retain exact scalar types and one completion.
-
-Record the six upgrade outcomes and six fresh controls separately, with actual
-old/new package versions, runner SHA, Server digest and original identities in
-[the SDK audit](https://github.com/durable-workflow/.github/issues/122).
-Existing 20-second pending, 60/90-second absent-worker and 120-second result
-windows stay unchanged. Cleanup removes both generations' task images and the
-isolated stack. A passing run qualifies only the selected package pairs and timer code;
-other durable operations, application changes, build routing and incompatible
-class adoption require separate cases. Source controls do not establish actual
-published-package replay; use the owning run's outcome.
-
-## Upgrade SDK packages and application logic together
-
-With the prepared checkout and resolved tuple above, run:
 
 ```bash
 SDK_TIMERS_COMPOSE_PROJECT_NAME=conformance-sdk-application-timers \
   scripts/sdk-timers.sh --sdk-application-upgrades
 ```
 
-This separate twelve-original experiment changes both the installed SDK and
-the versioned application helper. It reuses the same previous-package baseline
-file and current tuple as the package-only command. It does not change the
-ordinary artifact tuple or add cases to the existing fifty-nine-original command.
+This separate twelve-original experiment uses Python 3 from the prepared image. It replaces the tuple's
+`previousServerImage` with the current Server on the same database, and the versioned application helper with its second
+revision. The SDKs are the tuple's, the same before and after. Before an original starts, each installed package is
+verified: PHP reports Composer's installed version and reference, Python uses installed package metadata, and Rust
+reports the SDK identity compiled into the executable. The worker roster must name that exact language and version.
 
-Each SDK starts single and concurrent timers on the previous Server, the
-previous package and application revision one. That helper records version 1 with authored range
+PHP, Python and Rust each start single and concurrent timers on the previous Server and
+application revision one. That helper records version 1 with authored range
 1..1. All workers are killed and the original timers must fire during absence.
-Cold replacements use the current SDK and revision-two helper, whose authored
+The current Server then takes over the database, and cold workers use the revision-two helper, whose authored
 range is 1..2. They must complete those same original runs using version 1,
 with the stored marker, full history prefix, timer/barrier identities,
 sequences and original deadlines unchanged. The result must identify revision
 two while preserving the old branch and typed values.
 
-Fresh current-package controls must select version 2/range 1..2 and the new
+Fresh controls on the current Server must select version 2/range 1..2 and the new
 timer durations. Python's registered workflow wrappers remain unchanged and
 their recorded definition must match the replacement; this does not qualify
-incompatible class adoption. Installed versions and the actual worker roster
-are verified before admission. Wrong package identities, rebound definitions,
+incompatible class adoption. Wrong package identities, rebound definitions,
 changed marker bounds or history prefixes, scalar substitutions and timers
 firing outside worker absence refuse qualification.
 
+Two updates before the replacement and one after it must each count once.
+
+
 Record the six combined upgrades and six fresh controls separately in
 [the SDK audit](https://github.com/durable-workflow/.github/issues/122), with
-the actual old/new packages, original run/worker identities and version
+both Servers, the packages, original run/worker identities and version
 markers. Existing pending, absent-worker and result budgets stay unchanged.
-Cleanup removes both generations' images and the isolated stack. Constructed
+Cleanup removes the images and the isolated stack. Constructed
 observer tests are not actual package replay; use the owning run's outcome.
 Other durable operations and build routing retain their separate coverage gaps.
 

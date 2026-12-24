@@ -21,18 +21,12 @@ CONCURRENT_SCENARIOS = {
     "concurrent-worker-restart": "worker-restart",
     "concurrent-server-restart": "server-restart",
     "concurrent-cancellation": "cancellation",
-    "concurrent-sdk-upgrade": "worker-restart",
-    "concurrent-sdk-upgrade-fresh": "completion",
 }
 SDK_APPLICATION_UPGRADE_SCENARIOS = {
     "sdk-application-upgrade": (False, 1),
     "sdk-application-upgrade-fresh": (False, 2),
     "concurrent-sdk-application-upgrade": (True, 1),
     "concurrent-sdk-application-upgrade-fresh": (True, 2),
-}
-SDK_UPGRADE_SCENARIOS = {
-    "sdk-upgrade", "sdk-upgrade-fresh", "concurrent-sdk-upgrade", "concurrent-sdk-upgrade-fresh",
-    *SDK_APPLICATION_UPGRADE_SCENARIOS,
 }
 CLASS_UPGRADE_SCENARIOS = {
     "class-replacement": (False, 1),
@@ -64,7 +58,7 @@ GO_SCENARIOS = {
     "concurrent-worker-restart", "concurrent-server-restart",
 }
 # TypeScript also cancels a timer group, and its getVersion records the numbered
-# range of the application upgrade. The class, version-introduction and package
+# range of the application upgrade. The class, version-introduction and Server
 # upgrades select PHP, Python and Rust.
 TYPESCRIPT_SCENARIOS = {
     *GO_SCENARIOS, "concurrent-cancellation",
@@ -164,35 +158,28 @@ def check_application_command_sequences(history: dict, marker: dict) -> None:
     scheduled = events(history, "TimerScheduled")
     if (marker["sequence"] != 1 or any(type(item["payload"].get("sequence")) is not int
             or item["payload"]["sequence"] != index + 2 for index, item in enumerate(scheduled))):
-        raise RuntimeError("SDK/application replacement rebased its marker or timer command sequences.")
+        raise RuntimeError("Server/application replacement rebased its marker or timer command sequences.")
 
 
 def check_package_markers(scenario: str, original: dict, history: dict) -> None:
-    if scenario in SDK_APPLICATION_UPGRADE_SCENARIOS:
-        marker = upgrade_marker(history, scenario)
-        check_application_command_sequences(history, marker)
-        if not same_json_value(marker, original.get("version_marker")):
-            raise RuntimeError("SDK/application replacement changed the original version marker.")
-    elif events(history, "VersionMarkerRecorded"):
-        raise RuntimeError("SDK replacement introduced an unrequested version marker.")
+    marker = upgrade_marker(history, scenario)
+    check_application_command_sequences(history, marker)
+    if not same_json_value(marker, original.get("version_marker")):
+        raise RuntimeError("Server/application replacement changed the original version marker.")
 
 
 def package_upgrade_metadata(runtime: str, scenario: str, history: dict) -> dict:
-    if scenario not in SDK_UPGRADE_SCENARIOS:
+    if scenario not in SDK_APPLICATION_UPGRADE_SCENARIOS:
         return {}
     original = original_pending(runtime, scenario)
     prefix = original["history_prefix"]
     if not prefix or not same_json_value(history["events"][:len(prefix)], prefix):
-        raise RuntimeError("SDK replacement rewrote the original history prefix.")
+        raise RuntimeError("The replacement rewrote the original history prefix.")
     check_package_markers(scenario, original, history)
     current = package_worker(runtime)
-    target = sdk_versions("DURABLE_WORKFLOW_TIMER_SDK_TARGETS")[runtime]
-    previous = sdk_versions("DURABLE_WORKFLOW_TIMER_SDK_PREVIOUS")[runtime]
     fresh = scenario.endswith("-fresh")
-    expected_original = target if fresh else previous
-    if (previous == target or original.get("sdk_version") != expected_original
-            or current["package_version"] != target):
-        raise RuntimeError("The original or replacement SDK does not match the selected package upgrade.")
+    if original.get("sdk_version") != current["package_version"]:
+        raise RuntimeError("The original does not name the selected SDK package.")
     if not isinstance(original.get("worker_id"), str) or not original["worker_id"].strip():
         raise RuntimeError("SDK replay has no original worker identity.")
     if not fresh and original.get("worker_id") == current["worker_id"]:
@@ -202,7 +189,7 @@ def package_upgrade_metadata(runtime: str, scenario: str, history: dict) -> dict
         workflow_type = f"polyglot.python.{workflow_suffix(scenario)}"
         if current["workflow_definition_fingerprints"].get(workflow_type) != fingerprint:
             raise RuntimeError("SDK replacement changed the bound Python workflow definition.")
-    return {"previous_sdk_version": original["sdk_version"], "sdk_version": target,
+    return {"sdk_version": current["package_version"],
             "original_worker_id": original["worker_id"], "worker_id": current["worker_id"]}
 
 
@@ -217,12 +204,10 @@ def replaced_runtimes(scenario: str | None) -> tuple[str, ...]:
     return RUNTIMES
 
 
-def required_timer_types(runtime: str, sdk_packages: bool, scenario: str | None = None) -> set[str]:
-    if sdk_packages:
-        if scenario in SDK_APPLICATION_UPGRADE_SCENARIOS:
-            return {f"polyglot.{runtime}.upgrade-timer", f"polyglot.{runtime}.upgrade-concurrent-timers"}
-        return {f"polyglot.{runtime}.timer", f"polyglot.{runtime}.concurrent-timers"}
+def required_timer_types(runtime: str, server_upgrade: bool) -> set[str]:
     types = {f"polyglot.{runtime}.upgrade-timer", f"polyglot.{runtime}.upgrade-concurrent-timers"}
+    if server_upgrade:
+        return types
     if runtime != "typescript":
         types.update({f"polyglot.{runtime}.unversioned-upgrade-timer",
                       f"polyglot.{runtime}.unversioned-upgrade-concurrent-timers"})
@@ -241,7 +226,7 @@ def ready_snapshot(roster, scenario: str | None = None):
         matches = active_workers(roster, runtime)
         if len(matches) > 1:
             raise RuntimeError(f"Ambiguous active worker definitions for {runtime}.")
-        types = required_timer_types(runtime, bool(expected_versions), scenario)
+        types = required_timer_types(runtime, bool(expected_versions))
         if len(matches) != 1 or not types <= set(matches[0].supported_workflow_types or []):
             return None
         snapshot = worker_snapshot(matches[0])
@@ -340,7 +325,7 @@ async def pending(client: Client, runtime: str, scenario: str) -> None:
     concurrent = is_concurrent(scenario)
     suffix = workflow_suffix(scenario)
     delays = timer_delays(scenario)
-    package = package_worker(runtime) if scenario in SDK_UPGRADE_SCENARIOS else None
+    package = package_worker(runtime) if scenario in SDK_APPLICATION_UPGRADE_SCENARIOS else None
     # The replacement class requires a new entry argument. Old runs retain
     # their original input; only a fresh v2 run supplies the new shape.
     # Go workflow handlers take one input record.
@@ -480,7 +465,7 @@ def check_resolved_members(timers: list[dict], resolved: list[dict], outcome: st
 
 
 def timer_lifecycle(scenario: str) -> str:
-    if scenario in SDK_UPGRADE_SCENARIOS:
+    if scenario in SDK_APPLICATION_UPGRADE_SCENARIOS:
         return "completion" if scenario.endswith("-fresh") else "worker-restart"
     return CONCURRENT_SCENARIOS.get(scenario, scenario)
 
@@ -859,6 +844,6 @@ async def main(phase: str, scenario: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=("start", "fired", "verify", "diagnose", "ready", "retire", "fenced"))
-    parser.add_argument("scenario", choices=("completion", "worker-restart", "server-restart", "cancellation", *CONCURRENT_SCENARIOS, *UPGRADE_SCENARIOS, "sdk-upgrade", "sdk-upgrade-fresh"))
+    parser.add_argument("scenario", choices=("completion", "worker-restart", "server-restart", "cancellation", *CONCURRENT_SCENARIOS, *UPGRADE_SCENARIOS))
     args = parser.parse_args()
     asyncio.run(main(args.phase, args.scenario))
