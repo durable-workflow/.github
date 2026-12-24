@@ -18,35 +18,28 @@ from urllib.request import urlopen
 from uuid import uuid4
 from zipfile import ZipFile
 
-NATIVE_VERSION = "3.53.0"
-NATIVE_DIGEST = "99ade010fea78b0d7110270597c0546fd6b257d8e315f0aa684114c27c1925c8"
+NATIVE_VERSION = "3.77.1"
+NATIVE_DIGEST = "a0e0a16f07e90571d69612c1c95263dcded04e0beee32802dc919485889fe418"
 NATIVE_IMAGE = f"ghcr.io/durable-workflow/server@sha256:{NATIVE_DIGEST}"
-# The TypeScript SDK speaks worker protocol 1.20, so its directions run on a
-# later Native. The other four adapters keep their pins on both runtimes.
-TYPESCRIPT_NATIVE_VERSION = "3.69.0"
-RUNTIMES = {
-    NATIVE_VERSION: NATIVE_DIGEST,
-    TYPESCRIPT_NATIVE_VERSION: "58ebf3f30c8988551e693ea697dca1438426ec0766229c6af43a1a57d0926078",
-}
 PACKAGES = {
-    "go": ("v1.0.0", "0b575b3d7c788c6b6b0bfd77bf1beade9f4004df0bef59d73f2d7e830f067f82"),
-    "php": ("3.52.0", "de91db50863a841dfe429605342d533cebd2e37d082d3f40379f7a08c7e14e06"),
-    "python": ("2.44.0", "d9a12a5ad6d5db0d62a1d4ad8da8d1cd42f2a244c6f0df52ce81c7200a6df1a4"),
-    "rust": ("5.12.1", "ac7ce91875d76d0aea65d84878d1374bed408c5696d19d8fbf561a055755be2a"),
+    "go": ("v1.27.0", "676ba0ea50dbb3125ac6e345ab8a2f072d4ee2c2db47f267660057f68bae73ef"),
+    "php": ("3.70.0", "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce"),
+    "python": ("2.64.0", "a9cf422d7c983d6c388e8ca90073652b0d22e275937cc93895400cf42d576dd0"),
+    "rust": ("6.17.0", "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89"),
 }
 GO_MODULE = "go.durable-workflow.com/sdk"
-PHP_REFERENCE = "bf3525f62559ba598afe6f486a6e450c543e80d1"
+PHP_REFERENCE = "c745ec37d219168f8385717b91b1f48c635f622a"
 SOURCES = {
-    "php": "e4962e1eacc867e8872151b78758702d75a56f9ddc7867b01b7857e4d892c1c8",
-    "python": "909d8bae543388604f2f62e7176d0cf8c106da7f45361f8bcb0d042ec3691452",
+    "php": "027eaba656a076077ccbeb597fccf3f0ddf2b9a1265a44e5ba981005cba97891",
+    "python": "f0f619e4b03527ffa687454298b8bf52bc8c57c3480efd776144849a553ba774",
 }
 IDENTITIES = {
-    "go": {"module": GO_MODULE, "version": "v1.0.0", "sum": "h1:9PyGDSETYVjtH/XdSyGLOIrHMFQHcEJaQ09i4eQl/gc="},
-    "php": {"version": "3.52.0", "reference": PHP_REFERENCE, "dist_reference": PHP_REFERENCE,
+    "go": {"module": GO_MODULE, "version": PACKAGES["go"][0], "sum": "h1:lobQBg16vWMegpR/8NNnN+4KNO1ILN+u3ejpRNBb1DM="},
+    "php": {"version": PACKAGES["php"][0], "reference": PHP_REFERENCE, "dist_reference": PHP_REFERENCE,
             "dist_type": "zip", "installation_source": "dist", "archive_sha256": PACKAGES["php"][1],
             "sources_sha256": SOURCES["php"]},
-    "python": {"version": "2.44.0", "index_install": True, "sources_sha256": SOURCES["python"]},
-    "rust": {"version": "5.12.1", "checksum": PACKAGES["rust"][1]},
+    "python": {"version": PACKAGES["python"][0], "index_install": True, "sources_sha256": SOURCES["python"]},
+    "rust": {"version": PACKAGES["rust"][0], "checksum": PACKAGES["rust"][1]},
 }
 # The TypeScript adapter installs the published @durable-workflow/sdk tarball
 # from npm. The runner pins the registry tarball's SHA-256, the digest of
@@ -54,25 +47,20 @@ IDENTITIES = {
 # equal the release tag's commit. The adapter scripts are not in the package,
 # so they come from a checkout of that commit.
 TYPESCRIPT = "typescript"
-TYPESCRIPT_REVISION = "7802ed8466f4260bfe958926ec91d5d51dec380d"
-TYPESCRIPT_PACKAGE = ("0.6.2", "8c1fd369eecc3e8cf08c5075d59f012489a13a72e3327d013ab7245bc6d5a621")
-TYPESCRIPT_SOURCES = "28945737a3cf4f702d6f9658515b902f31a457812228d455df440abdd65b897a"
-TYPESCRIPT_INSTALLED = "368ae35950d8803ab2a2e6b391750b763c292f48034807542e5a376013a3adb6"
+TYPESCRIPT_REVISION = "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6"
+TYPESCRIPT_PACKAGE = ("0.7.0", "09a25e2bd058db3a2e70e1f572a85029b27ad6adc0aa85227abfb9d02a81c597")
+TYPESCRIPT_SOURCES = "ada90750e24b8c6b9ea1061b3a4f411c42a9dae9c87671b2c166e327c039c52d"
+TYPESCRIPT_INSTALLED = "a90b1c2f43f75b538258923f467796415e25a79355f5388e6cfaa7b510f8893e"
 TYPESCRIPT_ADAPTER = "scripts/conformance/failure_envelope/adapter.ts"
 TYPESCRIPT_ADAPTER_FILES = (TYPESCRIPT_ADAPTER, "scripts/conformance/support.ts")
 IDENTITIES[TYPESCRIPT] = {"version": TYPESCRIPT_PACKAGE[0], "source_revision": TYPESCRIPT_REVISION,
                           "tarball_sha256": TYPESCRIPT_PACKAGE[1], "installed_sha256": TYPESCRIPT_INSTALLED}
 CASE = "retryable_outer_classification_keeps_inner_stop"
-CAUSE_GAP = "The portable cause carrier is tracked in durable-workflow/server#1477."
 FIXTURE = Path(__file__).resolve().parents[1] / "failure-envelope-v1.json"
 PYTHON_IDENTITY = Path(__file__).resolve().with_name("python_identity.py")
 RUN_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
-ALL_PAIRS = {f"{producer}->{consumer}" for producer, consumer in permutations(PACKAGES, 2)}
-LANGUAGES = {NATIVE_VERSION: tuple(PACKAGES), TYPESCRIPT_NATIVE_VERSION: (*PACKAGES, TYPESCRIPT)}
-# The directions a TypeScript receipt covers: TypeScript as the producer for
-# every other reader, and as the reader of every other producer.
-TYPESCRIPT_PAIRS = {f"{producer}->{consumer}" for producer, consumer in permutations(LANGUAGES[TYPESCRIPT_NATIVE_VERSION], 2)
-                    if TYPESCRIPT in (producer, consumer)}
+LANGUAGES = (*PACKAGES, TYPESCRIPT)
+ALL_PAIRS = {f"{producer}->{consumer}" for producer, consumer in permutations(LANGUAGES, 2)}
 
 
 def execute(command, **kwargs):
@@ -165,13 +153,11 @@ def load_typescript_adapter(adapter):
         raise ValueError("the typescript source_checkout lacks the pinned commit") from None
 
 
-def load_adapters(path, typescript=False):
+def load_adapters(path):
     adapters = json.loads(path.read_text())
-    expected = {*PACKAGES, TYPESCRIPT} if typescript else set(PACKAGES)
-    if set(adapters) != expected:
-        raise ValueError("supply all four installed SDK adapters" + (", and typescript" if typescript else ""))
-    if typescript:
-        load_typescript_adapter(adapters[TYPESCRIPT])
+    if set(adapters) != set(LANGUAGES):
+        raise ValueError("supply all five installed SDK adapters")
+    load_typescript_adapter(adapters[TYPESCRIPT])
     for name, (version, digest) in PACKAGES.items():
         adapter = adapters[name]
         with Path(adapter["artifact"]).open("rb") as package:
@@ -350,48 +336,34 @@ def expected_failure():
     return case["expected"]
 
 
-def receipt_identity(scope, selected, runtime=NATIVE_VERSION):
+def receipt_identity(scope, selected):
     packages = {sdk: {"version": version, "artifact_sha256": digest} for sdk, (version, digest) in PACKAGES.items()}
-    if TYPESCRIPT in LANGUAGES[runtime]:
-        packages[TYPESCRIPT] = {"version": TYPESCRIPT_PACKAGE[0], "artifact_sha256": TYPESCRIPT_PACKAGE[1],
-                                "source_revision": TYPESCRIPT_REVISION}
+    packages[TYPESCRIPT] = {"version": TYPESCRIPT_PACKAGE[0], "artifact_sha256": TYPESCRIPT_PACKAGE[1],
+                            "source_revision": TYPESCRIPT_REVISION}
     return {
         "schema": "durable-workflow.failure-envelope-pairwise/v1",
         "scope": scope,
         "selected_pairs": sorted(selected),
         "case": CASE,
-        "runtime": {"version": runtime, "image_index": f"sha256:{RUNTIMES[runtime]}"},
+        "runtime": {"version": NATIVE_VERSION, "image_index": f"sha256:{NATIVE_DIGEST}"},
         "packages": packages,
     }
 
 
-def matrix_pairs(runtime):
-    return {f"{producer}->{consumer}" for producer, consumer in permutations(LANGUAGES[runtime], 2)}
-
-
 def validate_receipt(receipt, *, allow_partial=False):
-    runtime = (receipt.get("runtime") or {}).get("version")
-    if runtime not in RUNTIMES:
-        raise RuntimeError("unknown Native runtime in the receipt")
-    universe = matrix_pairs(runtime)
     scope = receipt.get("scope")
-    if scope not in {"full", "typescript"} and (scope != "partial" or not allow_partial):
+    if scope != "full" and (scope != "partial" or not allow_partial):
         raise RuntimeError("expected a full installed failure matrix receipt")
-    if scope == "typescript" and runtime != TYPESCRIPT_NATIVE_VERSION:
-        raise RuntimeError("a TypeScript receipt runs on the TypeScript Native")
     selected = receipt["selected_pairs"]
     if not isinstance(selected, list) or not all(isinstance(pair, str) for pair in selected):
         raise RuntimeError("invalid pair selection")
     required = set(selected)
-    if not required or not required <= universe or len(required) != len(selected):
+    if not required or not required <= ALL_PAIRS or len(required) != len(selected):
         raise RuntimeError("invalid pair selection")
-    if scope == "full" and required != universe:
-        raise RuntimeError(f"full receipt must select all {len(universe)} directions")
-    if scope == "typescript" and required != TYPESCRIPT_PAIRS:
-        raise RuntimeError(f"TypeScript receipt must select all {len(TYPESCRIPT_PAIRS)} TypeScript directions")
-    metadata = {key: value for key, value in receipt.items() if key not in {"pairs", "unqualified"}}
-    assert_equal(metadata, receipt_identity(scope, required, runtime), "receipt metadata")
-    assert_equal(receipt["unqualified"], {"portable_cause": CAUSE_GAP}, "open qualification gaps")
+    if scope == "full" and required != ALL_PAIRS:
+        raise RuntimeError(f"full receipt must select all {len(ALL_PAIRS)} directions")
+    metadata = {key: value for key, value in receipt.items() if key != "pairs"}
+    assert_equal(metadata, receipt_identity(scope, required), "receipt metadata")
     if set(receipt["pairs"]) != required:
         raise RuntimeError("receipt directions differ from the selection")
     expected = expected_failure()
@@ -414,39 +386,25 @@ def main():
     parser.add_argument("adapters", type=Path)
     parser.add_argument("--work", type=Path, required=True, help="private directory for local worker logs")
     parser.add_argument("--container-prefix", required=True)
-    parser.add_argument("--native", choices=sorted(RUNTIMES), default=NATIVE_VERSION,
-                        help=f"the Native release; {TYPESCRIPT_NATIVE_VERSION} adds the typescript adapter")
-    parser.add_argument("--typescript", action="store_true",
-                        help="run only the directions with TypeScript as producer or reader")
-    parser.add_argument("--pair", action="append",
-                        choices=[f"{a}:{b}" for a, b in permutations(LANGUAGES[TYPESCRIPT_NATIVE_VERSION], 2)])
+    parser.add_argument("--pair", action="append", choices=[f"{a}:{b}" for a, b in permutations(LANGUAGES, 2)])
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", args.container_prefix):
         parser.error("container prefix must start with a letter and contain only lowercase letters, digits or dashes")
-    languages = LANGUAGES[args.native]
-    if args.typescript and (args.pair or TYPESCRIPT not in languages):
-        parser.error(f"--typescript needs --native {TYPESCRIPT_NATIVE_VERSION} and no --pair")
-    if args.pair and any(language not in languages for pair in args.pair for language in pair.split(":")):
-        parser.error(f"the typescript adapter needs --native {TYPESCRIPT_NATIVE_VERSION}")
-    adapters = load_adapters(args.adapters, typescript=TYPESCRIPT in languages)
+    adapters = load_adapters(args.adapters)
     expected = expected_failure()
     if args.pair:
         scope, pairs = "partial", [tuple(pair.split(":")) for pair in dict.fromkeys(args.pair)]
-    elif args.typescript:
-        scope, pairs = "typescript", [pair for pair in permutations(languages, 2) if TYPESCRIPT in pair]
     else:
-        scope, pairs = "full", list(permutations(languages, 2))
+        scope, pairs = "full", list(permutations(LANGUAGES, 2))
     receipt = {
-        **receipt_identity(scope, (f"{a}->{b}" for a, b in pairs), args.native),
+        **receipt_identity(scope, (f"{a}->{b}" for a, b in pairs)),
         "pairs": {},
-        "unqualified": {"portable_cause": CAUSE_GAP},
     }
     args.work.mkdir(mode=0o700, parents=True, exist_ok=True)
     log_dir = Path(tempfile.mkdtemp(dir=args.work, prefix="failure-matrix-"))
-    image = f"ghcr.io/durable-workflow/server@sha256:{RUNTIMES[args.native]}"
     with (
         tempfile.TemporaryDirectory(dir=args.work, prefix="native-") as runtime_dir,
-        native(Path(runtime_dir), args.container_prefix, image=image) as env,
+        native(Path(runtime_dir), args.container_prefix) as env,
     ):
         for producer, consumer in pairs:
             key = f"{producer}->{consumer}"
