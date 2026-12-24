@@ -2,8 +2,8 @@
 
 python3 -I conformance/cancellation-matrix/ci.py
 
-TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json and locals-v1.json, and
-those with a shield the cases of exits-v1.json for a scope that was opened inside one.
+TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json, locals-v1.json and
+refunds-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
 
 MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
@@ -85,7 +85,7 @@ def main() -> int:
     try:
         address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
         small = ["--small"] if os.environ.get("MATRIX_SMALL") == "true" else []
-        suites = [("races", ["--suite", "races"]), ("cleanups", ["--suite", "cleanups"]), ("locals", ["--suite", "locals"])]
+        suites = [("races", ["--suite", "races"]), ("cleanups", ["--suite", "cleanups"]), ("locals", ["--suite", "locals"]), ("refunds", ["--suite", "refunds"])]
         if sdk == "typescript":
             suites = [("cases", small), ("exits", ["--suite", "exits"]), *suites]
         elif sdk != "go":

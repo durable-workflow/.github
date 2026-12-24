@@ -396,6 +396,64 @@ async fn race(ctx: WorkflowContext, mut case: Value) -> Result<Value> {
     outcome
 }
 
+async fn refunds(ctx: &WorkflowContext, case: &Value) -> Result<()> {
+    let _shield = ctx.cancellation_shield()?;
+    for (number, seconds) in case["seconds"].as_array().into_iter().flatten().enumerate() {
+        ctx.activity("matrix.refund", json!([number.to_string(), seconds])).await?;
+    }
+    Ok(())
+}
+
+async fn refund_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
+    let outer = ctx.open_cancellation_scope(false).await?;
+    let scope = outer.context();
+    if is(case, "by", "workflow") {
+        scope.sleep(Duration::from_secs(2)).await?;
+        match case["time"].as_u64().unwrap_or_default() {
+            0 => outer.cancel(Some("stop"))?,
+            seconds => outer.cancel_with_cleanup_timeout(Some("stop"), Duration::from_secs(seconds))?,
+        }
+    }
+    if is(case, "where", "open") {
+        refunds(scope, case).await?;
+    }
+    if is(case, "where", "saga") {
+        let mut saga = scope.saga();
+        for (number, seconds) in case["seconds"].as_array().into_iter().flatten().enumerate() {
+            saga.add_compensation("matrix.refund", json!([number.to_string(), seconds]))?;
+        }
+        let failed = scope.activity_with_options("matrix.refuse", once(), json!(["step"])).await;
+        // The refunds are done, and the next step gets the cancellation.
+        match saga.finish(failed).await {
+            Err(Error::ActivityFailed(_)) => {}
+            other => {
+                other?;
+            }
+        }
+    }
+    let waited = scope.sleep(Duration::from_secs(600)).await;
+    if is(case, "where", "inside") && waited.as_ref().is_err_and(cancelled) {
+        refunds(scope, case).await?;
+    }
+    waited
+}
+
+/// Follows a case of refunds-v1.json: a cleanup that takes a while.
+async fn refund(ctx: WorkflowContext, case: Value) -> Result<Value> {
+    match refund_scope(&ctx, &case).await {
+        Err(error) if cancelled(&error) => {
+            if is(&case, "where", "after") {
+                refunds(&ctx, &case).await?;
+            }
+            if is(&case, "by", "client") {
+                return Err(error);
+            }
+        }
+        other => other?,
+    }
+    ctx.activity("matrix.step", json!(["after"])).await
+}
+
 fn refusal() -> Error {
     Error::WorkerLoop("the card is closed".into())
 }
@@ -420,6 +478,12 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         worker = worker.sticky_cache(StickyCacheOptions::new(cache))?;
     }
     worker.register_activity("matrix.step", |_, input| async move { Ok(input[0].clone()) });
+    worker.register_workflow("matrix.refund", |ctx, input: Value| async move { refund(ctx, input[0].clone()).await });
+    worker.register_activity("matrix.refund", |_, input| async move {
+        println!("refund {}", input[0].as_str().unwrap_or_default());
+        tokio::time::sleep(Duration::from_secs(input[1].as_u64().unwrap_or_default())).await;
+        Ok(input[0].clone())
+    });
     worker.register_activity("matrix.refuse", |_, _| async move { Err::<Value, _>(refusal()) });
     worker.register_activity("matrix.local", |_, input| async move { Ok(input[0].clone()) });
     worker.register_activity("matrix.cleanup", |_, input| async move { Ok(input[0].clone()) });

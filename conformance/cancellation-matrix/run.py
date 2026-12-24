@@ -887,7 +887,81 @@ class CleanupRun(RaceRun):
         return wrong
 
 
-SUITES = {"cases": Run, "cleanups": CleanupRun, "exits": ExitRun, "locals": LocalRun, "races": RaceRun}
+class RefundRun(Run):
+    """A case of refunds-v1.json: a cleanup that takes a while, with default settings."""
+
+    workflow = "matrix.refund"
+
+    def refunds(self, event_type: str) -> int:
+        return sum(e["event_type"] == event_type and self.activity(e) == "matrix.refund" for e in self.events())
+
+    def drive(self) -> list[dict]:
+        case, away = self.case, self.case.get("away", 0)
+        by_client = case["by"] == "client"
+        completes = self.proxy.gate(COMPLETE, self.workflow, closed=False)
+        ahead = self.proxy.gate(rf"{POLL}|{DELIVERY}", closed=False)
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**{key: case[key] for key in ("by", "where", "seconds")}, "time": case.get("cleanup_time", 0)}])["run_id"]
+        worker = self.start_worker(0, group=True)
+        self.wait("the scope's timer", lambda: self.refunds("ActivityStarted") or self.recorded("TimerScheduled"))
+        if by_client:
+            if away:
+                self.kill(worker)
+            # Without a cleanup time, as in the guides.
+            self.cp.t.post(f"/workflows/{self.id}/cancel", {"reason": REASON})
+        elif away:
+            # The task that cancels the scope is reported, and no worker takes the one after it.
+            self.proxy.set(completes, True)
+            self.wait("the task that cancels the scope", lambda: self.held(completes))
+            self.proxy.set(ahead, True)
+            self.proxy.set(completes, False)
+            self.wait("the scope's request", lambda: self.recorded("CancellationScopeRequested"))
+            self.kill(worker)
+        if away:
+            time.sleep(away)
+            self.proxy.open()
+            self.start_worker(0, group=True)
+        try:
+            # The first task after a killed worker can wait for the lease of 60 seconds.
+            self.wait("the run to close", self.closed, 100 + sum(case["seconds"]))
+        except Failed as failed:
+            undelivered = self.recorded("CancellationScopeRequested") and not self.recorded("CancellationScopeDelivered")
+            raise Failed(f"the run didn't close{', and the cancellation of its scope was never delivered' if undelivered else ''}: {failed}") from failed
+        return self.events()
+
+    @staticmethod
+    def kill(worker: Worker) -> None:
+        worker.stopped = True
+        os.killpg(worker.process.pid, signal.SIGKILL)
+        worker.process.wait()
+
+    def check(self, events: list[dict]) -> list[str]:
+        wrong: list[str] = []
+        for worker in self.workers:
+            worker.stop()
+        expected = self.case.get("refunds", len(self.case["seconds"]))
+        ended = self.refunds("ActivityCompleted")
+        if ended != expected:
+            wrong.append(f"{expected} refunds are expected, and they ended {ended} times")
+        ran = [line for worker in self.workers for line in worker.output if line.startswith("refund ")]
+        if len(ran) != len(self.case["seconds"]) or len(set(ran)) != len(ran):
+            wrong.append(f"each refund has to run once, and these ran: {ran}")
+        status = "cancelled" if self.case["by"] == "client" else "completed"
+        shown = self.cp.describe(self.id)
+        if shown.get("status") != status:
+            wrong.append(f"the run is {shown.get('status')}, not {status}")
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return wrong
+
+    def close(self) -> None:
+        for worker in self.workers:
+            try:
+                os.killpg(worker.process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        super().close()
+
+
+SUITES = {"cases": Run, "cleanups": CleanupRun, "exits": ExitRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
@@ -975,7 +1049,7 @@ def main() -> int:
     parser.add_argument("--worker", type=shlex.split, required=True, help="the command that starts the SDK's worker")
     parser.add_argument("--sdk", required=True, help="the SDK's name in known-failures.json")
     parser.add_argument("--case", action="append", help="run only cases whose ID contains this (repeatable)")
-    parser.add_argument("--suite", choices=sorted(SUITES), default="cases", help="the cases of cases.py, cleanups.py or exits.py, or those of races-v1.json")
+    parser.add_argument("--suite", choices=sorted(SUITES), default="cases", help="the cases of cases.py, cleanups.py or exits.py, or those of the JSON file with that name")
     parser.add_argument("--workers", choices=("uncached", "cached", "replaced"), default="uncached", help="for cleanups: a worker that replays every task, that keeps runs in memory, or that is replaced during the cleanup")
     parser.add_argument("--ends", choices=("returns", "own_error"), help="for cleanups: return a result after the cleanup, or raise another error")
     parser.add_argument("--small", action="store_true", help="run the small set")

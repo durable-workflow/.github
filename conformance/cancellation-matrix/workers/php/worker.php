@@ -25,6 +25,7 @@ use DurableWorkflow\Worker\Replayer;
 use DurableWorkflow\Worker\ScopedCancellationContext;
 use DurableWorkflow\Worker\WorkflowContext;
 use DurableWorkflow\Worker\WorkflowFactory;
+use DurableWorkflow\Exception\ActivityFailed;
 use DurableWorkflow\Exception\ChildWorkflowFailed;
 use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
@@ -587,6 +588,60 @@ final class MatrixRace
     }
 }
 
+/** Follows a case of refunds-v1.json: a cleanup that takes a while. */
+final class MatrixRefund
+{
+    /** @param array<string, mixed> $case */
+    #[Workflow('matrix.refund')]
+    public function run(WorkflowContext $ctx, array $case): string
+    {
+        $refunds = static fn () => $ctx->cancellationShield(static function () use ($ctx, $case): void {
+            foreach ($case['seconds'] as $number => $seconds) {
+                $ctx->activity('matrix.refund', [(string) $number, $seconds]);
+            }
+        });
+        try {
+            $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $case, $refunds): void {
+                if ($case['by'] === 'workflow') {
+                    $ctx->sleep(2);
+                    $scope->cancel('stop', $case['time'] ?: null);
+                }
+                if ($case['where'] === 'open') {
+                    $refunds();
+                }
+                if ($case['where'] === 'saga') {
+                    $saga = $ctx->saga();
+                    foreach ($case['seconds'] as $number => $seconds) {
+                        $saga->addCompensation('matrix.refund', [(string) $number, $seconds]);
+                    }
+                    try {
+                        $saga->run(static fn (): mixed => $ctx->activity('matrix.refuse', ['step'], ['retry_policy' => ['max_attempts' => 1]]));
+                    } catch (ActivityFailed) {
+                        // The refunds are done, and the next step gets the cancellation.
+                    }
+                }
+                try {
+                    $ctx->sleep(600);
+                } catch (WorkflowCancelled $request) {
+                    if ($case['where'] === 'inside') {
+                        $refunds();
+                    }
+                    throw $request;
+                }
+            });
+        } catch (WorkflowCancelled $request) {
+            if ($case['where'] === 'after') {
+                $refunds();
+            }
+            if ($case['by'] === 'client') {
+                throw $request;
+            }
+        }
+
+        return $ctx->activity('matrix.step', ['after']);
+    }
+}
+
 if (getenv('REPLAY')) {
     try {
         (new Replayer(new AvroPayloadCodec()))->replayPortableHistory((new MatrixRace())->run(...), (string) file_get_contents((string) getenv('REPLAY')), 'matrix');
@@ -624,6 +679,7 @@ $serve = static function (bool $workflows, int $process): never {
     if ($workflows) {
         $worker->register(new WorkflowFactory(static fn (): MatrixCase => new MatrixCase()));
         $worker->register(new WorkflowFactory(static fn (): MatrixExit => new MatrixExit()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixRefund => new MatrixRefund()));
         $worker->register(new WorkflowFactory(static fn (): MatrixRace => new MatrixRace()));
         $worker->registerWorkflow('matrix.child', static fn (WorkflowContext $ctx): string => 'child');
         $worker->registerWorkflow('matrix.refusing', static fn (WorkflowContext $ctx): string => throw new RuntimeException('the card is closed'));
@@ -641,6 +697,12 @@ $serve = static function (bool $workflows, int $process): never {
     } else {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
         $worker->registerActivity('matrix.cleanup', static fn (ActivityContext $ctx, string $label, array $trace): string => $label);
+        $worker->registerActivity('matrix.refund', static function (ActivityContext $ctx, string $label, int $seconds): string {
+            echo "refund {$label}\n";
+            sleep($seconds);
+
+            return $label;
+        });
         $worker->registerActivity('matrix.refuse', static fn (ActivityContext $ctx, string $label): string => throw new RuntimeException('the card is closed'));
         $worker->registerActivity('matrix.work', static function (ActivityContext $ctx, string $label): string {
             echo "work {$label}\n";

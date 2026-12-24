@@ -1,0 +1,157 @@
+{
+ "schema": "durable-workflow.long-cleanups/v1",
+ "description": "A cleanup whose activities take a while and send no heartbeats, as a refund does. Worker and Server have their default settings, and nobody sets a cleanup time unless the case has `cleanup_time`. Each refund starts and ends once, and the run goes on or ends as `cancelled` with a completed cleanup.",
+ "by": {
+  "client": "a client cancels the run while the workflow waits in a scope",
+  "workflow": "the workflow cancels the scope itself, and goes on after the cleanup"
+ },
+ "where": {
+  "after": "the refunds run in a shield after the scope, as in the guides",
+  "inside": "the scope's step is interrupted, and the refunds run in a shield inside the scope",
+  "open": "a shield inside the scope is already open when the cancellation comes",
+  "saga": "a saga inside the scope is compensating when the cancellation comes",
+  "member": "like `open`, but the refund is started with the scope's own context, so it belongs to the scope and is stopped"
+ },
+ "away": "no worker runs for so many seconds after the cancellation",
+ "cases": [
+  {
+   "id": "refund.run.15",
+   "by": "client",
+   "where": "after",
+   "seconds": [
+    15
+   ]
+  },
+  {
+   "id": "refund.run.45",
+   "by": "client",
+   "where": "after",
+   "seconds": [
+    45
+   ]
+  },
+  {
+   "id": "refund.run.75",
+   "by": "client",
+   "where": "after",
+   "seconds": [
+    75
+   ]
+  },
+  {
+   "id": "refund.run.two",
+   "by": "client",
+   "where": "after",
+   "seconds": [
+    20,
+    20
+   ]
+  },
+  {
+   "id": "refund.run.inside",
+   "by": "client",
+   "where": "inside",
+   "seconds": [
+    45
+   ]
+  },
+  {
+   "id": "refund.run.open",
+   "by": "client",
+   "where": "open",
+   "seconds": [
+    45
+   ]
+  },
+  {
+   "id": "refund.run.saga",
+   "by": "client",
+   "where": "saga",
+   "seconds": [
+    45
+   ]
+  },
+  {
+   "id": "refund.run.away",
+   "by": "client",
+   "where": "after",
+   "seconds": [
+    15
+   ],
+   "away": 45
+  },
+  {
+   "id": "refund.run.member",
+   "by": "client",
+   "where": "member",
+   "seconds": [
+    45
+   ],
+   "only": [
+    "typescript"
+   ],
+   "refunds": 0
+  },
+  {
+   "id": "refund.scope.45",
+   "by": "workflow",
+   "where": "after",
+   "seconds": [
+    45
+   ]
+  },
+  {
+   "id": "refund.scope.75",
+   "by": "workflow",
+   "where": "after",
+   "seconds": [
+    75
+   ]
+  },
+  {
+   "id": "refund.scope.two",
+   "by": "workflow",
+   "where": "after",
+   "seconds": [
+    20,
+    20
+   ]
+  },
+  {
+   "id": "refund.scope.open",
+   "by": "workflow",
+   "where": "open",
+   "seconds": [
+    45
+   ]
+  },
+  {
+   "id": "refund.scope.away",
+   "by": "workflow",
+   "where": "after",
+   "seconds": [
+    15
+   ],
+   "away": 45
+  },
+  {
+   "id": "refund.scope.open.longer",
+   "by": "workflow",
+   "where": "open",
+   "seconds": [
+    45
+   ],
+   "cleanup_time": 300
+  },
+  {
+   "id": "refund.scope.away.longer",
+   "by": "workflow",
+   "where": "after",
+   "seconds": [
+    15
+   ],
+   "away": 45,
+   "cleanup_time": 300
+  }
+ ]
+}

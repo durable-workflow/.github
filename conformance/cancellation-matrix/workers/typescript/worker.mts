@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 const {
+  ActivityFailure,
   ApplicationFailure,
   CancelledError,
   ChildWorkflowFailure,
@@ -47,6 +48,7 @@ const stopping = withActivityOptions(step, { cancellationPolicy: 'wait_cancellat
 // A worker that is replaced during the cleanup leaves its attempt to the next one.
 const cleanupStep = withActivityOptions(defineActivity<[label: string, trace: string[]], string>('matrix.cleanup'), { retryPolicy: { maxAttempts: 5 } });
 const work = defineActivity<[label: string], string>('matrix.work');
+const refund = defineActivity<[label: string, seconds: number], string>('matrix.refund');
 const quick = defineActivity<[label: string], string>('matrix.local');
 const nobody = withActivityOptions(step, { taskQueue: 'nobody' });
 const held = defineActivity<[label: string], string>('matrix.held');
@@ -312,10 +314,12 @@ const exitFlow = defineWorkflow(
     /** The innermost scope: what the case does with the cancellation before it leaves. */
     const inside = async (scope: ScopeContext): Promise<void> => {
       outermost ??= scope;
+      // In a shield inside the scope, a step started with `scope` would still belong to the scope.
+      const at = input.place === 'shield_in_scope' ? ctx : scope;
       const waiting = async (): Promise<void> => {
-        await wait(scope);
+        await wait(at);
         if (input.place.includes('shield')) {
-          await scope.activity(step, 'held');
+          await at.activity(step, 'held');
           console.log('held');
         }
       };
@@ -563,6 +567,51 @@ const raceFlow = defineWorkflow(
   { signals: [go, arrive, other], queries: [trace] },
 );
 
+/** Follows a case of refunds-v1.json: a cleanup that takes a while. */
+const refundFlow = defineWorkflow(
+  'matrix.refund',
+  async (ctx, input: { by: 'client' | 'workflow'; where: 'after' | 'inside' | 'open' | 'saga' | 'member'; seconds: number[]; time: number }) => {
+    const refunds = (at: WorkflowContext = ctx): Promise<void> =>
+      ctx.cancellationShield(async () => {
+        for (const [number, seconds] of input.seconds.entries()) await at.activity(refund, String(number), seconds);
+      });
+    try {
+      await ctx.cancellationScope(async (scope) => {
+        if (input.by === 'workflow') {
+          await scope.sleep(2);
+          if (input.time === 0) scope.cancel('stop');
+          else scope.cancel('stop', { cleanupTimeoutSeconds: input.time });
+        }
+        if (input.where === 'open') await refunds();
+        if (input.where === 'member') await refunds(scope);
+        if (input.where === 'saga') {
+          await scope
+            .saga()
+            .run(async (saga) => {
+              for (const [number, seconds] of input.seconds.entries()) saga.addCompensation(refund, String(number), seconds);
+              await scope.activity(refuse, 'step');
+            })
+            .catch((error: unknown) => {
+              // The refunds are done, and the next step gets the cancellation.
+              if (!(error instanceof ActivityFailure)) throw error;
+            });
+        }
+        try {
+          await scope.sleep(600);
+        } catch (error) {
+          if (input.where === 'inside' && error instanceof CancelledError) await refunds();
+          throw error;
+        }
+      });
+    } catch (error) {
+      if (!(error instanceof CancelledError)) throw error;
+      if (input.where === 'after') await refunds();
+      if (input.by === 'client') throw error;
+    }
+    return ctx.activity(step, 'after');
+  },
+);
+
 if (process.env['REPLAY']) {
   const { replay_body: body } = JSON.parse(readFileSync(process.env['REPLAY'], 'utf8'));
   const { outcome, nondeterminism } = await replay(raceFlow, body);
@@ -577,10 +626,15 @@ const worker = new Worker({
   token: process.env['DW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
   ...(process.env['WORKER_ID'] ? { workerId: process.env['WORKER_ID'] } : {}),
-  workflows: [flow, exitFlow, raceFlow, child, refusing],
+  workflows: [flow, exitFlow, raceFlow, refundFlow, child, refusing],
   activities: [
     implementActivity(step, async (_context, label) => label),
     implementActivity(cleanupStep, async (_context, label) => label),
+    implementActivity(refund, async (_context, label, seconds) => {
+      console.log(`refund ${label}`);
+      await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+      return label;
+    }),
     implementActivity(refuse, async () => {
       throw ApplicationFailure.nonRetryable('the card is closed', 'RefundRefused');
     }),

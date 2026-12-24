@@ -12,11 +12,12 @@ the proxy are shared. Each SDK adds only a small worker.
 | `races-v1.json` | A third suite: a cancellation before, in or after a race or a group. See below. |
 | `cleanups.py`, `cleanups-v1.json` | A fourth suite: each kind of wait that is cancelled, times each kind of step in the cleanup. See below. |
 | `locals-v1.json` | A fifth suite: a local activity that takes longer than its task's lease. See below. |
+| `refunds-v1.json` | A sixth suite: a cleanup that takes longer than a few seconds. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
 | `proxy.py` | Sits between a worker and the Server. It holds requests until history shows an event, and loses requests or answers. So each moment is exact, without waiting for luck. |
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all five. The other SDKs run the last three, and those with a shield the cases for a scope opened inside one. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all six. The other SDKs run the last four, and those with a shield the cases for a scope opened inside one. |
 
 ## Run it
 
@@ -28,7 +29,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 - `--case TEXT` runs only the cases whose ID contains the text. Repeat it for more.
 - `--small` runs the cases that cover each pair of target, step and moment.
 - `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth, `--suite locals`
-  the fifth.
+  the fifth, `--suite refunds` the sixth.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -204,6 +205,28 @@ The run completes, history has each outcome once, and a new worker can replay it
 worker's process group. A worker in a container of its own isn't reached by that. In `local.same_id` the variable
 `WORKER_ID` sets the ID; a worker with several processes adds the number of the process.
 
+## Long cleanups
+
+In every other suite, the cleanup's activities end at once. Real ones don't: a refund can take a minute. So
+`refunds-v1.json` has cleanups of 15, 20, 45 and 75 seconds, whose activities send no heartbeats. Worker and Server have
+their default settings, and nobody sets a cleanup time, except in the two cases that end in `longer`.
+
+| Cases | What happens |
+| --- | --- |
+| `refund.run.15`, `.45`, `.75`, `.two` | The run is cancelled while the workflow waits in a scope. The refunds run after the scope, in a shield. |
+| `refund.run.inside`, `.open`, `.saga` | The refunds run inside the scope: after its step was interrupted, in a shield that is already open when the cancellation comes, or in a saga that is compensating. |
+| `refund.run.away` | No worker runs for 45 seconds after the cancellation. |
+| `refund.run.member` | Only for TypeScript: a step that is started with the scope's own context belongs to the scope, so a shield doesn't hold back its cancellation. In a shield, start the steps with `ctx`. |
+| `refund.scope.*` | The same if the workflow cancels the scope itself. Then it goes on after the cleanup. |
+
+A case passes if each refund starts once and ends once, and the run ends as `cancelled` with a completed cleanup, or as
+`completed` if only the scope was cancelled. The Server leases an activity of a cancelled run for 10 seconds, so a worker
+that doesn't renew that lease does the refund again and again.
+
+`refund.scope.open` and `refund.scope.away` need longer than the 30 seconds that a scope has by default, and fail until
+[server#2054](https://github.com/durable-workflow/server/issues/2054) is fixed. The same two cases with `longer` have 300
+seconds and have to pass, so another fault can't hide behind that issue.
+
 ## Add an SDK
 
 Write a program that takes `DW_SERVER_URL`, `DW_AUTH_TOKEN`, `TASK_QUEUE` and `CACHE_SIZE`
@@ -221,13 +244,15 @@ catches an error. For `races-v1.json` it registers `matrix.race`, and the activi
 With the argument `fails` it fails. It also ends once the file `RELEASE-` with its argument exists, for
 `locals-v1.json`, where the race `locals` with `third` has three activities.
 `cleanups-v1.json` uses `matrix.race` too, with `wait` instead of `race`, and the local activity `matrix.local`, which
-returns its argument. The activity `matrix.refuse` and the child workflow `matrix.refusing` fail for good with `the card
-is closed`. With `ends`, the workflow returns a result after its cleanup (`returns`) or
-raises another error (`own_error`). With `parent`, the workflow only starts itself as a child with that workflow ID, and returns `the child ended`
-once the child has failed or was cancelled. With `REPLAY`, the name of a file with an exported history, the program replays that history
-offline instead of working, prints `replay ok` if the code fits it, and otherwise fails. `REPLAY_CLEANUP` then replaces
-the step of the cleanup.
-The Go, Python and Rust workers have only these two workflows so far.
+returns its argument. The activity `matrix.refuse` and the child workflow `matrix.refusing` fail for good with `the
+card is closed`. With `ends`, the workflow returns a result after its cleanup (`returns`) or raises another error
+(`own_error`). `refunds-v1.json` uses the workflow `matrix.refund` and the activity of the same name, which prints
+`refund` and its label and then takes as many seconds as its second argument says. With `parent`, the workflow only
+starts itself as a child with that workflow ID, and returns `the child ended` once the child has failed or was
+cancelled. With `REPLAY`, the name of a file with an exported history, the program replays that history offline
+instead of working, prints `replay ok` if the code fits it, and otherwise fails. `REPLAY_CLEANUP` then replaces the
+step of the cleanup.
+The Go, Python and Rust workers don't have `matrix.case` yet.
 
 `workers/typescript/worker.mts` is the shortest one to read. If an SDK can do something only
 in another way, add it to `DIALECTS` in `run.py`. If it can't do it at all, add the cases to

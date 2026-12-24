@@ -8,7 +8,7 @@ import signal
 
 from durable_workflow import Client, Worker, activity, workflow
 from durable_workflow.workflow import Replayer
-from durable_workflow.errors import CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
+from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
 
 RETRY = {"retry_policy": {"max_attempts": 5}}
 REFUSAL = "the card is closed"
@@ -44,6 +44,13 @@ async def local(label):
 async def work(label):
     print("work", label, flush=True)
     await asyncio.sleep(5)
+    return label
+
+
+@activity.defn(name="matrix.refund")
+async def refund(label, seconds):
+    print("refund", label, flush=True)
+    await asyncio.sleep(seconds)
     return label
 
 
@@ -377,6 +384,50 @@ class Race:
         raise RuntimeError("the wait in a cancelled scope wasn't interrupted")
 
 
+@workflow.defn(name="matrix.refund")
+class Refund:
+    """Follows a case of refunds-v1.json: a cleanup that takes a while."""
+
+    def run(self, ctx, case):
+        def refunds():
+            with ctx.cancellation_shield():
+                for number, seconds in enumerate(case["seconds"]):
+                    yield ctx.schedule_activity("matrix.refund", [str(number), seconds])
+
+        def refused(_saga):
+            yield ctx.schedule_activity("matrix.refuse", ["step"], retry_policy={"max_attempts": 1})
+
+        def body(scope):
+            if case["by"] == "workflow":
+                yield ctx.start_timer(2)
+                yield scope.cancel("stop", cleanup_timeout_seconds=case["time"] or None)
+            if case["where"] == "open":
+                yield from refunds()
+            if case["where"] == "saga":
+                saga = ctx.saga()
+                for number, seconds in enumerate(case["seconds"]):
+                    saga.add_compensation("matrix.refund", [str(number), seconds])
+                try:
+                    yield from saga.run(refused)
+                except ActivityFailed:
+                    pass  # the refunds are done, and the next step gets the cancellation
+            try:
+                yield ctx.start_timer(600)
+            except WorkflowCancelled:
+                if case["where"] == "inside":
+                    yield from refunds()
+                raise
+
+        try:
+            yield from ctx.cancellation_scope(body)
+        except WorkflowCancelled:
+            if case["where"] == "after":
+                yield from refunds()
+            if case["by"] == "client":
+                raise
+        return (yield ctx.schedule_activity("matrix.step", ["after"]))
+
+
 def kind_of(error):
     if isinstance(error, CancellationScopeCancelled):
         return "scope"
@@ -398,8 +449,8 @@ async def main():
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Exit, Race, Child, Refusing],
-            activities=[step, cleanup, local, quick, refuse, work],
+            workflows=[Exit, Race, Refund, Child, Refusing],
+            activities=[step, cleanup, local, quick, refuse, refund, work],
             worker_id=os.environ.get("WORKER_ID"),
             capabilities=["local_activities"],
             poll_timeout=2,

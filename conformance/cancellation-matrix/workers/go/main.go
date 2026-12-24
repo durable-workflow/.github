@@ -471,6 +471,89 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 	return "returned", err
 }
 
+type refundCase struct {
+	By      string `json:"by"`
+	Where   string `json:"where"`
+	Seconds []int  `json:"seconds"`
+	Time    int    `json:"time"`
+}
+
+type refunding struct {
+	Label   string `json:"label"`
+	Seconds int    `json:"seconds"`
+}
+
+var (
+	refunded = durableworkflow.Workflow[refundCase, string]("matrix.refund")
+	refund   = durableworkflow.Activity[refunding, string]("matrix.refund")
+)
+
+// refundFlow follows a case of refunds-v1.json: a cleanup that takes a while.
+func refundFlow(ctx workflow.Context, input refundCase) (string, error) {
+	shielded := func(ctx workflow.Context, body func(workflow.Context) error) error {
+		return workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: true}, func(ctx workflow.Context, _ *workflow.CancellationScope) error { return body(ctx) })
+	}
+	call := func(number, seconds int) func(workflow.Context) error {
+		return func(ctx workflow.Context) error {
+			_, err := workflow.CallActivity(ctx, refund, refunding{strconv.Itoa(number), seconds})
+			return err
+		}
+	}
+	refunds := func(ctx workflow.Context) error {
+		for number, seconds := range input.Seconds {
+			if err := call(number, seconds)(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+		if input.By == "workflow" {
+			if err := workflow.Sleep(ctx, 2*time.Second); err != nil {
+				return err
+			}
+			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop", CleanupTimeout: time.Duration(input.Time) * time.Second}); err != nil {
+				return err
+			}
+		}
+		if input.Where == "open" {
+			if err := shielded(ctx, refunds); err != nil {
+				return err
+			}
+		}
+		if input.Where == "saga" {
+			var saga workflow.Saga
+			for number, seconds := range input.Seconds {
+				saga.AddCompensation(strconv.Itoa(number), call(number, seconds))
+			}
+			_, failed := workflow.CallActivityWithOptions(ctx, refuse, labelled{"step"}, workflow.ActivityOptions{RetryPolicy: &workflow.ActivityRetryPolicy{MaxAttempts: 1}})
+			// A Go saga has no shield of its own.
+			err := shielded(ctx, func(ctx workflow.Context) error { return saga.Compensate(ctx, failed) })
+			var refusal *durableworkflow.ActivityError
+			if !errors.As(err, &refusal) {
+				return err
+			}
+			// The refunds are done, and the next step gets the cancellation.
+		}
+		err := workflow.Sleep(ctx, 600*time.Second)
+		if input.Where == "inside" && err != nil {
+			err = errors.Join(err, shielded(ctx, refunds))
+		}
+		return err
+	})
+	var cancelled *workflow.CancellationError
+	if err != nil && !errors.As(err, &cancelled) {
+		return "", err
+	}
+	if input.Where == "after" {
+		err = errors.Join(err, shielded(ctx, refunds))
+	}
+	if input.By == "client" {
+		return "", err
+	}
+	return workflow.CallActivity(ctx, step, labelled{"after"})
+}
+
 func race(ctx workflow.Context, input raceCase) (string, error) {
 	if input.Parent != "" {
 		id := input.Parent
@@ -559,6 +642,12 @@ func main() {
 	must(worker.RegisterQuery(&registry, raced, trace, func(workflow.ReadOnlyContext, empty) ([]string, error) { return []string{"replayed"}, nil }))
 	must(worker.RegisterActivity(&registry, step, echo))
 	must(worker.RegisterActivity(&registry, cleanup, echo))
+	must(worker.RegisterWorkflow(&registry, refunded, refundFlow))
+	must(worker.RegisterActivity(&registry, refund, func(_ context.Context, input refunding) (string, error) {
+		fmt.Println("refund", input.Label)
+		time.Sleep(time.Duration(input.Seconds) * time.Second)
+		return input.Label, nil
+	}))
 	must(worker.RegisterActivity(&registry, refuse, func(context.Context, labelled) (string, error) { return "", errors.New("the card is closed") }))
 	must(worker.RegisterWorkflow(&registry, refusing, func(workflow.Context, empty) (string, error) { return "", errors.New("the card is closed") }))
 	must(worker.RegisterActivity(&registry, quick, echo))
