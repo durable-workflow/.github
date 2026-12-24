@@ -112,10 +112,11 @@ def named() -> list[dict]:
             steps = [{"op": "race", "names": ["a", "b"]}, wait(), {"op": "activity"}]
             programs.append(finish(f"race-lost-cancelled.{soon}.{late}", steps, sends(f"b a:{soon} a cancel:{late} a:5"), 0, 1200))
     # A worker comes back, and many messages have waited for it. `seconds` limits the time from its first task on.
-    # Each of the 1,000 conditions of the last one is true when it begins.
+    # Each of the 1,000 conditions of the last two is true when it begins. The last one needs no message for that.
     for name, step in (("s", stream()), ("a", wait())):
         programs.append(finish(f"thousand.{name}", [step], sends(" ".join([name] * 1000)), 1000, 0, seconds=20, **({"declared": True} if name == "a" else {})))
     programs.append(finish("thousand.counted", [{"op": "condition", "count": n + 1, "seconds": 600} for n in range(1000)], sends(" ".join(["open"] * 1000)), 1000, 0, seconds=20))
+    programs.append(finish("thousand.true", [{"op": "condition", "count": 0, "seconds": 600}] * 1000, [], 0, 0, seconds=20))
     for unread in range(3):
         for first in ("s", "t"):
             # The last message arrives around the moment at which the workflow continues as new, or after it.
