@@ -31,12 +31,13 @@ def finish(name: str, steps: list[dict], sends: list[dict], early: int = 0, firs
 
 
 def send(what: str, gap_ms: int = 0) -> dict:
+    what, twice = what.removesuffix("!"), what.endswith("!")
     kind = "signal" if what in SIGNALS else "stream" if what in STREAMS else what
-    return {"gap_ms": gap_ms, "kind": kind, **({"name": what} if kind in ("signal", "stream") else {})}
+    return {"gap_ms": gap_ms, "kind": kind, **({"name": what} if kind in ("signal", "stream") else {}), **({"twice": True} if twice else {})}
 
 
 def sends(words: str) -> list[dict]:
-    """`s a:700` is a message of the stream s, and 700 ms later a signal a."""
+    """`s a:700 a!` is a message of the stream s, 700 ms later a signal a, and another one that's sent twice."""
     return [send(word.partition(":")[0], int(word.partition(":")[2] or 0)) for word in words.split()]
 
 
@@ -53,6 +54,8 @@ def named() -> list[dict]:
     forms = {
         "stream": ([stream(), stream()], "s s"),
         "stream-slow": ([stream(), stream()], "s s:700"),
+        "stream-repeated": ([stream(), stream(), stream()], "s! s s!"),
+        "signals-repeated": ([wait(), wait(), wait()], "a! a a!"),
         "signals": ([wait(), wait(), wait()], "a a a"),
         "signals-slow": ([wait(), wait(), wait()], "a a:700 a:700"),
         "signals-update": ([wait(), wait(), wait()], "a update a a"),
@@ -96,10 +99,18 @@ def named() -> list[dict]:
                 programs.append(finish(f"{name}.{where}.{moment}", inner, messages, len(messages) if moment in ("before", "early") else 0, 0 if moment in ("before", "early") else 1200))
     for moment, early, gap in (("before", 2, 1500), ("after", 0, 1500)):
         programs.append(finish(f"batch.{moment}", [stream(most=10), {"op": "sleep", "seconds": 4}, stream(most=10)], sends(f"s s s:{gap} s s"), early, 800))
+    for where in ("plain", "scope"):
+        for gap in (1, 3, 6, 10, 20, 40):
+            # The first signal for the wait that lost arrives while the workflow goes on after the race.
+            steps = [{"op": "race", "names": ["a", "b"]}, wait(), wait(), wait()]
+            programs.append(finish(f"race-lost-soon.{where}.{gap}", steps if where == "plain" else [{"op": "scope", "steps": steps}], sends(f"b a:{gap} a:{gap} a"), 0, 1200))
     for unread in range(3):
         for first in ("s", "t"):
             # The last message arrives around the moment at which the workflow continues as new, or after it.
             for late in (1900, 2000, 2100, 4000):
+                if unread:
+                    words = " ".join([f"{first}!", *["s!"] * unread, f"s!:{late}"])
+                    programs.append(finish(f"continued-repeated.{first}.{unread}.{late}", [stream(first), sleep, {"op": "again"}, stream(), stream(most=10)], sends(words), 0, 500))
                 programs.append(finish(f"continued.{first}.{unread}.{late}", [stream(first), sleep, {"op": "again"}, stream(), stream(most=10)], sends(" ".join([first, *["s"] * unread, f"s:{late}"])), 0, 500))
     for name, step in (("s", stream()), ("a", wait())):
         for where in ("plain", "scope"):
@@ -154,6 +165,9 @@ def program(seed: int) -> dict:
     steps = [one for _ in range(r.randrange(2, 8)) for one in step(2)]
     kinds = ["a"] * 3 + ["b"] * 2 + ["s"] * 3 + ["t", "open"] + ["update"] * (0 if before else 2)
     messages = [send(pick(kinds), pick([0, 0, 0, 0, 0, 30, 200, 700])) for _ in range(r.randrange(4, 13))]
+    for one in messages:
+        if one["kind"] in ("signal", "stream") and r.random() < 0.1:
+            one["twice"] = True
     if cancel:
         messages.append(send("cancel", pick([0, 0, 100, 600, 1500])))
         # The cleanup reads these.

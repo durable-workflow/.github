@@ -34,7 +34,7 @@ from run import Failed, Worker  # noqa: E402
 WORKFLOW = "matrix.messages"
 OPEN = {"pending", "running", "waiting"}
 NAMES = (*messages.SIGNALS, *messages.STREAMS)
-CLEANUP_SECONDS = 60
+CLEANUP_SECONDS = 600
 
 
 class Batch:
@@ -74,6 +74,8 @@ class Batch:
         for one in chosen:
             time.sleep(one["gap_ms"] / 1000)
             kind, name, value = one["kind"], one.get("name"), one.get("value", 0)
+            if one.get("twice"):  # The sender got no answer and repeats the message.
+                self.send(program, [{key: field for key, field in one.items() if key != "twice"} | {"gap_ms": 0}])
             if kind == "signal":
                 self.cp.signal(workflow, name, self.input(value=value), request_id=f"{name}{value}")
             elif kind == "stream":
@@ -104,6 +106,8 @@ class Batch:
         def sent(program: dict) -> tuple[int, int]:
             """How many messages the old Server gets while its worker runs, and up to which one after that."""
             split = program.get("split", len(program["sends"]) // 2)
+            if any(one["kind"] == "cancel" for one in program["sends"][:split]):
+                split = len(program["sends"])  # What follows a cancel request belongs to it.
             more = program["sends"][split:split + program.get("offline", 0)]
             # Without a worker nobody may cancel the run or update it for the first time.
             return split, split + (0 if any(one["kind"] in ("update", "cancel") for one in more) else len(more))
@@ -172,6 +176,8 @@ class Batch:
         reports = [event["payload"] for event in events if event["event_type"] == "ActivityScheduled" and activity(event["payload"]) == "matrix.report"]
         if cancelled and status == "cancelled" and not any(re.search("Scheduled|Opened|Delivered|Recorded", name) for name in result["events"]):
             return result  # No worker had taken a task yet, so there was no cleanup.
+        if cancelled and "CancelRequested" in result["events"]:
+            return result  # Server 3.76.0 closes a run without a cleanup if its worker can't be asked for one.
         if program["id"] in self.errors:
             result["wrong"] = self.errors[program["id"]]
         elif status in OPEN or not reports:

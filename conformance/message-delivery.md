@@ -9,6 +9,7 @@ This is the contract for signals, updates and message streams between Durable Wo
 1. It applies the messages of a stream in the order of their position, and the signals of one name in the order of their arrival. That also holds if a cancellation ends the wait that a message had reserved.
 2. From the moment a cancellation is requested, a wait that it reaches takes no signal and no message. The next wait for that name or stream gets it. That holds for a run's cancellation and for a scope's.
 3. A run that continues as new passes on each stream's position first and then all unread messages, in their order. The position is a `SignalReceived` with `through_position`. It has no `SignalApplied` before the new run's first task.
+4. Within one stream of a workflow ID, a message ID has one position. A sender that got no answer can repeat a message: the Server answers with the first position and stores nothing, also after the message was read and after the workflow continued as new. The same ID with other content is refused with `message_identity_conflict`. So an SDK can tell messages apart by their position. Once the run has closed, a repeat gets `run_not_active`, even if the first one had arrived.
 
 ## What an SDK does
 
@@ -39,6 +40,8 @@ Such a run has older rows first and newer ones after them. The boundary is the f
 An SDK can also use a row that it writes itself and that its previous release never wrote, or a field that Server 3.76.0 added to a message's row when a worker took it.
 
 Before the boundary, a message is available if the stream's own cursor or the run's cursor has reached it. "Available" means that a read gets it without opening a wait. It doesn't mean that the workflow has read it.
+
+**A later step means that the workflow went on.** Server 3.76.0 could record a signal behind a cancellation that was already requested, and then the workflow's next step. If the wait has ended and a later step is recorded, the workflow has passed that wait. The cancellation goes to the step at which the workflow stands now.
 
 A run without such a row isn't necessarily an older run: a new run has none at first. An SDK treats a row as older only if something recorded says so.
 
