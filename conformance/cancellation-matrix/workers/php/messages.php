@@ -166,6 +166,9 @@ final class MatrixMessages
                 case 'given_up_stream':
                     $this->givenUp($ctx, fn () => $this->receive($ctx, $name, 1));
                     break;
+                case 'block':
+                    usleep($step['ms'] * 1000);
+                    break;
                 case 'sleep':
                     $ctx->sleep($seconds);
                     break;

@@ -90,6 +90,9 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
             case 'given_up_stream':
               if (left(one.name) > 0) await givenUp((scope) => take(scope, one.name, 1));
               break;
+            case 'block':
+              Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, one.ms);
+              break;
             case 'sleep':
               await at.sleep(one.seconds);
               break;

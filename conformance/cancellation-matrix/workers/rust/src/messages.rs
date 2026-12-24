@@ -123,6 +123,7 @@ impl Program {
                     read?;
                 }
             }
+            "block" => std::thread::sleep(Duration::from_millis(step["ms"].as_u64().unwrap_or_default())),
             "sleep" => ctx.sleep(Duration::from_secs(seconds)).await?,
             "local" if !self.has_scopes => drop(ctx.local_activity("matrix.busy", json!([step["ms"]])).await?),
             "activity" | "local" => drop(ctx.activity("matrix.step", json!(["step"])).await?),

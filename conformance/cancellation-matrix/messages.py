@@ -111,13 +111,14 @@ def named() -> list[dict]:
             # The same, and the run is cancelled at the wait after the race.
             steps = [{"op": "race", "names": ["a", "b"]}, wait(), {"op": "activity"}]
             programs.append(finish(f"race-lost-cancelled.{soon}.{late}", steps, sends(f"b a:{soon} a cancel:{late} a:5"), 0, 1200))
+    # The workflow cancels its scope, and something arrives before that task ends. So the next one delivers the
+    # cancellation and has the message, too. The task is held up for that, and with it the worker: these run alone.
+    # Without a signal to come, given_up would do nothing.
+    for name, words in (("update", "s update:100 a:900"), ("updates", "s update:100 update a:900"), ("signal", "s b:100 a:900"), ("open", "s open:100 a:900"), ("stream", "s s:100 a:900"), ("all", "s update:100 b open s update a:900")):
+        steps = [stream(), {"op": "block", "ms": 300}, {"op": "given_up", "name": "a"}, {"op": "activity"}]
+        programs.append(finish(f"given-up.{name}", steps, sends(words), 0, 1200, seconds=30))
     for gap in (0, 1, 2, 4, 7, 12, 20):
-        # The workflow cancels its scope, and something arrives before the scope's cancellation is delivered.
-        # Without a signal to come, given_up would do nothing.
-        for name, words in (("update", f"s update:{gap} update a:400"), ("signal", f"s b:{gap} a b"), ("open", f"s open:{gap} open a:400"), ("stream", f"s s:{gap} s a:400")):
-            steps = [stream(), {"op": "given_up", "name": "a"}, {"op": "activity"}]
-            programs.append(finish(f"given-up.{name}.{gap}", steps, sends(words), 0, 1200))
-        # The same for a client's cancellation, which comes together with an update.
+        # A client's cancellation, which comes together with an update.
         for where in ("plain", "scope"):
             steps = [wait()] if where == "plain" else [{"op": "scope", "steps": [wait()]}]
             programs.append(finish(f"cancelled-update.{where}.{gap}", steps, sends(f"update cancel:{gap}"), 0, 1200))

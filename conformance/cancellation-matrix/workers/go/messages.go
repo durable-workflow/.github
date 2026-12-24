@@ -178,6 +178,8 @@ func (p *program) step(ctx workflow.Context, s programStep) (err error) {
 		if p.left(s.Name) > 0 {
 			return givenUp(func(ctx workflow.Context) error { return p.take(ctx, s.Name, 1) })
 		}
+	case "block":
+		time.Sleep(time.Duration(s.MS) * time.Millisecond)
 	case "sleep":
 		return sleep(ctx, s.Seconds)
 	case "activity":

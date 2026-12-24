@@ -117,6 +117,8 @@ class Messages:
                 elif op == "given_up_stream":
                     if left(name):
                         yield from given_up(receive(name, 1))
+                elif op == "block":
+                    time.sleep(one["ms"] / 1000)
                 elif op == "sleep":
                     yield ctx.start_timer(seconds)
                 elif op == "local" and not has_scopes:

@@ -39,6 +39,7 @@ The workflow keeps a list of what it has read for each name. It leaves out a ste
 | `race_timer`, `race_activity` | a race of a condition that's never true and a timer, and one of an activity and a long timer |
 | `group_open`, `group_update`, `group_activity`, `group_timer` | the condition or an activity together with a timer |
 | `sleep`, `activity`, `local`, `side_effect` | what they say; a local activity takes `ms` |
+| `block` | holds up the workflow's task, and with it the worker, for `ms`. No workflow should do that; here it gives a message the time to arrive before the task ends |
 | `scope`, `shield` | runs `steps` in a cancellation scope or a shield |
 | `again` | continues as new with the steps that follow, if no signal of `a` and `b` is left. Otherwise it does nothing |
 
