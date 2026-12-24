@@ -618,8 +618,8 @@ class LocalRun(RaceRun):
         """Two workers with the same ID, while a run starts every six seconds for two minutes."""
         self.worker_id = f"{self.queue}-worker"
         self.run_worker(self.worker_id)
-        # PHP says that it's ready before its processes have registered. If the second worker came in between, each of
-        # them would lose some of its registrations, and both would stop.
+        # The PHP worker of this matrix is several SDK workers with numbered IDs. It says that it's ready before they
+        # have registered, and it ends with the first of them. If the second one came in between, both would end.
         self.wait("the first worker's registrations", lambda: self.settled("register 201", 2), 60)
         self.run_worker(self.worker_id)
         self.runs = [f"{self.id}.{number}" for number in range(20)]
