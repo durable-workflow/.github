@@ -5,28 +5,28 @@
   "artifact": {
     "registry": "crates.io",
     "package": "durable-workflow",
-    "version": "6.16.0",
-    "artifact_sha256": "f12d9b315a42b9f919b20b51c3465283cd856bb8ee981cc3a60c28d4b39ff855"
+    "version": "6.17.0",
+    "artifact_sha256": "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89"
   },
-  "source_revision": "5458997412ecbea684bb4f6eba9c741b1aecfb4f",
+  "source_revision": "d296c47a3cff3c62edefa08531c8f98b8d109e63",
   "predecessor": {
     "registry": "crates.io",
     "package": "durable-workflow",
-    "version": "6.15.0",
-    "artifact_sha256": "638a96c18d2ad8bdabde7d1582c56c0a2a2d8a2eb0d80bd95536493938eb7bf9"
+    "version": "6.16.0",
+    "artifact_sha256": "f12d9b315a42b9f919b20b51c3465283cd856bb8ee981cc3a60c28d4b39ff855"
   },
   "runtime": {
     "kind": "native",
     "backend": "sqlite",
-    "version": "3.35.1",
-    "image_index": "sha256:3803f4807b3028b7d935a9155c0b1b516ada210affc09a416b2bb7f82df036b4"
+    "version": "3.77.1",
+    "image_index": "sha256:a0e0a16f07e90571d69612c1c95263dcded04e0beee32802dc919485889fe418"
   },
   "fixture_version": 2,
   "cases": {
     "single-activity": {
       "golden_family": "activity",
       "variant": "default",
-      "sha256": "051b07fda85bfb6926bcb6bb2828790a6b444585515bdfaa3b6b0f0e73f92011",
+      "sha256": "f2650cddd5dc6c1d1a4c3a4dce7929a10c06af27afa29939225885d68262ca79",
       "checkpoint_history_sequence": 6,
       "decisions": [
         {
@@ -44,7 +44,26 @@
                 },
                 "options": {
                   "queue": "cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "heartbeat_timeout": null,
+                    "max_attempts": null,
+                    "non_retryable_error_types": [],
+                    "schedule_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "snapshot_version": 1,
+                    "start_to_close_timeout": null
+                  }
                 }
               }
             }
@@ -79,7 +98,26 @@
                 },
                 "options": {
                   "queue": "cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "heartbeat_timeout": null,
+                    "max_attempts": null,
+                    "non_retryable_error_types": [],
+                    "schedule_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "snapshot_version": 1,
+                    "start_to_close_timeout": null
+                  }
                 }
               }
             }
@@ -113,7 +151,7 @@
     "signal-wait": {
       "golden_family": "signal-update",
       "variant": "default",
-      "sha256": "efd5f91f81c37563672579c87ca8e0783b083d62965ac73531d3d63fa6f4b2e5",
+      "sha256": "3f9b8f7e6bf4349e6dbe65ffc7c1836d4e66f099179d1ccb076ee18fe41aa898",
       "checkpoint_history_sequence": 7,
       "decisions": [
         {
@@ -159,7 +197,26 @@
                 },
                 "options": {
                   "queue": "cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "heartbeat_timeout": null,
+                    "max_attempts": null,
+                    "non_retryable_error_types": [],
+                    "schedule_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "snapshot_version": 1,
+                    "start_to_close_timeout": null
+                  }
                 }
               }
             }
@@ -193,7 +250,7 @@
     "condition-timeout": {
       "golden_family": "wait-condition",
       "variant": "default",
-      "sha256": "e0d3f9f589fc60aa1d8d21bd4ba3685817bca519af80b48ac87df08d645057a3",
+      "sha256": "94ea880efce1fe0234d759694a1c9ae5db1a92bb56c25d1fed6520f9bb961353",
       "checkpoint_history_sequence": 6,
       "decisions": [
         {
@@ -207,9 +264,7 @@
                 "name": "timeout",
                 "predicate": "fixed-false-v1",
                 "options": {
-                  "timeout_seconds": 1,
-                  "condition_wait_occurrence_id": "rust:condition-wait:0",
-                  "condition_wait_resolution_clock_policy": "task_start_v1"
+                  "timeout_seconds": 1
                 }
               }
             }
@@ -244,7 +299,26 @@
                 },
                 "options": {
                   "queue": "cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "heartbeat_timeout": null,
+                    "max_attempts": null,
+                    "non_retryable_error_types": [],
+                    "schedule_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "snapshot_version": 1,
+                    "start_to_close_timeout": null
+                  }
                 }
               }
             }
@@ -278,7 +352,7 @@
     "update-wait": {
       "golden_family": "wait-condition",
       "variant": "default",
-      "sha256": "8cf4d402269604fc84f9d183fa85952fde5c1593542bdf819e9e980a75dfeb38",
+      "sha256": "11cbf0fd39789f152af7210054babee2109e23c21ae8b43a2c4db6a015057b7d",
       "checkpoint_history_sequence": 9,
       "decisions": [
         {
@@ -291,10 +365,7 @@
               "authored": {
                 "name": "until-update",
                 "predicate": "update-observed-v1",
-                "options": {
-                  "condition_wait_occurrence_id": "rust:condition-wait:0",
-                  "condition_wait_resolution_clock_policy": "task_start_v1"
-                }
+                "options": {}
               }
             }
           ]
@@ -313,20 +384,6 @@
                   "codec": "avro"
                 }
               }
-            }
-          ]
-        },
-        {
-          "index": 3,
-          "history_sequence": 7,
-          "commands": [
-            {
-              "sequence": 1,
-              "command_type": "resolve_condition_wait",
-              "authored": {
-                "satisfied": true,
-                "options": {}
-              }
             },
             {
               "sequence": 2,
@@ -339,7 +396,7 @@
           ]
         },
         {
-          "index": 4,
+          "index": 3,
           "history_sequence": 10,
           "commands": [
             {
@@ -353,14 +410,33 @@
                 },
                 "options": {
                   "queue": "cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "heartbeat_timeout": null,
+                    "max_attempts": null,
+                    "non_retryable_error_types": [],
+                    "schedule_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "snapshot_version": 1,
+                    "start_to_close_timeout": null
+                  }
                 }
               }
             }
           ]
         },
         {
-          "index": 5,
+          "index": 4,
           "history_sequence": 15,
           "commands": [
             {
@@ -387,7 +463,7 @@
     "version-marker": {
       "golden_family": "version-marker",
       "variant": "default",
-      "sha256": "c77ba869dc0b3fb7e70dbcabf45a2db14d6a703b7c6c23bd272afec605724007",
+      "sha256": "163540e2b40b759f562a6b0db0b2eda0e242bb46d1588faeecb95137f59765dd",
       "checkpoint_history_sequence": 4,
       "decisions": [
         {
@@ -431,7 +507,26 @@
                 },
                 "options": {
                   "queue": "cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "heartbeat_timeout": null,
+                    "max_attempts": null,
+                    "non_retryable_error_types": [],
+                    "schedule_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "snapshot_version": 1,
+                    "start_to_close_timeout": null
+                  }
                 }
               }
             }
@@ -465,7 +560,7 @@
     "saga-compensation": {
       "golden_family": "saga-compensation",
       "variant": "default",
-      "sha256": "71eae7ece8920ed8e574008db8a18f81e2f8202f530c136d7a1038365a76dab8",
+      "sha256": "04063b8d47c250e9563e2df6ef53f2ef74abbe13debc0f6fa26356bf05c7280c",
       "checkpoint_history_sequence": 9,
       "decisions": [
         {
@@ -507,7 +602,26 @@
                 },
                 "options": {
                   "queue": "cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "heartbeat_timeout": null,
+                    "max_attempts": null,
+                    "non_retryable_error_types": [],
+                    "schedule_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "snapshot_version": 1,
+                    "start_to_close_timeout": null
+                  }
                 }
               }
             }
@@ -542,7 +656,26 @@
                 },
                 "options": {
                   "queue": "cross-release-replay",
-                  "local_activity": false
+                  "local_activity": false,
+                  "retry_policy": {
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "heartbeat_timeout": null,
+                    "max_attempts": null,
+                    "non_retryable_error_types": [],
+                    "schedule_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "snapshot_version": 1,
+                    "start_to_close_timeout": null
+                  }
                 }
               }
             }
@@ -576,7 +709,7 @@
   },
   "controls": {
     "reorder-after-restart": {
-      "sha256": "dce9fbe302693694d7c8bba80caba5a95c7d454db89e8372d8002a5668ad81e1",
+      "sha256": "07004e6b4a03bf84f640274f9a9e796dbaa51e5d804c92541956db4c3081807b",
       "expected": {
         "type": "workflow_history_shape_mismatch",
         "history_sequence": 6,
