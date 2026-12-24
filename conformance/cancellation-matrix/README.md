@@ -228,6 +228,13 @@ that doesn't renew that lease does the refund again and again.
 [server#2054](https://github.com/durable-workflow/server/issues/2054) is fixed. The same two cases with `longer` have 300
 seconds and have to pass, so another fault can't hide behind that issue.
 
+## Add a test for a fault
+
+**A test for a fault counts only after it has failed on it.** Run it once against a version that has the
+fault. The first programs for an update that arrives while a scope is being cancelled passed with a worker
+that had the fault: the message came a millisecond too late, and the first step of the program led the
+worker around it.
+
 ## Add an SDK
 
 Write a program that takes `DW_SERVER_URL`, `DW_AUTH_TOKEN`, `TASK_QUEUE` and `CACHE_SIZE`
