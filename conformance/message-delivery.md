@@ -36,7 +36,7 @@ Such a run has older rows first and newer ones after them. The boundary is the f
 - a `SignalApplied` without `value`
 - an `UpdateApplied` that isn't directly followed by its own `UpdateCompleted`
 
-An SDK can also use a row that it writes itself and that its previous release never wrote.
+An SDK can also use a row that it writes itself and that its previous release never wrote, or a field that Server 3.76.0 added to a message's row when a worker took it.
 
 Before the boundary, a message is available if the stream's own cursor or the run's cursor has reached it. "Available" means that a read gets it without opening a wait. It doesn't mean that the workflow has read it.
 

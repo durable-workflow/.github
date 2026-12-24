@@ -147,7 +147,9 @@ class Batch:
         finally:
             worker.stop()
         for result in results:
-            if result["wrong"]:
+            if not result["wrong"]:
+                result.pop("history", None)
+            else:
                 result["worker"] = [line for line in worker.output if self.id({"id": result["id"]}) in line or result["run"] in line][-3:]
         return results
 
@@ -165,7 +167,7 @@ class Batch:
                 self.cp.terminate(workflow)
         except (ProtocolError, OSError) as error:
             return result | {"wrong": f"{type(error).__name__}: {str(error)[:300]}"}
-        result["events"] = [event["event_type"] for event in events]
+        result["events"], result["history"] = [event["event_type"] for event in events], events
         cancelled = any(one["kind"] == "cancel" for one in program["sends"])
         reports = [event["payload"] for event in events if event["event_type"] == "ActivityScheduled" and activity(event["payload"]) == "matrix.report"]
         if cancelled and status == "cancelled" and not any(re.search("Scheduled|Opened|Delivered|Recorded", name) for name in result["events"]):
