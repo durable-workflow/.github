@@ -85,6 +85,21 @@
      "the cleanup's activity ran 0 times",
      "ActivityFailed:matrix.refuse 0 times"
     ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/904",
+    "what": "after a scope, a shielded cleanup can still continue as new; the new run gets the cancellation again",
+    "where": {
+     "wait": [
+      "in_scope"
+     ],
+     "cleanup": [
+      "continue"
+     ]
+    },
+    "says": [
+     "a cancelled run was continued"
+    ]
    }
   ],
   "go": [

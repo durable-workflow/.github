@@ -175,9 +175,13 @@ timer, can't hide behind the tests of each one. `cleanups-v1.json` explains the 
 signal with a condition, a shield in Go, and a group of local activities in PHP, Rust and TypeScript.
 
 **After a scope.** With the wait `in_scope`, the run is cancelled inside a scope, and the cleanup after it runs in a
-shield; in Go that's a second scope with `Shielded`, which can't hold a group or a race. `in_scope_plain` is the same
+shield; in Go that's a second scope with `Shielded`, which can't hold a group, a race or a service call. `in_scope_plain` is the same
 without the shield. Its first cleanup step gets the run's own cancellation and never starts. That's a known failure
-until [#904](https://github.com/durable-workflow/.github/issues/904) is fixed, also for a saga in Go.
+until [#904](https://github.com/durable-workflow/.github/issues/904) is fixed, also for a saga in Go. So is `continue`
+in a shield after a scope: a new run starts, and gets the cancellation again.
+
+**Through the parent.** In the cases with `through_parent`, the driver itself is the parent. It starts the run as its child
+and then closes with the policy `request_cancellation`, for each kind of wait.
 
 ## Add an SDK
 

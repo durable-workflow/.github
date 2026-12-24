@@ -625,6 +625,9 @@ class CleanupRun(RaceRun):
             self.start_worker(cache)
             self.wait("the child", lambda: any(e["event_type"] == "ChildRunStarted" for e in self.cp.history(parent["workflow_id"], parent["run_id"])))
             self.run_id = self.cp.describe(self.id)["run_id"]
+        elif self.case.get("through_parent"):
+            self.start_parent(case)
+            self.start_worker(cache)
         else:
             self.run_id = self.cp.start(self.workflow, self.id, self.queue, [case])["run_id"]
             self.start_worker(cache)
@@ -663,7 +666,29 @@ class CleanupRun(RaceRun):
         self.proxy.set(polls, False)
         self.start_worker(0)
 
+    def start_parent(self, case: dict) -> None:
+        """Starts the run as the child of a workflow that the driver works on itself."""
+        self.parent_worker = RawWorker(self.cp.t, f"{self.queue}-parent", f"{self.queue}-parent", ["matrix.parent"])
+        self.parent_worker.register()
+        self.cp.start("matrix.parent", f"{self.id}-parent", f"{self.queue}-parent")
+        child = {"type": "start_child_workflow", "workflow_type": self.workflow, "workflow_id": self.id, "queue": self.queue,
+                 "arguments": avro.envelope([case]), "parent_close_policy": "request_cancellation"}
+        self.parent_worker.complete(self.parent_task(), [child, {"type": "open_signal_wait", "signal_name": "close"}])
+        self.wait("the child", lambda: self.cp.t.get(f"/workflows/{self.id}", expect=(200, 404))[0] == 200)
+        self.run_id = self.cp.describe(self.id)["run_id"]
+
+    def parent_task(self) -> dict:
+        for _ in range(3):
+            if (task := self.parent_worker.poll_workflow(10)) is not None:
+                return task
+        raise Failed("the parent got no task")
+
     def request(self) -> None:
+        if self.case.get("through_parent"):
+            self.cp.signal(f"{self.id}-parent", "close")
+            self.parent_worker.complete(self.parent_task(), [{"type": "complete_workflow", "result": avro.envelope(None)}])
+            self.parent_worker.deregister()
+            return
         reason = None if self.case["cleanup"] == "without_reason" else REASON
         self.cp.cancel(self.id, reason, cleanup_timeout_seconds=CLEANUP_SECONDS)
 
@@ -685,7 +710,9 @@ class CleanupRun(RaceRun):
         for name in set(wanted := self.options.document["cleanups"][cleanup]["records"]):
             # The activity or the child workflow that the run waited for can still end after the delivery.
             late = self.case["wait"] == "child" and name == "ChildRunCompleted"
-            if not 0 <= recorded.count(name) - wanted.count(name) <= late:
+            # In Go, the shield of the cleanup is a scope too.
+            shield = self.options.sdk == "go" and self.case["wait"] == "in_scope" and name == "CancellationScopeOpened"
+            if not shield <= recorded.count(name) - wanted.count(name) <= late + shield:
                 wrong.append(f"history has {name} {recorded.count(name)} times after the delivery, not {wanted.count(name)}")
         ran = recorded.count("ActivityCompleted:matrix.cleanup")
         if ran != (cleanup not in ("continue", "uncaught", *FAILED_CLEANUPS)):
@@ -759,7 +786,8 @@ def wrong_end(run: Run, events: list[dict]) -> list[str]:
         if run.case["cleanup"] == "refused" and failure and failure.get("activity_type") != "matrix.refuse":
             wrong.append(f"the failure of the cleanup doesn't name its activity: {failure}")
         shown = run.cp.describe(run.id)
-        if shown.get("closed_reason") != "cleanup_failed" or REFUSAL not in str(shown.get("cleanup_failure")) or shown.get("stop_reason") != (None if run.case["cleanup"] == "without_reason" else REASON):
+        reason = shown.get("stop_reason") if run.case.get("through_parent") else None if run.case["cleanup"] == "without_reason" else REASON
+        if shown.get("closed_reason") != "cleanup_failed" or REFUSAL not in str(shown.get("cleanup_failure")) or shown.get("stop_reason") != reason:
             wrong.append(f"the run shows {[shown.get(name) for name in ('closed_reason', 'stop_reason', 'cleanup_failure')]}")
     return wrong
 

@@ -71,8 +71,8 @@ EXCEPT = {
     # Go has no shield. PHP, Rust and TypeScript have no local activity in a group.
     ("cleanup", "give_up_in_shield"): ["go"],
     ("cleanup", "local_group"): ["php", "rust", "typescript"],
-    # Go's shield is a scope of its own, and a scope in Go holds no group and no race.
-    **{("in_scope", cleanup): ["go"] for cleanup in ("local_group", "group", "selection", "selection_timer", "children")},
+    # Go's shield is a scope of its own, and a scope in Go holds no group, no race and no service call.
+    **{("in_scope", cleanup): ["go"] for cleanup in ("local_group", "group", "selection", "selection_timer", "children", "service_call")},
 }
 
 
@@ -85,6 +85,9 @@ def document() -> dict:
         cases.append({"id": f"cleanup.{wait}.{cleanup}", "wait": wait, "cleanup": cleanup, **({"except": without} if without else {})})
     # The parent of a cancelled child learns how the cleanup ended.
     cases += [{"id": f"cleanup.parent.{cleanup}", "wait": "timer", "cleanup": cleanup, "parent": True} for cleanup in ("activity", "refused")]
+    # The parent closes and asks its child to stop, for each wait of the child.
+    cases += [{**case, "id": case["id"].replace("cleanup.", "cleanup.through_parent."), "through_parent": True}
+              for case in cases if case["wait"] != "in_scope_plain" and case["cleanup"] in ("activity", "refused") and "parent" not in case]
     return {
         "schema": "durable-workflow.cancellation-cleanups/v1",
         "waits": {name: {"what": what, "opened": [event, count]} for name, (what, event, count) in WAITS.items()},

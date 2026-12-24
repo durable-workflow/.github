@@ -1774,7 +1774,10 @@
   {
    "id": "cleanup.in_scope.service_call",
    "wait": "in_scope",
-   "cleanup": "service_call"
+   "cleanup": "service_call",
+   "except": [
+    "go"
+   ]
   },
   {
    "id": "cleanup.in_scope.scope",
@@ -2027,6 +2030,134 @@
    "wait": "timer",
    "cleanup": "refused",
    "parent": true
+  },
+  {
+   "id": "cleanup.through_parent.timer.activity",
+   "wait": "timer",
+   "cleanup": "activity",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.timer.refused",
+   "wait": "timer",
+   "cleanup": "refused",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.activity.activity",
+   "wait": "activity",
+   "cleanup": "activity",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.activity.refused",
+   "wait": "activity",
+   "cleanup": "refused",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.child.activity",
+   "wait": "child",
+   "cleanup": "activity",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.child.refused",
+   "wait": "child",
+   "cleanup": "refused",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.condition.activity",
+   "wait": "condition",
+   "cleanup": "activity",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.condition.refused",
+   "wait": "condition",
+   "cleanup": "refused",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.signal.activity",
+   "wait": "signal",
+   "cleanup": "activity",
+   "except": [
+    "php",
+    "python"
+   ],
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.signal.refused",
+   "wait": "signal",
+   "cleanup": "refused",
+   "except": [
+    "php",
+    "python"
+   ],
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.race.activity",
+   "wait": "race",
+   "cleanup": "activity",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.race.refused",
+   "wait": "race",
+   "cleanup": "refused",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.group.activity",
+   "wait": "group",
+   "cleanup": "activity",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.group.refused",
+   "wait": "group",
+   "cleanup": "refused",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.scope.activity",
+   "wait": "scope",
+   "cleanup": "activity",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.scope.refused",
+   "wait": "scope",
+   "cleanup": "refused",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.in_scope.activity",
+   "wait": "in_scope",
+   "cleanup": "activity",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.in_scope.refused",
+   "wait": "in_scope",
+   "cleanup": "refused",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.scopes.activity",
+   "wait": "scopes",
+   "cleanup": "activity",
+   "through_parent": true
+  },
+  {
+   "id": "cleanup.through_parent.scopes.refused",
+   "wait": "scopes",
+   "cleanup": "refused",
+   "through_parent": true
   }
  ]
 }
