@@ -13,8 +13,11 @@ update-validators = []
 [dependencies]
 apache-avro = "=0.21.0"
 base64 = "=0.22.1"
-durable-workflow = "6.16.0"
+durable-workflow = "=6.17.0"
 reqwest = { version = "=0.12.28", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1.47.1", features = ["fs", "macros", "rt-multi-thread", "signal"] }
 
 serde_json = "=1.0.157"
+
+[patch.crates-io]
+durable-workflow = { git = "https://github.com/durable-workflow/sdk-rust", rev = "bff2ae4cc92ff0daa2845bd31b0b8bbc7ac90e76" }

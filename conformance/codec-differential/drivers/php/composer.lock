@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "45eeb6bbcb6eff17e8f9132f173a690b",
+    "content-hash": "dccbf92449885b6ab26c5bc1ee0e3a1c",
     "packages": [
         {
             "name": "apache/avro",
@@ -146,17 +146,11 @@
         },
         {
             "name": "durable-workflow/sdk",
-            "version": "3.69.2",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/durable-workflow/sdk-php.git",
-                "reference": "527b7d4539eb1f86c63933609bf8b7f7306b3eee"
-            },
+            "version": "3.70.0",
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/527b7d4539eb1f86c63933609bf8b7f7306b3eee",
-                "reference": "527b7d4539eb1f86c63933609bf8b7f7306b3eee",
-                "shasum": ""
+                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/f401531573abf296143b3a04cd0b996a5db9f128",
+                "reference": "f401531573abf296143b3a04cd0b996a5db9f128"
             },
             "require": {
                 "apache/avro": "^1.12",
@@ -172,19 +166,6 @@
                 "psr/http-message": "^1.1|^2.0",
                 "psr/log": "^1.1|^2.0|^3.0"
             },
-            "conflict": {
-                "open-telemetry/api": "<1.10.1 || >=2.0",
-                "pear/net_url2": "<2.2.3",
-                "pear/pear_exception": "<1.0.2"
-            },
-            "require-dev": {
-                "monolog/monolog": "^2.9|^3.0",
-                "open-telemetry/api": "1.10.1",
-                "open-telemetry/sdk": "^1.15",
-                "phpdocumentor/phpdocumentor": "^3.7",
-                "phpstan/phpstan": "^2.0",
-                "phpunit/phpunit": "^10.5|^11.0"
-            },
             "suggest": {
                 "ext-pcntl": "Required by framework console workers for graceful SIGINT and SIGTERM handling.",
                 "ext-sodium": "Required to use opt-in ProtectedValue v1 payload protection.",
@@ -194,91 +175,11 @@
                 "symfony/framework-bundle": "Enables the Symfony 6.4, 7, and 8 service-mode bundle."
             },
             "type": "library",
-            "extra": {
-                "laravel": {
-                    "aliases": {
-                        "DurableWorkflow": "DurableWorkflow\\Bridge\\Laravel\\Facades\\DurableWorkflow"
-                    },
-                    "providers": [
-                        "DurableWorkflow\\Bridge\\Laravel\\DurableWorkflowServiceProvider"
-                    ]
-                },
-                "durable-workflow": {
-                    "frameworks": {
-                        "laravel": "^12.77.0|^13.46.0",
-                        "symfony": "^6.4|^7.0|^8.0"
-                    },
-                    "product-train": "3.69.2",
-                    "payload-codecs": [
-                        "avro"
-                    ],
-                    "message-streams": true,
-                    "version-markers": true,
-                    "workflow-streams": {
-                        "contract": "durable-workflow.v2.workflow-streams.contract@1",
-                        "delivery": "at-least-once",
-                        "operations": [
-                            "list",
-                            "describe",
-                            "subscribe",
-                            "append",
-                            "close",
-                            "error"
-                        ],
-                        "authoring-command": "record_side_effect.workflow_stream",
-                        "external-payload-references": "opaque-reference"
-                    },
-                    "durable-selection": true,
-                    "control-plane-version": "2",
-                    "version-marker-command": "record_version_marker",
-                    "version-marker-helpers": [
-                        "patched",
-                        "deprecatePatch"
-                    ],
-                    "worker-protocol-version": "1.20",
-                    "supported-server-versions": "2.5.0",
-                    "version-marker-history-event": "VersionMarkerRecorded",
-                    "supported-server-release-baselines": {
-                        "2": "2.5.0",
-                        "3": "3.0.0"
-                    },
-                    "message-streams-minimum-worker-protocol-version": "1.15",
-                    "durable-selection-minimum-worker-protocol-version": "1.19"
-                }
-            },
             "autoload": {
                 "psr-4": {
                     "DurableWorkflow\\": "src/"
                 }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Durable Workflow Contributors"
-                }
-            ],
-            "description": "Write long-running processes as ordinary PHP code that survives crashes, restarts and deployments. SDK for the self-hosted Durable Workflow Server.",
-            "homepage": "https://php.durable-workflow.com/",
-            "keywords": [
-                "background-jobs",
-                "durable-execution",
-                "laravel",
-                "orchestration",
-                "saga",
-                "symfony",
-                "workflow",
-                "workflow-engine"
-            ],
-            "support": {
-                "docs": "https://php.durable-workflow.com/",
-                "issues": "https://github.com/durable-workflow/sdk-php/issues",
-                "source": "https://github.com/durable-workflow/sdk-php"
-            },
-            "time": "2026-12-23T16:05:36+00:00",
-            "published-time": "2026-12-23T16:17:57+00:00"
+            }
         },
         {
             "name": "guzzlehttp/guzzle",

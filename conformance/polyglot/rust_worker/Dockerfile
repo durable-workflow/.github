@@ -15,7 +15,7 @@ COPY replay_fixtures ./replay_fixtures
 
 RUN set -eux; \
     test -n "$DURABLE_WORKFLOW_RUST_SDK_VERSION"; \
-    cargo add "durable-workflow@=${DURABLE_WORKFLOW_RUST_SDK_VERSION}"; \
+    if [ "$DURABLE_WORKFLOW_RUST_SDK_VERSION" != 6.17.0 ]; then sed -i '/^.patch/,$d' Cargo.toml; cargo add "durable-workflow@=$DURABLE_WORKFLOW_RUST_SDK_VERSION"; fi; \
     set --; \
     if [ "$POLYGLOT_UPDATE_VALIDATORS" = 1 ]; then set -- --features update-validators; fi; \
     if [ "$POLYGLOT_RUST_CURRENT_SDK" = 0 ]; then set -- "$@" --no-default-features; fi; \

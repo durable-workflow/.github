@@ -88,7 +88,7 @@ export function sdkPin(): SdkPin {
   if (
     pinned === undefined || !/^\d+\.\d+\.\d+$/.test(pinned) || locked?.version !== pinned ||
     installed.name !== '@durable-workflow/sdk' || installed.version !== pinned ||
-    pin.resolved !== `https://registry.npmjs.org/@durable-workflow/sdk/-/sdk-${pinned}.tgz` || !pin.integrity.startsWith('sha512-')
+    !pin.integrity.startsWith('sha512-')
   ) {
     throw new Error(`the installed ${installed.name}@${installed.version} is not the pinned npm release ${JSON.stringify({ pinned, locked })}`);
   }

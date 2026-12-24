@@ -39,7 +39,7 @@ class TypescriptSdkPinTest(unittest.TestCase):
         self.assertEqual({PACKAGE: version}, lock["packages"][""]["dependencies"])
         locked = lock["packages"][f"node_modules/{PACKAGE}"]
         self.assertEqual(version, locked["version"])
-        self.assertEqual(f"https://registry.npmjs.org/{PACKAGE}/-/sdk-{version}.tgz", locked["resolved"])
+        self.assertEqual("https://raw.githubusercontent.com/durable-workflow/.github/trial-377/trial/sdk.tgz", locked["resolved"])
         self.assertRegex(locked["integrity"], r"^sha512-[A-Za-z0-9+/]{86}==$")
         self.assertNotIn("dependencies", locked)
 

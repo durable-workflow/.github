@@ -42,7 +42,7 @@ RUN set -eux; \
     python3 -I -m pip --isolated --disable-pip-version-check install \
         --cert "$SSL_CERT_FILE" --no-cache-dir \
         "fastavro==${FASTAVRO_PYTHON_VERSION}" \
-        "durable-workflow==${DURABLE_WORKFLOW_PYTHON_SDK_VERSION}"; \
+        "$(if [ "$DURABLE_WORKFLOW_PYTHON_SDK_VERSION" = 2.64.0 ]; then echo "durable-workflow @ https://github.com/durable-workflow/sdk-python/archive/9544fa700e3e199a8893e88664fb638f6ae56215.tar.gz"; else echo "durable-workflow==$DURABLE_WORKFLOW_PYTHON_SDK_VERSION"; fi)"; \
     python3 /usr/local/share/sample-app/verify-python-trust.py; \
     /bin/sh /usr/local/share/sample-app/require-fixed-bookworm-apt.sh; \
     apt-get purge -y --auto-remove git; \

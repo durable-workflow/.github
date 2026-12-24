@@ -4,6 +4,6 @@
   "description": "TypeScript SDK worker for the worker resilience check",
   "type": "module",
   "dependencies": {
-    "@durable-workflow/sdk": "0.6.2"
+    "@durable-workflow/sdk": "0.7.0"
   }
 }

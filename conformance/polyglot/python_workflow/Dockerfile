@@ -13,7 +13,7 @@ RUN set -eux; \
     test -n "$DURABLE_WORKFLOW_PYTHON_SDK_VERSION"; \
     pip install --no-cache-dir \
         "fastavro==${FASTAVRO_PYTHON_VERSION}" \
-        "durable-workflow==${DURABLE_WORKFLOW_PYTHON_SDK_VERSION}"
+        "$(if [ "$DURABLE_WORKFLOW_PYTHON_SDK_VERSION" = 2.64.0 ]; then echo "durable-workflow @ https://github.com/durable-workflow/sdk-python/archive/9544fa700e3e199a8893e88664fb638f6ae56215.tar.gz"; else echo "durable-workflow==$DURABLE_WORKFLOW_PYTHON_SDK_VERSION"; fi)"
 
 COPY workflow.py ./workflow.py
 COPY child_workflows.py ./child_workflows.py

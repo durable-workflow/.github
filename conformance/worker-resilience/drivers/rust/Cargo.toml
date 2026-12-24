@@ -9,10 +9,13 @@ name = "worker"
 path = "src/main.rs"
 
 [dependencies]
-durable-workflow = "=6.16.0"
+durable-workflow = "=6.17.0"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 tracing-subscriber = "0.3"
 
 [profile.release]
 debug = false
+
+[patch.crates-io]
+durable-workflow = { git = "https://github.com/durable-workflow/sdk-rust", rev = "bff2ae4cc92ff0daa2845bd31b0b8bbc7ac90e76" }

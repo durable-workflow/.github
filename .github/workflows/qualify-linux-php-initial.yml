@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: initial-bound-linux-php
+  group: trial-qualify-linux-php-initial-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:

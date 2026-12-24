@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: repository-checks-${{ github.ref }}
+  group: trial-ci-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:

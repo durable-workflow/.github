@@ -1,0 +1,6 @@
+{
+  "type": "workflow_history_shape_mismatch",
+  "history_sequence": 6,
+  "recorded": "schedule_activity",
+  "replayed": "start_timer"
+}

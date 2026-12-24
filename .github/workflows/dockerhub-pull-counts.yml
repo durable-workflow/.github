@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: dockerhub-pull-counts
+  group: trial-dockerhub-pull-counts-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:

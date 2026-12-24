@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: codec-differential-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: trial-codec-differential-${{ github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -33,6 +33,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Load the Server of the trial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
 
       - name: Check out the Server's shared fixtures
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -202,7 +202,7 @@ printf 'TypeScript SDK (typescript_worker/package.json): %s\n' "$(node -p 'requi
 if (( sdk_packages_only )); then
   package_generation current
   "${compose[@]}" build smoke "${workers[@]}"
-  "${compose[@]}" pull --policy always server
+  "${compose[@]}" pull --policy missing server
   installed_packages
   package_generation previous
   "${compose[@]}" build "${workers[@]}"
@@ -210,7 +210,7 @@ if (( sdk_packages_only )); then
 else
   "${compose[@]}" build smoke "${workers[@]}"
 fi
-"${compose[@]}" pull --policy always server
+"${compose[@]}" pull --policy missing server
 if (( ! sdk_packages_only )); then
   "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server "${workers[@]}"
 fi

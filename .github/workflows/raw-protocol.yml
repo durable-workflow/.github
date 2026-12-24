@@ -36,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: raw-protocol-${{ github.event_name }}-${{ github.ref }}-${{ inputs.image || 'default' }}
+  group: trial-raw-protocol-${{ github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -52,6 +52,11 @@ jobs:
           repository: durable-workflow/.github
           ref: ${{ inputs.client_ref || github.sha }}
           persist-credentials: false
+
+      - name: Load the Server of the trial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
 
       - name: Test the codec and the scenario registry
         working-directory: conformance/raw-protocol

@@ -1,0 +1,6 @@
+/coverage.out
+/.scannerwork/
+
+# Python bytecode from conformance scripts
+__pycache__/
+*.pyc

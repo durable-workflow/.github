@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: php-linux-upstream-pins
+  group: trial-php-linux-upstream-pins-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:

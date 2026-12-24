@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cancellation-matrix-${{ github.event_name }}-${{ github.ref }}-${{ inputs.image || 'default' }}
+  group: trial-cancellation-matrix-${{ github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -38,6 +38,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Load the Server of the trial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
+
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24.22.1
@@ -45,7 +50,7 @@ jobs:
       - name: Run the cases
         env:
           MATRIX_IMAGE: ${{ inputs.image }}
-          MATRIX_SMALL: ${{ github.event_name == 'pull_request' }}
+          MATRIX_SMALL: false
         run: python3 -I conformance/cancellation-matrix/ci.py
 
       - name: Keep the reports
@@ -73,6 +78,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Load the Server of the trial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
 
       - name: Run the cases
         env:
@@ -107,6 +117,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Load the Server of the trial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
+
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: matrix.sdk == 'typescript'
         with:
@@ -117,7 +132,7 @@ jobs:
           MATRIX_IMAGE: ${{ inputs.image }}
           MATRIX_PART: messages
           MATRIX_SDK: ${{ matrix.sdk }}
-          MATRIX_SMALL: ${{ github.event_name == 'pull_request' }}
+          MATRIX_SMALL: false
         run: python3 -I conformance/cancellation-matrix/ci.py
 
       - name: Keep the report

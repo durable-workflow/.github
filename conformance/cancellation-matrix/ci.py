@@ -29,7 +29,7 @@ CONTAINER = "cancellation-matrix-server"
 TOKEN = "matrix-token"
 
 
-def install_sdk(sdk: str, build: Path) -> str:
+def install_unchecked(sdk: str, build: Path) -> str:
     """Installs the pinned release into a copy of the SDK's worker and returns the command that starts it."""
     version = PINS["artifacts"][f"sdk-{sdk}"]
     print(f"SDK {sdk} {version}", flush=True)
@@ -41,7 +41,6 @@ def install_sdk(sdk: str, build: Path) -> str:
         subprocess.run(command, cwd=worker, check=True)
 
     if sdk == "go":
-        run("go", "get", f"go.durable-workflow.com/sdk@v{version}")
         run("go", "build", "-o", "worker", ".")
         return str(worker / "worker")
     if sdk == "php":
@@ -49,7 +48,7 @@ def install_sdk(sdk: str, build: Path) -> str:
         return f"php {worker / 'worker.php'}"
     if sdk == "python":
         run(sys.executable, "-m", "venv", "venv")
-        run("venv/bin/pip", "install", "--quiet", f"durable-workflow=={version}")
+        run("venv/bin/pip", "install", "--quiet", "durable-workflow @ https://github.com/durable-workflow/sdk-python/archive/9544fa700e3e199a8893e88664fb638f6ae56215.tar.gz")
         return f"{worker / 'venv/bin/python'} {worker / 'worker.py'}"
     if sdk == "rust":
         manifest = worker / "Cargo.toml"
@@ -58,8 +57,28 @@ def install_sdk(sdk: str, build: Path) -> str:
         profile = "release" if os.environ.get("MATRIX_PART") == "messages" else "dev"
         run("cargo", "build", "--quiet", "--profile", profile)
         return str(worker / "target" / ("release" if profile == "release" else "debug") / "cancellation-matrix-worker")
-    run("npm", "install", "--no-save", "--no-package-lock", "--ignore-scripts", f"@durable-workflow/sdk@{version}")
+    run("npm", "install", "--no-save", "--no-package-lock", "--ignore-scripts", str(HERE.parents[1] / "trial/sdk.tgz"))
     return f"node {worker / 'worker.mts'}"
+
+
+def install_sdk(sdk: str, build: Path) -> str:
+    """Installs the SDK and compares every source file of what is installed with the commit under test."""
+    import glob, hashlib
+    command, worker = install_unchecked(sdk, build), build / sdk
+    if sdk == "rust":
+        packages = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1"], cwd=worker, check=True, capture_output=True).stdout)["packages"]
+        root = Path(next(p["manifest_path"] for p in packages if p["name"] == "durable-workflow")).parent / "src"
+    else:
+        found = {"go": "sdk-go", "php": "vendor/durable-workflow/sdk/src", "python": "venv/lib/python*/site-packages/durable_workflow", "typescript": "node_modules/@durable-workflow/sdk/dist"}[sdk]
+        # Without a package.json beside the worker, npm installs into the next directory above that has one, as Node looks it up.
+        root = next(Path(hit) for above in (worker, *worker.parents) for hit in glob.glob(str(above / found)))
+    want = json.loads((HERE.parents[1] / "trial/expected.json").read_text())[sdk]
+    files = sorted(p for p in root.rglob("*" + want["suffix"]) if p.is_file())
+    have = hashlib.sha256("".join(f"{p.relative_to(root)} {hashlib.sha256(p.read_bytes()).hexdigest()}\n" for p in files).encode()).hexdigest()
+    print(f"INSTALLED {sdk} {want['commit']} files={len(files)} sha256={have} {'matches' if have == want['sha256'] else 'IS NOT WHAT THE COMMIT HAS'}", flush=True)
+    if have != want["sha256"]:
+        raise SystemExit(1)
+    return command
 
 
 def start_server(image: str) -> str:

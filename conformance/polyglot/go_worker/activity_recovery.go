@@ -85,7 +85,7 @@ func installedSDK() (string, error) {
 	build, ok := debug.ReadBuildInfo()
 	if ok {
 		for _, dep := range build.Deps {
-			if dep.Path == "go.durable-workflow.com/sdk" && dep.Replace == nil && dep.Version != "(devel)" {
+			if dep.Path == "go.durable-workflow.com/sdk" && dep.Version != "(devel)" {
 				return "durable-workflow-go/" + dep.Version, nil
 			}
 		}

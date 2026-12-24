@@ -1,0 +1,45 @@
+{
+    "repositories": [
+        {
+            "type": "package",
+            "canonical": false,
+            "package": {
+                "name": "durable-workflow/sdk",
+                "type": "library",
+                "require": {
+                    "php": "^8.1",
+                    "apache/avro": "^1.12",
+                    "composer-runtime-api": "^2.0",
+                    "ext-json": "*",
+                    "guzzlehttp/guzzle": "^7.8|^8.0",
+                    "nesbot/carbon": "^3.15.2",
+                    "pear/http_request2": "^2.8",
+                    "psr/container": "^1.1|^2.0",
+                    "psr/http-client": "^1.0",
+                    "psr/http-factory": "^1.0",
+                    "psr/http-message": "^1.1|^2.0",
+                    "psr/log": "^1.1|^2.0|^3.0"
+                },
+                "autoload": {
+                    "psr-4": {
+                        "DurableWorkflow\\": "src/"
+                    }
+                },
+                "suggest": {
+                    "ext-pcntl": "Required by framework console workers for graceful SIGINT and SIGTERM handling.",
+                    "ext-sodium": "Required to use opt-in ProtectedValue v1 payload protection.",
+                    "laravel/framework": "Enables the auto-discovered service-mode bridge on Laravel 12.77.0 or 13.46.0 and later releases of each major (the patched security minimums).",
+                    "open-telemetry/api": "Optional worker tracing with the application's provider; supports API 1.10.1 and later in the 1.x line.",
+                    "symfony/framework-bundle": "Enables the Symfony 6.4, 7, and 8 service-mode bundle.",
+                    "symfony/console": "Required with symfony/framework-bundle to run the Symfony 6.4, 7, and 8 worker command."
+                },
+                "version": "3.70.0",
+                "dist": {
+                    "type": "zip",
+                    "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/f401531573abf296143b3a04cd0b996a5db9f128",
+                    "reference": "f401531573abf296143b3a04cd0b996a5db9f128"
+                }
+            }
+        }
+    ]
+}
