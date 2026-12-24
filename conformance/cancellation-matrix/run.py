@@ -617,8 +617,11 @@ class LocalRun(RaceRun):
     def share_an_id(self) -> list[dict]:
         """Two workers with the same ID, while a run starts every six seconds for two minutes."""
         self.worker_id = f"{self.queue}-worker"
-        for _ in range(2):
-            self.run_worker(self.worker_id)
+        self.run_worker(self.worker_id)
+        # PHP says that it's ready before its processes have registered. If the second worker came in between, each of
+        # them would lose some of its registrations, and both would stop.
+        self.wait("the first worker's registrations", lambda: self.settled("register 201", 2), 60)
+        self.run_worker(self.worker_id)
         self.runs = [f"{self.id}.{number}" for number in range(20)]
         for number, name in enumerate(self.runs):
             self.run_id = self.cp.start(self.workflow, name, self.queue, [{"race": "work", "label": str(number), "cleanup": "nothing"}])["run_id"]
@@ -632,6 +635,11 @@ class LocalRun(RaceRun):
         except Failed as failed:
             raise Failed(f"{failed}: {self.finished()} of {len(self.runs)} are completed") from failed
         return self.events()
+
+    def settled(self, request: str, seconds: float) -> bool:
+        """Whether the worker has made this request and hasn't repeated it for some seconds."""
+        times = [float(line.split()[0]) for line in self.proxy.log if line.endswith(request)]
+        return bool(times) and time.monotonic() - times[-1] > seconds
 
     def finished(self) -> int:
         return sum(self.cp.describe(name).get("status") == "completed" for name in self.runs)
