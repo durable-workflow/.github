@@ -187,7 +187,7 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
         throw error;
       }
     },
-    { signals: [signals['a']!, signals['b']!, open], updates: [add] },
+    { signals: [signals['a']!, signals['b']!, open], updates: [add, stop] },
   );
   return {
     workflow,
