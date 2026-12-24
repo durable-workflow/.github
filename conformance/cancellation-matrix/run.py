@@ -716,7 +716,7 @@ def run_case(options, case: dict) -> dict:
     result["events"] = [event["event_type"] + (f":{Run.activity(event)}" if Run.activity(event) else "") for event in events]
     if result["wrong"]:
         result["worker"] = [line for worker in run.workers for line in worker.output if line != "ready"][-6:]
-        result["requests"] = run.proxy.log[-14:]
+        result["requests"] = run.proxy.log[-40:]
     result["seconds"] = round(time.monotonic() - started, 1)
     return result
 
