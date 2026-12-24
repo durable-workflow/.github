@@ -893,7 +893,14 @@ SUITES = {"cases": Run, "cleanups": CleanupRun, "exits": ExitRun, "locals": Loca
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
     """A cancelled run says when its cleanup failed, with the error, and only then."""
     end = next((event["payload"] for event in events if event["event_type"] == "WorkflowCancelled"), None)
-    if end is None or run.case.get("ends") == "wrapped":
+    if end is None:
+        return []
+    if isinstance(run, ExitRun):  # exits-v1.json says for each case and language how the cleanup ends
+        outcome = run.case["expected"][run.order].get("outcome")
+        outcome = outcome.get(run.options.sdk, outcome["default"]) if isinstance(outcome, dict) else outcome
+        says = "failed" if end.get("closed_reason") == "cleanup_failed" else "completed"
+        return [] if says == outcome else [f"the cleanup should end as {outcome}, and history says {end.get('message')!r}"]
+    if run.case.get("ends") == "wrapped":
         return []  # whether an error around the cancellation is another error differs between the languages
     failure = (end.get("cancellation_cleanup") or {}).get("failure")
     failed = run.case.get("cleanup") in FAILED_CLEANUPS or getattr(run, "ends", None) == "own_error"
