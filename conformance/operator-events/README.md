@@ -33,7 +33,18 @@ At the end it asks:
 `report.json` has the findings with the event before each, and the Server's refusals. `histories/` has the history of each
 run with a finding and of its children, and `histories.jsonl.gz` that of all runs.
 
+## Known faults
+
+`known-faults.json` lists the faults that a release has and this check meets by chance: the version, the issue, and what
+is seen. A finding counts as one of them only if the histories, the operator's events and the worker's log show just that
+(`known.py`). The report has them under `known`, apart from the `findings`, and they don't fail the run. Everything else
+does. A branch, or a Server that isn't the pinned release, has no known faults. When a new release is pinned, its
+entries have to go: a test fails until then.
+
 ## Run it
+
+It runs every night with the pinned releases. A finding becomes an issue
+([nightly failures](../../.github/workflows/nightly-failures.yml)). No pull request waits for the events.
 
 In GitHub Actions, start the [Operator events workflow](../../.github/workflows/operator-events.yml). It can take another
 Server image, and a branch of the SDKs instead of the published releases. Locally, with Docker:

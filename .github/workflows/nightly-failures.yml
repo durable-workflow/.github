@@ -1,7 +1,8 @@
 name: Report the failures of the night
 
 # Two and a half hours after the nightly run of cancellation-matrix.yml, this opens an issue for each SDK whose
-# message programs failed there, with the seeds that repeat them. It only reads that run's reports and writes issues.
+# message programs failed there, with the seeds that repeat them, and for each SDK with a finding in the nightly
+# operator-events.yml. It only reads the reports of both runs and writes issues.
 
 on:
   schedule:

@@ -24,6 +24,7 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol")]
 from judge import CLOSED, at, judge  # noqa: E402
+from known import Case, explain, listed  # noqa: E402
 from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
 
@@ -45,7 +46,10 @@ def now() -> float:
 
 
 def docker(*arguments: str, check: bool = True) -> str:
-    return subprocess.run(["docker", *arguments], check=check, capture_output=True, text=True).stdout.strip()
+    result = subprocess.run(["docker", *arguments], check=False, capture_output=True, text=True)
+    if check and result.returncode:
+        raise SystemExit(f"docker {arguments[0]} ended with {result.returncode}: {result.stderr.strip()[-2000:]}")
+    return result.stdout.strip()
 
 
 class Stack:
@@ -63,7 +67,8 @@ class Stack:
         limits = shlex.split(os.environ.get("EVENTS_DOCKER_OPTIONS", ""))
         docker("run", "-d", *limits, "--name", self.database, "--network", self.name, "-e", "POSTGRES_DB=dw", "-e", "POSTGRES_USER=dw", "-e", "POSTGRES_PASSWORD=dw", "postgres:18")
         self.wait_for_database()
-        settings = ["--network", self.name, "-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DB_CONNECTION=pgsql", "-e", f"DB_HOST={self.database}",
+        # A Server that was built from source only starts with DW_RUST_EXPERIMENTAL. A release doesn't need it.
+        settings = ["--network", self.name, "-e", "DW_RUST_EXPERIMENTAL=1", "-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DB_CONNECTION=pgsql", "-e", f"DB_HOST={self.database}",
                     "-e", "DB_PORT=5432", "-e", "DB_DATABASE=dw", "-e", "DB_USERNAME=dw", "-e", "DB_PASSWORD=dw"]
         docker("run", "--rm", *limits, *settings, self.image, "schema-bootstrap")
         docker("run", "-d", *limits, "--name", self.name, "-p", f"127.0.0.1:{self.port}:8080", *settings, self.image)
@@ -137,7 +142,8 @@ class Fleet:
                     if worker.asked or worker.process.poll() is None:
                         continue
                     tail = worker.log.read_text(errors="replace")[-600:]
-                    self.check.finding("worker ended by itself", worker.name, f"exit code {worker.process.returncode}: {tail}")
+                    case = Case(self.check.events, worker=worker.name, ended=now())
+                    self.check.judged("worker ended by itself", worker.name, f"exit code {worker.process.returncode}: {tail}", case)
                     self.slots[slot] = self.new()
 
     def wait_for_end(self, worker: Worker) -> None:
@@ -170,6 +176,9 @@ class Check:
         self.steps_file = self.directory / "steps.jsonl"
         self.steps_file.write_text("")
         self.findings: list[dict] = []
+        # The faults that these releases are known for, and the findings that are one of them.
+        self.listed = listed({f"sdk-{options.sdk}": options.sdk_version, "server": options.server_version})
+        self.known: list[dict] = []
         self.events: list[dict] = []
         self.results: list[dict] = []
         self.lock = threading.Lock()
@@ -199,6 +208,16 @@ class Check:
             before = [event["event"] for event in self.events if event["t"] <= more.get("at", now())][-1:]
             self.findings.append({"t": now(), "kind": kind, "what": what, "detail": detail, "last_event": before, **more})
         self.log(f"FINDING {kind}: {what}: {detail[:700]}")
+
+    def judged(self, kind: str, what: str, detail: str, case: Case, **more) -> None:
+        """A finding, unless it's a known fault of these releases."""
+        entry = explain(self.listed, case, kind, detail)
+        if entry is None:
+            self.finding(kind, what, detail, **more)
+            return
+        with self.lock:
+            self.known.append({"t": now(), "kind": kind, "what": what, "detail": detail, "issue": entry["issue"], **more})
+        self.log(f"KNOWN {entry['issue']} {kind}: {what}: {detail[-300:]}")
 
     # -- the events of an operator
 
@@ -349,11 +368,12 @@ class Check:
         chain = self.chain(cp, run)
         steps = self.steps_of(identifier)
         problems = judge(run, chain, steps, LATE[self.options.scenario], self.began, self.lost, self.outages)
-        for problem, detail in problems:
-            self.finding(problem, identifier, detail, run_kind=kind, at=run["started"])
         if problems:
-            (self.directory / "histories").mkdir(exist_ok=True)
             children = self.children(cp, chain)
+            case = Case(self.events, LATE[self.options.scenario], run, chain, children, steps)
+            for problem, detail in problems:
+                self.judged(problem, identifier, detail, case, run_kind=kind, at=run["started"])
+            (self.directory / "histories").mkdir(exist_ok=True)
             (self.directory / "histories" / f"{identifier}.json").write_text(json.dumps({"run": run, "problems": problems, "steps": steps, "events": self.events, "shown": shown, "history": chain, "children": children}, indent=1))
         with self.lock:
             self.results.append(run)
@@ -476,10 +496,10 @@ class Check:
         summary = {
             "sdk": self.options.sdk, "scenario": self.options.scenario, "image": self.options.image, "seed": self.options.seed, "runs": len(self.results),
             "ended": collections.Counter(f"{run['kind']} {run['status']}" for run in self.results), "events": collections.Counter(event["event"] for event in self.events),
-            "findings": kinds, "allowed_repeats": repeated, "answers": self.answers, "notes": collections.Counter(run["note"] for run in self.results if "note" in run), "continued": sum(run.get("continued", 0) for run in self.results),
+            "findings": kinds, "known": collections.Counter(f"{one['issue']} {one['kind']}" for one in self.known), "allowed_repeats": repeated, "answers": self.answers, "notes": collections.Counter(run["note"] for run in self.results if "note" in run), "continued": sum(run.get("continued", 0) for run in self.results),
             "late": {"median": late[len(late) // 2], "p95": late[int(len(late) * 0.95)], "most": late[-1]} if late else {},
         }
-        (self.directory / "report.json").write_text(json.dumps({"summary": summary, "findings": self.findings, "events": self.events, "runs": self.results}, indent=1))
+        (self.directory / "report.json").write_text(json.dumps({"summary": summary, "findings": self.findings, "known": self.known, "events": self.events, "runs": self.results}, indent=1))
         print("\nSUMMARY " + json.dumps(summary, indent=1))
         return 1 if self.findings or not self.results else 0
 
@@ -489,6 +509,8 @@ def main() -> int:
     parser.add_argument("--sdk", choices=SDKS, required=True)
     parser.add_argument("--worker", required=True, help="the command that starts one worker process")
     parser.add_argument("--image", required=True)
+    parser.add_argument("--sdk-version", default="", help="the release that the worker has, for known-faults.json; empty for anything else")
+    parser.add_argument("--server-version", default="", help="the release in the image, likewise")
     parser.add_argument("--scenario", choices=LATE, required=True)
     parser.add_argument("--minutes", type=float, default=6)
     parser.add_argument("--workers", type=int, default=3)
