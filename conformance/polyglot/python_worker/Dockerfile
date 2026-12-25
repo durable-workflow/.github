@@ -41,6 +41,7 @@ RUN set -eux; \
     python3 -I -c 'import json, platform, pip; from importlib.metadata import version; from pip._vendor import urllib3; print(json.dumps({"python": platform.python_version(), "pip": pip.__version__, "urllib3": urllib3.__version__, "setuptools": version("setuptools")}))'; \
     python3 -I -m pip --isolated --disable-pip-version-check install \
         --cert "$SSL_CERT_FILE" --no-cache-dir \
+        --find-links "https://raw.githubusercontent.com/durable-workflow/.github/d6e7379bb260b7ae535f90b26987e773124503f7/conformance/ci-only/durable_workflow-2.65.0-py3-none-any.whl" \
         "fastavro==${FASTAVRO_PYTHON_VERSION}" \
         "durable-workflow==${DURABLE_WORKFLOW_PYTHON_SDK_VERSION}"; \
     python3 /usr/local/share/sample-app/verify-python-trust.py; \

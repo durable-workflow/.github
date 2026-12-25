@@ -12,6 +12,7 @@ WORKDIR /app
 RUN set -eux; \
     test -n "$DURABLE_WORKFLOW_PYTHON_SDK_VERSION"; \
     pip install --no-cache-dir \
+        --find-links "https://raw.githubusercontent.com/durable-workflow/.github/d6e7379bb260b7ae535f90b26987e773124503f7/conformance/ci-only/durable_workflow-2.65.0-py3-none-any.whl" \
         "fastavro==${FASTAVRO_PYTHON_VERSION}" \
         "durable-workflow==${DURABLE_WORKFLOW_PYTHON_SDK_VERSION}"
 

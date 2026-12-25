@@ -8,7 +8,7 @@
     "cli": "2.44.0",
     "sdk-go": "1.27.0",
     "sdk-php": "3.70.0",
-    "sdk-python": "2.64.0",
+    "sdk-python": "2.65.0",
     "sdk-rust": "6.17.0",
     "sdk-typescript": "0.7.0",
     "server": "3.78.0",

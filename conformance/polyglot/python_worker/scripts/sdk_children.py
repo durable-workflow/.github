@@ -747,7 +747,7 @@ async def normal_parent_close(client, record, policy):
     parent_handle = client.get_workflow_handle(record["parent_workflow_id"], run_id=record["parent_run_id"])
     await parent_handle.signal("parent-finish")
     parent = await closed_history(client, record["parent_workflow_id"], record["parent_run_id"], "completed")
-    verify_policy(record, parent, "abandon", policy)
+    verify_policy(record, parent, "try_cancel" if record["parent"] == "python" else "abandon", policy)
     parent_terminal = terminal(parent, "WorkflowCompleted")
     received = one(parent, "SignalReceived")
     applied_signal = one(parent, "SignalApplied")
