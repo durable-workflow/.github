@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import sys
 import time
 from collections import Counter
@@ -31,6 +32,7 @@ import messages  # noqa: E402
 from rawproto import avro  # noqa: E402
 from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
+from rawproto.worker import Worker as RawWorker  # noqa: E402
 from proxy import Proxy  # noqa: E402
 from run import Failed, Worker  # noqa: E402
 
@@ -61,6 +63,21 @@ KNOWN = {
     **{sdk: {"held.shielded-start": SHIELD} for sdk in ("go", "php")},
     **{sdk: {"held.shielded-start": SHIELD, "held.shielded-heartbeat": LEASE} for sdk in ("python", "rust")},
 }
+# A stopping worker loses the task that is on its way to it, and the Server gives it to another one only when that worker
+# has signed off. Python takes the answer and drops the task. The others give up the poll before the answer is there.
+GIVEN_UP = "given up by the worker while a task was on its way"
+DROPPED = {
+    "go": (GIVEN_UP, "https://github.com/durable-workflow/sdk-go/issues/596"),
+    "python": ("RepairRequested", "https://github.com/durable-workflow/sdk-python/issues/754"),
+    "rust": (GIVEN_UP, "https://github.com/durable-workflow/sdk-rust/issues/741"),
+    "typescript": (GIVEN_UP, "https://github.com/durable-workflow/sdk-typescript/issues/240"),
+}
+for sdk, dropped in DROPPED.items():
+    KNOWN.setdefault(sdk, {}).update({f"stopping.{what}": dropped for what in ("signal", "start", "timer", *(() if sdk == "python" else ("activity", "only_attempt")))})
+# TypeScript doesn't confirm that it starts an activity. So the only attempt is used up, although it never ran.
+KNOWN["typescript"]["stopping.only_attempt"] = (GIVEN_UP, "https://github.com/durable-workflow/sdk-typescript/issues/236")
+# How long a stopping worker is busy with its last activity, and how soon another worker has to go on with the other runs.
+BUSY_SECONDS, SOON_SECONDS = 12, 4
 WAKES_NOTHING = {"UpdateCompleted", "SideEffectRecorded", "VersionMarkerRecorded", "MemoUpserted", "SearchAttributesUpserted"}
 HELD_REQUESTS = {
     "prepare": r"/cancellation-scopes/prepare$", "deliver": r"/cancellation-scopes/deliver$",
@@ -202,6 +219,8 @@ class Batch:
         return ""
 
     def run(self) -> list[dict]:
+        if "stopping" in self.programs[0]:  # It runs alone.
+            return self.work_stopping(self.programs[0])
         early = [program for program in self.programs if program["early"] or self.starts_first]
         self.each(lambda program: (self.start(program), self.send(program, program["sends"][:program["early"]])), early)
 
@@ -219,8 +238,89 @@ class Batch:
             return self.work_held(held, action)
         return self.until_closed(self.worker(self.options.server), action)
 
-    def worker(self, server: str) -> Worker:
-        return Worker(self.options.worker, server, self.options.token, self.queue, self.options.cache, {})
+    def worker(self, server: str, **settings: str) -> Worker:
+        return Worker(self.options.worker, server, self.options.token, self.queue, self.options.cache, settings)
+
+    def work_stopping(self, program: dict) -> list[dict]:
+        """A worker is asked to stop just as the Server gives it a task, while its last activity runs. A second worker is there soon after.
+
+        The first one may still do the task, or give it back. If it drops the task, the run stands still until that worker
+        has signed off. The proxy holds the answer with the task until the worker knows that it has to stop.
+        """
+        busy = {"id": "busy", "steps": [{"op": "beating", "ms": BUSY_SECONDS * 1000}], "totals": dict.fromkeys(NAMES, 0) | {"updates": 0}}
+        what, runs, wrong = program["stopping"], {}, ""
+        alone = what in ("activity", "only_attempt")  # Only an activity reaches the queue: its workflow runs elsewhere.
+        proxy = Proxy(self.options.server)
+        self.requests, workers = proxy.log, [self.worker(proxy.url, SHUTDOWN="default")]
+
+        def names(one: dict) -> list[str]:
+            return [event["event_type"] for event in self.cp.history(self.id(one), runs[one["id"]])]
+
+        def begin(one: dict) -> None:
+            self.start(one)
+            runs[one["id"]] = self.cp.describe(self.id(one))["run_id"]
+
+        def until(reached, what_for: str, seconds: float = 40) -> None:
+            deadline = time.monotonic() + seconds
+            while not reached():
+                if time.monotonic() > deadline:
+                    raise Failed(f"timed out waiting for {what_for}")
+                time.sleep(0.05)
+        waits = {"signal": {"SignalWaitOpened", "ConditionWaitOpened"}, "timer": {"TimerScheduled"}}.get(what)
+        try:
+            if waits:
+                begin(program)
+                until(lambda: waits & set(names(program)), "the run that waits")
+            begin(busy)
+            until(lambda: "ActivityStarted" in names(busy), "the activity of the worker that stops")
+            if alone:
+                raw = RawWorker(self.cp.t, f"{self.queue}-raw", f"{self.queue}-raw", ["matrix.raw"])
+                raw.register()
+                self.cp.start("matrix.raw", self.id(program), raw.task_queue)
+                runs[program["id"]] = self.cp.describe(self.id(program))["run_id"]
+                task = raw.poll_workflow(20)
+            gate = proxy.gate_task(rf"/{'activity' if alone else 'workflow'}-tasks/poll$")
+            if what == "signal":
+                self.send(program, program["sends"])
+            elif what == "start":
+                begin(program)
+            elif alone:
+                once = {"retry_policy": {"max_attempts": 1, "backoff_seconds": [1], "non_retryable_error_types": []}} if what == "only_attempt" else {}
+                raw.complete(task, [{"type": "schedule_activity", "activity_type": "matrix.step", "queue": self.queue, "arguments": avro.envelope(self.input(label="step")), **once}])
+            until(lambda: gate.waiting, f"the task of the worker that stops ({what})")
+            workers[0].stopped = True
+            workers[0].process.send_signal(signal.SIGTERM)
+            time.sleep(0.5)
+            proxy.set(gate, False)
+            workers.append(self.worker(self.options.server, SHUTDOWN="default"))
+            done, began = "ActivityCompleted" if alone else "WorkflowCompleted", time.monotonic()
+            until(lambda: {done, "ActivityFailed", "ActivityTimedOut"} & set(names(program)), f"the run whose task arrived ({what})", BUSY_SECONDS + 60)
+            took = time.monotonic() - began
+            if done not in names(program):
+                wrong = f"the activity failed after {took:.0f} s without having run"
+            elif took > SOON_SECONDS:
+                wrong = f"another worker went on only after {took:.0f} s"
+                if took > BUSY_SECONDS + 2:
+                    wrong += ", long after the first one had signed off"
+            elif "ActivityCompleted" in names(busy):
+                raise Failed("the stopping worker's last activity had already ended, so this shows nothing")
+            until(lambda: "WorkflowCompleted" in names(busy), "the run of the worker that stops", BUSY_SECONDS + 60)
+            starts = sum(event["event_type"] == "ActivityStarted" and activity(event["payload"]) == "matrix.beating" for event in self.cp.history(self.id(busy), runs["busy"]))
+            if starts != 1 and not wrong:
+                wrong = f"matrix.beating started {starts} times"
+            if alone:
+                events = self.cp.history(self.id(program), runs[program["id"]])
+                self.cp.terminate(self.id(program))
+                self.judge = lambda *_: {"id": program["id"], "wrong": self.errors.get(program["id"], ""), "run": runs[program["id"]], "events": [event["event_type"] for event in events], "history": events}
+        except (Failed, ProtocolError, OSError) as error:
+            wrong = f"{type(error).__name__}: {str(error)[:300]}"
+        finally:
+            for worker in workers[:-1]:
+                worker.stop(30)
+            proxy.close()
+        if wrong:
+            self.errors[program["id"]] = wrong
+        return self.until_closed(workers[-1], lambda _: None)
 
     def work_held(self, program: dict, action) -> list[dict]:
         """At one request of its worker, the run is cancelled, or the worker is killed once the Server has handled the request."""
@@ -276,15 +376,18 @@ class Batch:
                 refused.remove(line)  # Each refusal explains one run.
                 result |= {"known": f"the start of an activity in a shield was refused: {START_REFUSED[1]}", "wrong": ""}
             reasons = [str(event["payload"].get("failure_reason")) for event in result.get("history", [])]
+            if result["id"].startswith("stopping."):
+                reasons += result["events"]
             if not result["wrong"]:
                 result.pop("history", None)
             else:
                 result["log"] = [line for line in worker.output if line.strip() != "ready"][-8:]
+                result["requests"] = [line for line in self.requests if not re.search(r"/(status|heartbeat) 200$", line)][-20:]
                 result["worker"] = [line for line in worker.output if self.id({"id": result["id"]}) in line or result["run"] in line][-3:]
             says, issue = KNOWN.get(self.options.sdk, {}).get(result["id"], ("", ""))
             if says and not result["wrong"]:
                 result["wrong"] = f"it passed: take it off the list of known faults ({issue})"
-            elif says and re.match(r"it stands still|\S+ started \d+ times$", result["wrong"]) and any(says in line for line in [*result["worker"], *self.requests, *reasons]):
+            elif says and re.match(r"it stands still|\S+ started \d+ times$|another worker went on only after \d+ s$|the activity failed after \d+ s without having run$", result["wrong"]) and any(says in line for line in [*result["worker"], *self.requests, *reasons]):
                 result |= {"known": f"{result['wrong']}, {says}: {issue}", "wrong": ""}
         return results
 
@@ -422,7 +525,7 @@ def main() -> int:
         programs = json.loads(Path(options.programs).read_text())
     programs = [program for program in programs if re.search(options.only or "", program["id"]) and options.sdk in program.get("only", [options.sdk])]
     if options.begin:  # An upgrade stops the worker at a moment of its own.
-        programs = [program for program in programs if "held" not in program]
+        programs = [program for program in programs if "held" not in program and "stopping" not in program]
     results, started = [], time.monotonic()
     # A program with a time limit runs alone, so that the others can't slow it down, nor it them.
     alone = [[program] for program in programs if "seconds" in program]
