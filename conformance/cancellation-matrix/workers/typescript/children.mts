@@ -48,7 +48,7 @@ export function children({ CancelledError, ChildWorkflowFailure, defineActivity,
           case 'settled':
             return at.allSettled([at.activity(refuse, 'member'), at.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle')]);
           case 'any':
-            return at.any([at.activity(refuse, 'member'), at.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle')]);
+            return at.any({ refused: at.activity(refuse, 'member'), timer: at.sleep(600) });
           case 'race':
             return at.race({ child: child(at), timer: at.sleep(600) });
           case 'fails':

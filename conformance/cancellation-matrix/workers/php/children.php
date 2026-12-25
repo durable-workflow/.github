@@ -36,17 +36,14 @@ final class MatrixChildren
     public function run(WorkflowContext $ctx, array $case): string
     {
         $child = ['matrix.sleeper', [['seconds' => $case['seconds']]], $case['policy'] === '' ? [] : ['cancellation_policy' => $case['policy']]];
-        $two = static fn (): array => [
-            $ctx->deferActivity('matrix.refuse', ['member'], ['retry_policy' => ['max_attempts' => 1]]),
-            $ctx->deferActivity('matrix.step', ['idle'], ['queue' => $case['idle']]),
-        ];
-        $any = static function () use ($ctx, $two): mixed {
-            foreach ($ctx->select($two())->remaining() as $other) {
+        $refused = static fn (): mixed => $ctx->deferActivity('matrix.refuse', ['member'], ['retry_policy' => ['max_attempts' => 1]]);
+        $any = static function () use ($ctx, $refused): mixed {
+            foreach ($ctx->select([$refused(), $ctx->deferTimer(600)])->remaining() as $other) {
                 return $other->await();
             }
         };
         $body = static fn (): mixed => match ($case['step']) {
-            'settled' => $ctx->all($two(), 'settle'),
+            'settled' => $ctx->all([$refused(), $ctx->deferActivity('matrix.step', ['idle'], ['queue' => $case['idle']])], 'settle'),
             'any' => $any(),
             'child' => $ctx->childWorkflow(...$child),
             'group' => $ctx->all([$ctx->deferChildWorkflow(...$child), $ctx->deferChildWorkflow(...$child)]),

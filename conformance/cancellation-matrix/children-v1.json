@@ -20,7 +20,7 @@
   "started_activities": "the same with a group of two activities",
   "mixed": "a group of a child workflow and other steps, in the order of `members`. The activity runs until it's told to stop, and says so during the cleanup; a timer takes 600 seconds. The cleanup has an activity, a timer and an activity, without a shield",
   "settled": "a group of an activity that fails for good and of one that runs until it's told to stop. The group waits for all its members (`settle`), and is cancelled after the failure. No child; the cleanup is that of `mixed`",
-  "any": "a race of the same two activities. The failure has won it, and the workflow waits for the other activity when it's cancelled"
+  "any": "a race of an activity that fails for good and a timer. The failure has won it, and the workflow waits for the timer when it's cancelled"
  },
  "cases": [
   {
@@ -1045,7 +1045,7 @@
    "step": "any",
    "members": [
     "refused",
-    "activity"
+    "timer"
    ],
    "policy": "none",
    "child": "none",
@@ -1070,7 +1070,7 @@
    "step": "any",
    "members": [
     "refused",
-    "activity"
+    "timer"
    ],
    "policy": "none",
    "child": "none",

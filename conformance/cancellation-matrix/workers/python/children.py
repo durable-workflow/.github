@@ -33,8 +33,8 @@ class Children:
         def child():
             return ctx.start_child_workflow("matrix.sleeper", [{"seconds": case["seconds"]}], **policy)
 
-        def two():
-            return [ctx.schedule_activity("matrix.refuse", ["member"], retry_policy={"max_attempts": 1}), ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"])]
+        def refused():
+            return ctx.schedule_activity("matrix.refuse", ["member"], retry_policy={"max_attempts": 1})
 
         def body(scope):
             self.scope = scope and scope.scope_id
@@ -46,9 +46,9 @@ class Children:
                 kinds = {"child": child, "timer": lambda: ctx.start_timer(600), "activity": lambda: ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"])}
                 yield [kinds[member]() for member in case["members"]]
             elif case["step"] == "settled":
-                yield ctx.parallel(two(), on_failure="settle")
+                yield ctx.parallel([refused(), ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"])], on_failure="settle")
             elif case["step"] == "any":
-                won = yield ctx.select(two())
+                won = yield ctx.select([refused(), ctx.start_timer(600)])
                 for other in won.remaining().values():
                     yield other.await_result()
             elif case["step"] == "race":
