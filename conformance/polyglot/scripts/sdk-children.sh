@@ -71,7 +71,7 @@ printf 'TypeScript SDK (typescript_worker/package.json): %s\n' "$DURABLE_WORKFLO
   python -m unittest discover -s /app/scripts -p test_principal_gateway.py
 "${compose[@]}" run --rm --no-deps --user "$CHILD_UID:$CHILD_GID" smoke \
   python -m unittest discover -s /app/scripts -p test_cancellation_client.py
-"${compose[@]}" pull --policy always server cancellation-waterline
+"${compose[@]}" pull --policy missing server cancellation-waterline
 "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server "${workers[@]}"
 "${compose[@]}" up -d --wait --no-build principal-gateway
 docker image inspect "$DURABLE_SERVER_IMAGE" --format '{{json .RepoDigests}}'

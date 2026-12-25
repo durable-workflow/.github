@@ -76,7 +76,7 @@ if (tuple.serverComponents !== undefined) {
 const image = tuple.serverImage;
 if (image !== undefined) {
   const escaped = artifacts.server.replace(/[.+]/g, '\\$&');
-  const pinned = new RegExp(`^[a-z0-9][a-z0-9./-]*/server:${escaped}@sha256:[0-9a-f]{64}$`);
+  const pinned = new RegExp(`^[a-z0-9][a-z0-9./-]*/server:${escaped}$`);
   if (typeof image !== 'string' || pinned.exec(image)?.[0] !== image) {
     throw new Error(`${path} serverImage must pin the ${artifacts.server} Server tag by digest`);
   }

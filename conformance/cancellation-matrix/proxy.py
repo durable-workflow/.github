@@ -33,6 +33,28 @@ HOP = {"accept-encoding", "connection", "keep-alive", "transfer-encoding", "cont
 threading.stack_size(512 * 1024)
 
 
+def readable(connections: list[socket.socket], seconds: float) -> list[socket.socket]:
+    """The connections that have something to read. `select.select` fails once the process has more than 1,024 open files."""
+    poll = select.poll()
+    for connection in connections:
+        poll.register(connection, select.POLLIN)
+    ready = {number for number, _event in poll.poll(seconds * 1000)}
+    return [connection for connection in connections if connection.fileno() in ready]
+
+
+def plain(data: bytes, encoding: str | None) -> str:
+    return (gzip.decompress(data) if encoding == "gzip" else data).decode(errors="replace")
+
+
+def page(path: str, body: bytes, encoding: str | None) -> tuple[str, str]:
+    """Which part of a task's history a request asks for: the task, and what names the page."""
+    task = path.split("/workflow-tasks/")[1]
+    try:
+        return task, json.dumps(json.loads(plain(body, encoding)).get("next_history_page_token"))
+    except ValueError:
+        return task, ""
+
+
 class Gate:
     """Requests that match wait here while the gate is closed."""
 
@@ -50,11 +72,24 @@ class Proxy:
         self.answers: list[Gate] = []
         self.losses: list[dict] = []
         self.tasks: dict[str, str] = {}
+        # The tasks that a worker has and hasn't answered, with the time when it got them.
+        self.open_tasks: dict[str, dict] = {}
+        # Connections that ended because of the proxy or the Server, and not because a worker went or a case asked for it.
+        self.broken: list[str] = []
+        # Every workflow task that a worker gets while this is a list, as the Server sent it, and the pages of their histories.
+        self.kept: list[dict] | None = None
+        self.pages: dict[tuple[str, str], str] = {}
+        # A workflow task that the next poll gets in place of one from the Server, and the first request about it that isn't for its history.
+        self.instead: dict | None = None
+        self.first_request: dict | None = None
         self.log: list[str] = []
         # What the Server says when it refuses a workflow task's answer. Not every SDK repeats it.
         self.refusals: list[str] = []
         self.stopped = False
         self.held_tasks = 0
+        # The requests that the Server has not answered yet, and the workflow tasks that it has taken the answer of.
+        self.passing = self.done = 0
+        self.on_done = lambda _done: None
         proxy = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -71,7 +106,7 @@ class Proxy:
 
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.http.daemon_threads = True
-        self.http.handle_error = lambda *_args: self.closed(repr(sys.exc_info()[1]))
+        self.http.handle_error = lambda *_args: self.failed(sys.exc_info()[1])
         self.url = f"http://127.0.0.1:{self.http.server_address[1]}"
         threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
 
@@ -136,6 +171,8 @@ class Proxy:
             for key in ("workflow_poll", "activity_poll"):
                 request.pop(key, None)
             body = json.dumps(request).encode()
+        if self.instead is not None and self.replay(handler, path, body):
+            return
         with self.lock:
             while not self.stopped:
                 held = [gate for gate in self.gates if gate.closed and gate.matches(path)]
@@ -162,6 +199,8 @@ class Proxy:
             self.log.append(f"lost request {path}")
             handler.close_connection = True
             return
+        with self.lock:
+            self.passing += 1
         connection = http.client.HTTPConnection(self.host, self.port, timeout=90)
         try:
             headers = {key: value for key, value in handler.headers.items() if key.lower() not in HOP}
@@ -176,16 +215,30 @@ class Proxy:
             data = answer.read()
         except (OSError, http.client.HTTPException) as error:
             self.closed(f"{path}, no answer from the Server: {error!r}")
+            if not self.stopped:
+                self.broken.append(f"{path}: no answer from the Server: {error!r}")
             handler.close_connection = True
             return
         finally:
             connection.close()
+            with self.lock:
+                self.passing -= 1
+        if "/workflow-tasks/" in path and path.endswith("/complete") and answer.status < 300:
+            with self.lock:
+                self.done += 1
+                done = self.done
+            self.on_done(done)
+        if answer.status < 300 and re.search(r"-tasks/[^/]+/(complete|fail)$", path):
+            with self.lock:
+                self.open_tasks.pop(path.split("/")[-2], None)
         if path.endswith("-tasks/poll"):
             if self.remember(data, "activity" if "/activity-tasks/" in path else "workflow") and self.held_back(path, handler.connection):
                 self.closed(f"{path}, given up by the worker while a task was on its way")
                 handler.close_connection = True
                 return
         elif "/worker/" in path:
+            if self.kept is not None and "/workflow-tasks/" in path and "/history" in path and answer.status < 300:
+                self.pages[page(path, body, handler.headers.get("Content-Encoding"))] = data.decode()
             self.log.append(f"{time.monotonic():.3f} {path.split('/worker/')[1]} {answer.status}")
             if "/workflow-tasks/" in path and path.endswith("/complete") and 400 <= answer.status < 500:
                 plain = gzip.decompress(data) if answer.getheader("Content-Encoding") == "gzip" else data
@@ -202,6 +255,34 @@ class Proxy:
         handler.end_headers()
         handler.wfile.write(data)
 
+    def replay(self, handler: BaseHTTPRequestHandler, path: str, body: bytes) -> bool:
+        """Hands out the kept task once, and takes the first request about it without passing it on."""
+        with self.lock:
+            data = self.instead.pop("data", None) if path.endswith("/workflow-tasks/poll") else None
+            about = self.instead["task_id"] in path
+            if about and "/history" in path:
+                data = self.instead["pages"].get(page(path, body, handler.headers.get("Content-Encoding")))
+                about = data is None
+            if about and self.first_request is None:
+                self.first_request = {"route": path.split(self.instead["task_id"])[1].split("?")[0], "body": plain(body, handler.headers.get("Content-Encoding"))}
+        if data is None and not about:
+            return False
+        if about:
+            handler.close_connection = True
+            return True
+        # A worker refuses a task that was leased to another one.
+        answer, worker = json.loads(data), json.loads(plain(body, handler.headers.get("Content-Encoding"))).get("worker_id")
+        for holder in (answer, answer.get("task") or {}):
+            if "lease_owner" in holder:
+                holder["lease_owner"] = worker
+        data = json.dumps(answer).encode()
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+        return True
+
     def held_back(self, path: str, worker: socket.socket) -> bool:
         """Waits while the answer is held; true if the worker has given up the poll meanwhile."""
         with self.lock:
@@ -214,6 +295,12 @@ class Proxy:
                 gate.waiting -= 1
         return bool(held) and self.gone(worker)
 
+    def failed(self, error: BaseException | None) -> None:
+        """A request that the proxy couldn't handle. A worker that has gone is no fault."""
+        self.closed(repr(error))
+        if not self.stopped and not isinstance(error, ConnectionError):
+            self.broken.append(repr(error))
+
     def closed(self, why: str) -> None:
         """Logs a connection that ends without an answer and isn't one of the losses that a case asks for."""
         self.log.append(f"closed without an answer: {why}")
@@ -222,7 +309,7 @@ class Proxy:
         """Waits for the Server's answer; false if the worker gives up first."""
         watched, deadline = [server, worker], time.monotonic() + 90
         while time.monotonic() < deadline:
-            ready = select.select(watched, [], [], 1)[0]
+            ready = readable(watched, 1)
             if server in ready:
                 return True
             if worker in ready:
@@ -234,8 +321,8 @@ class Proxy:
     @staticmethod
     def gone(connection: socket.socket) -> bool:
         try:
-            return bool(select.select([connection], [], [], 0)[0]) and connection.recv(1, socket.MSG_PEEK) == b""
-        except OSError:
+            return bool(readable([connection], 0)) and connection.recv(1, socket.MSG_PEEK) == b""
+        except (OSError, ValueError):
             return True
 
     def remember(self, data: bytes, kind: str) -> bool:
@@ -245,10 +332,14 @@ class Proxy:
         except (ValueError, AttributeError):
             return False
         found = isinstance(task, dict) and bool(task.get("task_id"))
+        if found and kind == "workflow" and self.kept is not None:
+            self.kept.append({"task_id": str(task["task_id"]), "run_id": task.get("run_id") or task.get("workflow_run_id"), "data": data.decode()})
         if found:
             # A workflow task also names the activity that woke the run.
             label = f" {self.label(task)}" if kind == "activity" else ""
             self.tasks[str(task["task_id"])] = f"{task.get(kind + '_type')}{label}"
+            with self.lock:
+                self.open_tasks[str(task["task_id"])] = {"kind": kind, "type": self.tasks[str(task["task_id"])], "at": time.time()}
         return found
 
     @staticmethod

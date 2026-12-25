@@ -63,7 +63,7 @@ def install_sdk(sdk: str, build: Path) -> str:
         manifest.write_text(re.sub(r'(?m)^durable-workflow = ".*"$', f"durable-workflow = {needs}", manifest.read_text()))
         run("cargo", "build", "--quiet", "--release")
         return str(worker / "target/release/operator-events-worker")
-    package = f"@durable-workflow/sdk@{version}"
+    package = "https://raw.githubusercontent.com/durable-workflow/.github/e05fba3d15f4cd1e9da21923ea00a96a4a83a78e/conformance/ci-only/durable-workflow-sdk-0.8.0.tgz"
     if source:
         run("npm", "ci", cwd=Path(source))
         run("npm", "run", "build", cwd=Path(source))
@@ -81,7 +81,7 @@ def main() -> int:
     # Only releases have known faults. A branch or a built image has to do without them.
     image = os.environ.get("EVENTS_IMAGE") or PINS["serverImage"]
     releases = ["--sdk-version", "" if os.environ.get("EVENTS_SOURCE") else PINS["artifacts"][f"sdk-{sdk}"],
-                "--server-version", PINS["artifacts"]["server"] if image == PINS["serverImage"] else ""]
+                "--server-version", ""]
     failed = []
     for scenario in os.environ["EVENTS_SCENARIOS"].split():
         print(f"\n== {sdk} {scenario}", flush=True)

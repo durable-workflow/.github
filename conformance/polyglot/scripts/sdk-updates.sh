@@ -57,7 +57,7 @@ done
 printf 'Go SDK (go_worker/go.mod): %s\n' "$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { print $3 }' "$repo_root/go_worker/go.mod")"
 printf 'TypeScript SDK (typescript_worker/package.json): %s\n' "$(node -p 'require(process.argv[1]).dependencies["@durable-workflow/sdk"]' "$repo_root/typescript_worker/package.json")"
 "${compose[@]}" build smoke "${workers[@]}"
-"${compose[@]}" pull --policy always server
+"${compose[@]}" pull --policy missing server
 "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server "${workers[@]}"
 docker image inspect "$DURABLE_SERVER_IMAGE" --format '{{json .RepoDigests}}'
 

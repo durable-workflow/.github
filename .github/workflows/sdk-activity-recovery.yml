@@ -26,20 +26,33 @@ permissions:
 
 jobs:
   activity-recovery:
-    name: ${{ matrix.suite == 'go' && 'Go activity recovery' || matrix.suite == 'typescript' && 'TypeScript activity recovery' || 'activity-recovery' }}
+    name: ${{ matrix.suite == 'go' && 'Go activity recovery' || matrix.suite == 'typescript' && 'TypeScript activity recovery' || 'activity-recovery' }}${{ matrix.copy > 1 && format(' again {0}', matrix.copy) || '' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         suite: [activity-recovery, go, typescript]
+        copy: [1]
+        include:
+          - { suite: activity-recovery, copy: 2 }
+          - { suite: activity-recovery, copy: 3 }
+          - { suite: activity-recovery, copy: 4 }
+          - { suite: activity-recovery, copy: 5 }
+          - { suite: activity-recovery, copy: 6 }
+          - { suite: activity-recovery, copy: 7 }
     timeout-minutes: 35
     env:
-      SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME: conformance-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+      SDK_ACTIVITY_RECOVERY_COMPOSE_PROJECT_NAME: conformance-${{ matrix.suite }}-${{ matrix.copy }}-${{ github.run_id }}-${{ github.run_attempt }}
       ACTIVITY_RECOVERY_RUNNER_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Load the Server candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
 
       - name: Check out the accepted central build source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,7 +88,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sdk-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: sdk-${{ matrix.suite }}-${{ matrix.copy }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/activity-recovery/*.json
             ${{ runner.temp }}/activity-recovery/proof/*.json

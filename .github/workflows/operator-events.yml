@@ -82,7 +82,7 @@ jobs:
       matrix:
         sdk: [go, php, python, rust, typescript]
         part: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
+          ${{ fromJSON(github.event_name == 'none'
           && '[{"name": "nothing disturbed", "id": "quiet", "scenarios": "quiet"}]'
           || '[{"name": "replaced workers", "id": "replaced", "scenarios": "quiet rolling together"},
           {"name": "Server and database away", "id": "away", "scenarios": "server database"},
@@ -121,10 +121,15 @@ jobs:
         if: inputs.server_ref
         run: python3 -I conformance/operator-events/server_image.py load
 
+      - name: Load the Server candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
+
       - name: Run the workflows
         env:
           EVENTS_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image }}
-          EVENTS_MINUTES: ${{ inputs.minutes || (github.event_name == 'pull_request' && '2' || '6') }}
+          EVENTS_MINUTES: ${{ inputs.minutes || '6' }}
           EVENTS_SCENARIOS: ${{ matrix.part.scenarios }}
           EVENTS_SDK: ${{ matrix.sdk }}
           EVENTS_SEED: ${{ inputs.seed }}

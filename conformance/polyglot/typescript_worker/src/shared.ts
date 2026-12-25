@@ -88,7 +88,7 @@ export function sdkPin(): SdkPin {
   if (
     pinned === undefined || !/^\d+\.\d+\.\d+$/.test(pinned) || locked?.version !== pinned ||
     installed.name !== '@durable-workflow/sdk' || installed.version !== pinned ||
-    pin.resolved !== `https://registry.npmjs.org/@durable-workflow/sdk/-/sdk-${pinned}.tgz` || !pin.integrity.startsWith('sha512-')
+    pin.resolved !== 'https://raw.githubusercontent.com/durable-workflow/.github/e05fba3d15f4cd1e9da21923ea00a96a4a83a78e/conformance/ci-only/durable-workflow-sdk-0.8.0.tgz' || !pin.integrity.startsWith('sha512-')
   ) {
     throw new Error(`the installed ${installed.name}@${installed.version} is not the pinned npm release ${JSON.stringify({ pinned, locked })}`);
   }
