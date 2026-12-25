@@ -18,8 +18,8 @@ from urllib.request import urlopen
 from uuid import uuid4
 from zipfile import ZipFile
 
-NATIVE_VERSION = "3.77.1"
-NATIVE_DIGEST = "a0e0a16f07e90571d69612c1c95263dcded04e0beee32802dc919485889fe418"
+NATIVE_VERSION = "3.78.0"
+NATIVE_DIGEST = "95df7d69406e7be12f1dcb9d81ed83ccf9ba9a99fc35be9efc7dec41b695f13f"
 NATIVE_IMAGE = f"ghcr.io/durable-workflow/server@sha256:{NATIVE_DIGEST}"
 PACKAGES = {
     "go": ("v1.27.0", "676ba0ea50dbb3125ac6e345ab8a2f072d4ee2c2db47f267660057f68bae73ef"),
