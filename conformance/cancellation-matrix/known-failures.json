@@ -659,7 +659,8 @@
     "what": "with two cancelled scopes, one in the other, the worker refuses the task",
     "where": {},
     "says": [
-     "pending scope selection requires its accepted original ancestor lineage"
+     "pending scope selection requires its accepted original ancestor lineage",
+     "this PHP worker has not qualified competing descendant roots"
     ]
    }
   ],
