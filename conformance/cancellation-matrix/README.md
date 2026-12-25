@@ -202,10 +202,17 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | `local.three` | Three of 30 seconds each, one after the other in one task | once each |
 | `local.refused` | The step after it has a name that is too long, so the Server refuses the task's answer. 20 seconds later, a worker with the right name takes over | once, and history has its outcome while the step is still refused |
 | `local.killed` | The worker is killed, and another one gets the task when the lease is over | twice |
+| `local.stopped_in_time` | A deployment: the worker gets `SIGTERM`, and a new one starts. The activity ends 3 seconds later | once, in the old worker |
+| `local.stopped_next` | The same, and then the workflow runs a second activity in the same task | once each, in the old worker |
+| `local.stopped_beating` | The same, with an activity that sends heartbeats | once, in the old worker |
+| `local.stopped_late` | The same, but the activity outlasts the time that the old worker has | twice, the second time in the new worker |
 | `local.given_away` | The worker is frozen until another one has the task, and then sends its result | twice, and only the second result counts. Then the first worker, now alone, finishes another run |
 | `local.same_id` | Two workers register with the same ID, and a run starts every six seconds for two minutes | An ordinary activity, 5 seconds: once per run. The worker that registered first stops with an error that names the ID, and the other one finishes all runs. One of them can take five minutes: the Server had just reserved its activity for the first worker |
 
-The run completes, history has each outcome once, and a new worker can replay it. The driver kills or freezes the
+The run completes, history has each outcome once and nothing that was cancelled or failed, and a new worker can replay
+it. In the cases with `SIGTERM`, the worker gets `SHUTDOWN=default` and has to stop as its SDK does by default: Go waits
+20 seconds for running work, Python 30, Rust and TypeScript 25, and PHP until the activity ends. After 45 seconds, the
+driver kills it. The driver kills or freezes the
 worker's process group. A worker in a container of its own isn't reached by that. In `local.same_id` the variable
 `WORKER_ID` sets the ID; a worker with several processes adds the number of the process.
 
@@ -213,7 +220,7 @@ worker's process group. A worker in a container of its own isn't reached by that
 
 In every other suite, the cleanup's activities end at once. Real ones don't: a refund can take a minute. So
 `refunds-v1.json` has cleanups of 15, 20, 45 and 75 seconds, whose activities send no heartbeats. Worker and Server have
-their default settings, and nobody sets a cleanup time, except in the two cases that end in `longer`.
+their default settings, and nobody sets a cleanup time, unless a case below has one.
 
 | Cases | What happens |
 | --- | --- |
@@ -222,6 +229,8 @@ their default settings, and nobody sets a cleanup time, except in the two cases 
 | `refund.run.away` | No worker runs for 45 seconds after the cancellation. |
 | `refund.run.member` | Only for TypeScript: a step that is started with the scope's own context belongs to the scope, so a shield doesn't hold back its cancellation. In a shield, start the steps with `ctx`. |
 | `refund.scope.*` | The same if the workflow cancels the scope itself. Then it goes on after the cleanup. |
+| `refund.scope.inside.*` | The scope has a cleanup time of 5 seconds, and the cleanup inside it takes longer: with activities, a timer or a local activity. No step may be stopped or refused for that. |
+| `refund.scope.inside.default` | A local activity in the cleanup inside the scope, with a worker's default settings. It runs, or the worker refuses it, names an ordinary activity instead, and the run waits. PHP and Python refuse it unless they have an option for it, which `.local` sets. |
 
 A case passes if each refund starts once and ends once, and the run ends as `cancelled` with a completed cleanup, or as
 `completed` if only the scope was cancelled. The Server leases an activity of a cancelled run for 10 seconds, so a worker
@@ -257,13 +266,18 @@ python3 conformance/cancellation-matrix/value_run.py --server http://127.0.0.1:8
   --sdk python --worker "python conformance/cancellation-matrix/workers/python/worker.py" --only '^keyword'
 ```
 
-Two places are about a wait, not about a value:
+Three places aren't about a value:
 - `clock`: the time that the workflow reads after a condition. A signal, an update or the time limit ends the wait, or
   all three arrive together. The workflow records what it read, and the replay has to read the same. A time after a
   true condition lies between the signal or update that made it true and the end of the wait. After a time limit it is
   the time when the timer fired, not the time from before the wait.
 - `open_wait`: a wait for a signal, a condition or a message is still open when the workflow opens a cancellation
   scope. The activity in the scope has to run before anything ends the wait. Only Rust and TypeScript can write that.
+- `ending`: how history says that a cleanup ended. The run is cancelled (`cancel`) or reaches its time limit (`limit`)
+  while it waits outside a scope (`root`), in a scope (`scope`), or in a child workflow (`child`). Then the cleanup
+  `finishes`, `throws` an error, `gives_up` by cancelling a scope of its own, `wraps` the cancellation in another
+  error, or comes `too_late`. It only counts as completed if the workflow ends with the very error that it got. In Go,
+  a wrapped cancellation counts too, because `%w` is how Go passes an error on. The closed run also answers a query.
 
 `KNOWN` lists the faults of published SDKs, each with the error it causes and the issue. Another error isn't excused,
 and a case that passes has to come off the list. `REFUSES` lists what an SDK refuses with an error of its own before it

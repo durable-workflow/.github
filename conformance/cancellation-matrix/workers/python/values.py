@@ -62,6 +62,8 @@ class Values:
     def run(self, ctx, text):
         case = json.loads(text)
         place, value = case["place"], case["value"]
+        if place == "ending":
+            yield from self.end(ctx, **value)
         try:
             seen = {"value": (yield from self.set(ctx, place, value))}
             if place.startswith("local_"):
@@ -77,6 +79,35 @@ class Values:
         if place == "workflow_error":
             raise ValueError(*[value] if value else [])
         return json.dumps(seen)
+
+    def end(self, ctx, where, how, by):
+        """Waits until the run is cancelled or its time is over, cleans up and ends as the case says."""
+        if where == "child":
+            inner = json.dumps({"place": "ending", "value": {"where": "scope", "how": how, "by": by}})
+            yield ctx.start_child_workflow("matrix.values", [inner], cancellation_policy="wait_cancellation_completed")
+
+        def waits(_scope):
+            yield ctx.start_timer(600)
+
+        def gives_up(scope):
+            yield scope.cancel("the refund takes too long")
+            yield ctx.start_timer(600)
+
+        try:
+            if where == "root":
+                yield ctx.start_timer(600)
+            else:
+                yield from ctx.cancellation_scope(waits)
+        except WorkflowCancelled as error:
+            with ctx.cancellation_shield():
+                yield ctx.start_timer(600 if how == "too_late" else 1)
+                if how == "gives_up":
+                    yield from ctx.cancellation_scope(gives_up)
+            if how == "throws":
+                raise RuntimeError("the refund failed") from None
+            if how == "wraps":
+                raise RuntimeError("the order was withdrawn") from error
+            raise
 
     def set(self, ctx, place, value):
         if place in ATTRIBUTES:

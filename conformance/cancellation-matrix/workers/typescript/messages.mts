@@ -37,6 +37,7 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
   const step = defineActivity<[label: string], string>('matrix.step');
   const report = defineActivity<[read: string], string>('matrix.report');
   const busy = defineActivity<[ms: number], null>('matrix.busy');
+  const beating = defineActivity<[ms: number], string>('matrix.beating');
 
   const workflow = defineWorkflow(
     'matrix.messages',
@@ -114,6 +115,9 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
               break;
             case 'activity':
               await at.activity(step, 'step');
+              break;
+            case 'beating':
+              await at.activity(beating, one.ms);
               break;
             case 'local':
               await (hasScopes ? at.activity(step, 'step') : at.localActivity(busy, one.ms));
@@ -193,6 +197,17 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
     workflow,
     activities: [
       implementActivity(report, async (_context, read) => read),
+      implementActivity(beating, async (context, ms) => {
+        await context.heartbeat();
+        await new Promise<void>((resolve, reject) => {
+          const done = setTimeout(resolve, ms);
+          context.signal.addEventListener('abort', () => {
+            clearTimeout(done);
+            reject(context.signal.reason);
+          });
+        });
+        return 'beating';
+      }),
       implementActivity(busy, async (_context, ms) => {
         await new Promise((resolve) => setTimeout(resolve, ms));
         return null;

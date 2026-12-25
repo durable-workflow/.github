@@ -599,8 +599,12 @@ final class MatrixRefund
     public function run(WorkflowContext $ctx, array $case): string
     {
         $refunds = static fn () => $ctx->cancellationShield(static function () use ($ctx, $case): void {
+            if ($case['timer']) {
+                $ctx->sleep($case['timer']);
+            }
             foreach ($case['seconds'] as $number => $seconds) {
-                $ctx->activity('matrix.refund', [(string) $number, $seconds]);
+                $refund = [(string) $number, $seconds];
+                $case['local'] ? $ctx->localActivity('matrix.refund.local', $refund) : $ctx->activity('matrix.refund', $refund);
             }
         });
         try {
@@ -678,8 +682,17 @@ $serve = static function (bool $workflows, int $process): never {
     };
     $worker = new Worker($client, (string) getenv('TASK_QUEUE'),
         workerId: getenv('WORKER_ID') ? getenv('WORKER_ID') . "-{$process}" : null,
-        stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log);
+        stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log,
+        // Without these, PHP refuses a local activity in a scope.
+        activityProcesses: (bool) getenv('PREPARED'), enablePreparedLocalActivities: (bool) getenv('PREPARED'));
+    $refund = static function (ActivityContext $ctx, string $label, int $seconds): string {
+        echo "refund {$label}\n";
+        sleep($seconds);
+
+        return $label;
+    };
     if ($workflows) {
+        $worker->registerActivity('matrix.refund.local', $refund);
         $worker->register(new WorkflowFactory(static fn (): MatrixCase => new MatrixCase()));
         $worker->register(new WorkflowFactory(static fn (): MatrixExit => new MatrixExit()));
         $worker->register(new WorkflowFactory(static fn (): MatrixRefund => new MatrixRefund()));
@@ -695,7 +708,10 @@ $serve = static function (bool $workflows, int $process): never {
         // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
         $worker->registerActivity('matrix.held', static function (ActivityContext $ctx, string $label): string {
             echo "local {$label}\n";
-            while (!file_exists((string) getenv('RELEASE')) && !file_exists(getenv('RELEASE') . "-{$label}")) {
+            for ($beat = 0; !file_exists((string) getenv('RELEASE')) && !file_exists(getenv('RELEASE') . "-{$label}"); $beat++) {
+                if (getenv('BEATS') && $beat % 10 === 0) {
+                    $ctx->heartbeat();
+                }
                 usleep(50_000);
                 clearstatcache();
             }
@@ -708,16 +724,17 @@ $serve = static function (bool $workflows, int $process): never {
         });
     } else {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
+        $worker->registerActivity('matrix.beating', static function (ActivityContext $ctx, int $ms): string {
+            $ctx->heartbeat();
+            usleep($ms * 1000);
+
+            return 'beating';
+        });
         $worker->registerActivity('matrix.echo', static fn (ActivityContext $ctx, mixed $value): mixed => $value);
         $worker->registerActivity('matrix.fail', static fn (ActivityContext $ctx, string $message): mixed => throw new RuntimeException($message));
         $worker->registerActivity('matrix.report', static fn (ActivityContext $ctx, string $read): string => $read);
         $worker->registerActivity('matrix.cleanup', static fn (ActivityContext $ctx, string $label, array $trace): string => $label);
-        $worker->registerActivity('matrix.refund', static function (ActivityContext $ctx, string $label, int $seconds): string {
-            echo "refund {$label}\n";
-            sleep($seconds);
-
-            return $label;
-        });
+        $worker->registerActivity('matrix.refund', $refund);
         $worker->registerActivity('matrix.refuse', static fn (ActivityContext $ctx, string $label): string => throw new RuntimeException('the card is closed'));
         $worker->registerActivity('matrix.work', static function (ActivityContext $ctx, string $label): string {
             echo "work {$label}\n";
@@ -750,7 +767,9 @@ pcntl_signal(SIGTERM, static function () use (&$children, &$stopping): void {
     $stopping = true;
     array_map(static fn (int $pid): bool => posix_kill($pid, SIGTERM), array_keys($children));
     // An activity whose answer the driver still holds would end only with its lease.
-    pcntl_alarm(3);
+    if (getenv('SHUTDOWN') !== 'default') {
+        pcntl_alarm(3);
+    }
 }, false);
 pcntl_signal(SIGALRM, static function () use (&$children): void {
     array_map(static fn (int $pid): bool => posix_kill($pid, SIGKILL), array_keys($children));

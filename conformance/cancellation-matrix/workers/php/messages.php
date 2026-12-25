@@ -189,6 +189,9 @@ final class MatrixMessages
                 case 'sleep':
                     $ctx->sleep($seconds);
                     break;
+                case 'beating':
+                    $ctx->activity('matrix.beating', [$step['ms']]);
+                    break;
                 case 'local':
                     if (! $this->hasScopes) {
                         $ctx->localActivity('matrix.busy', [$step['ms']]);

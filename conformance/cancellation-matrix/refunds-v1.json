@@ -1,6 +1,6 @@
 {
  "schema": "durable-workflow.long-cleanups/v1",
- "description": "A cleanup whose activities take a while and send no heartbeats, as a refund does. Worker and Server have their default settings, and nobody sets a cleanup time unless the case has `cleanup_time`. Each refund starts and ends once, and the run goes on or ends as `cancelled` with a completed cleanup.",
+ "description": "A cleanup whose activities take a while and send no heartbeats, as a refund does. Worker and Server have their default settings, and nobody sets a cleanup time unless the case has `cleanup_time`. A `timer` of so many seconds comes before the refunds. With `local`, the refunds are local activities. Each refund starts and ends once, and the run goes on or ends as `cancelled` with a completed cleanup. With `may_wait`, the worker may also refuse the refund and name an ordinary activity instead; the run then waits.",
  "by": {
   "client": "a client cancels the run while the workflow waits in a scope",
   "workflow": "the workflow cancels the scope itself, and goes on after the cleanup"
@@ -152,6 +152,47 @@
    ],
    "away": 45,
    "cleanup_time": 300
+  },
+  {
+   "id": "refund.scope.inside.over",
+   "by": "workflow",
+   "where": "inside",
+   "seconds": [
+    15,
+    3
+   ],
+   "cleanup_time": 5
+  },
+  {
+   "id": "refund.scope.inside.timer",
+   "by": "workflow",
+   "where": "inside",
+   "seconds": [
+    3
+   ],
+   "timer": 8,
+   "cleanup_time": 5
+  },
+  {
+   "id": "refund.scope.inside.local",
+   "by": "workflow",
+   "where": "inside",
+   "seconds": [
+    8,
+    3
+   ],
+   "local": true,
+   "cleanup_time": 5
+  },
+  {
+   "id": "refund.scope.inside.default",
+   "by": "workflow",
+   "where": "inside",
+   "seconds": [
+    3
+   ],
+   "local": true,
+   "may_wait": true
   }
  ]
 }

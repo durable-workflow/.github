@@ -100,7 +100,8 @@ class ScopeLeftOut(unittest.TestCase):
     def test_the_known_fault_is_recognised_by_the_scope_that_opens_next(self):
         for last in ("UpdateCompleted", "SideEffectRecorded"):
             result = self.judge(StandingRun(last, "CancellationScopeOpened"))
-            self.assertEqual(("", message_run.LEFT_OUT["rust"][1]), (result["wrong"], result.get("known")))
+            self.assertEqual("", result["wrong"])
+            self.assertIn(message_run.LEFT_OUT["rust"][1], result["known"])
 
     def test_another_standstill_is_red(self):
         for server, sdk, woken in (
@@ -121,6 +122,30 @@ class ScopeLeftOut(unittest.TestCase):
         pins = json.loads((ROOT / "conformance/polyglot/qualified-artifact-tuple.json").read_text())["artifacts"]
         for sdk, (version, issue) in message_run.LEFT_OUT.items():
             self.assertEqual(version, pins[f"sdk-{sdk}"], f"remove the entry from LEFT_OUT if the new version has the fix ({issue})")
+
+
+class KnownPrograms(unittest.TestCase):
+    """A program on the list is only excused if it fails in the way that the list says."""
+
+    def result(self, wrong: str, line: str, sdk: str = "typescript", program: str = "held.killed-deliver", reason: str = "") -> dict:
+        batch = message_run.Batch(SimpleNamespace(sdk=sdk, server="http://127.0.0.1:1", token="", cache=0, wait=1), [{"id": program}], 0)
+        history = [{"event_type": "ActivityRetryScheduled", "payload": {"failure_reason": reason}}]
+        batch.judge = lambda *_: {"id": program, "wrong": wrong, "run": "run-1", "events": [], "history": history}
+        return batch.until_closed(SimpleNamespace(output=[f"run-1 {line}"], stop=lambda: None), lambda _: None)[0]
+
+    def test_only_the_listed_failure_is_known(self):
+        known = self.result("it stands still (waiting)", "HTTP 409 (update_not_answered)")
+        self.assertEqual("", known["wrong"])
+        self.assertIn("sdk-typescript/issues/216", known["known"])
+        self.assertEqual("it stands still (waiting)", self.result("it stands still (waiting)", "HTTP 500")["wrong"])
+        self.assertEqual("a: [] of 1", self.result("a: [] of 1", "HTTP 409 (update_not_answered)")["wrong"])
+        self.assertIn("take it off", self.result("", "")["wrong"])
+
+    def test_an_activity_of_a_shield_may_only_start_again_after_its_lease_ran_out(self):
+        again, program = "matrix.beating started 5 times", "held.shielded-heartbeat"
+        self.assertIn("server/issues/2227", self.result(again, "", "rust", program, "lease_expired")["known"])
+        self.assertEqual(again, self.result(again, "", "rust", program, "the card is closed")["wrong"])
+        self.assertEqual(again, self.result(again, "", "go", program, "lease_expired")["wrong"])
 
 
 if __name__ == "__main__":

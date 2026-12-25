@@ -401,8 +401,16 @@ async fn race(ctx: WorkflowContext, mut case: Value) -> Result<Value> {
 
 async fn refunds(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     let _shield = ctx.cancellation_shield()?;
+    if let Some(seconds @ 1..) = case["timer"].as_u64() {
+        ctx.sleep(Duration::from_secs(seconds)).await?;
+    }
     for (number, seconds) in case["seconds"].as_array().into_iter().flatten().enumerate() {
-        ctx.activity("matrix.refund", json!([number.to_string(), seconds])).await?;
+        let input = json!([number.to_string(), seconds]);
+        if case["local"] == true {
+            ctx.local_activity("matrix.refund", input).await?;
+        } else {
+            ctx.activity("matrix.refund", input).await?;
+        }
     }
     Ok(())
 }
@@ -497,11 +505,16 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         tokio::time::sleep(Duration::from_secs(5)).await;
         Ok(input[0].clone())
     });
-    worker.register_activity("matrix.held", |_, input| async move {
+    worker.register_activity("matrix.held", |ctx, input| async move {
         println!("local {}", input[0].as_str().unwrap_or_default());
         let release = env::var("RELEASE").unwrap_or_default();
         let one = format!("{release}-{}", input[0].as_str().unwrap_or_default());
+        let mut beat = 0;
         while !std::path::Path::new(&release).exists() && !std::path::Path::new(&one).exists() {
+            if env::var("BEATS").is_ok() && beat % 10 == 0 {
+                ctx.heartbeat(json!({})).await?;
+            }
+            beat += 1;
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         if input[0] == "fails" {

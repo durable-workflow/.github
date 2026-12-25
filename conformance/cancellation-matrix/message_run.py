@@ -19,6 +19,7 @@ import re
 import shlex
 import sys
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -30,6 +31,7 @@ import messages  # noqa: E402
 from rawproto import avro  # noqa: E402
 from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
+from proxy import Proxy  # noqa: E402
 from run import Failed, Worker  # noqa: E402
 
 WORKFLOW = "matrix.messages"
@@ -41,7 +43,23 @@ STREAM_SIGNAL = "__durable_workflow_message_stream"
 # wakes nothing comes right before a cancellation scope. The worker sends the step without the opening, and the run
 # stands still. See scope_left_out(). The version goes with the pin: tests/test_message_driver.py fails until the entry is gone.
 LEFT_OUT = {"rust": ("6.17.0", "https://github.com/durable-workflow/sdk-rust/issues/726")}
+# Programs that go wrong every time: what the worker says then, the proxy about a held program, or history as the reason of a
+# failure, and the issue. One that passes, or fails in another way, isn't excused.
+HELD = ("update_not_answered", "https://github.com/durable-workflow/sdk-typescript/issues/216")
+SHIELD = ("/admit 409", "https://github.com/durable-workflow/server/issues/2227")  # Until Server 3.79.0. TypeScript sends no `admit`.
+# The answer to the heartbeat shortens the lease to 10 seconds, and these two renew it later.
+LEASE = ("lease_expired", "https://github.com/durable-workflow/server/issues/2227")
+KNOWN = {
+    "typescript": {f"held.{name}": HELD for name in ("cancelled-prepare", "cancelled-deliver", "killed-deliver")},
+    **{sdk: {"held.shielded-start": SHIELD} for sdk in ("go", "php")},
+    **{sdk: {"held.shielded-start": SHIELD, "held.shielded-heartbeat": LEASE} for sdk in ("python", "rust")},
+}
 WAKES_NOTHING = {"UpdateCompleted", "SideEffectRecorded", "VersionMarkerRecorded", "MemoUpserted", "SearchAttributesUpserted"}
+HELD_REQUESTS = {
+    "prepare": r"/cancellation-scopes/prepare$", "deliver": r"/cancellation-scopes/deliver$",
+    "start": r"/activity-tasks/[^/]+/(admit|complete)$", "result": r"/activity-tasks/[^/]+/complete$",
+    "heartbeat": r"/activity-tasks/[^/]+/heartbeat$",
+}
 MESSAGES = {"SignalReceived", "SignalApplied", "UpdateAccepted", "UpdateApplied", "MessageCursorAdvanced"}
 
 
@@ -50,6 +68,7 @@ class Batch:
         self.options, self.programs = options, programs
         self.queue = queue or f"messages-{options.sdk}-{os.getpid()}-{number}"
         self.errors: dict[str, str] = {}
+        self.requests: list[str] = []  # of a held program, which runs alone: what the proxy passed on, and the answers
         self.before: dict[str, dict] = {}  # what begin() saw
         self.cp = ControlPlane(Transport(options.server, options.token))
         # Go declares only signals with a handler. The Server takes the others only for a run that started before its worker registered.
@@ -102,11 +121,14 @@ class Batch:
             elif kind == "stop":  # Its handler holds up the task and then cancels the scope that the workflow waits in.
                 self.update(workflow, "stop", 300)
             else:
-                try:
-                    self.cp.t.post(f"/workflows/{workflow}/cancel", {"reason": "matrix", "cleanup_timeout_seconds": CLEANUP_SECONDS})
-                except ProtocolError as error:
-                    if "run_not_active" not in str(error):
-                        raise
+                self.cancel(workflow)
+
+    def cancel(self, workflow: str) -> None:
+        try:
+            self.cp.t.post(f"/workflows/{workflow}/cancel", {"reason": "matrix", "cleanup_timeout_seconds": CLEANUP_SECONDS})
+        except ProtocolError as error:
+            if "run_not_active" not in str(error):
+                raise
 
     def each(self, action, programs: list[dict]) -> None:
         """Runs an action for all programs at once and notes an error with its program."""
@@ -185,7 +207,54 @@ class Batch:
 
     def work(self, action) -> list[dict]:
         """Runs a worker during the action, and until the runs have ended."""
-        worker = Worker(self.options.worker, self.options.server, self.options.token, self.queue, self.options.cache, {})
+        held = next((program for program in self.programs if "held" in program), None)
+        if held:
+            return self.work_held(held, action)
+        return self.until_closed(self.worker(self.options.server), action)
+
+    def worker(self, server: str) -> Worker:
+        return Worker(self.options.worker, server, self.options.token, self.queue, self.options.cache, {})
+
+    def work_held(self, program: dict, action) -> list[dict]:
+        """At one request of its worker, the run is cancelled, or the worker is killed once the Server has handled the request."""
+        path, then = HELD_REQUESTS[program["held"]["request"]], program["held"]["then"]
+        proxy = Proxy(self.options.server)
+        self.requests, gate, workers = proxy.log, proxy.gate(path), []
+        workers.append(self.worker(proxy.url))
+
+        def meddle() -> None:
+            deadline = time.monotonic() + self.options.wait
+            while not gate.waiting:
+                if time.monotonic() > deadline:
+                    raise Failed(f"the worker never sent {path}")
+                time.sleep(0.01)
+            if then == "cancel":
+                self.cancel(self.id(program))
+                proxy.open()
+                return
+            loss = proxy.lose(path, "answer")
+            proxy.open()
+            while not loss["seen"] or not any("lost answer" in line for line in proxy.log):
+                if time.monotonic() > deadline:
+                    raise Failed(f"the Server never answered {path}")
+                time.sleep(0.01)
+            workers[0].process.kill()
+            workers.append(self.worker(proxy.url))
+
+        def both(one: dict) -> None:
+            with ThreadPoolExecutor(1) as pool:
+                meddling = pool.submit(meddle)
+                action(one)
+                meddling.result()
+        try:
+            self.each(both, self.programs)
+            return self.until_closed(workers[-1], lambda _: None)
+        finally:
+            for worker in workers:
+                worker.stop()
+            proxy.close()
+
+    def until_closed(self, worker: Worker, action) -> list[dict]:
         try:
             self.each(action, self.programs)
             deadline = time.monotonic() + max(self.options.wait, *(program.get("seconds", 0) + 30 for program in self.programs))
@@ -193,11 +262,17 @@ class Batch:
         finally:
             worker.stop()
         for result in results:
+            reasons = [str(event["payload"].get("failure_reason")) for event in result.get("history", [])]
             if not result["wrong"]:
                 result.pop("history", None)
             else:
                 result["log"] = [line for line in worker.output if line.strip() != "ready"][-8:]
                 result["worker"] = [line for line in worker.output if self.id({"id": result["id"]}) in line or result["run"] in line][-3:]
+            says, issue = KNOWN.get(self.options.sdk, {}).get(result["id"], ("", ""))
+            if says and not result["wrong"]:
+                result["wrong"] = f"it passed: take it off the list of known faults ({issue})"
+            elif says and re.match(r"it stands still|\S+ started \d+ times$", result["wrong"]) and any(says in line for line in [*result["worker"], *self.requests, *reasons]):
+                result |= {"known": f"{result['wrong']}, {says}: {issue}", "wrong": ""}
         return results
 
     def scope_left_out(self, workflow: str, run: str, events: list[dict]) -> bool:
@@ -228,7 +303,8 @@ class Batch:
                     if status not in OPEN or not self.scope_left_out(workflow, result["run"], events):
                         break
                     # The rest of the program is checked like any other. It can meet the fault again.
-                    result["known"], deadline = LEFT_OUT[self.options.sdk][1], time.monotonic() + self.options.wait
+                    result["known"] = f"a scope didn't open after a step that wakes nothing: {LEFT_OUT[self.options.sdk][1]}"
+                    deadline = time.monotonic() + self.options.wait
                 time.sleep(0.5)
             if status in OPEN:
                 self.cp.terminate(workflow)
@@ -237,12 +313,17 @@ class Batch:
         steps = [parse(event) for event in events if (event["payload"].get("task") or {}).get("leased_at")]
         took = (parse(events[-1]) - steps[0]).total_seconds() if steps else 0
         result["events"], result["history"] = [event["event_type"] for event in events], events
-        cancelled = any(one["kind"] == "cancel" for one in program["sends"])
+        cancelled = any(one["kind"] == "cancel" for one in program["sends"]) or program.get("held", {}).get("then") == "cancel"
         reports = [event["payload"] for event in events if event["event_type"] == "ActivityScheduled" and activity(event["payload"]) == "matrix.report"]
         if cancelled and status == "cancelled" and not any(re.search("Scheduled|Opened|Delivered|Recorded", name) for name in result["events"]):
             return result  # No worker had taken a task yet, so there was no cleanup.
+        # A shield often protects money: each of its activities has to run, and only once.
+        started = Counter((event["payload"].get("sequence"), activity(event["payload"])) for event in events if event["event_type"] == "ActivityStarted")
+        again = [f"{name} started {times} times" for (_, name), times in started.items() if times > 1]
         if program["id"] in self.errors:
             result["wrong"] = self.errors[program["id"]]
+        elif again and "completes" in program.get("held", {}):
+            result["wrong"] = ", ".join(again)
         elif status in OPEN or not reports:
             result["wrong"] = f"it stands still ({status})"
         else:
@@ -251,6 +332,10 @@ class Batch:
             wrong = [f"{name}: {read[name]} of {program['totals'][name]}" for name in NAMES if read[name] != list(range(program["totals"][name]))]
             if not cancelled and read["updates"] != program["totals"]["updates"]:
                 wrong.append(f"updates: {read['updates']} of {program['totals']['updates']}")
+            until = result["events"].index("CooperativeCancellationDelivered") if "CooperativeCancellationDelivered" in result["events"] else len(events)
+            done = result["events"][:until].count("ActivityCompleted")
+            if done < program.get("held", {}).get("completes", 0):
+                wrong.append(f"{done} of {program['held']['completes']} activities of the shield completed")
             # A cancel request can also come after the workflow's last step.
             if status not in (("cancelled", "completed") if cancelled else ("completed",)):
                 wrong.append(f"the run is {status}")
@@ -297,6 +382,8 @@ def main() -> int:
     else:
         programs = json.loads(Path(options.programs).read_text())
     programs = [program for program in programs if re.search(options.only or "", program["id"]) and options.sdk in program.get("only", [options.sdk])]
+    if options.begin:  # An upgrade stops the worker at a moment of its own.
+        programs = [program for program in programs if "held" not in program]
     results, started = [], time.monotonic()
     # A program with a time limit runs alone, so that the others can't slow it down, nor it them.
     alone = [[program] for program in programs if "seconds" in program]
@@ -319,7 +406,7 @@ def main() -> int:
                 for line in result.get("worker", [])[-1:]:
                     print(f"     {line[-400:]}", flush=True)
             elif "known" in result:
-                print(f"KNOWN {result['id']}: a scope didn't open after a step that wakes nothing ({result['known']})", flush=True)
+                print(f"KNOWN {result['id']}: {result['known']}", flush=True)
     bad = sum(bool(result["wrong"]) for result in results)
     print(f"{len(results) - bad} of {len(results)} programs passed in {time.monotonic() - started:.0f} s")
     if options.report:

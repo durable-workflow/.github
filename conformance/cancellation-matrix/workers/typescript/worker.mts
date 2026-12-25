@@ -575,10 +575,13 @@ const raceFlow = defineWorkflow(
 /** Follows a case of refunds-v1.json: a cleanup that takes a while. */
 const refundFlow = defineWorkflow(
   'matrix.refund',
-  async (ctx, input: { by: 'client' | 'workflow'; where: 'after' | 'inside' | 'open' | 'saga' | 'member'; seconds: number[]; time: number }) => {
+  async (ctx, input: { by: 'client' | 'workflow'; where: 'after' | 'inside' | 'open' | 'saga' | 'member'; seconds: number[]; time: number; timer: number; local: boolean }) => {
     const refunds = (at: WorkflowContext = ctx): Promise<void> =>
       ctx.cancellationShield(async () => {
-        for (const [number, seconds] of input.seconds.entries()) await at.activity(refund, String(number), seconds);
+        if (input.timer) await at.sleep(input.timer);
+        for (const [number, seconds] of input.seconds.entries()) {
+          await (input.local ? at.localActivity(refund, String(number), seconds) : at.activity(refund, String(number), seconds));
+        }
       });
     try {
       await ctx.cancellationScope(async (scope) => {
@@ -648,10 +651,11 @@ const worker = new Worker({
       throw ApplicationFailure.nonRetryable('the card is closed', 'RefundRefused');
     }),
     implementActivity(quick, async (_context, label) => label),
-    implementActivity(held, async (_context, label) => {
+    implementActivity(held, async (context, label) => {
       console.log(`local ${label}`);
       const release = process.env['RELEASE'] as string;
-      while (!existsSync(release) && !existsSync(`${release}-${label}`)) {
+      for (let beat = 0; !existsSync(release) && !existsSync(`${release}-${label}`); beat++) {
+        if (process.env['BEATS'] && beat % 10 === 0) await context.heartbeat();
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       if (label === 'fails') throw ApplicationFailure.nonRetryable('it fails', 'MatrixFailure');
@@ -668,7 +672,7 @@ const worker = new Worker({
   ],
   stickyCacheSize: cache,
   pollTimeoutSeconds: 2,
-  activityShutdownGraceMs: 0,
+  ...(process.env['SHUTDOWN'] === 'default' ? {} : { activityShutdownGraceMs: 0 }),
   logger: {
     warn: (message, fields) => console.error('warn', message, JSON.stringify(fields)),
     error: (message, fields) => console.error('error', message, JSON.stringify(fields)),

@@ -110,8 +110,11 @@ class Run:
         # The local activity of races-v1.json ends once this file exists.
         self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release"
 
+    # More environment for the workers.
+    settings: dict[str, str] = {}
+
     def start_worker(self, cache: int, group: bool = False, worker_id: str | None = None, after: str | None = None) -> Worker:
-        env = {"RELEASE": str(self.release)} | ({"WORKER_ID": worker_id} if worker_id else {}) | ({"AFTER": after} if after else {})
+        env = {"RELEASE": str(self.release)} | self.settings | ({"WORKER_ID": worker_id} if worker_id else {}) | ({"AFTER": after} if after else {})
         worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, env, group)
         self.workers.append(worker)
         return worker
@@ -608,12 +611,30 @@ class LocalRun(RaceRun):
     """A case of locals-v1.json: a local activity that takes longer than its workflow task's lease."""
 
     LEASE = 60
+    GRACE = 45  # longer than any SDK waits by default; one without a limit is killed then, as a deployment would
 
     def run_worker(self, worker_id: str | None = None, after: str | None = None) -> Path:
         """Starts a worker that has a release file and a process group of its own."""
         self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release-{len(self.workers)}"
         self.start_worker(0, group=True, worker_id=worker_id, after=after)
         return self.release
+
+    def deploy(self, first: Path) -> None:
+        """An ordinary deployment: the worker is told to stop, and a new one starts, while the activity runs."""
+        old = self.workers[0]
+        old.process.send_signal(signal.SIGTERM)
+        old.stopped, stopping = True, time.monotonic()
+        second = self.run_worker()
+        if self.case["how"] != "stopped_late":
+            time.sleep(3)
+            first.touch()
+        try:
+            old.process.wait(self.GRACE)
+        except subprocess.TimeoutExpired:
+            os.killpg(old.process.pid, signal.SIGKILL)
+            old.process.wait()
+        self.notes = {"stopped_after": round(time.monotonic() - stopping, 1), "exit": old.process.returncode}
+        second.touch()
 
     def free(self, release: Path, label: str = "1") -> None:
         release.with_name(f"{release.name}-{label}").touch()
@@ -666,7 +687,9 @@ class LocalRun(RaceRun):
         how = self.case["how"]
         if how == "same_id":
             return self.share_an_id()
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how == "three" else "local", "third": how == "three", "cleanup": "nothing"}])["run_id"]
+        if how.startswith("stopped"):
+            self.settings = {"SHUTDOWN": "default"} | ({"BEATS": "1"} if how == "stopped_beating" else {})
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how in ("three", "stopped_next") else "local", "third": how == "three", "cleanup": "nothing"}])["run_id"]
         first = self.run_worker(after=REFUSED_NAME if how == "refused" else None)
         self.wait("the local activity", self.ran)
         if how == "refused":
@@ -679,6 +702,8 @@ class LocalRun(RaceRun):
                 self.wait(f"local activity {label}", lambda: f"local {label}" in self.ran())
                 time.sleep(self.LEASE / 2)
                 self.free(first, label)
+        elif how.startswith("stopped"):
+            self.deploy(first)
         else:
             os.killpg(self.workers[0].process.pid, signal.SIGKILL if how == "killed" else signal.SIGSTOP)
             self.workers[0].stopped = how == "killed"
@@ -691,7 +716,7 @@ class LocalRun(RaceRun):
                 if self.recorded("ActivityCompleted"):
                     raise Failed("the result of the worker that lost the task counted")
             self.free(second)
-        self.wait("the run to close", self.closed)
+        self.wait("the run to close", self.closed, self.LEASE + 30)
         if how == "given_away":
             self.serves_again(first)
         return self.events()
@@ -725,7 +750,7 @@ class LocalRun(RaceRun):
         status = self.cp.describe(self.id).get("status")
         if status != "completed":
             wrong.append(f"the run is {status}, not completed")
-        labels = {"long": ["1"], "refused": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"]}[how]
+        labels = {"long": ["1"], "refused": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"], "stopped_in_time": ["1"], "stopped_next": ["1", "2"], "stopped_beating": ["1"], "stopped_late": ["1", "1"]}[how]
         if how == "given_away":
             labels += ["1", "2"]  # the next run
         ran = self.ran()
@@ -736,9 +761,12 @@ class LocalRun(RaceRun):
         elif sorted(ran) != sorted(f"local {label}" for label in labels):
             wrong.append(f"these local activities ran: {ran}")
         kept = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.held" for e in events)
-        expected = 3 if how == "three" else 1
+        expected = {"three": 3, "stopped_next": 2}.get(how, 1)
         if kept != expected:
             wrong.append(f"history has the outcome of {kept} local activities, not {expected}")
+        ended = [e["event_type"] for e in events if re.search("Cancel|Fail|TimedOut", e["event_type"])]
+        if ended:
+            wrong.append(f"history has {ended}")
         self.replays(wrong)
         return wrong
 
@@ -925,14 +953,15 @@ class RefundRun(Run):
     workflow = "matrix.refund"
 
     def refunds(self, event_type: str) -> int:
-        return sum(e["event_type"] == event_type and self.activity(e) == "matrix.refund" for e in self.events())
+        return sum(e["event_type"] == event_type and self.activity(e) in ("matrix.refund", "matrix.refund.local") for e in self.events())
 
     def drive(self) -> list[dict]:
         case, away = self.case, self.case.get("away", 0)
         by_client = case["by"] == "client"
         completes = self.proxy.gate(COMPLETE, self.workflow, closed=False)
         ahead = self.proxy.gate(rf"{POLL}|{DELIVERY}", closed=False)
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**{key: case[key] for key in ("by", "where", "seconds")}, "time": case.get("cleanup_time", 0)}])["run_id"]
+        self.settings = {"PREPARED": "1"} if case.get("local") and not case.get("may_wait") else {}
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**{key: case[key] for key in ("by", "where", "seconds")}, "time": case.get("cleanup_time", 0), "timer": case.get("timer", 0), "local": case.get("local", False)}])["run_id"]
         worker = self.start_worker(0, group=True)
         self.wait("the scope's timer", lambda: self.refunds("ActivityStarted") or self.recorded("TimerScheduled"))
         if by_client:
@@ -954,11 +983,19 @@ class RefundRun(Run):
             self.start_worker(0, group=True)
         try:
             # The first task after a killed worker can wait for the lease of 60 seconds.
-            self.wait("the run to close", self.closed, 100 + sum(case["seconds"]))
+            self.wait("the run to close", lambda: self.closed() or self.refused(), 100 + sum(case["seconds"]))
         except Failed as failed:
             undelivered = self.recorded("CancellationScopeRequested") and not self.recorded("CancellationScopeDelivered")
-            raise Failed(f"the run didn't close{', and the cancellation of its scope was never delivered' if undelivered else ''}: {failed}") from failed
+            logged = [line for worker in self.workers for line in worker.output if "workflow task" in line][-1:]
+            said = "; the worker logged ".join([str(failed), *logged])
+            raise Failed(f"the run didn't close{', and the cancellation of its scope was never delivered' if undelivered else ''}: {said}") from failed
         return self.events()
+
+    def refused(self) -> list[str]:
+        """What the worker says when it can't run the refund as a local activity. The run then waits, and nothing is lost."""
+        if not self.case.get("may_wait"):
+            return []
+        return [line for worker in self.workers for line in worker.output if "a local activity can" in line and "scope" in line]
 
     @staticmethod
     def kill(worker: Worker) -> None:
@@ -970,6 +1007,13 @@ class RefundRun(Run):
         wrong: list[str] = []
         for worker in self.workers:
             worker.stop()
+        if self.refused():
+            status = self.cp.describe(self.id).get("status")
+            if status not in ("pending", "running", "waiting"):
+                wrong.append(f"the worker refused the refund, but the run is {status}")
+            if not any("ordinary activity" in line or "normal activity" in line for line in self.refused()):
+                wrong.append(f"the refusal doesn't name an ordinary activity as the way out: {self.refused()[0][:300]}")
+            return wrong
         expected = self.case.get("refunds", len(self.case["seconds"]))
         ended = self.refunds("ActivityCompleted")
         if ended != expected:
@@ -1067,6 +1111,7 @@ def run_case(options, case: dict) -> dict:
         result["worker"] = [line for worker in run.workers for line in worker.output if line != "ready"][-6:]
         result["requests"] = run.proxy.log[-40:]
     result["seconds"] = round(time.monotonic() - started, 1)
+    result["notes"] = getattr(run, "notes", {})
     return result
 
 

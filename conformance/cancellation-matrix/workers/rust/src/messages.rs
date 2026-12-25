@@ -130,6 +130,7 @@ impl Program {
             }
             "sleep" => ctx.sleep(Duration::from_secs(seconds)).await?,
             "local" if !self.has_scopes => drop(ctx.local_activity("matrix.busy", json!([step["ms"]])).await?),
+            "beating" => drop(ctx.activity("matrix.beating", json!([step["ms"]])).await?),
             "activity" | "local" => drop(ctx.activity("matrix.step", json!(["step"])).await?),
             "side_effect" => drop(ctx.side_effect(|| 1)?),
             "condition" => self.until(ctx, "opens", count, Some(seconds)).await?,
@@ -215,6 +216,11 @@ pub fn register(worker: &mut Worker) -> Result<()> {
     worker.declare_workflow_signals(WORKFLOW, &["a", "b", "open"])?;
     worker.register_update(WORKFLOW, "add", |_, input| async move { Ok(input[0].clone()) });
     worker.register_activity("matrix.report", |_, input| async move { Ok(input[0].clone()) });
+    worker.register_activity("matrix.beating", |ctx, input| async move {
+        ctx.heartbeat(json!({})).await?;
+        tokio::time::sleep(Duration::from_millis(input[0].as_u64().unwrap_or_default())).await;
+        Ok(json!("beating"))
+    });
     worker.register_activity("matrix.busy", |_, input| async move {
         tokio::time::sleep(Duration::from_millis(input[0].as_u64().unwrap_or_default())).await;
         Ok(Value::Null)

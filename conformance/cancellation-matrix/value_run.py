@@ -45,13 +45,26 @@ class Case:
         self.workflow, self.place, self.value = f"{queue}-{case['id']}", case["place"], case["value"]
         self.cp = ControlPlane(Transport(options.server, options.token))
         self.wrong, self.stuck, self.answer, self.run = "", "", None, None
+        # `too_late` still runs when the time for the cleanup is over.
+        self.cleanup = 4 if self.place == "ending" and self.value["how"] == "too_late" else 20
 
     def input(self, name: str, value) -> list:
         """Go takes one struct, the others take the value itself."""
         return [{name: value}] if self.options.sdk == "go" else [value]
 
     def start(self) -> None:
-        self.cp.start("matrix.values", self.workflow, self.queue, self.input("case", json.dumps({key: self.case[key] for key in ("place", "value")})))
+        given, limits = self.input("case", json.dumps({key: self.case[key] for key in ("place", "value")})), {}
+        if self.place == "ending" and self.value["by"] == "limit":
+            limits = {"execution_timeout_seconds": 8 + self.cleanup, "timeout_cleanup_seconds": self.cleanup}
+        for _ in range(80):
+            try:
+                self.cp.start("matrix.values", self.workflow, self.queue, given, **limits)
+                return
+            except ProtocolError as error:  # The Server only promises a cleanup once a worker has registered.
+                if error.reason != "timeout_cleanup_not_supported":
+                    raise
+                time.sleep(0.25)
+        raise Failed("the worker never registered")
 
     def act(self) -> None:
         """What a client does while the workflow waits for it."""
@@ -81,6 +94,11 @@ class Case:
         elif self.place == "cancel_reason":
             self.until(lambda kinds: any(kind.endswith("WaitOpened") for kind in kinds), 20)
             self.cp.cancel(self.workflow, self.value)
+        elif self.place == "ending":
+            if not self.until(lambda kinds: "TimerScheduled" in kinds, 20):
+                self.wrong = "the workflow never waited"
+            elif self.value["by"] == "cancel":
+                self.cp.cancel(self.workflow, "withdrawn", cleanup_timeout_seconds=self.cleanup)
 
     def message(self, value) -> None:
         self.cp.t.post(f"/workflows/{self.workflow}/message-streams/values/messages", {"message_id": "m1", "input": avro.envelope(self.input("value", value))})
@@ -96,7 +114,11 @@ class Case:
         raise Failed("the Server never took the update")
 
     def events(self) -> list[dict]:
-        return self.cp.history(self.workflow, self.cp.describe(self.workflow)["run_id"])
+        events = self.cp.history(self.workflow, self.cp.describe(self.workflow)["run_id"])
+        if self.place == "ending" and self.value["where"] == "child":
+            started = next((event["payload"] for event in events if event["event_type"] == "ChildRunStarted"), None)
+            return self.cp.history(started["child_workflow_instance_id"], started["child_workflow_run_id"]) if started else []
+        return events
 
     def until(self, check, seconds: float) -> bool:
         deadline = time.monotonic() + seconds
@@ -108,13 +130,15 @@ class Case:
 
     def halfway(self) -> None:
         """Waits until the workflow has set the value and waits for `done`."""
+        if self.place == "ending":
+            return
         def there(kinds: list[str]) -> bool:
             return "TimerFired" in kinds and any(kind.endswith("WaitOpened") for kind in kinds[kinds.index("TimerFired"):])
         if not self.until(there, 40) and self.cp.describe(self.workflow)["status"] in OPEN:
             self.wrong = "it stood still before the worker was replaced"
 
     def finish(self) -> None:
-        if self.cp.describe(self.workflow)["status"] in OPEN:
+        if self.place != "ending" and self.cp.describe(self.workflow)["status"] in OPEN:
             self.cp.signal(self.workflow, "done", self.input("value", ""))
         deadline = time.monotonic() + 40
         while (shown := self.cp.describe(self.workflow))["status"] in OPEN and time.monotonic() < deadline:
@@ -135,7 +159,22 @@ class Case:
         said = answer["result"] if isinstance(answer.get("result"), list) else avro.decode_envelope(answer.get("result_envelope") or answer["result"])
         self.wrong = "" if said == ["replayed"] else f"the query on the closed run answered {json.dumps(said)[:300]}"
 
+    def ending(self) -> str:
+        """Compares the outcome that the Server recorded for the cleanup. A child of a cancelled run is an ordinary cancelled run."""
+        last = self.events()[-1]
+        limit = self.value["by"] == "limit" and self.value["where"] != "child"
+        if last["event_type"] != ("WorkflowTimedOut" if limit else "WorkflowCancelled"):
+            return f"the run ended with {last['event_type']}: {last['payload'].get('message', '')[:300]}"
+        want = values.ENDINGS[self.value["how"]]
+        if self.value["how"] == "wraps" and self.options.sdk == "go":
+            want = "completed"
+        got = (last["payload"].get("timeout_cleanup" if limit else "cancellation_cleanup") or {}).get("outcome")
+        # A cancelled run says `deadline_expired`.
+        return "" if (got or "").removeprefix("deadline_") == want else f"the cleanup counts as {got}, not {want}"
+
     def judge(self, status: str, events: list[dict]) -> str:
+        if self.place == "ending":
+            return self.ending()
         last, sent, back = events[-1]["payload"], self.value, self.case.get("back", self.value)
         ends = {"workflow_error": "failed", "cancel_reason": "cancelled"}.get(self.place, "completed")
         if status != ends:

@@ -2,7 +2,7 @@
 use std::{collections::BTreeMap, time::Duration};
 
 use durable_workflow::{
-    json, ActivityError, ActivityOptions, ActivityRetryPolicy, ChildWorkflowOptions, ConditionWaitOptions, Error, Result, SearchAttributeUpdate, Value, Worker,
+    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, Error, Result, SearchAttributeUpdate, Value, Worker,
     WorkflowContext,
 };
 
@@ -25,6 +25,39 @@ fn message(step: Result<Value>) -> Result<Value> {
 async fn child(ctx: &WorkflowContext, value: &Value, fails: bool) -> Result<Value> {
     let queue = std::env::var("TASK_QUEUE").unwrap_or_default();
     Ok(ctx.start_child_workflow(CHILD, ChildWorkflowOptions::new(queue), json!([value, fails])).await?.result)
+}
+
+/// Waits until the run is cancelled or its time is over, cleans up and ends as the case says.
+async fn end(ctx: &WorkflowContext, given: &Value) -> Result<Value> {
+    let (how, long) = (given["how"].as_str().unwrap_or_default(), Duration::from_secs(600));
+    let ended = match given["where"].as_str().unwrap_or_default() {
+        "root" => ctx.sleep(long).await,
+        "scope" => ctx.open_cancellation_scope(false).await?.context().sleep(long).await,
+        _ => {
+            let mut inner = given.clone();
+            inner["where"] = json!("scope");
+            let queue = std::env::var("TASK_QUEUE").unwrap_or_default();
+            let options = ChildWorkflowOptions::new(queue).cancellation_policy(CancellationPolicy::WaitCancellationCompleted);
+            let case = json!({"place": "ending", "value": inner}).to_string();
+            return Ok(ctx.start_child_workflow(WORKFLOW, options, json!([case])).await?.result);
+        }
+    };
+    let _shield = ctx.cancellation_shield()?;
+    ctx.sleep(if how == "too_late" { long } else { Duration::from_secs(1) }).await?;
+    match how {
+        "gives_up" => {
+            let scope = ctx.open_cancellation_scope(false).await?;
+            scope.cancel(Some("the refund takes too long"))?;
+            scope.context().sleep(long).await?;
+        }
+        "throws" => return Err(raise(&json!("the refund failed"))),
+        "wraps" => {
+            let cause = ended.err().expect("the wait was interrupted");
+            return Err(ActivityError::new("MatrixError", "the order was withdrawn").with_source(cause).into());
+        }
+        _ => {}
+    }
+    ended.map(|_| Value::Null)
 }
 
 async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value> {
@@ -121,6 +154,7 @@ async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value>
                 other => other.map(|_| Value::Null)?,
             }
         }
+        "ending" => end(ctx, value).await?,
         "cancel_reason" => {
             let waited = ctx.wait_condition(ConditionWaitOptions::new("never", "v1"), || Ok(false)).await;
             let _shield = ctx.cancellation_shield()?;

@@ -10,7 +10,7 @@ from durable_workflow import Client, Worker, activity, workflow
 from durable_workflow.workflow import Replayer
 from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
 
-from messages import Messages, busy, report
+from messages import Messages, beating, busy, report
 from values import ValueChild, Values, echo, fail, fail_typed
 
 RETRY = {"retry_policy": {"max_attempts": 5}}
@@ -36,7 +36,11 @@ async def quick(label):
 async def local(label):
     print("local", label, flush=True)
     release = os.environ["RELEASE"]
+    beat = 0
     while not os.path.exists(release) and not os.path.exists(f"{release}-{label}"):
+        if os.environ.get("BEATS") and beat % 10 == 0:
+            await activity.context().heartbeat()
+        beat += 1
         await asyncio.sleep(0.05)
     if label == "fails":
         raise RuntimeError("it fails")
@@ -394,8 +398,10 @@ class Refund:
     def run(self, ctx, case):
         def refunds():
             with ctx.cancellation_shield():
+                if case["timer"]:
+                    yield ctx.start_timer(case["timer"])
                 for number, seconds in enumerate(case["seconds"]):
-                    yield ctx.schedule_activity("matrix.refund", [str(number), seconds])
+                    yield (ctx.local_activity if case["local"] else ctx.schedule_activity)("matrix.refund", [str(number), seconds])
 
         def refused(_saga):
             yield ctx.schedule_activity("matrix.refuse", ["step"], retry_policy={"max_attempts": 1})
@@ -453,12 +459,13 @@ async def main():
             client,
             task_queue=os.environ["TASK_QUEUE"],
             workflows=[Exit, Race, Refund, Messages, Child, Refusing, Values, ValueChild],
-            activities=[step, cleanup, local, quick, refuse, refund, work, busy, report, echo, fail, fail_typed],
+            activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
-            capabilities=["local_activities"],
+            # Without the second one, Python refuses a local activity in a scope.
+            capabilities=["local_activities", *(["prepared_local_activities"] if os.environ.get("PREPARED") else [])],
             poll_timeout=2,
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
-            shutdown_timeout=10,
+            **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": 10}),
         )
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, lambda: asyncio.ensure_future(worker.stop()))
         running = asyncio.ensure_future(worker.run())

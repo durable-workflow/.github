@@ -52,6 +52,7 @@ var (
 	declared = durableworkflow.Workflow[programInput, string]("matrix.messages.declared")
 	report   = durableworkflow.Activity[text, string]("matrix.report")
 	busy     = durableworkflow.Activity[number, string]("matrix.busy")
+	beating  = durableworkflow.Activity[number, string]("matrix.beating")
 	opens    = durableworkflow.Signal[number]("open")
 	add      = durableworkflow.Update[number, int]("add")
 )
@@ -184,6 +185,8 @@ func (p *program) step(ctx workflow.Context, s programStep) (err error) {
 		return sleep(ctx, s.Seconds)
 	case "activity":
 		_, err = call(ctx)
+	case "beating":
+		_, err = workflow.CallActivity(ctx, beating, number{s.MS})
 	case "local":
 		_, err = workflow.CallLocalActivity(ctx, busy, number{s.MS})
 	case "side_effect":
@@ -321,6 +324,17 @@ func registerMessages(registry *worker.Registry) error {
 			return value.Value, nil
 		}),
 		worker.RegisterActivity(registry, report, func(_ context.Context, read text) (string, error) { return read.Text, nil }),
+		worker.RegisterActivity(registry, beating, func(ctx context.Context, ms number) (string, error) {
+			if err := worker.RecordActivityHeartbeat(ctx, worker.ActivityProgress{}); err != nil {
+				return "", err
+			}
+			select {
+			case <-ctx.Done():
+				return "", context.Cause(ctx)
+			case <-time.After(time.Duration(ms.Value) * time.Millisecond):
+				return "beating", nil
+			}
+		}),
 		worker.RegisterActivity(registry, busy, func(_ context.Context, ms number) (string, error) {
 			time.Sleep(time.Duration(ms.Value) * time.Millisecond)
 			return "", nil
