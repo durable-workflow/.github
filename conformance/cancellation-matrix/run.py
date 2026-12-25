@@ -116,7 +116,7 @@ class Run:
 
     def start_worker(self, cache: int, group: bool = False, worker_id: str | None = None, after: str | None = None) -> Worker:
         env = {"RELEASE": str(self.release)} | self.settings | ({"WORKER_ID": worker_id} if worker_id else {}) | ({"AFTER": after} if after else {})
-        # upgrade.py replaces the workers in the middle of a run with those of another version.
+        # lost_worker.py replaces the workers in the middle of a run.
         worker = getattr(self.options, "make_worker", Worker)(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, env, group)
         self.workers.append(worker)
         return worker
@@ -145,7 +145,7 @@ class Run:
             failures = failures[self.excused:]
             if len(failures) > 3 and len(set(failures[-3:])) == 1:
                 raise Failed(f"the same task fails again and again while waiting for {what}: {failures[-1][-230:]}")
-            # open_runs.py waits longer once a worker has left a task behind.
+            # lost_worker.py waits longer once a worker has left a task behind.
             if time.monotonic() > started + seconds + getattr(self.options, "patience", 0):
                 raise Failed(f"timed out waiting for {what}")
             time.sleep(0.05)
@@ -871,6 +871,7 @@ class CleanupRun(RaceRun):
 
     def request(self) -> None:
         if self.case.get("through_parent"):
+            self.parent_worker.register()  # if the run's worker was lost, the parent has said nothing for minutes
             self.cp.signal(f"{self.id}-parent", "close")
             self.parent_worker.complete(self.parent_task(), [{"type": "complete_workflow", "result": avro.envelope(None)}])
             self.parent_worker.deregister()
@@ -1194,13 +1195,10 @@ class ChildrenRun(Run):
             wrong.append(f"history has {len(found)} children")
         if case["child"] == "goes_on":
             time.sleep(3)  # a cancellation that is on its way would arrive now
-        # In an open run that another version takes over, the worker that started the child has decided.
-        recorded = {e["payload"]["child_workflow_instance_id"]: e["payload"].get("cancellation_policy") for e in events if e["event_type"] == "ChildWorkflowScheduled"}
         for child in found:
             names = self.names(child)
             asked, ended = "CooperativeCancellationRequested" in names, names[-1]
-            taken_over = hasattr(self.options, "make_worker") and case["policy"] == "none" and recorded.get(child[0]) == "abandon"
-            if case["child"] == "goes_on" or taken_over:
+            if case["child"] == "goes_on":
                 if asked or ended == "WorkflowCancelled":
                     wrong.append(f"a child was cancelled that has to go on: it ended with {ended}")
                 elif case["place"] == "shielded" and ended != "WorkflowCompleted":

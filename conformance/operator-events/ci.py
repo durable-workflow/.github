@@ -48,6 +48,7 @@ def install_sdk(sdk: str, build: Path) -> str:
         return str(worker / "worker")
     if sdk == "php":
         if source:
+            (worker / "composer.json").write_text("{}\n")
             run("composer", "config", "--no-interaction", "repositories.sdk", json.dumps({"type": "path", "url": source, "options": {"symlink": False}}))
             version = "@dev"
         run("composer", "require", "--no-interaction", "--no-progress", f"durable-workflow/sdk:{version}")
@@ -77,12 +78,16 @@ def main() -> int:
     build = Path("build/operator-events").resolve()
     build.mkdir(parents=True, exist_ok=True)
     worker = install_sdk(sdk, build / "installed")
+    # Only releases have known faults. A branch or a built image has to do without them.
+    image = os.environ.get("EVENTS_IMAGE") or PINS["serverImage"]
+    releases = ["--sdk-version", "" if os.environ.get("EVENTS_SOURCE") else PINS["artifacts"][f"sdk-{sdk}"],
+                "--server-version", PINS["artifacts"]["server"] if image == PINS["serverImage"] else ""]
     failed = []
     for scenario in os.environ["EVENTS_SCENARIOS"].split():
         print(f"\n== {sdk} {scenario}", flush=True)
         run = subprocess.run([
             sys.executable, str(HERE / "run.py"), "--sdk", sdk, "--worker", worker, "--scenario", scenario,
-            "--image", os.environ.get("EVENTS_IMAGE") or PINS["serverImage"], "--minutes", os.environ.get("EVENTS_MINUTES") or "6",
+            "--image", image, *releases, "--minutes", os.environ.get("EVENTS_MINUTES") or "6",
             "--workers", WORKERS.get(sdk, "3"), "--gap", GAPS.get(sdk, "1"), "--seed", os.environ.get("EVENTS_SEED") or time.strftime("%Y-%m-%d", time.gmtime()),
         ], check=False)
         if run.returncode:

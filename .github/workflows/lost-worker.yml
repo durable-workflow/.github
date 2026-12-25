@@ -1,21 +1,20 @@
-name: Open runs across an SDK upgrade
+name: Another worker goes on
 
-# Runs begin with the published release of an SDK, its worker is stopped in the middle, and another version ends them
-# (conformance/cancellation-matrix/open_runs.py). Start it before each release of an SDK: every open run has to go on.
-# A pull request that changes the check runs it with each SDK's main branch.
+# Kills the worker in the middle of each case, and another one of the same version has to go on
+# (conformance/cancellation-matrix/lost_worker.py). Start it before each release of an SDK or of the Server.
+# A pull request that changes the check runs it with the published versions.
 
 on:
   pull_request:
     branches: [main]
     paths:
-      - .github/workflows/open-runs.yml
-      - conformance/cancellation-matrix/open_runs.py
+      - .github/workflows/lost-worker.yml
+      - conformance/cancellation-matrix/lost_worker.py
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch, tag or commit of the SDK that ends the runs
+        description: Branch, tag or commit of the SDK, empty for the published release
         required: false
-        default: main
         type: string
       sdk:
         description: Which SDK
@@ -24,19 +23,15 @@ on:
         type: choice
         options: [all, go, php, python, rust, typescript]
       image:
-        description: Server image (tag or digest) that the runs begin on, empty for the qualified one
-        required: false
-        type: string
-      next_image:
-        description: Server image that takes over before the other SDK version does, empty for the same Server
+        description: Server image (tag or digest), empty for the qualified one
         required: false
         type: string
       server_ref:
-        description: Branch or commit of the Server to build in place of next_image
+        description: Branch or commit of the Server to build in place of an image
         required: false
         type: string
       points:
-        description: Where the first worker stops
+        description: Where the worker is lost
         required: false
         default: middle
         type: choice
@@ -45,13 +40,8 @@ on:
         description: Only cases whose ID contains one of these, separated by commas, empty for all
         required: false
         type: string
-      kill:
-        description: End the first worker at once in place of asking it to stop
-        required: false
-        default: false
-        type: boolean
-      back:
-        description: Begin with the branch and end with the published release
+      stop:
+        description: Ask the worker to stop in place of killing it
         required: false
         default: false
         type: boolean
@@ -60,7 +50,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: open-runs-${{ github.event_name }}-${{ github.ref }}-${{ inputs.sdk || 'all' }}-${{ inputs.ref || 'main' }}-${{ inputs.server_ref || inputs.next_image || 'same' }}-${{ inputs.points || 'middle' }}-${{ inputs.cases || 'all' }}-${{ inputs.kill }}-${{ inputs.back }}
+  group: lost-worker-${{ github.event_name }}-${{ github.ref }}-${{ inputs.sdk || 'all' }}-${{ inputs.ref || 'published' }}-${{ inputs.server_ref || inputs.image || 'default' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -92,11 +82,11 @@ jobs:
           if-no-files-found: error
 
   runs:
-    name: Open runs (${{ matrix.sdk }}, ${{ matrix.part.name }})
+    name: Another worker goes on (${{ matrix.sdk }}, ${{ matrix.part.name }})
     needs: server
     if: ${{ !cancelled() && needs.server.result != 'failure' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -105,16 +95,17 @@ jobs:
           - { name: cleanups, suites: cleanups }
           - { name: cases, suites: 'cases,exits' }
           - { name: children, suites: children }
-          - { name: others, suites: 'races,locals,refunds,overlaps,messages' }
+          - { name: others, suites: 'races,locals,refunds,overlaps' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.ref
         with:
           repository: durable-workflow/sdk-${{ matrix.sdk }}
-          ref: ${{ inputs.ref || 'main' }}
+          ref: ${{ inputs.ref }}
           path: build/sdk
           persist-credentials: false
 
@@ -133,27 +124,23 @@ jobs:
         if: inputs.server_ref
         run: python3 -I conformance/operator-events/server_image.py load
 
-      - name: Begin runs with one version and end them with the other
+      - name: Lose the worker in each case
         env:
-          MATRIX_PART: open-runs
+          MATRIX_PART: lost-worker
           MATRIX_SDK: ${{ matrix.sdk }}
-          MATRIX_SOURCE: build/sdk
+          MATRIX_SOURCE: ${{ inputs.ref && 'build/sdk' || '' }}
           MATRIX_SUITES: ${{ matrix.part.suites }}
-          MATRIX_IMAGE: ${{ inputs.image }}
-          MATRIX_NEXT_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.next_image }}
+          MATRIX_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image }}
           MATRIX_POINTS: ${{ inputs.points }}
           MATRIX_CASES: ${{ inputs.cases }}
-          MATRIX_KILL: ${{ inputs.kill }}
-          MATRIX_BACK: ${{ inputs.back }}
+          MATRIX_STOP: ${{ inputs.stop }}
         run: python3 -I conformance/cancellation-matrix/ci.py
 
       - name: Keep the results and the histories
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: open-runs-${{ matrix.sdk }}-${{ matrix.part.name }}
-          path: |
-            build/cancellation-matrix/*.json
-            build/cancellation-matrix/open-runs
+          name: lost-worker-${{ matrix.sdk }}-${{ matrix.part.name }}
+          path: build/cancellation-matrix/lost-worker
           retention-days: 30
           if-no-files-found: ignore

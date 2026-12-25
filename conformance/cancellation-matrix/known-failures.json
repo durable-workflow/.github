@@ -799,6 +799,18 @@
     "ends": [
      "ActivityCancelled:matrix.silent"
     ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-rust/issues/754",
+    "what": "a step that is started in a cancelled scope stops the run as soon as the workflow goes on",
+    "where": {
+     "by": [
+      "later"
+     ]
+    },
+    "says": [
+     "timed out waiting for the activity in the inner scope"
+    ]
    }
   ],
   "typescript": [

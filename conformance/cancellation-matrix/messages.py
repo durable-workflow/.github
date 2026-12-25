@@ -122,8 +122,9 @@ def named() -> list[dict]:
     # The next worker gets a killed worker's task when its lease ends, after 30 seconds.
     for name, request, then in (("cancelled-prepare", "prepare", "cancel"), ("cancelled-deliver", "deliver", "cancel"), ("killed-deliver", "deliver", "kill")):
         # With a race as the next step, the same task gets the run's cancellation, too. An activity would end the task first.
+        # Python gives up a task from before the run's cancellation, and the Server keeps its lease for up to 15 seconds.
         steps = [wait("b"), {"op": "block", "ms": 300}, {"op": "given_up", "name": "a"}, {"op": "race_activity" if then == "cancel" else "activity"}]
-        programs.append(finish(f"held.{name}", steps, sends("b update:100 a:3000"), 0, 1200, seconds=15 if then == "cancel" else 60, held={"request": request, "then": then}))
+        programs.append(finish(f"held.{name}", steps, sends("b update:100 a:3000"), 0, 1200, seconds=25 if then == "cancel" else 60, held={"request": request, "then": then}))
     # The run is cancelled when the worker already has the first activity of a shield: before it reports that it starts it,
     # and before it reports the result. A shield promises that this step runs. An SDK that doesn't report the start is held at the result.
     # At a heartbeat, the Server leases the activity for 10 more seconds, because the run is cancelled. It works for 12, so the SDK has to renew.
