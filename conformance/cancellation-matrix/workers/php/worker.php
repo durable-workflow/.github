@@ -604,13 +604,23 @@ final class MatrixRefund
             }
             foreach ($case['seconds'] as $number => $seconds) {
                 $refund = [(string) $number, $seconds];
+                if ($case['beside']) {
+                    $ctx->all([$ctx->deferActivity('matrix.refund', $refund), $ctx->deferTimer($case['beside'])]);
+                    continue;
+                }
                 $case['local'] ? $ctx->localActivity('matrix.refund.local', $refund) : $ctx->activity('matrix.refund', $refund);
             }
         });
         try {
-            $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $case, $refunds): void {
+            $body = static function (CancellationScope $scope) use ($ctx, $case, $refunds): void {
                 if ($case['by'] === 'workflow') {
-                    $ctx->sleep(2);
+                    if ($case['silent']) {
+                        $silent = $ctx->deferActivity('matrix.silent', [], ['queue' => $case['silent'], 'start_to_close_timeout' => 600,
+                            'cancellation_policy' => 'wait_cancellation_completed', 'retry_policy' => ['max_attempts' => 1]]);
+                        $ctx->select(['silent' => $silent, 'timer' => $ctx->deferTimer(3)]);
+                    } else {
+                        $ctx->sleep(2);
+                    }
                     $scope->cancel('stop', $case['time'] ?: null);
                 }
                 if ($case['where'] === 'open') {
@@ -635,7 +645,8 @@ final class MatrixRefund
                     }
                     throw $request;
                 }
-            });
+            };
+            $ctx->cancellationScope($case['outer'] ? static fn (): mixed => $ctx->cancellationScope($body) : $body);
         } catch (WorkflowCancelled $request) {
             if ($case['where'] === 'after') {
                 $refunds();
@@ -671,6 +682,10 @@ if (getenv('REPLAY')) {
 $serve = static function (bool $workflows, int $process): never {
     $client = new Client((string) getenv('DW_SERVER_URL'), controlToken: (string) getenv('DW_AUTH_TOKEN'), workerToken: getenv('DW_WORKER_TOKEN') ?: (string) getenv('DW_AUTH_TOKEN'), namespace: 'default');
     $log = static function (string $event, array $context): void {
+        if (in_array($event, ['worker.activity_delivery_abandoned', 'worker.activity_delivery_expired', 'worker.activity_delivery_invalid'], true)) {
+            // The worker got an activity and didn't start it.
+            echo 'note ', $event, ' ', $context['reason'] ?? (isset($context['exception']) ? $context['exception']->getMessage() : ''), "\n";
+        }
         if (in_array($event, ['worker.handler_failed', 'worker.fatal_failure', 'worker.task_abandoned', 'worker.claim_aborted'], true)) {
             if (($context['exception'] ?? null) instanceof WorkflowCancelled) {
                 return; // how a workflow closes its run as cancelled

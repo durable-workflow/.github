@@ -1,6 +1,6 @@
 {
  "schema": "durable-workflow.cancellation-matrix-known-failures/v1",
- "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart, if the failure has one of the words in `says` and the history ends with one of the rows in `ends`. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, `cleanups` for cleanups-v1.json, `locals` for locals-v1.json, `refunds` for refunds-v1.json, all by SDK or under `server` for all of them.",
+ "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart, if the failure has one of the words in `says` and the history ends with one of the rows in `ends`. With `logged`, a worker also has to log that line, and nothing else may be wrong. An entry with `version` goes with the next version of the SDK, and a test fails until it does. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, `cleanups` for cleanups-v1.json, `locals` for locals-v1.json, `refunds` for refunds-v1.json, all by SDK or under `server` for all of them.",
  "server": [],
  "refused": {
   "typescript": [
@@ -182,6 +182,23 @@
     "ends": [
      "WorkflowFailed"
     ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-php/pull/908",
+    "what": "the same fault, if the worker is asked to stop while a heartbeat is on its way: it gives the task away, and the next worker runs the local activity again",
+    "version": "3.70.0",
+    "where": {
+     "how": [
+      "stopped_beating"
+     ]
+    },
+    "says": [
+     "these local activities ran: ['local 1', 'local 1']"
+    ],
+    "logged": "note worker.claim_aborted worker_shutdown",
+    "ends": [
+     "WorkflowCompleted"
+    ]
    }
   ],
   "rust": [
@@ -225,15 +242,19 @@
   "server": [
    {
     "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a scope that the workflow cancels has 30 seconds: if its cancellation arrives later, because no worker ran or a shield was open, the run stays open",
+    "what": "a scope that the workflow cancels has 30 seconds: if its cancellation arrives later, because no worker ran, a shield was open or an activity never said that it stopped, the run stays open",
     "where": {
      "id": [
       "refund.scope.open",
-      "refund.scope.away"
+      "refund.scope.away",
+      "refund.scope.silent",
+      "refund.child.late",
+      "refund.child.interrupted"
      ]
     },
     "says": [
-     "the cancellation of its scope was never delivered"
+     "the cancellation of its scope was never delivered",
+     "409 cancellation_scope_authority_expired"
     ]
    }
   ],
@@ -299,6 +320,19 @@
     ],
     "ends": [
      "WorkflowCompleted"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/issues/751",
+    "what": "in the shield of a cancelled scope, a list of a timer and another step stops the run, and so does an activity if a scope around the cancelled one is open",
+    "where": {
+     "id": [
+      "refund.scope.inside.beside",
+      "refund.scope.inside.outer"
+     ]
+    },
+    "says": [
+     "NonDeterministicReplayError"
     ]
    }
   ],

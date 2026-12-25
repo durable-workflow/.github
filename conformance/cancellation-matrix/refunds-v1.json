@@ -1,9 +1,10 @@
 {
  "schema": "durable-workflow.long-cleanups/v1",
- "description": "A cleanup whose activities take a while and send no heartbeats, as a refund does. Worker and Server have their default settings, and nobody sets a cleanup time unless the case has `cleanup_time`. A `timer` of so many seconds comes before the refunds. With `local`, the refunds are local activities. Each refund starts and ends once, and the run goes on or ends as `cancelled` with a completed cleanup. With `may_wait`, the worker may also refuse the refund and name an ordinary activity instead; the run then waits.",
+ "description": "A cleanup whose activities take a while and send no heartbeats, as a refund does. Worker and Server have their default settings, and nobody sets a cleanup time unless the case has `cleanup_time`. A `timer` of so many seconds comes before the refunds. A timer of `beside` seconds runs at the same time as each refund. With `local`, the refunds are local activities. With `silent`, the scope waits for an activity (`wait_cancellation_completed`) whose worker never says that it stopped; the cleanup then begins when the cleanup time is over. With `outer`, the cancelled scope is inside another one that stays open. Each refund starts and ends once, and the run goes on or ends as `cancelled` with a completed cleanup. With `may_wait`, the worker may also refuse the refund and name an ordinary activity instead; the run then waits.",
  "by": {
   "client": "a client cancels the run while the workflow waits in a scope",
-  "workflow": "the workflow cancels the scope itself, and goes on after the cleanup"
+  "workflow": "the workflow cancels the scope itself, and goes on after the cleanup",
+  "parent": "the run is a child in a scope that its parent cancels. The driver is the parent. `prepare_after` and `deliver_after` say how many seconds it waits before each of the two requests"
  },
  "where": {
   "after": "the refunds run in a shield after the scope, as in the guides",
@@ -154,6 +155,16 @@
    "cleanup_time": 300
   },
   {
+   "id": "refund.scope.silent",
+   "by": "workflow",
+   "where": "inside",
+   "seconds": [
+    3
+   ],
+   "cleanup_time": 8,
+   "silent": true
+  },
+  {
    "id": "refund.scope.inside.over",
    "by": "workflow",
    "where": "inside",
@@ -172,6 +183,27 @@
    ],
    "timer": 8,
    "cleanup_time": 5
+  },
+  {
+   "id": "refund.scope.inside.beside",
+   "by": "workflow",
+   "where": "inside",
+   "seconds": [
+    3
+   ],
+   "beside": 1,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "refund.scope.inside.outer",
+   "by": "workflow",
+   "where": "inside",
+   "seconds": [
+    3
+   ],
+   "outer": true
   },
   {
    "id": "refund.scope.inside.local",
@@ -193,6 +225,45 @@
    ],
    "local": true,
    "may_wait": true
+  },
+  {
+   "id": "refund.child.soon",
+   "by": "parent",
+   "where": "after",
+   "seconds": [
+    3
+   ],
+   "cleanup_time": 10
+  },
+  {
+   "id": "refund.child.late",
+   "by": "parent",
+   "where": "after",
+   "seconds": [
+    3
+   ],
+   "cleanup_time": 5,
+   "prepare_after": 8
+  },
+  {
+   "id": "refund.child.interrupted",
+   "by": "parent",
+   "where": "after",
+   "seconds": [
+    3
+   ],
+   "cleanup_time": 5,
+   "deliver_after": 8
+  },
+  {
+   "id": "refund.child.over",
+   "by": "parent",
+   "where": "after",
+   "seconds": [
+    12
+   ],
+   "cleanup_time": 5,
+   "refunds": 0
   }
  ]
 }

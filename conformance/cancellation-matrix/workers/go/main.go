@@ -43,6 +43,7 @@ var (
 	cleanup = durableworkflow.Activity[labelled, string]("matrix.cleanup")
 	open    = durableworkflow.Signal[empty]("go")
 	stop    = durableworkflow.Update[labelled, string]("cancel")
+	giveIn  = durableworkflow.Update[labelled, string]("give_up")
 	trace   = durableworkflow.Query[empty, []string]("trace")
 )
 
@@ -479,6 +480,9 @@ type refundCase struct {
 	Time    int    `json:"time"`
 	Timer   int    `json:"timer"`
 	Local   bool   `json:"local"`
+	Beside  int    `json:"beside"`
+	Outer   bool   `json:"outer"`
+	Silent  string `json:"silent"`
 }
 
 type refunding struct {
@@ -489,6 +493,7 @@ type refunding struct {
 var (
 	refunded = durableworkflow.Workflow[refundCase, string]("matrix.refund")
 	refund   = durableworkflow.Activity[refunding, string]("matrix.refund")
+	silent   = durableworkflow.Activity[empty, string]("matrix.silent")
 )
 
 // refundFlow follows a case of refunds-v1.json: a cleanup that takes a while.
@@ -513,14 +518,24 @@ func refundFlow(ctx workflow.Context, input refundCase) (string, error) {
 			}
 		}
 		for number, seconds := range input.Seconds {
-			if err := call(number, seconds)(ctx); err != nil {
+			if input.Beside == 0 {
+				if err := call(number, seconds)(ctx); err != nil {
+					return err
+				}
+				continue
+			}
+			_, err := workflow.Parallel(ctx, func(ctx workflow.Context) (string, error) { return "", call(number, seconds)(ctx) },
+				func(ctx workflow.Context) (string, error) {
+					return "", workflow.Sleep(ctx, time.Duration(input.Beside)*time.Second)
+				})
+			if err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
-		if input.By == "workflow" {
+	cancelledScope := func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+		if input.By == "workflow" && input.Silent == "" {
 			if err := workflow.Sleep(ctx, 2*time.Second); err != nil {
 				return err
 			}
@@ -547,12 +562,29 @@ func refundFlow(ctx workflow.Context, input refundCase) (string, error) {
 			}
 			// The refunds are done, and the next step gets the cancellation.
 		}
-		err := workflow.Sleep(ctx, 600*time.Second)
+		var err error
+		if input.Silent != "" {
+			// A Go scope holds no selection, so the update cancels it while the activity runs.
+			scopes.Store(ctx.RunID(), scope)
+			_, err = workflow.CallActivityWithOptions(ctx, silent, empty{}, workflow.ActivityOptions{
+				TaskQueue: input.Silent, StartToCloseTimeout: 600 * time.Second, CancellationPolicy: workflow.ActivityCancellationWaitForStop,
+				RetryPolicy: &workflow.ActivityRetryPolicy{MaxAttempts: 1},
+			})
+		} else {
+			err = workflow.Sleep(ctx, 600*time.Second)
+		}
 		if input.Where == "inside" && err != nil {
 			err = errors.Join(err, shielded(ctx, refunds))
 		}
 		return err
-	})
+	}
+	body := cancelledScope
+	if input.Outer {
+		body = func(ctx workflow.Context, _ *workflow.CancellationScope) error {
+			return workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, cancelledScope)
+		}
+	}
+	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, body)
 	var cancelled *workflow.CancellationError
 	if err != nil && !errors.As(err, &cancelled) {
 		return "", err
@@ -690,6 +722,18 @@ func main() {
 		}
 	}))
 	must(worker.RegisterQuery(&registry, exit, trace, func(workflow.ReadOnlyContext, empty) ([]string, error) { return []string{"replayed"}, nil }))
+	must(worker.RegisterUpdate(&registry, refunded, giveIn, func(ctx workflow.Context, seconds labelled) (string, error) {
+		found, _ := scopes.Load(ctx.RunID())
+		scope, ok := found.(*workflow.CancellationScope)
+		if !ok {
+			return "", errors.New("no scope is open")
+		}
+		limit, err := time.ParseDuration(seconds.Label)
+		if err != nil {
+			return "", err
+		}
+		return scope.ID(), scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop", CleanupTimeout: limit})
+	}))
 	must(worker.RegisterUpdate(&registry, exit, stop, func(ctx workflow.Context, _ labelled) (string, error) {
 		found, _ := scopes.Load(ctx.RunID())
 		scope, ok := found.(*workflow.CancellationScope)

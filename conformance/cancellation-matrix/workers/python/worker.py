@@ -401,14 +401,20 @@ class Refund:
                 if case["timer"]:
                     yield ctx.start_timer(case["timer"])
                 for number, seconds in enumerate(case["seconds"]):
-                    yield (ctx.local_activity if case["local"] else ctx.schedule_activity)("matrix.refund", [str(number), seconds])
+                    refund = (ctx.local_activity if case["local"] else ctx.schedule_activity)("matrix.refund", [str(number), seconds])
+                    yield [refund, ctx.start_timer(case["beside"])] if case["beside"] else refund
 
         def refused(_saga):
             yield ctx.schedule_activity("matrix.refuse", ["step"], retry_policy={"max_attempts": 1})
 
         def body(scope):
             if case["by"] == "workflow":
-                yield ctx.start_timer(2)
+                if case["silent"]:
+                    silent = ctx.schedule_activity("matrix.silent", [], queue=case["silent"], start_to_close_timeout=600,
+                                                   cancellation_policy="wait_cancellation_completed", retry_policy={"max_attempts": 1})
+                    yield ctx.select([silent, ctx.start_timer(3)])
+                else:
+                    yield ctx.start_timer(2)
                 yield scope.cancel("stop", cleanup_timeout_seconds=case["time"] or None)
             if case["where"] == "open":
                 yield from refunds()
@@ -428,7 +434,7 @@ class Refund:
                 raise
 
         try:
-            yield from ctx.cancellation_scope(body)
+            yield from ctx.cancellation_scope((lambda _outer: ctx.cancellation_scope(body)) if case["outer"] else body)
         except WorkflowCancelled:
             if case["where"] == "after":
                 yield from refunds()

@@ -148,5 +148,68 @@ class KnownPrograms(unittest.TestCase):
         self.assertEqual(again, self.result(again, "", "go", program, "lease_expired")["wrong"])
 
 
+class RefusedStart(unittest.TestCase):
+    """The start of an activity in a shield is refused, because the run was cancelled just then. The workers of Go and PHP say so."""
+
+    PROGRAM = message_run.messages.program(20812618)  # its third activity is in a shield inside a shield
+    BEFORE = ["WorkflowStarted", *["ActivityScheduled", "ActivityStarted", "ActivityCompleted"] * 2]
+    AFTER = ["ActivityScheduled", "SignalReceived", "CooperativeCancellationRequested", "SignalApplied", "MessageCursorAdvanced"]
+    LINE = "note " + message_run.REFUSED_START["php"]
+    GO = f"level=WARN msg=\"Go worker task failed\" workflow_run_id={{}} {message_run.REFUSED_START['go']} http_status=409"
+    STILL = "it stands still (waiting)"
+
+    def results(self, names: list[str], output: list[str], sdk: str = "php", program: dict | None = None, times: int = 1, wrong: str = STILL) -> list[dict]:
+        program = program or self.PROGRAM
+        batch = message_run.Batch(SimpleNamespace(sdk=sdk, server="http://127.0.0.1:1", token="", cache=0, wait=1), [program] * times, 0)
+        batch.judge = lambda *_: {"id": program["id"], "wrong": wrong, "run": "run-1", "events": names, "history": [{"event_type": name, "payload": {}} for name in names]}
+        return batch.until_closed(SimpleNamespace(output=output, stop=lambda: None), lambda _: None)
+
+    def test_it_is_known_with_all_three_signs(self):
+        result = self.results(self.BEFORE + self.AFTER, [self.LINE])[0]
+        self.assertEqual("", result["wrong"])
+        self.assertIn(message_run.START_REFUSED[1], result["known"])
+
+    def test_go_has_to_name_the_run(self):
+        whole = self.BEFORE + self.AFTER
+        self.assertIn(message_run.START_REFUSED[1], self.results(whole, [self.GO.format("run-1")], "go")[0]["known"])
+        local = {**self.PROGRAM, "steps": [{"op": "local", "ms": 1}, *self.PROGRAM["steps"]]}
+        for output, program in (([self.GO.format("run-10")], None), ([self.GO.format("run-2")], None), ([self.LINE], None), ([self.GO.format("run-1")], local)):
+            self.assertEqual(self.STILL, self.results(whole, output, "go", program)[0]["wrong"])
+
+    def test_go_has_no_group_in_a_scope(self):
+        steps = [{"op": "activity"}] * 2 + [{"op": "shield", "steps": [{"op": "group_timer", "seconds": 1}]}, {"op": "activity"}]
+        events, program = self.BEFORE + self.AFTER, {**self.PROGRAM, "steps": steps}
+        self.assertEqual("", self.results(events, [self.LINE], "php", program)[0]["wrong"])
+        self.assertEqual(self.STILL, self.results(events, [self.GO.format("run-1")], "go", program)[0]["wrong"])
+
+    def test_without_one_of_the_signs_it_is_red(self):
+        whole = self.BEFORE + self.AFTER
+        unshielded = {**self.PROGRAM, "steps": [{"op": "activity"}] * 3}
+        again = {**self.PROGRAM, "steps": [*self.PROGRAM["steps"], {"op": "again"}]}
+        for name, arguments in {
+            "the worker says nothing": (whole, []),
+            "another refusal": (whole, ["note worker.activity_delivery_abandoned stale_activity_delivery"]),
+            "another SDK": (whole, [self.LINE], "rust"),
+            "no request": ([one for one in whole if not one.startswith("Cooperative")], [self.LINE]),
+            "the request came first": (["CooperativeCancellationRequested", *self.BEFORE, "ActivityScheduled"], [self.LINE]),
+            "the cancellation was delivered": ([*whole, "CooperativeCancellationDelivered"], [self.LINE]),
+            "the activity started": ([*whole, "ActivityStarted"], [self.LINE]),
+            "no shield": (whole, [self.LINE], "php", unshielded),
+            "an activity before the shield": (["WorkflowStarted", *self.AFTER], [self.LINE]),
+            "a run that may have continued as new": (whole, [self.LINE], "php", again),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.STILL, self.results(*arguments)[0]["wrong"])
+        self.assertEqual("a: [] of 1", self.results(whole, [self.LINE], wrong="a: [] of 1")[0]["wrong"])
+
+    def test_one_refusal_explains_one_run(self):
+        results = self.results(self.BEFORE + self.AFTER, [self.LINE], times=2)
+        self.assertEqual(["", self.STILL], [result["wrong"] for result in results])
+
+    def test_the_entry_goes_with_the_pinned_server(self):
+        pin = json.loads((ROOT / "conformance/polyglot/qualified-artifact-tuple.json").read_text())["artifacts"]["server"]
+        self.assertEqual(message_run.START_REFUSED[0], pin, f"remove START_REFUSED if the new Server has the fix ({message_run.START_REFUSED[1]})")
+
+
 if __name__ == "__main__":
     unittest.main()
