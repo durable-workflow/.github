@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import os
+import time
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -263,6 +264,22 @@ async def observe(client, workflow_id):
         seen.add(token)
 
 
+def wait_for_polls(address, limit=60):
+    """Waits until the Server has answered every poll of the killed workers.
+
+    A task that it hands to one of them is lost until its lease ends.
+    """
+    deadline = time.monotonic() + limit
+    while True:
+        with urlopen(f"{address}/open-polls", timeout=5) as response:
+            left = int(response.read())
+        if not left:
+            return
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"{left} polls of killed workers were still open after {limit} seconds.")
+        time.sleep(.25)
+
+
 async def inspect(phase):
     pending = records() if phase != "park" else None
     clients = {namespace: Client(os.environ["DURABLE_WORKFLOW_SERVER_URL"], token="test-token", namespace=namespace)
@@ -440,13 +457,15 @@ async def inspect_operations(phase, *, anonymous=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("setup", "rotate", "park", "released", "verify", "operations-park", "operations-verify",
+    parser.add_argument("phase", choices=("setup", "rotate", "park", "polls-ended", "released", "verify", "operations-park", "operations-verify",
                         "anonymous-park", "anonymous-verify", "anonymous-operations-park", "anonymous-operations-verify"))
     phase = parser.parse_args().phase
     if phase == "setup":
         setup()
     elif phase == "rotate":
         rotate()
+    elif phase == "polls-ended":
+        wait_for_polls("http://principal-gateway:8083")
     elif phase.startswith("anonymous-operations-"):
         asyncio.run(inspect_operations(phase.removeprefix("anonymous-"), anonymous=True))
     elif phase.startswith("anonymous-"):
