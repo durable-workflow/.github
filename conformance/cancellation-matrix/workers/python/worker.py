@@ -291,7 +291,7 @@ class Race:
                 yield is_open("held")
             else:
                 yield races[case["race"]]()
-            yield ctx.schedule_activity("matrix.step", ["after"])
+            yield ctx.schedule_activity(os.environ.get("AFTER") or "matrix.step", ["after"])
 
         kind = os.environ.get("REPLAY_CLEANUP") or case["cleanup"]
         if kind == "uncaught":

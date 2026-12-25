@@ -353,7 +353,7 @@ async fn interrupted(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
         _ => ctx.parallel(vec![child(), child()]).await.map(|_| ()),
     };
     raced?;
-    ctx.activity("matrix.step", json!(["after"])).await
+    ctx.activity(env::var("AFTER").as_deref().unwrap_or("matrix.step"), json!(["after"])).await
 }
 
 async fn race(ctx: WorkflowContext, mut case: Value) -> Result<Value> {

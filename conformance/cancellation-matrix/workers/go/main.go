@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -466,7 +467,7 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 		return "", errors.New("no race " + input.Race)
 	}
 	if err == nil {
-		_, err = workflow.CallActivity(ctx, step, labelled{"after"})
+		_, err = workflow.CallActivity(ctx, durableworkflow.Activity[labelled, string](cmp.Or(os.Getenv("AFTER"), "matrix.step")), labelled{"after"})
 	}
 	return "returned", err
 }

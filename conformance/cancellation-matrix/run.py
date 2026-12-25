@@ -113,8 +113,8 @@ class Run:
     # More environment for the workers.
     settings: dict[str, str] = {}
 
-    def start_worker(self, cache: int, group: bool = False, worker_id: str | None = None) -> Worker:
-        env = {"RELEASE": str(self.release)} | self.settings | ({"WORKER_ID": worker_id} if worker_id else {})
+    def start_worker(self, cache: int, group: bool = False, worker_id: str | None = None, after: str | None = None) -> Worker:
+        env = {"RELEASE": str(self.release)} | self.settings | ({"WORKER_ID": worker_id} if worker_id else {}) | ({"AFTER": after} if after else {})
         worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, env, group)
         self.workers.append(worker)
         return worker
@@ -603,16 +603,20 @@ class RaceRun(Run):
         return wrong
 
 
+# The Server takes 191 characters at most, and no SDK checks that.
+REFUSED_NAME = "matrix." + "x" * 193
+
+
 class LocalRun(RaceRun):
     """A case of locals-v1.json: a local activity that takes longer than its workflow task's lease."""
 
     LEASE = 60
     GRACE = 45  # longer than any SDK waits by default; one without a limit is killed then, as a deployment would
 
-    def run_worker(self, worker_id: str | None = None) -> Path:
+    def run_worker(self, worker_id: str | None = None, after: str | None = None) -> Path:
         """Starts a worker that has a release file and a process group of its own."""
         self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release-{len(self.workers)}"
-        self.start_worker(0, group=True, worker_id=worker_id)
+        self.start_worker(0, group=True, worker_id=worker_id, after=after)
         return self.release
 
     def deploy(self, first: Path) -> None:
@@ -686,9 +690,11 @@ class LocalRun(RaceRun):
         if how.startswith("stopped"):
             self.settings = {"SHUTDOWN": "default"} | ({"BEATS": "1"} if how == "stopped_beating" else {})
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how in ("three", "stopped_next") else "local", "third": how == "three", "cleanup": "nothing"}])["run_id"]
-        first = self.run_worker()
+        first = self.run_worker(after=REFUSED_NAME if how == "refused" else None)
         self.wait("the local activity", self.ran)
-        if how == "long":
+        if how == "refused":
+            self.correct(first)
+        elif how == "long":
             time.sleep(1.5 * self.LEASE)
             self.free(first)
         elif how == "three":
@@ -715,6 +721,19 @@ class LocalRun(RaceRun):
             self.serves_again(first)
         return self.events()
 
+    def correct(self, release: Path) -> None:
+        """The Server refuses the step after the local activity, until a worker with the right name takes over."""
+        self.free(release)
+        time.sleep(20)
+        if self.closed():
+            raise Failed("the refused step ended the run")
+        if not self.proxy.refusals or not all(re.search("(?i)activity[_ ]type", said) for said in self.proxy.refusals):
+            raise Failed(f"the Server didn't refuse the activity's name: {self.proxy.refusals[:1]}")
+        self.early = self.recorded("ActivityCompleted")
+        self.workers[0].stop(35)
+        self.excused = len(self.workers[0].output)  # its refused tasks are what the case is about
+        self.free(self.run_worker())
+
     def serves_again(self, release: Path) -> None:
         """The worker that lost its task, now alone, finishes another run."""
         self.workers[1].stop(35)
@@ -731,11 +750,16 @@ class LocalRun(RaceRun):
         status = self.cp.describe(self.id).get("status")
         if status != "completed":
             wrong.append(f"the run is {status}, not completed")
-        labels = {"long": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"], "stopped_in_time": ["1"], "stopped_next": ["1", "2"], "stopped_beating": ["1"], "stopped_late": ["1", "1"]}[how]
+        labels = {"long": ["1"], "refused": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"], "stopped_in_time": ["1"], "stopped_next": ["1", "2"], "stopped_beating": ["1"], "stopped_late": ["1", "1"]}[how]
         if how == "given_away":
             labels += ["1", "2"]  # the next run
-        if sorted(self.ran()) != sorted(f"local {label}" for label in labels):
-            wrong.append(f"these local activities ran: {self.ran()}")
+        ran = self.ran()
+        if how == "refused" and not self.early and len(ran) > 1 and set(ran) == {"local 1"}:
+            wrong.append(f"with the activity's name, the Server refused the outcome of the local activity before it, which ran {len(ran)} times")
+        elif how == "refused" and not self.early:
+            wrong.append(f"history didn't have the outcome of the local activity while the next step was refused; these ran: {ran}")
+        elif sorted(ran) != sorted(f"local {label}" for label in labels):
+            wrong.append(f"these local activities ran: {ran}")
         kept = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.held" for e in events)
         expected = {"three": 3, "stopped_next": 2}.get(how, 1)
         if kept != expected:

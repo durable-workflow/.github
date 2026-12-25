@@ -200,6 +200,7 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | --- | --- | --- |
 | `local.long` | It takes 90 seconds | once |
 | `local.three` | Three of 30 seconds each, one after the other in one task | once each |
+| `local.refused` | The step after it has a name that is too long, so the Server refuses the task's answer. 20 seconds later, a worker with the right name takes over | once, and history has its outcome while the step is still refused |
 | `local.killed` | The worker is killed, and another one gets the task when the lease is over | twice |
 | `local.stopped_in_time` | A deployment: the worker gets `SIGTERM`, and a new one starts. The activity ends 3 seconds later | once, in the old worker |
 | `local.stopped_next` | The same, and then the workflow runs a second activity in the same task | once each, in the old worker |
@@ -308,7 +309,8 @@ For the suite of `exits.py` it also registers the workflow `matrix.exit`, which 
 catches an error. For `races-v1.json` it registers `matrix.race`, and the activity
 `matrix.held`, which prints `local` and its argument, and ends once the file named in `RELEASE` exists.
 With the argument `fails` it fails. It also ends once the file `RELEASE-` with its argument exists, for
-`locals-v1.json`, where the race `locals` with `third` has three activities.
+`locals-v1.json`, where the race `locals` with `third` has three activities. The activity that `matrix.race` calls at the
+end has the name in `AFTER`, or `matrix.step`.
 `cleanups-v1.json` uses `matrix.race` too, with `wait` instead of `race`, and the local activity `matrix.local`, which
 returns its argument. The activity `matrix.refuse` and the child workflow `matrix.refusing` fail for good with `the
 card is closed`. With `ends`, the workflow returns a result after its cleanup (`returns`) or raises another error

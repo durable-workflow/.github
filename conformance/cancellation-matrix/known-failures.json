@@ -202,6 +202,23 @@
      "WorkflowCompleted"
     ]
    }
+  ],
+  "server": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/989",
+    "what": "the Server refuses a task's whole answer because of one step, also the outcome of the local activity before it, which then runs again with every try",
+    "where": {
+     "id": [
+      "local.refused"
+     ]
+    },
+    "says": [
+     "with the activity's name, the Server refused the outcome of the local activity before it"
+    ],
+    "ends": [
+     "WorkflowCompleted"
+    ]
+   }
   ]
  },
  "refunds": {

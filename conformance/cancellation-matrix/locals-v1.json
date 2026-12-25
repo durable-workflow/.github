@@ -4,6 +4,7 @@
  "how": {
   "long": "one local activity of 90 seconds",
   "three": "three local activities of 30 seconds, one after the other in one task",
+  "refused": "the Server refuses the step after the local activity; after 20 seconds a worker with corrected code takes over",
   "killed": "the worker is killed while the activity runs; another one gets the task when the lease is over",
   "stopped_in_time": "the worker gets SIGTERM while the activity runs, and a new worker starts; the activity ends three seconds later, within the time that the SDK waits by default",
   "stopped_next": "the same, and then the workflow runs a second local activity in the same task, which has time as well",
@@ -20,6 +21,10 @@
   {
    "id": "local.three",
    "how": "three"
+  },
+  {
+   "id": "local.refused",
+   "how": "refused"
   },
   {
    "id": "local.killed",

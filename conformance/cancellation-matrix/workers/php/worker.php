@@ -465,7 +465,7 @@ final class MatrixRace
             if ($case['third'] ?? false) {
                 $ctx->localActivity('matrix.held', ['3']);
             }
-            $ctx->activity('matrix.step', ['after']);
+            $ctx->activity(getenv('AFTER') ?: 'matrix.step', ['after']);
 
             return 'returned';
         };
