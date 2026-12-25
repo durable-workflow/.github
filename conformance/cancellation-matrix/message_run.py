@@ -44,11 +44,12 @@ STREAM_SIGNAL = "__durable_workflow_message_stream"
 # stands still. See scope_left_out(). The version goes with the pin: tests/test_message_driver.py fails until the entry is gone.
 LEFT_OUT = {"rust": ("6.17.0", "https://github.com/durable-workflow/sdk-rust/issues/726")}
 # A fault of the pinned Server: a run is cancelled just as a worker takes an activity of a shield. The Server refuses the
-# start, and the run stands still. See start_refused(). Only PHP's worker says so, so with the other SDKs it stays red.
+# start, and the run stands still. See start_refused(). The workers of Go and PHP say so, and Go's names the run, too.
+# Python and Rust say nothing, so there it stays red.
 START_REFUSED = ("3.78.0", "https://github.com/durable-workflow/server/issues/2227")
-REFUSED_START = {"php": "worker.activity_delivery_abandoned activity_delivery_cancelled"}
-# The steps with an activity that PHP's worker schedules, in the order of the program.
-PHP_ACTIVITIES = {"activity", "beating", "race_activity", "group_activity", "group_timer"}
+REFUSED_START = {"go": "failure_reason=activity_delivery_cancelled", "php": "worker.activity_delivery_abandoned activity_delivery_cancelled"}
+# The steps that schedule an activity with these two.
+WITH_ACTIVITY = {"activity", "beating", "race_activity", "group_activity", "group_timer"}
 # Programs that go wrong every time: what the worker says then, the proxy about a held program, or history as the reason of a
 # failure, and the issue. One that passes, or fails in another way, isn't excused.
 HELD = ("update_not_answered", "https://github.com/durable-workflow/sdk-typescript/issues/216")
@@ -268,10 +269,11 @@ class Batch:
         finally:
             worker.stop()
         said = REFUSED_START.get(self.options.sdk)
-        refused = sum(said in line for line in worker.output) if said else 0
+        refused = [line for line in worker.output if said and said in line]
         for program, result in zip(self.programs, results):
-            if refused and result["id"] not in KNOWN[self.options.sdk] and result["wrong"] == "it stands still (waiting)" and start_refused(program, result["history"]):
-                refused -= 1  # Each refusal explains one run.
+            line = next((line for line in refused if self.options.sdk != "go" or f"workflow_run_id={result['run']} " in f"{line} "), None)
+            if line and result["id"] not in KNOWN[self.options.sdk] and result["wrong"] == "it stands still (waiting)" and start_refused(program, result["history"], self.options.sdk):
+                refused.remove(line)  # Each refusal explains one run.
                 result |= {"known": f"the start of an activity in a shield was refused: {START_REFUSED[1]}", "wrong": ""}
             reasons = [str(event["payload"].get("failure_reason")) for event in result.get("history", [])]
             if not result["wrong"]:
@@ -357,18 +359,21 @@ class Batch:
         return result
 
 
-def start_refused(program: dict, events: list[dict]) -> bool:
+def start_refused(program: dict, events: list[dict], sdk: str) -> bool:
     """Whether the last activity is one of a shield, has never started, and the run was cancelled after it was scheduled."""
-    def shielded(steps: list[dict], inside: bool = False) -> list[bool]:
+    def shielded(steps: list[dict], inside: bool = False, scoped: bool = False) -> list[bool]:
         found = []
         for step in steps:
             if step["op"] in ("scope", "shield"):
-                found += shielded(step["steps"], inside or step["op"] == "shield")
-            elif step["op"] in PHP_ACTIVITIES or step["op"] == "local" and scopes:
+                found += shielded(step["steps"], inside or step["op"] == "shield", True)
+            elif sdk == "go" and scoped and step["op"] == "group_timer":
+                continue  # A Go scope holds no group, so there it's a timer.
+            elif step["op"] in WITH_ACTIVITY or step["op"] == "local" and scopes:
                 found.append(inside)
         return found
     text = json.dumps(program["steps"])
-    if '"again"' in text:  # The next run has only the rest of the steps.
+    # The next run has only the rest of the steps. Go runs `local` as a local activity, also in a scope.
+    if '"again"' in text or sdk == "go" and '"local"' in text:
         return False
     scopes = any(f'"{op}"' in text for op in ("scope", "given_up", "given_up_stream", "stoppable"))
     names = [event["event_type"] for event in events]
