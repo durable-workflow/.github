@@ -102,13 +102,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: durable-workflow/sdk-${{ matrix.sdk }}
-          ref: ${{ inputs.ref || 'main' }}
-          path: build/sdk
-          persist-credentials: false
-
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: matrix.sdk == 'typescript'
         with:
@@ -124,11 +117,15 @@ jobs:
         if: inputs.server_ref
         run: python3 -I conformance/operator-events/server_image.py load
 
+      - name: Load the Server candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
+
       - name: Lose the worker in each case
         env:
           MATRIX_PART: lost-worker
           MATRIX_SDK: ${{ matrix.sdk }}
-          MATRIX_SOURCE: build/sdk
           MATRIX_SUITES: ${{ matrix.part.suites }}
           MATRIX_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image }}
           MATRIX_POINTS: ${{ inputs.points }}

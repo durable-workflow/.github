@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-durable-workflow = "=6.17.0"
+durable-workflow = { git = "https://github.com/durable-workflow/sdk-rust", rev = "2a476792f1979584bdf984f80d67452f80d124fb" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

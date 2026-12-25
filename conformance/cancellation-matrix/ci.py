@@ -11,16 +11,19 @@ MATRIX_PART   `messages` runs values.py, its errors also on PostgreSQL and MySQL
               `upgrade` begins the programs of messages.py on the previous Server, replaces it with the new one, whose
               database is the same, and ends them there. The named ones run with and without runs in the worker's
               memory. The SDK is the same before and after.
-              `lost-worker` kills the worker in the middle of each case and starts another one (lost_worker.py).
+              `open-runs` begins runs with the pinned release of the SDK and ends them with the one in MATRIX_SOURCE:
+              the cases of open_runs.py, and the programs of messages.py as in `upgrade`.
 MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
 MATRIX_PREVIOUS  the image before it, for `upgrade`, by default `previousServerImage` in qualified-artifact-tuple.json.
               The SDK has to work with both.
-MATRIX_SOURCE  for `lost-worker`, a checkout of the SDK in place of the pinned release.
-MATRIX_SUITES  for `lost-worker`, a comma-separated part of its suites. Empty for all.
-MATRIX_CASES   for `lost-worker`, only the cases whose ID contains one of these, separated by commas. Empty for all.
-MATRIX_POINTS  for `lost-worker`, `middle` (default) or `all`: where the worker is lost.
-MATRIX_STOP    for `lost-worker`, `true` asks the worker to stop in place of killing it.
+MATRIX_SOURCE    for `open-runs`, a checkout of the SDK.
+MATRIX_NEXT_IMAGE  for `open-runs`, the Server that takes over the database before the new SDK does. Empty for none.
+MATRIX_SUITES    for `open-runs`, a comma-separated part of its suites and `messages`. Empty for all.
+MATRIX_CASES     for `open-runs`, only the cases whose ID contains one of these, separated by commas. Empty for all.
+MATRIX_POINTS    for `open-runs`, `middle` (default) or `all`: where the old worker stops.
+MATRIX_KILL      for `open-runs`, `true` ends the old worker at once.
+MATRIX_BACK      for `open-runs`, `true` begins with the SDK in MATRIX_SOURCE and ends with the pinned release.
 MATRIX_SMALL  `true` runs the small set of cases.py. The other suites always run whole.
 """
 import json
@@ -80,17 +83,17 @@ def install_sdk(sdk: str, build: Path, source: str = "") -> str:
         return f"php {worker / 'worker.php'}"
     if sdk == "python":
         run(sys.executable, "-m", "venv", "venv")
-        run("venv/bin/pip", "install", "--quiet", source or f"durable-workflow=={version}")
+        run("venv/bin/pip", "install", "--quiet", "--find-links", "https://raw.githubusercontent.com/durable-workflow/.github/d6e7379bb260b7ae535f90b26987e773124503f7/conformance/ci-only/durable_workflow-2.65.0-py3-none-any.whl", f"durable-workflow=={version}")
         return f"{worker / 'venv/bin/python'} {worker / 'worker.py'}"
     if sdk == "rust":
         manifest = worker / "Cargo.toml"
         needs = f'{{ path = "{source}" }}' if source else f'"={version}"'
         manifest.write_text(re.sub(r'(?m)^durable-workflow = ".*"$', f"durable-workflow = {needs}", manifest.read_text()))
         # The message programs have time limits, which are meant for a worker as users run it.
-        profile = "release" if os.environ.get("MATRIX_PART") in ("messages", "upgrade") else "dev"
+        profile = "release" if os.environ.get("MATRIX_PART") in ("messages", "upgrade", "open-runs") else "dev"
         run("cargo", "build", "--quiet", "--profile", profile)
         return str(worker / "target" / ("release" if profile == "release" else "debug") / "cancellation-matrix-worker")
-    package = f"@durable-workflow/sdk@{version}"
+    package = "https://raw.githubusercontent.com/durable-workflow/.github/e05fba3d15f4cd1e9da21923ea00a96a4a83a78e/conformance/ci-only/durable-workflow-sdk-0.8.0.tgz"
     if source:
         run("npm", "ci", cwd=Path(source))
         run("npm", "run", "build", cwd=Path(source))
