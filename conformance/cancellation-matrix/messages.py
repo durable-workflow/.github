@@ -129,7 +129,7 @@ def named() -> list[dict]:
     # At a heartbeat, the Server leases the activity for 10 more seconds, because the run is cancelled. It works for 12, so the SDK has to renew.
     for name, request, step in (("shielded-start", "start", {"op": "activity"}), ("shielded-result", "result", {"op": "activity"}), ("shielded-heartbeat", "heartbeat", {"op": "beating", "ms": 12_000})):
         steps = [wait(), {"op": "shield", "steps": [step, {"op": "activity"}]}, {"op": "sleep", "seconds": 600}]
-        held = {"request": request, "then": "cancel", "completes": 2, **({"renews": True} if request == "heartbeat" else {})}
+        held = {"request": request, "then": "cancel", "completes": 2}
         programs.append(finish(f"held.{name}", steps, sends("a b:3000"), 0, 1200, seconds=30, held=held))
     # A step that wakes nothing comes right before a scope, twice, and the run has read a stream.
     programs.append(finish("two-scopes", [stream(), {"op": "activity"}, {"op": "side_effect"}, {"op": "scope", "steps": []}, {"op": "side_effect"}, {"op": "scope", "steps": []}], sends("s"), 0, 300))

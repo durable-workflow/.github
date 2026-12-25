@@ -19,6 +19,7 @@ import re
 import shlex
 import sys
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -42,13 +43,16 @@ STREAM_SIGNAL = "__durable_workflow_message_stream"
 # wakes nothing comes right before a cancellation scope. The worker sends the step without the opening, and the run
 # stands still. See scope_left_out(). The version goes with the pin: tests/test_message_driver.py fails until the entry is gone.
 LEFT_OUT = {"rust": ("6.17.0", "https://github.com/durable-workflow/sdk-rust/issues/726")}
-# Programs that go wrong every time: what the worker says then, or the proxy about a held program, and the issue. One that
-# passes, or fails in another way, isn't excused.
+# Programs that go wrong every time: what the worker says then, the proxy about a held program, or history as the reason of a
+# failure, and the issue. One that passes, or fails in another way, isn't excused.
 HELD = ("update_not_answered", "https://github.com/durable-workflow/sdk-typescript/issues/216")
 SHIELD = ("/admit 409", "https://github.com/durable-workflow/server/issues/2227")  # Until Server 3.79.0. TypeScript sends no `admit`.
+# The answer to the heartbeat shortens the lease to 10 seconds, and these two renew it later.
+LEASE = ("lease_expired", "https://github.com/durable-workflow/server/issues/2227")
 KNOWN = {
     "typescript": {f"held.{name}": HELD for name in ("cancelled-prepare", "cancelled-deliver", "killed-deliver")},
-    **{sdk: {"held.shielded-start": SHIELD} for sdk in ("go", "php", "python", "rust")},
+    **{sdk: {"held.shielded-start": SHIELD} for sdk in ("go", "php")},
+    **{sdk: {"held.shielded-start": SHIELD, "held.shielded-heartbeat": LEASE} for sdk in ("python", "rust")},
 }
 WAKES_NOTHING = {"UpdateCompleted", "SideEffectRecorded", "VersionMarkerRecorded", "MemoUpserted", "SearchAttributesUpserted"}
 HELD_REQUESTS = {
@@ -244,10 +248,7 @@ class Batch:
                 meddling.result()
         try:
             self.each(both, self.programs)
-            results = self.until_closed(workers[-1], lambda _: None)
-            if program["held"].get("renews") and not results[0]["wrong"] and not any(re.search(r"/renew-lease 200$", line) for line in self.requests):
-                results[0]["wrong"] = "the worker never renewed the activity's lease"
-            return results
+            return self.until_closed(workers[-1], lambda _: None)
         finally:
             for worker in workers:
                 worker.stop()
@@ -261,6 +262,7 @@ class Batch:
         finally:
             worker.stop()
         for result in results:
+            reasons = [str(event["payload"].get("failure_reason")) for event in result.get("history", [])]
             if not result["wrong"]:
                 result.pop("history", None)
             else:
@@ -269,7 +271,7 @@ class Batch:
             says, issue = KNOWN.get(self.options.sdk, {}).get(result["id"], ("", ""))
             if says and not result["wrong"]:
                 result["wrong"] = f"it passed: take it off the list of known faults ({issue})"
-            elif says and result["wrong"].startswith("it stands still") and any(says in line for line in [*result["worker"], *self.requests]):
+            elif says and re.match(r"it stands still|\S+ started \d+ times$", result["wrong"]) and any(says in line for line in [*result["worker"], *self.requests, *reasons]):
                 result |= {"known": f"{result['wrong']}, {says}: {issue}", "wrong": ""}
         return results
 
@@ -315,8 +317,13 @@ class Batch:
         reports = [event["payload"] for event in events if event["event_type"] == "ActivityScheduled" and activity(event["payload"]) == "matrix.report"]
         if cancelled and status == "cancelled" and not any(re.search("Scheduled|Opened|Delivered|Recorded", name) for name in result["events"]):
             return result  # No worker had taken a task yet, so there was no cleanup.
+        # A shield often protects money: each of its activities has to run, and only once.
+        started = Counter((event["payload"].get("sequence"), activity(event["payload"])) for event in events if event["event_type"] == "ActivityStarted")
+        again = [f"{name} started {times} times" for (_, name), times in started.items() if times > 1]
         if program["id"] in self.errors:
             result["wrong"] = self.errors[program["id"]]
+        elif again and "completes" in program.get("held", {}):
+            result["wrong"] = ", ".join(again)
         elif status in OPEN or not reports:
             result["wrong"] = f"it stands still ({status})"
         else:
