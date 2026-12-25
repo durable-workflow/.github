@@ -1,7 +1,7 @@
 # Installed activity failure matrix
 
 Run each producer and workflow reader in separate workers and task queues
-on a disposable [Server 3.77.1](https://github.com/durable-workflow/server/releases/tag/3.77.1)
+on a disposable [Server 3.78.0](https://github.com/durable-workflow/server/releases/tag/3.78.0)
 container. Each workflow schedules the foreign activity with one empty Avro
 map and two allowed attempts. The activity throws the shared
 `retryable_outer_classification_keeps_inner_stop` case. The runner checks
@@ -61,5 +61,5 @@ python3 -I run.py adapters.json --work "$WORK_DIR" \
 Use `--pair rust:php` to repeat an individual direction. A selected run writes a
 partial receipt, which cannot qualify the full matrix. The runner keeps local
 worker logs separate from the portable receipt and prints the receipt path.
-The [checked-in installed receipt](installed-native-3.77.1.json) records all 20
+The [checked-in installed receipt](installed-native-3.78.0.json) records all 20
 passing directions. Shared contract CI exercises the strict receipt validator.
