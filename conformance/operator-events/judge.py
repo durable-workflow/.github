@@ -45,12 +45,16 @@ def expected(run: dict) -> Expected:
 
 
 def came_too_late(run: dict, history: list[dict]) -> Expected | None:
-    """The other right end of a run whose activity was recorded before the cancellation reached it."""
+    """The other right end of a run whose activity was recorded before the cancellation reached it.
+
+    A customer's change cancels the scope only when a worker runs the workflow's code for it. If no worker does that until
+    the activity has ended, the scope ends as if nobody had asked.
+    """
     seconds, asked = run["seconds"], run.get("asked", run["started"]) - run["started"]
     if (run["kind"], run["status"], run["output"]) == ("cancelled", "completed", "ship"):
         return Expected("completed", "ship", ["ship"], max(asked, seconds[0]))
     if (run["kind"], run["status"], run["output"]) == ("change", "completed", "kept"):
-        order = [event["event_type"] for event in history if event["event_type"] in ("ActivityCompleted", "UpdateApplied")]
+        order = [event["event_type"] for event in history if event["event_type"] in ("ActivityCompleted", "CancellationScopeRequested")]
         if order and order[0] == "ActivityCompleted":
             return Expected("completed", "kept", ["old", "ship"], max(asked, seconds[0]) + seconds[2])
     return None

@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "conformance/operator-events"), str(ROOT / "conformance/cancellation-matrix")]
+import judge  # noqa: E402
 import known  # noqa: E402
 import report_failures  # noqa: E402
 
@@ -117,6 +118,20 @@ class Known(unittest.TestCase):
     def test_only_a_release_has_known_faults(self):
         self.assertEqual(known.listed({"sdk-rust": "", "server": ""}), [])
         self.assertEqual(known.listed({"sdk-rust": "0.0.1", "server": "0.0.1"}), [])
+
+
+class Change(unittest.TestCase):
+    """The customer changes the order while its first activity runs. The workflow cancels the scope of that activity."""
+
+    RUN = {"id": "r", "kind": "change", "status": "completed", "output": "kept", "started": 0, "asked": 5, "seconds": [10, 1, 1], "timer": 0}
+
+    def came_too_late(self, *order: str) -> bool:
+        return judge.came_too_late(self.RUN, [event(number, name) for number, name in enumerate(order)]) is not None
+
+    def test_the_first_order_counts_if_it_was_done_before_the_workflow_could_cancel_it(self):
+        self.assertTrue(self.came_too_late("UpdateApplied", "ActivityCompleted", "CancellationScopeRequested"))
+        self.assertTrue(self.came_too_late("ActivityCompleted", "UpdateApplied"))
+        self.assertFalse(self.came_too_late("UpdateApplied", "CancellationScopeRequested", "ActivityCompleted"))
 
 
 class Night(unittest.TestCase):

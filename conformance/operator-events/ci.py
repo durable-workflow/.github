@@ -48,6 +48,7 @@ def install_sdk(sdk: str, build: Path) -> str:
         return str(worker / "worker")
     if sdk == "php":
         if source:
+            (worker / "composer.json").write_text("{}\n")
             run("composer", "config", "--no-interaction", "repositories.sdk", json.dumps({"type": "path", "url": source, "options": {"symlink": False}}))
             version = "@dev"
         run("composer", "require", "--no-interaction", "--no-progress", f"durable-workflow/sdk:{version}")
