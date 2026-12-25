@@ -12,6 +12,10 @@ use std::{
 
 use durable_workflow::{json, Client, PayloadEnvelope, Value, Worker};
 
+/// The probe's Server claims every task at the same moment.
+const CLAIMED_AT: &str = "2026-01-01T00:00:00.000000Z";
+const LEASED_UNTIL: &str = "2026-01-01T00:00:30.000000Z";
+
 #[derive(Clone)]
 struct CodecCase {
     name: &'static str,
@@ -72,7 +76,7 @@ impl ProbeServer {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let server_requests = Arc::clone(&requests);
         let poll_path = path.poll_path().to_string();
-        let task_response = json!({"task": task}).to_string();
+        let task_response = json!({"task": task, "server_time": CLAIMED_AT}).to_string();
 
         let thread = thread::spawn(move || {
             while !server_stop.load(Ordering::SeqCst) {
@@ -196,6 +200,14 @@ fn handle_request(
         r#"{"task":null}"#
     } else if path.ends_with("/complete") || path.ends_with("/fail") {
         r#"{}"#
+    } else if path == "/api/worker/register" {
+        r#"{"registered":true,"worker_id":"probe-worker","namespace":"default","task_queue":"probe-queue","registration_token":"0123456789abcdef0123456789abcdef"}"#
+    } else if path.starts_with("/api/worker/query-tasks/probe-query/status?") {
+        // The worker asks whether it still holds the query before it runs the handler.
+        r#"{"query_task_id":"probe-query","query_task_attempt":1,"lease_owner":"probe-worker","query_task_status":"leased","can_continue":true,"reason":null,"server_time":"2026-01-01T00:00:00.000000Z","query_admitted_at":"2026-01-01T00:00:00.000000Z","lease_expires_at":"2026-01-01T00:00:30.000000Z","query_deadline_at":"2026-01-01T00:00:30.000000Z"}"#
+    } else if path == "/api/worker/activity-tasks/probe-activity/renew-lease" {
+        // It also renews the lease of an activity before it starts it.
+        r#"{"workflow_task_id":"probe-activity","workflow_instance_id":"probe-activity-id","workflow_run_id":"probe-activity-run","activity_execution_id":"probe-activity-execution","activity_attempt_id":"probe-activity-attempt","attempt_number":1,"lease_owner":"probe-worker","lease_renewed":true,"can_continue":true,"cancel_requested":false,"heartbeat_recorded":false,"reason":null,"server_time":"2026-01-01T00:00:00.000000Z","lease_expires_at":"2026-01-01T00:00:30.000000Z"}"#
     } else if path == "/api/cluster/info" {
         // Valid completion discovers inline payload placement before publishing.
         r#"{"limits":{"max_payload_bytes":2097152},"namespace":{"external_payload_storage":{"transport":null}}}"#
@@ -287,6 +299,12 @@ fn task_for(path: ProbePath, codec: &CodecCase) -> Value {
             "task_id": "probe-activity",
             "activity_attempt_id": "probe-activity-attempt",
             "lease_owner": "probe-worker",
+            "task_queue": "probe-queue",
+            "workflow_id": "probe-activity-id",
+            "run_id": "probe-activity-run",
+            "activity_execution_id": "probe-activity-execution",
+            "attempt_number": 1,
+            "lease_expires_at": LEASED_UNTIL,
             "activity_type": "probe.activity",
             "arguments": arguments,
         }),
@@ -294,6 +312,11 @@ fn task_for(path: ProbePath, codec: &CodecCase) -> Value {
             "query_task_id": "probe-query",
             "query_task_attempt": 1,
             "lease_owner": "probe-worker",
+            "task_queue": "probe-queue",
+            "server_time": CLAIMED_AT,
+            "query_admitted_at": CLAIMED_AT,
+            "lease_expires_at": LEASED_UNTIL,
+            "query_deadline_at": LEASED_UNTIL,
             "workflow_id": "probe-query-id",
             "run_id": "probe-query-run",
             "workflow_type": "probe.workflow",
