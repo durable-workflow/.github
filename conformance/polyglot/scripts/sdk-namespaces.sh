@@ -158,6 +158,8 @@ for worker in "${workers[@]}"; do
   jq -e '.State.ExitCode == 137 and .State.OOMKilled == false and .State.Running == false' \
     "$NAMESPACE_PROOF_DIR/$worker-killed.json" >/dev/null
 done
+# The signals below have to find no poll of a killed worker, or the Server gives the task to that worker.
+observer polls-ended
 observer rotate
 namespace_credentials_rotated=true
 export RUST_NAMESPACE_A_WORKER_TOKEN=dwr_fixture_worker_rust_namespace_a_0123456789_rotated
