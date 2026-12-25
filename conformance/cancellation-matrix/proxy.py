@@ -1,8 +1,8 @@
 """A proxy between one case's worker and the Server.
 
-It passes every request on, and does three more things on request:
+It passes every request on, and does these things on request:
 
-- hold a request until the driver releases it;
+- hold a request until the driver releases it, or the answer to a poll that has a task;
 - lose a request: the Server never sees it, and the worker's connection ends;
 - lose an answer: the Server handles the request, and the worker's connection
   ends without the answer.
@@ -47,6 +47,7 @@ class Proxy:
         self.host, self.port = parts.hostname, parts.port or 80
         self.lock = threading.Condition()
         self.gates: list[Gate] = []
+        self.answers: list[Gate] = []
         self.losses: list[dict] = []
         self.tasks: dict[str, str] = {}
         self.log: list[str] = []
@@ -89,6 +90,13 @@ class Proxy:
             self.gates.append(gate)
         return gate
 
+    def gate_task(self, path: str) -> Gate:
+        """Holds the answer to a poll whose path matches, if there is a task in it: the Server has given the task to the worker, which doesn't know yet."""
+        gate = Gate(re.compile(path).search)
+        with self.lock:
+            self.answers.append(gate)
+        return gate
+
     def set(self, gate: Gate, closed: bool) -> None:
         with self.lock:
             gate.closed = closed
@@ -102,7 +110,7 @@ class Proxy:
     def open(self) -> None:
         """Opens every gate."""
         with self.lock:
-            for gate in self.gates:
+            for gate in (*self.gates, *self.answers):
                 gate.closed = False
             self.lock.notify_all()
 
@@ -173,7 +181,10 @@ class Proxy:
         finally:
             connection.close()
         if path.endswith("-tasks/poll"):
-            self.remember(data, "activity" if "/activity-tasks/" in path else "workflow")
+            if self.remember(data, "activity" if "/activity-tasks/" in path else "workflow") and self.held_back(path, handler.connection):
+                self.closed(f"{path}, given up by the worker while a task was on its way")
+                handler.close_connection = True
+                return
         elif "/worker/" in path:
             self.log.append(f"{time.monotonic():.3f} {path.split('/worker/')[1]} {answer.status}")
             if "/workflow-tasks/" in path and path.endswith("/complete") and 400 <= answer.status < 500:
@@ -190,6 +201,18 @@ class Proxy:
         handler.send_header("Content-Length", str(len(data)))
         handler.end_headers()
         handler.wfile.write(data)
+
+    def held_back(self, path: str, worker: socket.socket) -> bool:
+        """Waits while the answer is held; true if the worker has given up the poll meanwhile."""
+        with self.lock:
+            held = [gate for gate in self.answers if gate.closed and gate.matches(path)]
+            for gate in held:
+                gate.waiting += 1
+            while not self.stopped and any(gate.closed for gate in held):
+                self.lock.wait()
+            for gate in held:
+                gate.waiting -= 1
+        return bool(held) and self.gone(worker)
 
     def closed(self, why: str) -> None:
         """Logs a connection that ends without an answer and isn't one of the losses that a case asks for."""
@@ -215,15 +238,18 @@ class Proxy:
         except OSError:
             return True
 
-    def remember(self, data: bytes, kind: str) -> None:
+    def remember(self, data: bytes, kind: str) -> bool:
+        """Whether there is a task in the answer."""
         try:
             task = json.loads(data).get("task")
         except (ValueError, AttributeError):
-            return
-        if isinstance(task, dict) and task.get("task_id"):
+            return False
+        found = isinstance(task, dict) and bool(task.get("task_id"))
+        if found:
             # A workflow task also names the activity that woke the run.
             label = f" {self.label(task)}" if kind == "activity" else ""
             self.tasks[str(task["task_id"])] = f"{task.get(kind + '_type')}{label}"
+        return found
 
     @staticmethod
     def label(task: dict) -> str:

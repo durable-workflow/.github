@@ -131,6 +131,10 @@ def named() -> list[dict]:
         steps = [wait(), {"op": "shield", "steps": [step, {"op": "activity"}]}, {"op": "sleep", "seconds": 600}]
         held = {"request": request, "then": "cancel", "completes": 2}
         programs.append(finish(f"held.{name}", steps, sends("a b:3000"), 0, 1200, seconds=30, held=held))
+    # A worker is asked to stop just as the Server gives it a task, while its last activity runs for 12 seconds. A second
+    # worker starts at once. The run has to go on within 4 seconds, and not only when the first worker has signed off.
+    for what, steps, words in (("signal", [wait(), {"op": "activity"}], "a"), ("start", [{"op": "activity"}], ""), ("timer", [{"op": "sleep", "seconds": 5}, {"op": "activity"}], ""), ("activity", [], ""), ("only_attempt", [], "")):
+        programs.append(finish(f"stopping.{what}", steps, sends(words), 0, 0, seconds=30, stopping=what))
     # A step that wakes nothing comes right before a scope, twice, and the run has read a stream.
     programs.append(finish("two-scopes", [stream(), {"op": "activity"}, {"op": "side_effect"}, {"op": "scope", "steps": []}, {"op": "side_effect"}, {"op": "scope", "steps": []}], sends("s"), 0, 300))
     # An update's handler cancels the scope. In Go and Rust, a handler can't do that. A message arrives while the task
