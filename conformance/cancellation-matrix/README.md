@@ -200,6 +200,7 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | --- | --- | --- |
 | `local.long` | It takes 90 seconds | once |
 | `local.three` | Three of 30 seconds each, one after the other in one task | once each |
+| `local.refused` | The step after it has a name that is too long, so the Server refuses the task's answer. 20 seconds later, a worker with the right name takes over | once, and history has its outcome while the step is still refused |
 | `local.killed` | The worker is killed, and another one gets the task when the lease is over | twice |
 | `local.given_away` | The worker is frozen until another one has the task, and then sends its result | twice, and only the second result counts. Then the first worker, now alone, finishes another run |
 | `local.same_id` | Two workers register with the same ID, and a run starts every six seconds for two minutes | An ordinary activity, 5 seconds: once per run. The worker that registered first stops with an error that names the ID, and the other one finishes all runs. One of them can take five minutes: the Server had just reserved its activity for the first worker |
@@ -295,7 +296,8 @@ For the suite of `exits.py` it also registers the workflow `matrix.exit`, which 
 catches an error. For `races-v1.json` it registers `matrix.race`, and the activity
 `matrix.held`, which prints `local` and its argument, and ends once the file named in `RELEASE` exists.
 With the argument `fails` it fails. It also ends once the file `RELEASE-` with its argument exists, for
-`locals-v1.json`, where the race `locals` with `third` has three activities.
+`locals-v1.json`, where the race `locals` with `third` has three activities. The activity that `matrix.race` calls at the
+end has the name in `AFTER`, or `matrix.step`.
 `cleanups-v1.json` uses `matrix.race` too, with `wait` instead of `race`, and the local activity `matrix.local`, which
 returns its argument. The activity `matrix.refuse` and the child workflow `matrix.refusing` fail for good with `the
 card is closed`. With `ends`, the workflow returns a result after its cleanup (`returns`) or raises another error

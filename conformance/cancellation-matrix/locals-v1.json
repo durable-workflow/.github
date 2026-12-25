@@ -4,6 +4,7 @@
  "how": {
   "long": "one local activity of 90 seconds",
   "three": "three local activities of 30 seconds, one after the other in one task",
+  "refused": "the Server refuses the step after the local activity; after 20 seconds a worker with corrected code takes over",
   "killed": "the worker is killed while the activity runs; another one gets the task when the lease is over",
   "given_away": "the worker is frozen until another one has the task, and then sends its own result, which no longer counts; it stays a worker and finishes another run",
   "same_id": "two workers run with the same worker ID for two minutes"
@@ -16,6 +17,10 @@
   {
    "id": "local.three",
    "how": "three"
+  },
+  {
+   "id": "local.refused",
+   "how": "refused"
   },
   {
    "id": "local.killed",

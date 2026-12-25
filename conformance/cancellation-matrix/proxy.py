@@ -13,6 +13,7 @@ rule can name the activity whose result it holds.
 
 from __future__ import annotations
 
+import gzip
 import http.client
 import json
 import re
@@ -49,6 +50,8 @@ class Proxy:
         self.losses: list[dict] = []
         self.tasks: dict[str, str] = {}
         self.log: list[str] = []
+        # What the Server says when it refuses a workflow task's answer. Not every SDK repeats it.
+        self.refusals: list[str] = []
         self.stopped = False
         self.held_tasks = 0
         proxy = self
@@ -173,6 +176,9 @@ class Proxy:
             self.remember(data, "activity" if "/activity-tasks/" in path else "workflow")
         elif "/worker/" in path:
             self.log.append(f"{time.monotonic():.3f} {path.split('/worker/')[1]} {answer.status}")
+            if "/workflow-tasks/" in path and path.endswith("/complete") and 400 <= answer.status < 500:
+                plain = gzip.decompress(data) if answer.getheader("Content-Encoding") == "gzip" else data
+                self.refusals.append(plain.decode(errors="replace"))
         if loss is not None:
             self.log.append(f"lost answer {answer.status} {path}")
             handler.close_connection = True

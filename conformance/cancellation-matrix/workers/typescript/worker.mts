@@ -51,6 +51,7 @@ const refuse = withActivityOptions(defineActivity<[label: string], string>('matr
 const stopping = withActivityOptions(step, { cancellationPolicy: 'wait_cancellation_completed', retryPolicy: { maxAttempts: 1 } });
 // A worker that is replaced during the cleanup leaves its attempt to the next one.
 const cleanupStep = withActivityOptions(defineActivity<[label: string, trace: string[]], string>('matrix.cleanup'), { retryPolicy: { maxAttempts: 5 } });
+const afterwards = defineActivity<[label: string], string>(process.env['AFTER'] || 'matrix.step');
 const work = defineActivity<[label: string], string>('matrix.work');
 const refund = defineActivity<[label: string, seconds: number], string>('matrix.refund');
 const quick = defineActivity<[label: string], string>('matrix.local');
@@ -540,7 +541,7 @@ const raceFlow = defineWorkflow(
     }
     const interrupted = async (): Promise<string> => {
       await (input.wait === undefined ? races[input.race]() : waits[input.wait]());
-      await ctx.activity(step, 'after');
+      await ctx.activity(afterwards, 'after');
       return 'returned';
     };
     const kind = (process.env['REPLAY_CLEANUP'] || input.cleanup) as typeof input.cleanup;
