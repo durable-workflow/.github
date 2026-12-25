@@ -42,10 +42,14 @@ STREAM_SIGNAL = "__durable_workflow_message_stream"
 # wakes nothing comes right before a cancellation scope. The worker sends the step without the opening, and the run
 # stands still. See scope_left_out(). The version goes with the pin: tests/test_message_driver.py fails until the entry is gone.
 LEFT_OUT = {"rust": ("6.17.0", "https://github.com/durable-workflow/sdk-rust/issues/726")}
-# Programs that a published SDK gets wrong every time: what its worker says then, and the issue. One that passes, or fails in
-# another way, isn't excused.
+# Programs that go wrong every time: what the worker says then, or the proxy about a held program, and the issue. One that
+# passes, or fails in another way, isn't excused.
 HELD = ("update_not_answered", "https://github.com/durable-workflow/sdk-typescript/issues/216")
-KNOWN = {"typescript": {f"held.{name}": HELD for name in ("cancelled-prepare", "cancelled-deliver", "killed-deliver")}}
+SHIELD = ("/admit 409", "https://github.com/durable-workflow/server/issues/2227")  # Until Server 3.79.0. TypeScript sends no `admit`.
+KNOWN = {
+    "typescript": {f"held.{name}": HELD for name in ("cancelled-prepare", "cancelled-deliver", "killed-deliver")},
+    **{sdk: {"held.shielded-start": SHIELD} for sdk in ("go", "php", "python", "rust")},
+}
 WAKES_NOTHING = {"UpdateCompleted", "SideEffectRecorded", "VersionMarkerRecorded", "MemoUpserted", "SearchAttributesUpserted"}
 HELD_REQUESTS = {
     "prepare": r"/cancellation-scopes/prepare$", "deliver": r"/cancellation-scopes/deliver$",
@@ -60,6 +64,7 @@ class Batch:
         self.options, self.programs = options, programs
         self.queue = queue or f"messages-{options.sdk}-{os.getpid()}-{number}"
         self.errors: dict[str, str] = {}
+        self.requests: list[str] = []  # of a held program, which runs alone: what the proxy passed on, and the answers
         self.before: dict[str, dict] = {}  # what begin() saw
         self.cp = ControlPlane(Transport(options.server, options.token))
         # Go declares only signals with a handler. The Server takes the others only for a run that started before its worker registered.
@@ -210,7 +215,7 @@ class Batch:
         """At one request of its worker, the run is cancelled, or the worker is killed once the Server has handled the request."""
         path, then = HELD_REQUESTS[program["held"]["request"]], program["held"]["then"]
         proxy = Proxy(self.options.server)
-        gate, workers = proxy.gate(path), []
+        self.requests, gate, workers = proxy.log, proxy.gate(path), []
         workers.append(self.worker(proxy.url))
 
         def meddle() -> None:
@@ -240,7 +245,7 @@ class Batch:
         try:
             self.each(both, self.programs)
             results = self.until_closed(workers[-1], lambda _: None)
-            if program["held"].get("renews") and not results[0]["wrong"] and not any(re.search(r"/renew-lease 200$", line) for line in proxy.log):
+            if program["held"].get("renews") and not results[0]["wrong"] and not any(re.search(r"/renew-lease 200$", line) for line in self.requests):
                 results[0]["wrong"] = "the worker never renewed the activity's lease"
             return results
         finally:
@@ -264,7 +269,7 @@ class Batch:
             says, issue = KNOWN.get(self.options.sdk, {}).get(result["id"], ("", ""))
             if says and not result["wrong"]:
                 result["wrong"] = f"it passed: take it off the list of known faults ({issue})"
-            elif says and result["wrong"].startswith("it stands still") and any(says in line for line in result["worker"]):
+            elif says and result["wrong"].startswith("it stands still") and any(says in line for line in [*result["worker"], *self.requests]):
                 result |= {"known": f"{result['wrong']}, {says}: {issue}", "wrong": ""}
         return results
 
