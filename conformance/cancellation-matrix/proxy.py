@@ -104,7 +104,11 @@ class Proxy:
 
             do_GET = do_POST = do_DELETE = do_PUT = do_PATCH = handle_any
 
-        self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        class Listener(ThreadingHTTPServer):
+            # With Python's 5, the system resets connections when the polls of many runs come at once.
+            request_queue_size = 1024
+
+        self.http = Listener(("127.0.0.1", 0), Handler)
         self.http.daemon_threads = True
         self.http.handle_error = lambda *_args: self.failed(sys.exc_info()[1])
         self.url = f"http://127.0.0.1:{self.http.server_address[1]}"
