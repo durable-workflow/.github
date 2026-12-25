@@ -54,6 +54,11 @@ const cleanupStep = withActivityOptions(defineActivity<[label: string, trace: st
 const afterwards = defineActivity<[label: string], string>(process.env['AFTER'] || 'matrix.step');
 const work = defineActivity<[label: string], string>('matrix.work');
 const refund = defineActivity<[label: string, seconds: number], string>('matrix.refund');
+const silent = withActivityOptions(defineActivity<[], string>('matrix.silent'), {
+  startToCloseTimeout: 600,
+  cancellationPolicy: 'wait_cancellation_completed',
+  retryPolicy: { maxAttempts: 1 },
+});
 const quick = defineActivity<[label: string], string>('matrix.local');
 const nobody = withActivityOptions(step, { taskQueue: 'nobody' });
 const held = defineActivity<[label: string], string>('matrix.held');
@@ -575,18 +580,20 @@ const raceFlow = defineWorkflow(
 /** Follows a case of refunds-v1.json: a cleanup that takes a while. */
 const refundFlow = defineWorkflow(
   'matrix.refund',
-  async (ctx, input: { by: 'client' | 'workflow'; where: 'after' | 'inside' | 'open' | 'saga' | 'member'; seconds: number[]; time: number; timer: number; local: boolean }) => {
+  async (ctx, input: { by: 'client' | 'workflow'; where: 'after' | 'inside' | 'open' | 'saga' | 'member'; seconds: number[]; time: number; timer: number; local: boolean; beside: number; outer: boolean; silent: string }) => {
     const refunds = (at: WorkflowContext = ctx): Promise<void> =>
       ctx.cancellationShield(async () => {
         if (input.timer) await at.sleep(input.timer);
         for (const [number, seconds] of input.seconds.entries()) {
-          await (input.local ? at.localActivity(refund, String(number), seconds) : at.activity(refund, String(number), seconds));
+          const refunding = input.local ? at.localActivity(refund, String(number), seconds) : at.activity(refund, String(number), seconds);
+          await (input.beside ? at.all([refunding, at.sleep(input.beside)]) : refunding);
         }
       });
-    try {
-      await ctx.cancellationScope(async (scope) => {
+    const inScope = (at: WorkflowContext): Promise<void> =>
+      at.cancellationScope(async (scope) => {
         if (input.by === 'workflow') {
-          await scope.sleep(2);
+          if (input.silent) await scope.race({ silent: scope.activity(withActivityOptions(silent, { taskQueue: input.silent })), timer: scope.sleep(3) });
+          else await scope.sleep(2);
           if (input.time === 0) scope.cancel('stop');
           else scope.cancel('stop', { cleanupTimeoutSeconds: input.time });
         }
@@ -611,6 +618,8 @@ const refundFlow = defineWorkflow(
           throw error;
         }
       });
+    try {
+      await (input.outer ? ctx.cancellationScope((outer) => inScope(outer)) : inScope(ctx));
     } catch (error) {
       if (!(error instanceof CancelledError)) throw error;
       if (input.where === 'after') await refunds();

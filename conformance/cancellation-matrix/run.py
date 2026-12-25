@@ -294,7 +294,8 @@ class Run:
         """What the workers logged as errors, except what the driver itself caused."""
         # A held answer outlasts the time that a stopping worker has.
         caused = ["the request was aborted", "the request was given up"]
-        if self.case.get("moment") == "during_delivery" and "gives_up" in self.dialect:
+        # PHP 3.70.0 also says so while an activity hasn't confirmed its stop. That part goes with PHP 3.71.0.
+        if (self.case.get("moment") == "during_delivery" or self.case.get("silent")) and "gives_up" in self.dialect:
             caused.append(self.dialect["gives_up"])
         lines = [line for worker in self.workers for line in worker.output if line.startswith("error")]
         return [line for line in lines if not re.search("|".join(caused), line)]
@@ -964,9 +965,12 @@ class RefundRun(Run):
         completes = self.proxy.gate(COMPLETE, self.workflow, closed=False)
         ahead = self.proxy.gate(rf"{POLL}|{DELIVERY}", closed=False)
         self.settings = {"PREPARED": "1"} if case.get("local") and not case.get("may_wait") else {}
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**{key: case[key] for key in ("by", "where", "seconds")}, "time": case.get("cleanup_time", 0), "timer": case.get("timer", 0), "local": case.get("local", False)}])["run_id"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [self.asked()])["run_id"]
         worker = self.start_worker(0, group=True)
-        self.wait("the scope's timer", lambda: self.refunds("ActivityStarted") or self.recorded("TimerScheduled"))
+        if case.get("silent"):
+            self.takes_and_says_nothing()
+        else:
+            self.wait("the scope's timer", lambda: self.refunds("ActivityStarted") or self.recorded("TimerScheduled"))
         if by_client:
             if away:
                 self.kill(worker)
@@ -986,13 +990,28 @@ class RefundRun(Run):
             self.start_worker(0, group=True)
         try:
             # The first task after a killed worker can wait for the lease of 60 seconds.
-            self.wait("the run to close", lambda: self.closed() or self.refused(), 100 + sum(case["seconds"]))
+            self.wait("the run to close", lambda: self.closed() or self.refused(), 100 + sum(case["seconds"]) + case.get("cleanup_time", 0))
         except Failed as failed:
             undelivered = self.recorded("CancellationScopeRequested") and not self.recorded("CancellationScopeDelivered")
             logged = [line for worker in self.workers for line in worker.output if "workflow task" in line][-1:]
             said = "; the worker logged ".join([str(failed), *logged])
             raise Failed(f"the run didn't close{', and the cancellation of its scope was never delivered' if undelivered else ''}: {said}") from failed
         return self.events()
+
+    def takes_and_says_nothing(self) -> None:
+        """A worker takes the activity that the scope waits for, and never reports that it stopped."""
+        worker = RawWorker(self.cp.t, f"{self.queue}-silent", f"{self.queue}-silent", [], ["matrix.silent"])
+        worker.register()
+        self.wait("the silent activity", lambda: worker.poll("activity").get("task"))
+        if self.options.sdk == "go":  # its workflow can't cancel the scope while the activity runs, so an update does
+            self.cp.update(self.id, "give_up", [{"label": f"{self.case['cleanup_time']}s"}], wait_for="accepted")
+
+    def asked(self, **other: object) -> dict:
+        """What the workflow gets."""
+        case = {**self.case, **other}
+        unset = {"timer": 0, "beside": 0, "local": False, "outer": False}
+        silent = f"{self.queue}-silent" if case.get("silent") else ""
+        return {**{key: case[key] for key in ("by", "where", "seconds")}, "time": case.get("cleanup_time", 0), **{key: case.get(key, value) for key, value in unset.items()}, "silent": silent}
 
     def in_a_parents_scope(self) -> list[dict]:
         """The run is a child in a scope that its parent cancels. The driver works on the parent, so that every SDK is asked at the same moments."""
@@ -1009,8 +1028,7 @@ class RefundRun(Run):
             self.cp.start("matrix.parent", name, name)
             first = task()
             scope = parent.scope_route(first, "open", {"sequence": 1, "parent_scope_id": "root", "shield_parent": False})[1]["scope_id"]
-            asked = {"by": "client", "where": "after", "seconds": case["seconds"], "time": 0, "timer": 0, "local": False}
-            child = {"type": "start_child_workflow", "workflow_type": self.workflow, "workflow_id": self.id, "queue": self.queue, "arguments": avro.envelope([asked]),
+            child = {"type": "start_child_workflow", "workflow_type": self.workflow, "workflow_id": self.id, "queue": self.queue, "arguments": avro.envelope([self.asked(by="client", cleanup_time=0)]),
                      "cancellation_scope_id": scope, "cancellation_policy": "try_cancel", "parent_close_policy": "abandon"}
             parent.complete(first, [child, {"type": "open_signal_wait", "signal_name": "cancel"}])
             self.wait("the child", lambda: self.cp.t.get(f"/workflows/{self.id}", expect=(200, 404))[0] == 200)

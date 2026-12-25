@@ -225,11 +225,12 @@
   "server": [
    {
     "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a scope that the workflow cancels has 30 seconds: if its cancellation arrives later, because no worker ran or a shield was open, the run stays open",
+    "what": "a scope that the workflow cancels has 30 seconds: if its cancellation arrives later, because no worker ran, a shield was open or an activity never said that it stopped, the run stays open",
     "where": {
      "id": [
       "refund.scope.open",
       "refund.scope.away",
+      "refund.scope.silent",
       "refund.child.late",
       "refund.child.interrupted"
      ]
@@ -302,6 +303,19 @@
     ],
     "ends": [
      "WorkflowCompleted"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/issues/751",
+    "what": "in the shield of a cancelled scope, a list of a timer and another step stops the run, and so does an activity if a scope around the cancelled one is open",
+    "where": {
+     "id": [
+      "refund.scope.inside.beside",
+      "refund.scope.inside.outer"
+     ]
+    },
+    "says": [
+     "NonDeterministicReplayError"
     ]
    }
   ],

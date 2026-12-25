@@ -4,7 +4,7 @@ mod messages;
 mod values;
 
 use durable_workflow::{
-    json, ActivityError, ActivityOptions, ActivityRetryPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelOperation, Result,
+    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelOperation, Result,
     StickyCacheOptions, Value, Worker, WorkflowContext,
 };
 use durable_workflow::testing::{WorkflowEnvironment, WorkflowHistory};
@@ -406,7 +406,9 @@ async fn refunds(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     }
     for (number, seconds) in case["seconds"].as_array().into_iter().flatten().enumerate() {
         let input = json!([number.to_string(), seconds]);
-        if case["local"] == true {
+        if let Some(beside @ 1..) = case["beside"].as_u64() {
+            ctx.parallel(vec![ParallelOperation::activity("matrix.refund", input), ParallelOperation::timer(Duration::from_secs(beside))]).await?;
+        } else if case["local"] == true {
             ctx.local_activity("matrix.refund", input).await?;
         } else {
             ctx.activity("matrix.refund", input).await?;
@@ -419,7 +421,15 @@ async fn refund_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     let outer = ctx.open_cancellation_scope(false).await?;
     let scope = outer.context();
     if is(case, "by", "workflow") {
-        scope.sleep(Duration::from_secs(2)).await?;
+        match case["silent"].as_str().unwrap_or_default() {
+            "" => scope.sleep(Duration::from_secs(2)).await.map(|_| ())?,
+            queue => {
+                let waits = CancellationPolicy::WaitCancellationCompleted;
+                let options = once().task_queue(queue).start_to_close_timeout(Duration::from_secs(600)).cancellation_policy(waits);
+                let silent = ParallelOperation::activity_with_options("matrix.silent", options, json!([]));
+                scope.select(vec![silent, ParallelOperation::timer(Duration::from_secs(3))]).await.map(|_| ())?;
+            }
+        }
         match case["time"].as_u64().unwrap_or_default() {
             0 => outer.cancel(Some("stop"))?,
             seconds => outer.cancel_with_cleanup_timeout(Some("stop"), Duration::from_secs(seconds))?,
@@ -451,7 +461,8 @@ async fn refund_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
 
 /// Follows a case of refunds-v1.json: a cleanup that takes a while.
 async fn refund(ctx: WorkflowContext, case: Value) -> Result<Value> {
-    match refund_scope(&ctx, &case).await {
+    let outer = if case["outer"] == true { Some(ctx.open_cancellation_scope(false).await?) } else { None };
+    match refund_scope(outer.as_ref().map_or(&ctx, |outer| outer.context()), &case).await {
         Err(error) if cancelled(&error) => {
             if is(&case, "where", "after") {
                 refunds(&ctx, &case).await?;
