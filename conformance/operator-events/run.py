@@ -32,7 +32,7 @@ TOKEN = "operator-token"
 KINDS = ("order", "approval", "fulfil", "cart", "trip", "cancelled", "change", "leave")
 # How many seconds a run may take beyond its own work and timers. A stopped worker finishes its activities first.
 # A workflow task's lease is 60 seconds and an activity's 300, and a lost worker's tasks wait that long.
-LATE = {"quiet": 15, "rolling": 45, "together": 60, "server": 90, "database": 150, "frozen": 200, "frozen-long": 420}
+LATE = {"quiet": 15, "rolling": 12, "together": 60, "server": 90, "database": 150, "frozen": 200, "frozen-long": 420}
 # A cleanup has 10 minutes. A run that is still open this long after the last event stands still.
 STUCK = 720
 STOP_TIME = 45
@@ -353,7 +353,7 @@ class Check:
             self.finding(problem, identifier, detail, run_kind=kind, at=run["started"])
         if problems:
             (self.directory / "histories").mkdir(exist_ok=True)
-            (self.directory / "histories" / f"{identifier}.json").write_text(json.dumps({"run": run, "problems": problems, "steps": steps, "events": self.events, "history": chain}, indent=1))
+            (self.directory / "histories" / f"{identifier}.json").write_text(json.dumps({"run": run, "problems": problems, "steps": steps, "events": self.events, "shown": shown, "history": chain}, indent=1))
         with self.lock:
             self.results.append(run)
             with gzip.open(self.directory / "histories.jsonl.gz", "at") as every:
@@ -460,7 +460,7 @@ class Check:
                 self.event("no more events")
                 starter.join()
                 self.fleet.stop()
-                (self.directory / "server.log").write_text(subprocess.run(["docker", "logs", self.stack.name], capture_output=True, text=True, check=False).stdout[-3_000_000:])
+                (self.directory / "server.log").write_text(subprocess.run(["docker", "logs", self.stack.name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False).stdout[-3_000_000:])
         return self.report()
 
     def report(self) -> int:

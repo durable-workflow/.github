@@ -14,11 +14,11 @@ default settings.
 | `frozen` | A worker is frozen (SIGSTOP) for 70 to 110 seconds, longer than the lease of a workflow task, and goes on. |
 | `frozen-long` | The same for 330 seconds, longer than the lease of an activity. |
 
-A new workflow starts every second: an order with activities, a timer and a local activity, an approval with updates and
-a signal, a parent with two children, a trip whose payment is refused and whose bookings are refunded, an order that a
-client cancels, one whose shipment is cancelled by an update, and two carts that take items as signals and updates and
-continue as new after every third one. The first cart is closed, and still gets two items while it finishes. The second
-is cancelled at any moment.
+A new workflow starts every second (every three with PHP, whose workers do one task at a time): an order with
+activities, a timer and a local activity, an approval with updates and a signal, a parent with two children, a trip
+whose payment is refused and whose bookings are refunded, an order that a client cancels, one whose shipment is
+cancelled by an update, and two carts that take items as signals and updates and continue as new after every third one.
+The first cart is closed, and still gets two items while it finishes. The second is cancelled at any moment.
 
 Each activity writes a line to a file when it starts and when it ends. So the check doesn't have to believe the Server.
 At the end it asks:
@@ -30,7 +30,8 @@ At the end it asks:
 - Did a run wait longer than the documented times?
 - Did a worker end by itself, or not stop within 45 seconds?
 
-`report.json` has the findings with the event before each, and `histories/` the history of each run with a finding. `histories.jsonl.gz` has all of them.
+`report.json` has the findings with the event before each, and the Server's refusals. `histories/` has the history of each
+run with a finding, and `histories.jsonl.gz` that of all runs.
 
 ## Run it
 
