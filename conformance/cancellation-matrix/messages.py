@@ -117,6 +117,15 @@ def named() -> list[dict]:
     for name, words in (("update", "b update:100 a:900"), ("updates", "b update:100 update a:900"), ("signal", "b b:100 a:900"), ("open", "b open:100 a:900"), ("stream", "b s:100 a:900"), ("all", "b update:100 b open s update a:900"), ("after-stream", "s update:100 a:900")):
         steps = [wait("b") if words[0] == "b" else stream(), {"op": "block", "ms": 300}, {"op": "given_up", "name": "a"}, {"op": "activity"}]
         programs.append(finish(f"given-up.{name}", steps, sends(words), 0, 1200, seconds=30))
+    # The same, and right at one of the two requests that deliver the scope's cancellation, the run is cancelled or its
+    # worker is killed. A proxy holds the request for that. The task has applied an update that has to be answered.
+    # The next worker gets a killed worker's task when its lease ends, after 30 seconds.
+    for name, request, then in (("cancelled-prepare", "prepare", "cancel"), ("cancelled-deliver", "deliver", "cancel"), ("killed-deliver", "deliver", "kill")):
+        # With a race as the next step, the same task gets the run's cancellation, too. An activity would end the task first.
+        steps = [wait("b"), {"op": "block", "ms": 300}, {"op": "given_up", "name": "a"}, {"op": "race_activity" if then == "cancel" else "activity"}]
+        programs.append(finish(f"held.{name}", steps, sends("b update:100 a:3000"), 0, 1200, seconds=15 if then == "cancel" else 60, held={"request": request, "then": then}))
+    # A step that wakes nothing comes right before a scope, twice, and the run has read a stream.
+    programs.append(finish("two-scopes", [stream(), {"op": "activity"}, {"op": "side_effect"}, {"op": "scope", "steps": []}, {"op": "side_effect"}, {"op": "scope", "steps": []}], sends("s"), 0, 300))
     # An update's handler cancels the scope. In Go and Rust, a handler can't do that. A message arrives while the task
     # with the update is held up, so the Server may give it to the wait that is then cancelled; or right before or after.
     for name, first, words in (
