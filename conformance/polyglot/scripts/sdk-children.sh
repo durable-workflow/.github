@@ -60,7 +60,9 @@ for name in DURABLE_SERVER_IMAGE DURABLE_WORKFLOW_PHP_SDK_VERSION DURABLE_WORKFL
   printf '%s=%s\n' "$name" "${!name:?resolve exact published artifacts first}"
 done
 printf 'Go SDK (go_worker/go.mod): %s\n' "$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { print $3 }' "$repo_root/go_worker/go.mod")"
-printf 'TypeScript SDK (typescript_worker/package.json): %s\n' "$(node -p 'require(process.argv[1]).dependencies["@durable-workflow/sdk"]' "$repo_root/typescript_worker/package.json")"
+DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION="$(node -p 'require(process.argv[1]).dependencies["@durable-workflow/sdk"]' "$repo_root/typescript_worker/package.json")"
+export DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION
+printf 'TypeScript SDK (typescript_worker/package.json): %s\n' "$DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION"
 (cd "$repo_root" && node --input-type=module -e 'await import("playwright")')
 "${compose[@]}" build smoke "${workers[@]}"
 "${compose[@]}" run --rm --no-deps --user "$CHILD_UID:$CHILD_GID" smoke \
@@ -78,6 +80,8 @@ observer() {
   "${compose[@]}" run --rm --no-deps --user "$CHILD_UID:$CHILD_GID" \
     -e DURABLE_WORKFLOW_CHILD_ID -e DURABLE_WORKFLOW_CHILD_RUNS \
     -e DURABLE_WORKFLOW_CANCELLATION_RESPONSES -e DURABLE_WORKFLOW_CANCELLATION_PHASE \
+    -e DURABLE_WORKFLOW_PHP_SDK_VERSION -e DURABLE_WORKFLOW_PYTHON_SDK_VERSION \
+    -e DURABLE_WORKFLOW_RUST_SDK_VERSION -e DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION \
     -e "DURABLE_WORKFLOW_CANCELLATION_MODE=${CHILD_BATCH_MODE:-legacy}" \
     -e "DURABLE_WORKFLOW_AUTH_TOKEN=${CHILD_OBSERVER_TOKEN-test-token}" \
     -e "CHILD_PROOF_DIR=/proof${CHILD_BATCH_MODE:+/$CHILD_BATCH_MODE}" \
