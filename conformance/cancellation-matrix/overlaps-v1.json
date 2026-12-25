@@ -1,10 +1,12 @@
 {
  "schema": "durable-workflow.overlapping-cancellations/v1",
- "description": "A scope in a scope is cancelled while the workflow waits in it for an activity that has to stop first (`wait_cancellation_completed`). Before the workflow hears of it, the outer scope or the run is cancelled too. The workflow has to get both cancellations, the inner one first, and does a cleanup in a shield after each.",
+ "description": "A scope in a scope is cancelled while the workflow waits in it for an activity that has to stop first (`wait_cancellation_completed`, in the cases by `later` `try_cancel`). Before the workflow hears of it, the outer scope or the run is cancelled too. The workflow has to get both cancellations, the inner one first, and does a cleanup in a shield after each. In the cases by `signal`, the run is cancelled first, and both cleanups pass the cancellation on.",
  "by": {
   "client": "a client cancels the run, and an update the inner scope",
   "update": "updates cancel both scopes",
-  "workflow": "the workflow cancels both scopes itself, one after the other. The outer scope's delivery may then count for both, or each scope gets its own, the inner one first (in Go without the activity)"
+  "workflow": "the workflow cancels both scopes itself, one after the other. The outer scope's delivery may then count for both, or each scope gets its own, the inner one first (in Go without the activity)",
+  "signal": "a client cancels the run and then sends a signal, whose handler cancels the inner scope (only TypeScript has that; the others use an update). Both reach the worker in one workflow task. An earlier signal without a handler came in a task without a step",
+  "later": "the workflow cancels the outer scope, runs the first cleanup in a shield, and then opens the inner scope and cancels it while its activity runs (Go, PHP and Python can't start an activity without waiting, so they cancel first and then wait)"
  },
  "moment": {
   "requested": "the outer cancellation comes when the inner one is only requested",
@@ -69,6 +71,32 @@
    "except": [
     "go"
    ]
+  },
+  {
+   "id": "overlap.signal.one_task",
+   "by": "signal",
+   "moment": "prepared",
+   "stops": "late"
+  },
+  {
+   "id": "overlap.signal.one_task.takeover",
+   "by": "signal",
+   "moment": "prepared",
+   "stops": "late",
+   "takeover": true
+  },
+  {
+   "id": "overlap.later",
+   "by": "later",
+   "moment": "prepared",
+   "stops": "late"
+  },
+  {
+   "id": "overlap.later.cached",
+   "by": "later",
+   "moment": "prepared",
+   "stops": "late",
+   "cache": 100
   }
  ]
 }
