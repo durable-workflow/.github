@@ -2,15 +2,18 @@
 
 declare(strict_types=1);
 
+use DurableWorkflow\Attribute\Query;
 use DurableWorkflow\Attribute\Signal;
 use DurableWorkflow\Attribute\Update;
 use DurableWorkflow\Attribute\Workflow;
 use DurableWorkflow\Codec\AvroMapValue;
+use DurableWorkflow\Codec\AvroPayloadCodec;
 use DurableWorkflow\Exception\ActivityFailed;
 use DurableWorkflow\Exception\ChildWorkflowFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Worker\CancellationScope;
 use DurableWorkflow\Worker\QueryContext;
+use DurableWorkflow\Worker\Replayer;
 use DurableWorkflow\Worker\ScopedCancellationContext;
 use DurableWorkflow\Worker\WorkflowContext;
 
@@ -26,13 +29,37 @@ final class MatrixValues
     {
         $case = json_decode($text, flags: JSON_THROW_ON_ERROR);
         $seen = $this->set($ctx, $case->place, self::given($case->value));
+        $live = str_starts_with($case->place, 'local_') ? $ctx->sideEffect(static fn (): mixed => $seen) : null;
         $ctx->sleep(1);
         $ctx->waitCondition(static fn (): bool => $ctx->signals('done') !== [], 'done');
         if ($case->place === 'workflow_error') {
             throw new RuntimeException($case->value);
         }
 
-        return json_encode(['value' => self::plain($seen)], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+        return json_encode(['value' => self::plain($seen), 'live' => $live], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+    }
+
+    /** @return list<string> */
+    #[Query('trace')]
+    public function trace(QueryContext $context, mixed $value): array
+    {
+        // PHP answers a query from history without running the workflow, so this replays the closed run.
+        $codec = new AvroPayloadCodec();
+        $input = $codec->decodeEnvelope($context->task['workflow_arguments'] ?? null);
+        $end = array_values(array_filter($context->history, static fn (array $event): bool => ($event['event_type'] ?? null) === 'WorkflowFailed'))[0] ?? null;
+        try {
+            $replay = (new Replayer($codec))->replay((new self())->run(...), $context->history, $input, 'matrix', ['workflow_type' => 'matrix.values',
+                'workflow_id' => $context->workflowId, 'run_id' => $context->runId],
+                localActivityExecutor: static fn () => throw new LogicException('A closed run must not run a local activity.'));
+        } catch (WorkflowCancelled) {
+            return ['replayed'];
+        } catch (RuntimeException $error) {
+            // The workflow's own error, if the run failed with it.
+            return [$end !== null && $error::class === RuntimeException::class ? 'replayed' : $error::class.': '.$error->getMessage()];
+        }
+        $commands = array_map(static fn ($command): string => is_array($command) ? $command['type'] : $command->type, $replay->commands);
+
+        return $commands === ['complete_workflow'] ? ['replayed'] : ['The replay ends with '.json_encode($commands)];
     }
 
     #[Signal('done')]
@@ -142,6 +169,14 @@ final class MatrixValues
                 $read = [$before, $time(), $true];
 
                 return [$ctx->sideEffect(static fn (): array => $read), $read];
+            case 'local_type':
+                try {
+                    $ctx->localActivity('matrix.fail.typed', [$value]);
+                } catch (ActivityFailed $error) {
+                    return $error->failureType;
+                }
+
+                return null;
             case 'child_error':
                 return self::message(static fn () => $ctx->childWorkflow('matrix.values.child', [$value, true]));
             case 'scope_reason':

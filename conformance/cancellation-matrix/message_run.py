@@ -36,6 +36,13 @@ WORKFLOW = "matrix.messages"
 OPEN = {"pending", "running", "waiting"}
 NAMES = (*messages.SIGNALS, *messages.STREAMS)
 CLEANUP_SECONDS = 600
+STREAM_SIGNAL = "__durable_workflow_message_stream"
+# A fault of a published SDK that a release will fix, by its cause: a run has read or awaited a stream, and a step that
+# wakes nothing comes right before a cancellation scope. The worker sends the step without the opening, and the run
+# stands still. See scope_left_out(). The version goes with the pin: tests/test_message_driver.py fails until the entry is gone.
+LEFT_OUT = {"rust": ("6.17.0", "https://github.com/durable-workflow/sdk-rust/issues/726")}
+WAKES_NOTHING = {"UpdateCompleted", "SideEffectRecorded", "VersionMarkerRecorded", "MemoUpserted", "SearchAttributesUpserted"}
+MESSAGES = {"SignalReceived", "SignalApplied", "UpdateAccepted", "UpdateApplied", "MessageCursorAdvanced"}
 
 
 class Batch:
@@ -193,16 +200,36 @@ class Batch:
                 result["worker"] = [line for line in worker.output if self.id({"id": result["id"]}) in line or result["run"] in line][-3:]
         return results
 
+    def scope_left_out(self, workflow: str, run: str, events: list[dict]) -> bool:
+        """Whether the run stands still because of LEFT_OUT. If so, it goes on: a message gives it a task, and its first step is the scope."""
+        def of_stream(event: dict) -> bool:
+            kind, payload = event["event_type"], event["payload"]
+            return (kind == "SignalWaitOpened" and payload.get("signal_name") == STREAM_SIGNAL
+                    or kind == "MessageCursorAdvanced" and not str(payload.get("stream_key", "instance:")).startswith("instance:"))
+        if self.options.sdk not in LEFT_OUT or events[-1]["event_type"] not in WAKES_NOTHING or not any(map(of_stream, events)):
+            return False
+        # The totals don't count `open`. A repair doesn't always help: the Server can still count a cancelled wait as open.
+        self.cp.signal(workflow, "open", self.input(value=0))
+        for _ in range(40):
+            steps = [event["event_type"] for event in self.cp.history(workflow, run)[len(events):] if event["event_type"] not in MESSAGES]
+            if steps:
+                return steps[0] == "CancellationScopeOpened"
+            time.sleep(0.5)
+        return False
+
     def judge(self, program: dict, deadline: float) -> dict:
         workflow, result = self.id(program), {"id": program["id"], "wrong": "", "run": "", "events": []}
         try:
             while True:
                 shown = self.cp.describe(workflow)
                 if shown.get("status") not in OPEN or time.monotonic() > deadline:
-                    break
+                    status, result["run"] = shown.get("status"), shown["run_id"]
+                    events = self.cp.history(workflow, result["run"])
+                    if status not in OPEN or not self.scope_left_out(workflow, result["run"], events):
+                        break
+                    # The rest of the program is checked like any other. It can meet the fault again.
+                    result["known"], deadline = LEFT_OUT[self.options.sdk][1], time.monotonic() + self.options.wait
                 time.sleep(0.5)
-            status, result["run"] = shown.get("status"), shown["run_id"]
-            events = self.cp.history(workflow, result["run"])
             if status in OPEN:
                 self.cp.terminate(workflow)
         except (ProtocolError, OSError) as error:
@@ -291,6 +318,8 @@ def main() -> int:
                 print(f"FAIL {result['id']}: {result['wrong']}\n     {' '.join(result['events'][-7:])}", flush=True)
                 for line in result.get("worker", [])[-1:]:
                     print(f"     {line[-400:]}", flush=True)
+            elif "known" in result:
+                print(f"KNOWN {result['id']}: a scope didn't open after a step that wakes nothing ({result['known']})", flush=True)
     bad = sum(bool(result["wrong"]) for result in results)
     print(f"{len(results) - bad} of {len(results)} programs passed in {time.monotonic() - started:.0f} s")
     if options.report:

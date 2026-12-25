@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	durableworkflow "go.durable-workflow.com/sdk"
@@ -34,7 +35,9 @@ var (
 	valuedChild  = durableworkflow.Workflow[valueChild, anyValue]("matrix.values.child")
 	echoes       = durableworkflow.Activity[anyValue, anyValue]("matrix.echo")
 	fails        = durableworkflow.Activity[anyValue, anyValue]("matrix.fail")
+	failsTyped   = durableworkflow.Activity[anyValue, anyValue]("matrix.fail.typed")
 	valueDone    = durableworkflow.Signal[anyValue]("done")
+	valueTrace   = durableworkflow.Query[anyValue, []string]("trace")
 	valueArrives = durableworkflow.Signal[anyValue]("value")
 	valueTaken   = durableworkflow.Update[anyValue, any]("value")
 	valueFails   = durableworkflow.Update[anyValue, any]("fail")
@@ -68,6 +71,7 @@ func registerValues(registry *worker.Registry) error {
 			}
 			return anyValue{input.Value}, nil
 		}),
+		worker.RegisterQuery(registry, valued, valueTrace, func(workflow.ReadOnlyContext, anyValue) ([]string, error) { return []string{"replayed"}, nil }),
 		worker.RegisterSignal(registry, valued, valueDone, ignore),
 		worker.RegisterSignal(registry, valued, valueArrives, func(ctx workflow.Context, input anyValue) error { update(ctx, input); return nil }),
 		worker.RegisterUpdate(registry, valued, valueTaken, func(ctx workflow.Context, input anyValue) (any, error) {
@@ -79,6 +83,9 @@ func registerValues(registry *worker.Registry) error {
 			return nil, raise(input.Value)
 		}),
 		worker.RegisterActivity(registry, echoes, func(_ context.Context, input anyValue) (anyValue, error) { return input, nil }),
+		worker.RegisterActivity(registry, failsTyped, func(_ context.Context, input anyValue) (anyValue, error) {
+			return anyValue{}, &durableworkflow.ApplicationError{Type: fmt.Sprint(input.Value), Message: "it fails", NonRetryable: true}
+		}),
 		worker.RegisterActivity(registry, fails, func(_ context.Context, input anyValue) (anyValue, error) { return anyValue{}, raise(input.Value) }),
 	)
 }
@@ -97,6 +104,14 @@ func runValue(ctx workflow.Context, input valueCase) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	result := map[string]any{"value": seen}
+	if strings.HasPrefix(given.Place, "local_") {
+		live, err := workflow.SideEffect(ctx, func() (anyValue, error) { return anyValue{seen}, nil })
+		if err != nil {
+			return "", err
+		}
+		result["live"] = live.Value
+	}
 	if err := workflow.Sleep(ctx, time.Second); err != nil {
 		return "", err
 	}
@@ -106,7 +121,7 @@ func runValue(ctx workflow.Context, input valueCase) (string, error) {
 	if given.Place == "workflow_error" {
 		return "", raise(given.Value)
 	}
-	text, err := json.Marshal(map[string]any{"value": seen})
+	text, err := json.Marshal(result)
 	return string(text), err
 }
 
@@ -171,6 +186,13 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 		read := []any{before.Format(time.RFC3339Nano), ctx.Now().Format(time.RFC3339Nano), met}
 		first, err := workflow.SideEffect(ctx, func() (anyValue, error) { return anyValue{read}, nil })
 		return []any{first.Value, read}, err
+	case "local_type":
+		_, err := workflow.CallLocalActivity(ctx, failsTyped, anyValue{value})
+		var application *durableworkflow.ApplicationError
+		if errors.As(err, &application) {
+			return application.Type, nil
+		}
+		return nil, err
 	case "child_error":
 		_, err := workflow.CallChildWorkflow(ctx, valuedChild, valueChild{Value: value, Fails: true})
 		return seenError(err)
