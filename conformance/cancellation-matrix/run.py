@@ -295,7 +295,7 @@ class Run:
         # A held answer outlasts the time that a stopping worker has.
         caused = ["the request was aborted", "the request was given up"]
         # PHP 3.70.0 also says so while an activity hasn't confirmed its stop. That part goes with PHP 3.71.0.
-        if (self.case.get("moment") == "during_delivery" or self.case.get("silent")) and "gives_up" in self.dialect:
+        if (self.case.get("moment") == "during_delivery" or self.case.get("silent") or self.case.get("stops")) and "gives_up" in self.dialect:
             caused.append(self.dialect["gives_up"])
         lines = [line for worker in self.workers for line in worker.output if line.startswith("error")]
         return [line for line in lines if not re.search("|".join(caused), line)]
@@ -1198,7 +1198,99 @@ class ChildrenRun(Run):
         super().close()
 
 
-SUITES = {"cases": Run, "children": ChildrenRun, "cleanups": CleanupRun, "exits": ExitRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun}
+class OverlapRun(Run):
+    """A case of overlaps-v1.json: a scope in a scope is cancelled, and the outer one before the inner one has heard of it."""
+
+    workflow = "matrix.overlap"
+
+    def ended(self) -> str:
+        """What a closed run says about its end, or an empty text."""
+        ends = ("WorkflowCompleted", "WorkflowFailed", "WorkflowCancelled")
+        return next((f"{e['event_type']}: {e['payload'].get('message')}" for e in self.events() if e["event_type"] in ends), "")
+
+    def before_its_end(self, what: str, check):
+        """Waits for something, and says how the run ended if it ends first."""
+        found = self.wait(what, lambda: check() or self.ended())
+        if isinstance(found, str):
+            raise Failed(f"the run ended while waiting for {what}: {found[:250]}")
+        return found
+
+    def cancel(self, which: str) -> None:
+        self.cp.update(self.id, "cancel", [{"label": which} if self.options.sdk == "go" else which], wait_for="accepted")
+
+    def requested(self) -> list[dict]:
+        return [event["payload"] for event in self.events() if event["event_type"] == "CancellationScopeRequested"]
+
+    def drive(self) -> list[dict]:
+        case, silent = self.case, f"{self.queue}-silent"
+        delivery = self.proxy.gate(DELIVERY, closed=case["moment"] == "requested")
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"by": case["by"], "silent": silent, "time": case.get("cleanup_time", 0)}])["run_id"]
+        worker = self.start_worker(0, group=True)
+        slow = RawWorker(self.cp.t, silent, silent, [], ["matrix.silent"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
+        slow.register()
+        # A Go scope holds no selection, so its workflow can't cancel the scopes while the activity runs.
+        alone = self.options.sdk == "go" and case["by"] == "workflow"
+        activity = None if alone else self.wait("the activity in the inner scope", lambda: slow.poll("activity").get("task"))
+        if case["by"] != "workflow":
+            self.cancel("inner")
+        self.before_its_end("the inner scope's request", self.requested)
+        if case["moment"] == "requested":
+            self.wait("the delivery", lambda: self.held(delivery))
+        else:
+            self.before_its_end("the prepared delivery", lambda: self.recorded("CancellationScopeDeliveryPrepared"))
+        if case["by"] == "client":
+            self.cp.cancel(self.id, REASON)
+        elif case["by"] == "update":
+            self.cancel("outer")
+            time.sleep(2)  # some SDKs only request it when the inner scope has its cancellation
+        if case.get("takeover"):
+            RefundRun.kill(worker)
+        self.proxy.set(delivery, False)
+        if case.get("takeover"):
+            self.start_worker(0, group=True)
+        if case["stops"] == "late" and not alone:
+            # After a killed worker, the next one gets the task when the lease of 60 seconds is over. Until then, the
+            # Server can have given up on the activity.
+            refused = range(200, 500)
+            for _ in range(30):
+                time.sleep(3)
+                status, reply = slow.heartbeat_activity(activity, expect=refused)
+                if status >= 400 or reply.get("cancel_requested"):
+                    break
+                slow.renew_activity(activity, expect=refused)
+            slow.acknowledge_activity_cancellation(activity, self.requested()[0]["request_id"], expect=refused)
+        self.wait("the run to close", self.closed, 200)
+        return self.events()
+
+    def check(self, events: list[dict]) -> list[str]:
+        wrong, opened = [], [e["payload"]["scope_id"] for e in events if e["event_type"] == "CancellationScopeOpened"]
+        names = {"inner": opened[1], "outer": opened[0]}
+        story = []
+        for event in events:
+            payload = event["payload"]
+            if event["event_type"] == "CancellationScopeDelivered":
+                story += [f"{name} delivered" for name, scope in names.items() if payload["scope_id"] == scope]
+            elif event["event_type"] == "CooperativeCancellationDelivered":
+                story.append("run delivered")
+        ran = [line for worker in self.workers for line in worker.output if line.startswith("refund ")]
+        self.trace = [*story, *ran, *(e["event_type"] for e in events)]
+        # The rule for a workflow that cancels both itself: the outer scope's delivery may count for both, or each
+        # scope gets its own, the inner one first. Both cleanups run once, in this order.
+        expected = [["inner delivered", "outer delivered"], *([["outer delivered"]] if self.case["by"] == "workflow" else [])]
+        if story not in expected:
+            wrong.append(f"history has {story}, not {expected[0]}")
+        if ran != ["refund inner", "refund outer"]:
+            wrong.append(f"these cleanups ran: {ran}")
+        status, ended = self.cp.describe(self.id).get("status"), "cancelled" if self.case["by"] == "client" else "completed"
+        if status != ended:
+            wrong.append(f"the run is {status}, not {ended}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return [*wrong, f"the run ended with {self.ended()}"] if wrong else []
+
+
+SUITES = {"cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:

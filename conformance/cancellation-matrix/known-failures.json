@@ -633,5 +633,158 @@
     ]
    }
   ]
+ },
+ "overlaps": {
+  "go": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-go/issues/601",
+    "what": "if the Server has prepared the inner scope's delivery and the task is repeated, the worker asks for the outer scope's first and is refused, or it can't read the activity's result, and no cleanup runs. overlap.run.prepared can pass: it depends on whether the task is repeated in time",
+    "where": {
+     "id": [
+      "overlap.run.prepared",
+      "overlap.run.prepared.takeover",
+      "overlap.run.requested",
+      "overlap.scope.prepared.takeover"
+     ]
+    },
+    "says": [
+     "cancellation_scope_command_sequence_reserved",
+     "payload_type_mismatch"
+    ]
+   }
+  ],
+  "php": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-php/pull/916",
+    "what": "with two cancelled scopes, one in the other, the worker refuses the task",
+    "where": {},
+    "says": [
+     "pending scope selection requires its accepted original ancestor lineage"
+    ]
+   }
+  ],
+  "python": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/pull/753",
+    "what": "with two cancelled scopes, one in the other, the SDK refuses its own history, and the run fails or stands still",
+    "where": {
+     "id": [
+      "overlap.scope.prepared",
+      "overlap.scope.prepared.takeover",
+      "overlap.scope.requested",
+      "overlap.workflow.prepared",
+      "overlap.workflow.never"
+     ]
+    },
+    "says": [
+     "pending scope selection changes its original ancestor lineage",
+     "scope descendant changes its original root or accepted lineage"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/pull/753",
+    "what": "if the run is cancelled after a scope in a scope, a cleanup is missing: the run ends as cancelled at once, or when its cleanup time is over",
+    "where": {
+     "id": [
+      "overlap.run.prepared",
+      "overlap.run.prepared.takeover",
+      "overlap.run.requested"
+     ]
+    },
+    "says": [
+     "these cleanups ran: []",
+     "these cleanups ran: ['refund inner']"
+    ],
+    "ends": [
+     "WorkflowCancelled"
+    ]
+   }
+  ],
+  "rust": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-rust/issues/740",
+    "what": "after the inner scope's cancellation, or if the task is repeated before it, the worker can't go on with the outer one, and cleanups are missing",
+    "where": {
+     "id": [
+      "overlap.run.prepared",
+      "overlap.run.prepared.takeover",
+      "overlap.run.requested"
+     ]
+    },
+    "says": [
+     "cannot run this cancellation scope",
+     "cancellation_scope_command_sequence_reserved"
+    ],
+    "ends": [
+     "WorkflowCancelled"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-rust/issues/740",
+    "what": "if an update cancels the outer scope, too, the workflow gets the stopped activity's error in place of a cancellation, or the worker can't go on",
+    "where": {
+     "id": [
+      "overlap.scope.prepared",
+      "overlap.scope.prepared.takeover",
+      "overlap.scope.requested"
+     ]
+    },
+    "says": [
+     "activity was cancelled",
+     "cannot run this cancellation scope"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2054",
+    "what": "a scope that the workflow cancels has only its cleanup time: if its activity never says that it stopped, the delivery comes too late and is refused, and the run stays open",
+    "where": {
+     "id": [
+      "overlap.workflow.never"
+     ]
+    },
+    "says": [
+     "cancellation_scope_authority_expired",
+     "timed out waiting for the run to close"
+    ],
+    "ends": [
+     "ActivityCancelled:matrix.silent"
+    ]
+   }
+  ],
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/pull/235",
+    "what": "the outer scope is cancelled during the inner one's cleanup, and the run waits on without hearing of it",
+    "where": {
+     "id": [
+      "overlap.scope.prepared",
+      "overlap.scope.prepared.takeover",
+      "overlap.scope.requested"
+     ]
+    },
+    "says": [
+     "timed out waiting for the run to close"
+    ],
+    "ends": [
+     "TimerScheduled"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2054",
+    "what": "a scope that the workflow cancels has only its cleanup time: if its activity never says that it stopped, the delivery comes too late and is refused, and the run stays open",
+    "where": {
+     "id": [
+      "overlap.workflow.never"
+     ]
+    },
+    "says": [
+     "cancellation_scope_authority_expired",
+     "timed out waiting for the run to close"
+    ],
+    "ends": [
+     "ActivityCancelled:matrix.silent"
+    ]
+   }
+  ]
  }
 }
