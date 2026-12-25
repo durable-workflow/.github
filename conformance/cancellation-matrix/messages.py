@@ -126,9 +126,11 @@ def named() -> list[dict]:
         programs.append(finish(f"held.{name}", steps, sends("b update:100 a:3000"), 0, 1200, seconds=15 if then == "cancel" else 60, held={"request": request, "then": then}))
     # The run is cancelled when the worker already has the first activity of a shield: before it reports that it starts it,
     # and before it reports the result. A shield promises that this step runs. An SDK that doesn't report the start is held at the result.
-    for name, request in (("shielded-start", "start"), ("shielded-result", "result")):
-        steps = [wait(), {"op": "shield", "steps": [{"op": "activity"}, {"op": "activity"}]}, {"op": "sleep", "seconds": 600}]
-        programs.append(finish(f"held.{name}", steps, sends("a b:3000"), 0, 1200, seconds=30, held={"request": request, "then": "cancel"}))
+    # At a heartbeat, the Server leases the activity for 10 more seconds, because the run is cancelled. It works for 12, so the SDK has to renew.
+    for name, request, step in (("shielded-start", "start", {"op": "activity"}), ("shielded-result", "result", {"op": "activity"}), ("shielded-heartbeat", "heartbeat", {"op": "beating", "ms": 12_000})):
+        steps = [wait(), {"op": "shield", "steps": [step, {"op": "activity"}]}, {"op": "sleep", "seconds": 600}]
+        held = {"request": request, "then": "cancel", "completes": 2, **({"renews": True} if request == "heartbeat" else {})}
+        programs.append(finish(f"held.{name}", steps, sends("a b:3000"), 0, 1200, seconds=30, held=held))
     # A step that wakes nothing comes right before a scope, twice, and the run has read a stream.
     programs.append(finish("two-scopes", [stream(), {"op": "activity"}, {"op": "side_effect"}, {"op": "scope", "steps": []}, {"op": "side_effect"}, {"op": "scope", "steps": []}], sends("s"), 0, 300))
     # An update's handler cancels the scope. In Go and Rust, a handler can't do that. A message arrives while the task

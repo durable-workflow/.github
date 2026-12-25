@@ -708,6 +708,12 @@ $serve = static function (bool $workflows, int $process): never {
         });
     } else {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
+        $worker->registerActivity('matrix.beating', static function (ActivityContext $ctx, int $ms): string {
+            $ctx->heartbeat();
+            usleep($ms * 1000);
+
+            return 'beating';
+        });
         $worker->registerActivity('matrix.echo', static fn (ActivityContext $ctx, mixed $value): mixed => $value);
         $worker->registerActivity('matrix.fail', static fn (ActivityContext $ctx, string $message): mixed => throw new RuntimeException($message));
         $worker->registerActivity('matrix.report', static fn (ActivityContext $ctx, string $read): string => $read);

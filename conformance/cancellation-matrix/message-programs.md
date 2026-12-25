@@ -16,7 +16,7 @@ A program says what a workflow does and what it's sent. Each SDK's worker has on
 | `first_gap_ms` | the time before the first of the others |
 | `totals` | how many messages of each name there are: the signals `a` and `b`, the streams `s` and `t`, and `updates` |
 | `seconds` | only for a program that runs alone, such as one with many messages: how long the run may take from its first task on. |
-| `held` | a proxy holds the worker's first `request`: `prepare` or `deliver` of a scope's cancellation, or the `start` or `result` of an activity. `then` says what happens: with `cancel` the run is cancelled before the request goes on; with `kill` the worker is killed after the Server has handled it, and another one starts. Such a program runs alone |
+| `held` | a proxy holds the worker's first `request`: `prepare` or `deliver` of a scope's cancellation, or the `start`, `heartbeat` or `result` of an activity. `then` says what happens: with `cancel` the run is cancelled before the request goes on; with `kill` the worker is killed after the Server has handled it, and another one starts. `completes` says how many activities of a shield have to complete before the cancellation is delivered, and `renews` that the worker has to renew a lease. Such a program runs alone |
 | `only` | the SDKs that have the program |
 | `declared` | only for Go: a workflow type whose worker declares `a` and `b`. A signal needs a handler for that, and a condition uses up what a handler got. So only programs without a condition can use it |
 | `waits_for_worker` | only for an upgrade: `early` counts there, too |
@@ -42,6 +42,7 @@ The workflow keeps a list of what it has read for each name. It leaves out a ste
 | `race_timer`, `race_activity` | a race of a condition that's never true and a timer, and one of an activity and a long timer |
 | `group_open`, `group_update`, `group_activity`, `group_timer` | the condition or an activity together with a timer |
 | `sleep`, `activity`, `local`, `side_effect` | what they say; a local activity takes `ms` |
+| `beating` | an activity that sends one heartbeat and then works for `ms` |
 | `block` | holds up the workflow's task, and with it the worker, for `ms`. No workflow should do that; here it gives a message the time to arrive before the task ends |
 | `stoppable` * | opens a scope and waits in it for `name`, a signal or a stream. The handler of the update `stop` holds up the task and then cancels the scope. PHP, Python and TypeScript only: in Go and Rust, a handler can't cancel a scope |
 | `scope`, `shield` | runs `steps` in a cancellation scope or a shield |

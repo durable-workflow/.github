@@ -50,6 +50,7 @@ WAKES_NOTHING = {"UpdateCompleted", "SideEffectRecorded", "VersionMarkerRecorded
 HELD_REQUESTS = {
     "prepare": r"/cancellation-scopes/prepare$", "deliver": r"/cancellation-scopes/deliver$",
     "start": r"/activity-tasks/[^/]+/(admit|complete)$", "result": r"/activity-tasks/[^/]+/complete$",
+    "heartbeat": r"/activity-tasks/[^/]+/heartbeat$",
 }
 MESSAGES = {"SignalReceived", "SignalApplied", "UpdateAccepted", "UpdateApplied", "MessageCursorAdvanced"}
 
@@ -238,7 +239,10 @@ class Batch:
                 meddling.result()
         try:
             self.each(both, self.programs)
-            return self.until_closed(workers[-1], lambda _: None)
+            results = self.until_closed(workers[-1], lambda _: None)
+            if program["held"].get("renews") and not results[0]["wrong"] and not any(re.search(r"/renew-lease 200$", line) for line in proxy.log):
+                results[0]["wrong"] = "the worker never renewed the activity's lease"
+            return results
         finally:
             for worker in workers:
                 worker.stop()
@@ -316,6 +320,10 @@ class Batch:
             wrong = [f"{name}: {read[name]} of {program['totals'][name]}" for name in NAMES if read[name] != list(range(program["totals"][name]))]
             if not cancelled and read["updates"] != program["totals"]["updates"]:
                 wrong.append(f"updates: {read['updates']} of {program['totals']['updates']}")
+            until = result["events"].index("CooperativeCancellationDelivered") if "CooperativeCancellationDelivered" in result["events"] else len(events)
+            done = result["events"][:until].count("ActivityCompleted")
+            if done < program.get("held", {}).get("completes", 0):
+                wrong.append(f"{done} of {program['held']['completes']} activities of the shield completed")
             # A cancel request can also come after the workflow's last step.
             if status not in (("cancelled", "completed") if cancelled else ("completed",)):
                 wrong.append(f"the run is {status}")

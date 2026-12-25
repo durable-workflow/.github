@@ -1,4 +1,5 @@
 """The interpreter of the programs of ../../messages.py. ../../message-programs.md describes them."""
+import asyncio
 import json
 import time
 
@@ -9,6 +10,13 @@ from durable_workflow.errors import CancellationScopeCancelled, WorkflowCancelle
 @activity.defn(name="matrix.report")
 async def report(read):
     return read
+
+
+@activity.defn(name="matrix.beating")
+async def beating(ms):
+    await activity.context().heartbeat()
+    await asyncio.sleep(ms / 1000)
+    return "beating"
 
 
 @activity.defn(name="matrix.busy")
@@ -136,6 +144,8 @@ class Messages:
                     yield ctx.start_timer(seconds)
                 elif op == "local" and not has_scopes:
                     yield ctx.local_activity("matrix.busy", [one["ms"]])
+                elif op == "beating":
+                    yield ctx.schedule_activity("matrix.beating", [one["ms"]])
                 elif op in ("activity", "local"):
                     yield step()
                 elif op == "side_effect":
