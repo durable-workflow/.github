@@ -497,11 +497,16 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         tokio::time::sleep(Duration::from_secs(5)).await;
         Ok(input[0].clone())
     });
-    worker.register_activity("matrix.held", |_, input| async move {
+    worker.register_activity("matrix.held", |ctx, input| async move {
         println!("local {}", input[0].as_str().unwrap_or_default());
         let release = env::var("RELEASE").unwrap_or_default();
         let one = format!("{release}-{}", input[0].as_str().unwrap_or_default());
+        let mut beat = 0;
         while !std::path::Path::new(&release).exists() && !std::path::Path::new(&one).exists() {
+            if env::var("BEATS").is_ok() && beat % 10 == 0 {
+                ctx.heartbeat(json!({})).await?;
+            }
+            beat += 1;
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         if input[0] == "fails" {

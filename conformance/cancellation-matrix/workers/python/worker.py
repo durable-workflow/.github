@@ -36,7 +36,11 @@ async def quick(label):
 async def local(label):
     print("local", label, flush=True)
     release = os.environ["RELEASE"]
+    beat = 0
     while not os.path.exists(release) and not os.path.exists(f"{release}-{label}"):
+        if os.environ.get("BEATS") and beat % 10 == 0:
+            await activity.context().heartbeat()
+        beat += 1
         await asyncio.sleep(0.05)
     if label == "fails":
         raise RuntimeError("it fails")
@@ -458,7 +462,7 @@ async def main():
             capabilities=["local_activities"],
             poll_timeout=2,
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
-            shutdown_timeout=10,
+            **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": 10}),
         )
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, lambda: asyncio.ensure_future(worker.stop()))
         running = asyncio.ensure_future(worker.run())

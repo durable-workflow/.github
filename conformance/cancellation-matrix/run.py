@@ -110,8 +110,11 @@ class Run:
         # The local activity of races-v1.json ends once this file exists.
         self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release"
 
+    # More environment for the workers.
+    settings: dict[str, str] = {}
+
     def start_worker(self, cache: int, group: bool = False, worker_id: str | None = None) -> Worker:
-        env = {"RELEASE": str(self.release)} | ({"WORKER_ID": worker_id} if worker_id else {})
+        env = {"RELEASE": str(self.release)} | self.settings | ({"WORKER_ID": worker_id} if worker_id else {})
         worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, env, group)
         self.workers.append(worker)
         return worker
@@ -604,12 +607,30 @@ class LocalRun(RaceRun):
     """A case of locals-v1.json: a local activity that takes longer than its workflow task's lease."""
 
     LEASE = 60
+    GRACE = 45  # longer than any SDK waits by default; one without a limit is killed then, as a deployment would
 
     def run_worker(self, worker_id: str | None = None) -> Path:
         """Starts a worker that has a release file and a process group of its own."""
         self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release-{len(self.workers)}"
         self.start_worker(0, group=True, worker_id=worker_id)
         return self.release
+
+    def deploy(self, first: Path) -> None:
+        """An ordinary deployment: the worker is told to stop, and a new one starts, while the activity runs."""
+        old = self.workers[0]
+        old.process.send_signal(signal.SIGTERM)
+        old.stopped, stopping = True, time.monotonic()
+        second = self.run_worker()
+        if self.case["how"] != "stopped_late":
+            time.sleep(3)
+            first.touch()
+        try:
+            old.process.wait(self.GRACE)
+        except subprocess.TimeoutExpired:
+            os.killpg(old.process.pid, signal.SIGKILL)
+            old.process.wait()
+        self.notes = {"stopped_after": round(time.monotonic() - stopping, 1), "exit": old.process.returncode}
+        second.touch()
 
     def free(self, release: Path, label: str = "1") -> None:
         release.with_name(f"{release.name}-{label}").touch()
@@ -662,7 +683,9 @@ class LocalRun(RaceRun):
         how = self.case["how"]
         if how == "same_id":
             return self.share_an_id()
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how == "three" else "local", "third": how == "three", "cleanup": "nothing"}])["run_id"]
+        if how.startswith("stopped"):
+            self.settings = {"SHUTDOWN": "default"} | ({"BEATS": "1"} if how == "stopped_beating" else {})
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how in ("three", "stopped_next") else "local", "third": how == "three", "cleanup": "nothing"}])["run_id"]
         first = self.run_worker()
         self.wait("the local activity", self.ran)
         if how == "long":
@@ -673,6 +696,8 @@ class LocalRun(RaceRun):
                 self.wait(f"local activity {label}", lambda: f"local {label}" in self.ran())
                 time.sleep(self.LEASE / 2)
                 self.free(first, label)
+        elif how.startswith("stopped"):
+            self.deploy(first)
         else:
             os.killpg(self.workers[0].process.pid, signal.SIGKILL if how == "killed" else signal.SIGSTOP)
             self.workers[0].stopped = how == "killed"
@@ -685,7 +710,7 @@ class LocalRun(RaceRun):
                 if self.recorded("ActivityCompleted"):
                     raise Failed("the result of the worker that lost the task counted")
             self.free(second)
-        self.wait("the run to close", self.closed)
+        self.wait("the run to close", self.closed, self.LEASE + 30)
         if how == "given_away":
             self.serves_again(first)
         return self.events()
@@ -706,15 +731,18 @@ class LocalRun(RaceRun):
         status = self.cp.describe(self.id).get("status")
         if status != "completed":
             wrong.append(f"the run is {status}, not completed")
-        labels = {"long": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"]}[how]
+        labels = {"long": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"], "stopped_in_time": ["1"], "stopped_next": ["1", "2"], "stopped_beating": ["1"], "stopped_late": ["1", "1"]}[how]
         if how == "given_away":
             labels += ["1", "2"]  # the next run
         if sorted(self.ran()) != sorted(f"local {label}" for label in labels):
             wrong.append(f"these local activities ran: {self.ran()}")
         kept = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.held" for e in events)
-        expected = 3 if how == "three" else 1
+        expected = {"three": 3, "stopped_next": 2}.get(how, 1)
         if kept != expected:
             wrong.append(f"history has the outcome of {kept} local activities, not {expected}")
+        ended = [e["event_type"] for e in events if re.search("Cancel|Fail|TimedOut", e["event_type"])]
+        if ended:
+            wrong.append(f"history has {ended}")
         self.replays(wrong)
         return wrong
 
@@ -1043,6 +1071,7 @@ def run_case(options, case: dict) -> dict:
         result["worker"] = [line for worker in run.workers for line in worker.output if line != "ready"][-6:]
         result["requests"] = run.proxy.log[-40:]
     result["seconds"] = round(time.monotonic() - started, 1)
+    result["notes"] = getattr(run, "notes", {})
     return result
 
 

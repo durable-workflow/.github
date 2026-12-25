@@ -695,7 +695,10 @@ $serve = static function (bool $workflows, int $process): never {
         // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
         $worker->registerActivity('matrix.held', static function (ActivityContext $ctx, string $label): string {
             echo "local {$label}\n";
-            while (!file_exists((string) getenv('RELEASE')) && !file_exists(getenv('RELEASE') . "-{$label}")) {
+            for ($beat = 0; !file_exists((string) getenv('RELEASE')) && !file_exists(getenv('RELEASE') . "-{$label}"); $beat++) {
+                if (getenv('BEATS') && $beat % 10 === 0) {
+                    $ctx->heartbeat();
+                }
                 usleep(50_000);
                 clearstatcache();
             }
@@ -756,7 +759,9 @@ pcntl_signal(SIGTERM, static function () use (&$children, &$stopping): void {
     $stopping = true;
     array_map(static fn (int $pid): bool => posix_kill($pid, SIGTERM), array_keys($children));
     // An activity whose answer the driver still holds would end only with its lease.
-    pcntl_alarm(3);
+    if (getenv('SHUTDOWN') !== 'default') {
+        pcntl_alarm(3);
+    }
 }, false);
 pcntl_signal(SIGALRM, static function () use (&$children): void {
     array_map(static fn (int $pid): bool => posix_kill($pid, SIGKILL), array_keys($children));

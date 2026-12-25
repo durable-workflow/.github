@@ -658,9 +658,14 @@ func main() {
 		time.Sleep(5 * time.Second)
 		return input.Label, nil
 	}))
-	must(worker.RegisterActivity(&registry, local, func(_ context.Context, input labelled) (string, error) {
+	must(worker.RegisterActivity(&registry, local, func(ctx context.Context, input labelled) (string, error) {
 		fmt.Println("local", input.Label)
-		for {
+		for beat := 0; ; beat++ {
+			if os.Getenv("BEATS") != "" && beat%10 == 0 {
+				if err := worker.RecordActivityHeartbeat(ctx, worker.ActivityProgress{}); err != nil {
+					return "", err
+				}
+			}
 			_, all := os.Stat(os.Getenv("RELEASE"))
 			_, one := os.Stat(os.Getenv("RELEASE") + "-" + input.Label)
 			if all == nil || one == nil {
@@ -699,9 +704,13 @@ func main() {
 	ctx, done := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer done()
 	fmt.Println("ready")
+	shutdown := 10 * time.Second
+	if os.Getenv("SHUTDOWN") == "default" {
+		shutdown = 0
+	}
 	err := worker.New(&registry, worker.Config{
 		Endpoint: os.Getenv("DW_SERVER_URL"), Token: os.Getenv("DW_AUTH_TOKEN"), Namespace: "default", TaskQueue: os.Getenv("TASK_QUEUE"),
-		WorkerID: workerID, PollTimeout: 2 * time.Second, ShutdownTimeout: 10 * time.Second,
+		WorkerID: workerID, PollTimeout: 2 * time.Second, ShutdownTimeout: shutdown,
 		LocalActivities: true, StickyExecution: cache > 0, StickyCacheSize: cache, Logger: slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn})),
 	}).Run(ctx)
 	if err != nil && ctx.Err() == nil {

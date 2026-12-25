@@ -5,6 +5,10 @@
   "long": "one local activity of 90 seconds",
   "three": "three local activities of 30 seconds, one after the other in one task",
   "killed": "the worker is killed while the activity runs; another one gets the task when the lease is over",
+  "stopped_in_time": "the worker gets SIGTERM while the activity runs, and a new worker starts; the activity ends three seconds later, within the time that the SDK waits by default",
+  "stopped_next": "the same, and then the workflow runs a second local activity in the same task, which has time as well",
+  "stopped_beating": "the same, with an activity that sends a heartbeat every half second",
+  "stopped_late": "the same, but the activity goes on until the first worker has ended; the new one runs it again",
   "given_away": "the worker is frozen until another one has the task, and then sends its own result, which no longer counts; it stays a worker and finishes another run",
   "same_id": "two workers run with the same worker ID for two minutes"
  },
@@ -20,6 +24,22 @@
   {
    "id": "local.killed",
    "how": "killed"
+  },
+  {
+   "id": "local.stopped_in_time",
+   "how": "stopped_in_time"
+  },
+  {
+   "id": "local.stopped_next",
+   "how": "stopped_next"
+  },
+  {
+   "id": "local.stopped_beating",
+   "how": "stopped_beating"
+  },
+  {
+   "id": "local.stopped_late",
+   "how": "stopped_late"
   },
   {
    "id": "local.given_away",
