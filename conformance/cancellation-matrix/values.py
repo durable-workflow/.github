@@ -36,6 +36,14 @@ def cases() -> list[dict]:
     for place in ("scope_reason", "cancel_reason"):
         for form, value in TEXTS.items():
             add(place, form, value)
+    # Here the value is the time limit of a condition in seconds, or 0. `steps` says what a client sends, and how many
+    # seconds after the wait began. Only `go` makes the condition true.
+    go, noise = ("signal", 0, "go"), [("signal", 0, "noise"), ("signal", 1, "go")]
+    for form, seconds, steps in (("signal", 0, [go]), ("update", 0, [("update", 0, "go")]), ("limit", 1, []), ("noise", 0, noise), ("noise_limit", 600, noise)):
+        add("clock", form, seconds, steps=steps)
+    # A signal, an update and the time limit together. Each of them may end the wait.
+    for after in (1.8, 1.9, 1.95, 2.0, 2.05, 2.1):
+        add("clock", f"together_{after}", 2, steps=[("signal", after, "go"), ("update", 0, "go")])
     return found
 
 

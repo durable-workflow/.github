@@ -134,6 +134,14 @@ final class MatrixValues
                 return self::message(static fn () => $ctx->activity('matrix.fail', [$value], ['retry_policy' => ['max_attempts' => 1]]));
             case 'local_error':
                 return self::message(static fn () => $ctx->localActivity('matrix.fail.local', [$value]));
+            case 'clock':
+                $time = static fn (): string => $ctx->replayNow()->format('Y-m-d\TH:i:s.uP');
+                $ctx->activity('matrix.echo', ['first']);
+                $before = $time();
+                $true = $ctx->waitCondition(static fn (): bool => in_array(['go'], [...$ctx->signals('value'), ...$ctx->updates('value')], true), 'go', $value ?: null);
+                $read = [$before, $time(), $true];
+
+                return [$ctx->sideEffect(static fn (): array => $read), $read];
             case 'child_error':
                 return self::message(static fn () => $ctx->childWorkflow('matrix.values.child', [$value, true]));
             case 'scope_reason':

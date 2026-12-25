@@ -17,6 +17,7 @@ import shlex
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -31,6 +32,8 @@ from run import Failed, Worker  # noqa: E402
 
 # The search attribute of each place, and its type on the Server. Not every SDK declares the type itself.
 ATTRIBUTES = {"string": ("MatrixText", "text"), "keyword": ("MatrixKeyword", "keyword"), "keywords": ("MatrixTags", "keyword_list"), "float": ("MatrixRatio", "double")}
+
+MILLISECOND = timedelta(milliseconds=1)
 
 
 class Case:
@@ -54,20 +57,29 @@ class Case:
         elif self.place == "message":
             self.cp.t.post(f"/workflows/{self.workflow}/message-streams/values/messages", {"message_id": "m1", "input": avro.envelope(self.input("value", self.value))})
         elif self.place in ("update", "update_error"):
-            name = "value" if self.place == "update" else "fail"
-            for _ in range(80):  # An update of a run without a worker's first task is refused until then.
-                try:
-                    self.answer = self.cp.update(self.workflow, name, self.input("value", self.value), timeout=30)[1]
-                    return
-                except ProtocolError as error:
-                    if not re.search("contract_pending|unknown_update", str(error)):
-                        self.answer = {"error": str(error)}
-                        return
-                    time.sleep(0.25)
-            raise Failed("the Server never took the update")
+            self.answer = self.update("value" if self.place == "update" else "fail", self.value)
+        elif self.place == "clock":
+            self.until(lambda kinds: "ConditionWaitOpened" in kinds, 20)
+            opened = next(datetime.fromisoformat(event["timestamp"]).timestamp() for event in self.events() if event["event_type"] == "ConditionWaitOpened")
+            for what, after, text in self.case["steps"]:
+                time.sleep(max(0, opened + after - time.time()))
+                if what == "signal":
+                    self.cp.signal(self.workflow, "value", self.input("value", text))
+                else:
+                    self.update("value", text)
         elif self.place == "cancel_reason":
             self.until(lambda kinds: any(kind.endswith("WaitOpened") for kind in kinds), 20)
             self.cp.cancel(self.workflow, self.value)
+
+    def update(self, name: str, value) -> dict:
+        for _ in range(80):  # An update of a run without a worker's first task is refused until then.
+            try:
+                return self.cp.update(self.workflow, name, self.input("value", value), timeout=30)[1]
+            except ProtocolError as error:
+                if not re.search("contract_pending|unknown_update", str(error)):
+                    return {"error": str(error)}
+                time.sleep(0.25)
+        raise Failed("the Server never took the update")
 
     def events(self) -> list[dict]:
         return self.cp.history(self.workflow, self.cp.describe(self.workflow)["run_id"])
@@ -117,6 +129,8 @@ class Case:
         if self.place.endswith("_error"):
             text = seen["value"] if self.place != "update_error" else (self.answer or {}).get("error") or json.dumps(self.answer)
             return named(text, sent if self.place != "update_error" else "")
+        if self.place == "clock":
+            return self.clock(*seen["value"], events)
         if self.place == "scope_reason":
             return same((seen["value"] or "").strip(), sent.strip())
         if self.place == "memo" or self.place in ATTRIBUTES:
@@ -128,6 +142,34 @@ class Case:
         if self.place == "update" and (wrong := same(result(self.answer), sent)):
             return f"the update's answer: {wrong}"
         return same(seen["value"], back)
+
+    def clock(self, first: list, again: list, events: list[dict]) -> str:
+        """`first` is what the workflow read before the replay: the time before and after the wait, and whether the condition was true."""
+        if first != again:
+            return f"the workflow first read {first}, and {again} in the replay"
+        (before, after), true = map(datetime.fromisoformat, first[:2]), first[2]
+        steps = self.case["steps"]
+        if len(steps) < 2 and true != bool(steps) or "noise" in self.case["id"] and not true:
+            return f"the condition was {true}"
+        at = lambda event: datetime.fromisoformat(event["timestamp"])
+        # The first event of each type belongs to this wait. Later the workflow sleeps and waits for `done`.
+        name = "ConditionWaitSatisfied" if true else "TimerFired"
+        end = next((index for index, event in enumerate(events) if event["event_type"] == name), None)
+        if end is None:
+            return f"the condition was {true}, and the history has no {name}"
+        if true:
+            arrived = [at(event) for event in events[:end] if event["event_type"] in ("SignalReceived", "UpdateAccepted")]
+            # The first `go` makes the condition true. What arrives after it may already meet the task that sees it.
+            least, most = arrived[[text for _, _, text in steps].index("go")], at(events[end])
+        else:
+            # After a time limit it is the time when the timer fired, not the time from before the wait.
+            least = most = at(events[end])
+            if least < before + timedelta(seconds=self.value):
+                return f"the time limit of {self.value} s ended after {least - before}"
+        # JavaScript's clock has milliseconds.
+        if not least - MILLISECOND <= after <= most + MILLISECOND:
+            return f"after the wait it was {after}, not between {least} and {most}"
+        return ""
 
 
 def result(payload: dict):

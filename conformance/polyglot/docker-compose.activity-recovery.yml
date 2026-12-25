@@ -17,6 +17,11 @@ x-recovery-env: &recovery-env
   ACTIVITY_EFFECTS_URL: http://recovery-effects:8080
 
 services:
+  # One line for each answered request, with its duration. Docker adds the time at which it was answered.
+  server:
+    environment:
+      DW_HTTP_ACCESS_LOG: "true"
+
   recovery-effects:
     <<: *recovery
     image: "${COMPOSE_PROJECT_NAME}-smoke:latest"

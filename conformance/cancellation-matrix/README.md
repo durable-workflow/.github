@@ -238,17 +238,21 @@ its ends, it refuses its own step at the next replay, and the run stands still. 
 the same, because the task comes back again and again. Both happened with ordinary code: a search attribute from a form
 field, and an error that was raised without a message.
 
-`values.py` names the places (search attributes, a memo, arguments and results, signals, updates, stream messages,
-error messages and the reasons of a cancellation) and the forms: spaces at the ends, empty, only spaces, an empty map
-and list, a map with numbers for keys, `2.0`, and a text that's too long only because of its spaces. That makes 100
-cases. The workflow `matrix.values` sets one value, sleeps for a second and waits for a signal. Then a new worker takes
-over, and the run has to finish with the value that was sent. No worker keeps runs in memory, so each task replays the
-run from its start.
+`values.py` names the places (search attributes, a memo, arguments and results, signals, updates, stream messages, error
+messages and the reasons of a cancellation) and the forms: spaces at the ends, empty, only spaces, an empty map and
+list, a map with numbers for keys, `2.0`, and a text that's too long only because of its spaces. The workflow
+`matrix.values` sets one value, sleeps for a second and waits for a signal. Then a new worker takes over, and the run
+has to finish with the value that was sent. No worker keeps runs in memory, so each task replays the run from its start.
 
 ```sh
 python3 conformance/cancellation-matrix/value_run.py --server http://127.0.0.1:8080 --token "$TOKEN" \
   --sdk python --worker "python conformance/cancellation-matrix/workers/python/worker.py" --only '^keyword'
 ```
+
+The place `clock` is about the time that the workflow reads after a condition. A signal, an update or the time limit
+ends the wait, or all three arrive together. The workflow records what it read, and the replay has to read the same. A
+time after a true condition lies between the signal or update that made it true and the end of the wait. After a time
+limit it is the time when the timer fired, not the time from before the wait.
 
 `REFUSES` lists what an SDK refuses with an error of its own before it sends anything. Go's SDK from before this check
 stood still in twelve of the cases.
