@@ -604,7 +604,7 @@ final class MatrixRefund
             }
             foreach ($case['seconds'] as $number => $seconds) {
                 $refund = [(string) $number, $seconds];
-                $case['local'] ? $ctx->localActivity('matrix.refund', $refund) : $ctx->activity('matrix.refund', $refund);
+                $case['local'] ? $ctx->localActivity('matrix.refund.local', $refund) : $ctx->activity('matrix.refund', $refund);
             }
         });
         try {
@@ -685,7 +685,14 @@ $serve = static function (bool $workflows, int $process): never {
         stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log,
         // Without these, PHP refuses a local activity in a scope.
         activityProcesses: (bool) getenv('PREPARED'), enablePreparedLocalActivities: (bool) getenv('PREPARED'));
+    $refund = static function (ActivityContext $ctx, string $label, int $seconds): string {
+        echo "refund {$label}\n";
+        sleep($seconds);
+
+        return $label;
+    };
     if ($workflows) {
+        $worker->registerActivity('matrix.refund.local', $refund);
         $worker->register(new WorkflowFactory(static fn (): MatrixCase => new MatrixCase()));
         $worker->register(new WorkflowFactory(static fn (): MatrixExit => new MatrixExit()));
         $worker->register(new WorkflowFactory(static fn (): MatrixRefund => new MatrixRefund()));
@@ -727,12 +734,7 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->registerActivity('matrix.fail', static fn (ActivityContext $ctx, string $message): mixed => throw new RuntimeException($message));
         $worker->registerActivity('matrix.report', static fn (ActivityContext $ctx, string $read): string => $read);
         $worker->registerActivity('matrix.cleanup', static fn (ActivityContext $ctx, string $label, array $trace): string => $label);
-        $worker->registerActivity('matrix.refund', static function (ActivityContext $ctx, string $label, int $seconds): string {
-            echo "refund {$label}\n";
-            sleep($seconds);
-
-            return $label;
-        });
+        $worker->registerActivity('matrix.refund', $refund);
         $worker->registerActivity('matrix.refuse', static fn (ActivityContext $ctx, string $label): string => throw new RuntimeException('the card is closed'));
         $worker->registerActivity('matrix.work', static function (ActivityContext $ctx, string $label): string {
             echo "work {$label}\n";

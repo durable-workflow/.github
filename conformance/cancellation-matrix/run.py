@@ -953,7 +953,7 @@ class RefundRun(Run):
     workflow = "matrix.refund"
 
     def refunds(self, event_type: str) -> int:
-        return sum(e["event_type"] == event_type and self.activity(e) == "matrix.refund" for e in self.events())
+        return sum(e["event_type"] == event_type and self.activity(e) in ("matrix.refund", "matrix.refund.local") for e in self.events())
 
     def drive(self) -> list[dict]:
         case, away = self.case, self.case.get("away", 0)
