@@ -1192,6 +1192,17 @@ def matches(entry: dict, case: dict) -> bool:
     return all(case.get(key) in values for key, values in entry["where"].items())
 
 
+def explains(entry: dict, case: dict, result: dict) -> bool:
+    """Whether a listed failure is what went wrong. It also has to look like its issue, and end like it: the case can fail for another reason too."""
+    if not result["wrong"] or not matches(entry, case):
+        return False
+    last, worker = result["events"][-1] if result.get("events") else "", result.get("worker", [])
+    said = " ".join([*result["wrong"], *worker, json.dumps(result.get("debug"))])
+    if "logged" in entry and not (entry["logged"] in worker and set(result["wrong"]) <= set(entry["says"])):
+        return False
+    return any(code in said for code in entry["says"]) and last in entry.get("ends", [last])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", default=os.environ.get("DW_SERVER_URL", "http://127.0.0.1:8080"))
@@ -1230,12 +1241,7 @@ def main() -> int:
                 said = [entry["reason"] for entry in refusals if any(entry["says"] in line for line in result.get("worker", []))]
                 result["refused"] = said
                 result["wrong"] = [] if said else [f"not refused, although {refusals[0]['reason']}"]
-            # A listed failure also has to look like its issue, and end like it: the case can fail for another reason too.
-            last = result["events"][-1] if result.get("events") else ""
-            said = " ".join([*result["wrong"], *result.get("worker", []), json.dumps(result.get("debug"))])
-            result["known"] = [
-                entry["issue"] for entry in failing if matches(entry, case) and any(code in said for code in entry["says"]) and last in entry.get("ends", [last])
-            ] if result["wrong"] else []
+            result["known"] = [entry["issue"] for entry in failing if explains(entry, case, result)]
             if result["wrong"] and not result["known"]:
                 print(f"FAIL {result['id']} ({result['seconds']} s)", flush=True)
                 for line in result["wrong"]:
