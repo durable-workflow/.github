@@ -50,19 +50,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           repository: durable-workflow/server
           ref: ${{ inputs.server_ref }}
+          path: build/server/source
           persist-credentials: false
 
       - name: Build the image
-        run: |
-          docker build --file Dockerfile.native --tag operator-events-server:built .
-          docker save --output server.tar operator-events-server:built
+        run: python3 -I conformance/operator-events/server_image.py build
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: server-image
-          path: server.tar
+          path: build/server/server.tar
           retention-days: 3
           if-no-files-found: error
 
@@ -114,7 +117,7 @@ jobs:
 
       - name: Load the built Server
         if: inputs.server_ref
-        run: docker load --input build/server/server.tar
+        run: python3 -I conformance/operator-events/server_image.py load
 
       - name: Run the workflows
         env:
