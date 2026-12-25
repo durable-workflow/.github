@@ -18,6 +18,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
+| `open_runs.py` | Begins the cases with one version of an SDK and ends them with another. See below. |
 | `proxy.py` | Sits between a worker and the Server. It holds requests until history shows an event, and loses requests or answers. So each moment is exact, without waiting for luck. |
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
@@ -296,6 +297,45 @@ The workflow has to do both cleanups once, the inner one first, and then the run
 scope, the inner one first. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
 both.** PHP delivers to each scope, the other four once for both.
 In `overlap.signal.*` and `overlap.later*`, how many deliveries history has is up to the SDK.
+
+## Open runs across an upgrade
+
+`open_runs.py` begins the cases that CI runs for an SDK (see `ci.py` above) with the published
+version of an SDK, stops its worker in the middle, and lets another version end them. Every run has to go on and end as its
+case says. It uses real Servers and no recordings.
+
+[Open runs across an SDK upgrade](../../.github/workflows/open-runs.yml) runs it on GitHub Actions. **Start it before each
+release of an SDK**, with the commit that gets the tag as `ref`:
+
+1. With `points: all` on the qualified Server.
+2. The same with the Server that is released next, if there is one: `next_image`, or `server_ref` to build it. The old
+   worker begins on the qualified Server, the next one takes over its database, and the new worker ends the runs there.
+3. With `kill`, so that the first worker is ended in the middle of its work.
+
+`points` says where the first worker stops: after one workflow task in the middle of the case, or after each of them, one
+run for each. `back` begins with the new version and ends with the published one. It says what the release notes have to
+tell about going back.
+
+The report counts six kinds of runs. **Only the last two turn the check red, and each such run does:**
+
+| Result | Meaning |
+| --- | --- |
+| go on | The run ended as its case says. |
+| the old version can't finish them either | The published version goes wrong in the same way, alone or when it takes over from itself. |
+| have a reason that isn't the new version | A rule in `REASONS` in `open_runs.py` fits. A rule names what the run has to look like, and checks the numbers in its history: for example, that the activity had its only attempt while the old worker stopped. |
+| ended before the switch | The case had fewer workflow tasks than when the old worker ran it alone. |
+| FAIL IN THE REPLAY | The new version fails a workflow task that the old one answers. |
+| UNEXPLAINED | Everything else. |
+
+If a run goes wrong, fresh workers of both versions get each workflow task from after the switch once more, with the same
+history. That shows a fault in the replay every time. The report also says how three more runs with the same stop ended.
+**That's only a hint:** they meet other moments than the first one, so a run stays unexplained even if all three go on.
+
+A run doesn't count if the test itself lost a connection. It's unexplained, and the report has the end of the Server's log.
+
+Entries in `known-failures.json` don't matter here. A child without a policy keeps the policy that it was started with, so
+such a case expects what history says. The artifacts have the complete history of each run, with the versions and the event at
+which the workers changed.
 
 ## Values come back as they were sent
 

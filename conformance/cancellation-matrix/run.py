@@ -116,7 +116,8 @@ class Run:
 
     def start_worker(self, cache: int, group: bool = False, worker_id: str | None = None, after: str | None = None) -> Worker:
         env = {"RELEASE": str(self.release)} | self.settings | ({"WORKER_ID": worker_id} if worker_id else {}) | ({"AFTER": after} if after else {})
-        worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, env, group)
+        # upgrade.py replaces the workers in the middle of a run with those of another version.
+        worker = getattr(self.options, "make_worker", Worker)(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, env, group)
         self.workers.append(worker)
         return worker
 
@@ -124,7 +125,7 @@ class Run:
         return self.cp.history(self.id, self.run_id)
 
     def wait(self, what: str, check, seconds: float = 30):
-        deadline = time.monotonic() + seconds
+        started = time.monotonic()
         while True:
             try:
                 found = check()
@@ -144,7 +145,8 @@ class Run:
             failures = failures[self.excused:]
             if len(failures) > 3 and len(set(failures[-3:])) == 1:
                 raise Failed(f"the same task fails again and again while waiting for {what}: {failures[-1][-230:]}")
-            if time.monotonic() > deadline:
+            # open_runs.py waits longer once a worker has left a task behind.
+            if time.monotonic() > started + seconds + getattr(self.options, "patience", 0):
                 raise Failed(f"timed out waiting for {what}")
             time.sleep(0.05)
 
@@ -1192,10 +1194,13 @@ class ChildrenRun(Run):
             wrong.append(f"history has {len(found)} children")
         if case["child"] == "goes_on":
             time.sleep(3)  # a cancellation that is on its way would arrive now
+        # In an open run that another version takes over, the worker that started the child has decided.
+        recorded = {e["payload"]["child_workflow_instance_id"]: e["payload"].get("cancellation_policy") for e in events if e["event_type"] == "ChildWorkflowScheduled"}
         for child in found:
             names = self.names(child)
             asked, ended = "CooperativeCancellationRequested" in names, names[-1]
-            if case["child"] == "goes_on":
+            taken_over = hasattr(self.options, "make_worker") and case["policy"] == "none" and recorded.get(child[0]) == "abandon"
+            if case["child"] == "goes_on" or taken_over:
                 if asked or ended == "WorkflowCancelled":
                     wrong.append(f"a child was cancelled that has to go on: it ended with {ended}")
                 elif case["place"] == "shielded" and ended != "WorkflowCompleted":
@@ -1211,7 +1216,11 @@ class ChildrenRun(Run):
         return wrong
 
     def close(self) -> None:
-        for name, _run in self.children() if self.run_id else []:
+        try:
+            children = self.children() if self.run_id else []
+        except (ProtocolError, OSError):
+            children = []  # the driver has said so already
+        for name, _run in children:
             try:
                 self.cp.terminate(name)
             except (ProtocolError, OSError):
@@ -1386,6 +1395,7 @@ def run_case(options, case: dict) -> dict:
     started = time.monotonic()
     result = {"id": case["id"], "events": [], "trace": []}
     run = SUITES[options.suite](options, case)
+    getattr(options, "attach", lambda _run: None)(run)
     try:
         run.lost, run.trace = True, []
         events = run.drive()
@@ -1409,6 +1419,9 @@ def run_case(options, case: dict) -> dict:
             pass
     finally:
         run.close()
+    # Without its connections, a run says nothing about the SDK.
+    result["broken"] = run.proxy.broken[:3]
+    result["wrong"] += [f"the proxy lost a connection, so this run doesn't count: {why[:300]}" for why in result["broken"]]
     result["events"] = [event["event_type"] + (f":{Run.activity(event)}" if Run.activity(event) else "") for event in events]
     if result["wrong"]:
         result["worker"] = [line for worker in run.workers for line in worker.output if line != "ready"][-6:]
@@ -1424,7 +1437,7 @@ def matches(entry: dict, case: dict) -> bool:
 
 def explains(entry: dict, case: dict, result: dict) -> bool:
     """Whether a listed failure is what went wrong. It also has to look like its issue, and end like it: the case can fail for another reason too."""
-    if not result["wrong"] or not matches(entry, case):
+    if not result["wrong"] or result.get("broken") or not matches(entry, case):
         return False
     last, worker = result["events"][-1] if result.get("events") else "", result.get("worker", [])
     said = " ".join([*result["wrong"], *worker, json.dumps(result.get("debug"))])
