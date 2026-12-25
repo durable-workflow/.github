@@ -153,6 +153,8 @@ def lost_worker(sdk: str, reports: Path) -> bool:
                "--points", os.environ.get("MATRIX_POINTS") or "middle", "--report", str(reports / "lost-worker")]
     for option, value in (("--suite", os.environ.get("MATRIX_SUITES")), ("--case", os.environ.get("MATRIX_CASES"))):
         command += [part for one in filter(None, (value or "").split(",")) for part in (option, one)]
+    if sdk == "php":  # one process for each poll: 12 cases at once are too much for a runner
+        command += ["--parallel", "8"]
     command += ["--stop"] if os.environ.get("MATRIX_STOP") == "true" else []
     try:
         address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
