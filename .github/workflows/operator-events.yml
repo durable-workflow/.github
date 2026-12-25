@@ -1,0 +1,139 @@
+name: Operator events
+
+# Runs ordinary workflows with several workers of one SDK while the workers, the Server or its database are
+# replaced, stopped or frozen (conformance/operator-events). A pull request that changes the check runs it without
+# any event, for two minutes. The events run when somebody starts the workflow.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/operator-events.yml
+      - conformance/operator-events/**
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Server image (tag or digest), empty for the qualified one
+        required: false
+        type: string
+      server_ref:
+        description: Branch or commit of the Server to build and test instead of an image
+        required: false
+        type: string
+      ref:
+        description: Branch, tag or commit of the SDKs, empty for the published releases
+        required: false
+        type: string
+      minutes:
+        description: How long each event is repeated
+        required: false
+        default: '6'
+        type: string
+      seed:
+        description: Another seed gives other runs and moments, empty for the date
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: operator-events-${{ github.event_name }}-${{ github.ref }}-${{ inputs.server_ref || inputs.image || 'default' }}-${{ inputs.ref || 'published' }}-${{ inputs.seed || 'date' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  server:
+    name: Build the Server
+    if: inputs.server_ref
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/server
+          ref: ${{ inputs.server_ref }}
+          path: build/server/source
+          persist-credentials: false
+
+      - name: Build the image
+        run: python3 -I conformance/operator-events/server_image.py build
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: server-image
+          path: build/server/server.tar
+          retention-days: 3
+          if-no-files-found: error
+
+  events:
+    name: ${{ matrix.name }}, ${{ matrix.part.name }}
+    needs: server
+    if: ${{ !cancelled() && needs.server.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [go, php, python, rust, typescript]
+        part: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"name": "nothing disturbed", "id": "quiet", "scenarios": "quiet"}]'
+          || '[{"name": "replaced workers", "id": "replaced", "scenarios": "quiet rolling together"},
+          {"name": "Server and database away", "id": "away", "scenarios": "server database"},
+          {"name": "frozen worker", "id": "frozen", "scenarios": "frozen frozen-long"}]') }}
+        include:
+          - { sdk: go, name: Go }
+          - { sdk: php, name: PHP }
+          - { sdk: python, name: Python }
+          - { sdk: rust, name: Rust }
+          - { sdk: typescript, name: TypeScript }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.ref
+        with:
+          repository: durable-workflow/sdk-${{ matrix.sdk }}
+          ref: ${{ inputs.ref }}
+          path: build/sdk
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.sdk == 'typescript'
+        with:
+          node-version: 24.22.1
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        if: inputs.server_ref
+        with:
+          name: server-image
+          path: build/server
+
+      - name: Load the built Server
+        if: inputs.server_ref
+        run: python3 -I conformance/operator-events/server_image.py load
+
+      - name: Run the workflows
+        env:
+          EVENTS_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image }}
+          EVENTS_MINUTES: ${{ inputs.minutes || '2' }}
+          EVENTS_SCENARIOS: ${{ matrix.part.scenarios }}
+          EVENTS_SDK: ${{ matrix.sdk }}
+          EVENTS_SEED: ${{ inputs.seed }}
+          EVENTS_SOURCE: ${{ inputs.ref && 'build/sdk' || '' }}
+        run: python3 -I conformance/operator-events/ci.py
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: operator-events-${{ matrix.sdk }}-${{ matrix.part.id }}
+          path: build/operator-events/reports
+          retention-days: 14
+          if-no-files-found: ignore
