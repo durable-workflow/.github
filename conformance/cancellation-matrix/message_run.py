@@ -47,6 +47,10 @@ LEFT_OUT = {"rust": ("6.17.0", "https://github.com/durable-workflow/sdk-rust/iss
 HELD = ("update_not_answered", "https://github.com/durable-workflow/sdk-typescript/issues/216")
 KNOWN = {"typescript": {f"held.{name}": HELD for name in ("cancelled-prepare", "cancelled-deliver", "killed-deliver")}}
 WAKES_NOTHING = {"UpdateCompleted", "SideEffectRecorded", "VersionMarkerRecorded", "MemoUpserted", "SearchAttributesUpserted"}
+HELD_REQUESTS = {
+    "prepare": r"/cancellation-scopes/prepare$", "deliver": r"/cancellation-scopes/deliver$",
+    "start": r"/activity-tasks/[^/]+/(admit|complete)$", "result": r"/activity-tasks/[^/]+/complete$",
+}
 MESSAGES = {"SignalReceived", "SignalApplied", "UpdateAccepted", "UpdateApplied", "MessageCursorAdvanced"}
 
 
@@ -203,7 +207,7 @@ class Batch:
 
     def work_held(self, program: dict, action) -> list[dict]:
         """At one request of its worker, the run is cancelled, or the worker is killed once the Server has handled the request."""
-        path, then = rf"/cancellation-scopes/{program['held']['request']}$", program["held"]["then"]
+        path, then = HELD_REQUESTS[program["held"]["request"]], program["held"]["then"]
         proxy = Proxy(self.options.server)
         gate, workers = proxy.gate(path), []
         workers.append(self.worker(proxy.url))

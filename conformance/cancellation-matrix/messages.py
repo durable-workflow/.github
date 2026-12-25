@@ -124,6 +124,11 @@ def named() -> list[dict]:
         # With a race as the next step, the same task gets the run's cancellation, too. An activity would end the task first.
         steps = [wait("b"), {"op": "block", "ms": 300}, {"op": "given_up", "name": "a"}, {"op": "race_activity" if then == "cancel" else "activity"}]
         programs.append(finish(f"held.{name}", steps, sends("b update:100 a:3000"), 0, 1200, seconds=15 if then == "cancel" else 60, held={"request": request, "then": then}))
+    # The run is cancelled when the worker already has the first activity of a shield: before it reports that it starts it,
+    # and before it reports the result. A shield promises that this step runs. An SDK that doesn't report the start is held at the result.
+    for name, request in (("shielded-start", "start"), ("shielded-result", "result")):
+        steps = [wait(), {"op": "shield", "steps": [{"op": "activity"}, {"op": "activity"}]}, {"op": "sleep", "seconds": 600}]
+        programs.append(finish(f"held.{name}", steps, sends("a b:3000"), 0, 1200, seconds=30, held={"request": request, "then": "cancel"}))
     # A step that wakes nothing comes right before a scope, twice, and the run has read a stream.
     programs.append(finish("two-scopes", [stream(), {"op": "activity"}, {"op": "side_effect"}, {"op": "scope", "steps": []}, {"op": "side_effect"}, {"op": "scope", "steps": []}], sends("s"), 0, 300))
     # An update's handler cancels the scope. In Go and Rust, a handler can't do that. A message arrives while the task
