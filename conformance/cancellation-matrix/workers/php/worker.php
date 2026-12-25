@@ -741,7 +741,9 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
         $worker->registerActivity('matrix.beating', static function (ActivityContext $ctx, int $ms): string {
             $ctx->heartbeat();
-            usleep($ms * 1000);
+            for ($end = hrtime(true) + $ms * 1_000_000; hrtime(true) < $end;) {
+                usleep(50_000); // SIGTERM ends one usleep, however long it is
+            }
 
             return 'beating';
         });

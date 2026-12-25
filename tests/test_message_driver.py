@@ -148,6 +148,37 @@ class KnownPrograms(unittest.TestCase):
         self.assertEqual(again, self.result(again, "", "go", program, "lease_expired")["wrong"])
 
 
+class StoppingWorker(unittest.TestCase):
+    """A stopping worker that loses its next task is only excused if the proxy or the history shows that."""
+
+    LATE, LOST = "another worker went on only after 11 s", f"closed without an answer: /poll, {message_run.GIVEN_UP}"
+
+    def wrong(self, sdk: str, what: str, wrong: str, requests: list[str] = (), events: list[str] = ()) -> str:
+        batch = message_run.Batch(SimpleNamespace(sdk=sdk, server="http://127.0.0.1:1", token="", cache=0, wait=1), [{"id": f"stopping.{what}"}], 0)
+        batch.requests = list(requests)
+        batch.judge = lambda *_: {"id": f"stopping.{what}", "wrong": wrong, "run": "run-1", "events": list(events), "history": []}
+        return batch.until_closed(SimpleNamespace(output=[], stop=lambda: None), lambda _: None)[0]["wrong"]
+
+    def test_the_lost_task_is_known(self):
+        for sdk in ("go", "rust", "typescript"):
+            self.assertEqual("", self.wrong(sdk, "activity", self.LATE, [self.LOST]))
+        self.assertEqual("", self.wrong("python", "timer", self.LATE, events=["RepairRequested"]))
+        self.assertEqual("", self.wrong("typescript", "only_attempt", "the activity failed after 11 s without having run", [self.LOST]))
+
+    def test_nothing_else_is(self):
+        for sdk, what, wrong, requests in (
+            ("go", "signal", self.LATE, []),
+            ("go", "signal", self.LATE + ", long after the first one had signed off", [self.LOST]),
+            ("go", "signal", "Failed: timed out waiting for the run whose task arrived (signal)", [self.LOST]),
+            ("php", "signal", self.LATE, [self.LOST]),
+            ("python", "activity", self.LATE, [self.LOST]),
+            ("python", "signal", self.LATE, [self.LOST]),
+        ):
+            with self.subTest(sdk=sdk, wrong=wrong):
+                self.assertEqual(wrong, self.wrong(sdk, what, wrong, requests))
+        self.assertIn("take it off", self.wrong("go", "signal", ""))
+
+
 class RefusedStart(unittest.TestCase):
     """The start of an activity in a shield is refused, because the run was cancelled just then. The workers of Go and PHP say so."""
 

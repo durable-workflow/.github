@@ -353,7 +353,8 @@ class Check:
             self.finding(problem, identifier, detail, run_kind=kind, at=run["started"])
         if problems:
             (self.directory / "histories").mkdir(exist_ok=True)
-            (self.directory / "histories" / f"{identifier}.json").write_text(json.dumps({"run": run, "problems": problems, "steps": steps, "events": self.events, "shown": shown, "history": chain}, indent=1))
+            children = self.children(cp, chain)
+            (self.directory / "histories" / f"{identifier}.json").write_text(json.dumps({"run": run, "problems": problems, "steps": steps, "events": self.events, "shown": shown, "history": chain, "children": children}, indent=1))
         with self.lock:
             self.results.append(run)
             with gzip.open(self.directory / "histories.jsonl.gz", "at") as every:
@@ -374,6 +375,11 @@ class Check:
         found = [self.ask("history", lambda one=one: cp.history(run["id"], one["run_id"])) for one in runs]
         run["continued"] = len(found) - 1
         return [event for events in sorted(found, key=lambda events: at(events[0])) for event in events]
+
+    def children(self, cp: ControlPlane, chain: list[dict]) -> dict[str, list[dict]]:
+        """The history of each child: a parent's own history doesn't say what a late child waited for."""
+        started = [event["payload"] for event in chain if event["event_type"] == "ChildRunStarted"]
+        return {child["child_workflow_instance_id"]: self.ask("history", lambda child=child: cp.history(child["child_workflow_instance_id"], child["child_workflow_run_id"])) for child in started}
 
     # -- the customers
 
