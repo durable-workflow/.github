@@ -84,7 +84,12 @@ class Batch:
             elif kind == "stream":
                 self.cp.t.post(f"/workflows/{workflow}/message-streams/{name}/messages", {"message_id": f"{name}{value}", "input": avro.envelope(self.input(value=value))})
             elif kind == "open":
-                self.cp.signal(workflow, "open", self.input(value=0))
+                try:
+                    self.cp.signal(workflow, "open", self.input(value=0))
+                except ProtocolError as error:
+                    # The totals don't count it, so a workflow that waits for no further one may have ended.
+                    if "run_not_active" not in str(error):
+                        raise
             elif kind == "update":
                 self.update(workflow, "add", value)
             elif kind == "stop":  # Its handler holds up the task and then cancels the scope that the workflow waits in.
