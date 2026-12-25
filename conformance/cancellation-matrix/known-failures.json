@@ -289,11 +289,13 @@
     "what": "a local activity in a shield inside a cancelled scope never runs, and the run completes without it",
     "where": {
      "id": [
-      "refund.scope.inside.local"
+      "refund.scope.inside.local",
+      "refund.scope.inside.default"
      ]
     },
     "says": [
-     "2 refunds are expected, and they ended 0 times"
+     "2 refunds are expected, and they ended 0 times",
+     "1 refunds are expected, and they ended 0 times"
     ],
     "ends": [
      "WorkflowCompleted"

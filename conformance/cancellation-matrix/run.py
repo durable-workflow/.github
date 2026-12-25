@@ -960,7 +960,7 @@ class RefundRun(Run):
         by_client = case["by"] == "client"
         completes = self.proxy.gate(COMPLETE, self.workflow, closed=False)
         ahead = self.proxy.gate(rf"{POLL}|{DELIVERY}", closed=False)
-        self.settings = {"PREPARED": "1"} if case.get("local") else {}
+        self.settings = {"PREPARED": "1"} if case.get("local") and not case.get("may_wait") else {}
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**{key: case[key] for key in ("by", "where", "seconds")}, "time": case.get("cleanup_time", 0), "timer": case.get("timer", 0), "local": case.get("local", False)}])["run_id"]
         worker = self.start_worker(0, group=True)
         self.wait("the scope's timer", lambda: self.refunds("ActivityStarted") or self.recorded("TimerScheduled"))
@@ -983,13 +983,19 @@ class RefundRun(Run):
             self.start_worker(0, group=True)
         try:
             # The first task after a killed worker can wait for the lease of 60 seconds.
-            self.wait("the run to close", self.closed, 100 + sum(case["seconds"]))
+            self.wait("the run to close", lambda: self.closed() or self.refused(), 100 + sum(case["seconds"]))
         except Failed as failed:
             undelivered = self.recorded("CancellationScopeRequested") and not self.recorded("CancellationScopeDelivered")
             logged = [line for worker in self.workers for line in worker.output if "workflow task" in line][-1:]
             said = "; the worker logged ".join([str(failed), *logged])
             raise Failed(f"the run didn't close{', and the cancellation of its scope was never delivered' if undelivered else ''}: {said}") from failed
         return self.events()
+
+    def refused(self) -> list[str]:
+        """What the worker says when it can't run the refund as a local activity. The run then waits, and nothing is lost."""
+        if not self.case.get("may_wait"):
+            return []
+        return [line for worker in self.workers for line in worker.output if "a local activity can" in line and "scope" in line]
 
     @staticmethod
     def kill(worker: Worker) -> None:
@@ -1001,6 +1007,13 @@ class RefundRun(Run):
         wrong: list[str] = []
         for worker in self.workers:
             worker.stop()
+        if self.refused():
+            status = self.cp.describe(self.id).get("status")
+            if status not in ("pending", "running", "waiting"):
+                wrong.append(f"the worker refused the refund, but the run is {status}")
+            if not any("ordinary activity" in line or "normal activity" in line for line in self.refused()):
+                wrong.append(f"the refusal doesn't name an ordinary activity as the way out: {self.refused()[0][:300]}")
+            return wrong
         expected = self.case.get("refunds", len(self.case["seconds"]))
         ended = self.refunds("ActivityCompleted")
         if ended != expected:
