@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -956,6 +957,8 @@ class RefundRun(Run):
         return sum(e["event_type"] == event_type and self.activity(e) in ("matrix.refund", "matrix.refund.local") for e in self.events())
 
     def drive(self) -> list[dict]:
+        if self.case["by"] == "parent":
+            return self.in_a_parents_scope()
         case, away = self.case, self.case.get("away", 0)
         by_client = case["by"] == "client"
         completes = self.proxy.gate(COMPLETE, self.workflow, closed=False)
@@ -991,6 +994,56 @@ class RefundRun(Run):
             raise Failed(f"the run didn't close{', and the cancellation of its scope was never delivered' if undelivered else ''}: {said}") from failed
         return self.events()
 
+    def in_a_parents_scope(self) -> list[dict]:
+        """The run is a child in a scope that its parent cancels. The driver works on the parent, so that every SDK is asked at the same moments."""
+        case, name = self.case, f"{self.id}-parent"
+        parent = RawWorker(self.cp.t, name, name, ["matrix.parent"])
+        parent.register()
+
+        def task() -> dict:
+            for _ in range(6):
+                if (one := parent.poll_workflow(10)) is not None:
+                    return one
+            raise Failed("the parent got no task")
+        try:
+            self.cp.start("matrix.parent", name, name)
+            first = task()
+            scope = parent.scope_route(first, "open", {"sequence": 1, "parent_scope_id": "root", "shield_parent": False})[1]["scope_id"]
+            asked = {"by": "client", "where": "after", "seconds": case["seconds"], "time": 0, "timer": 0, "local": False}
+            child = {"type": "start_child_workflow", "workflow_type": self.workflow, "workflow_id": self.id, "queue": self.queue, "arguments": avro.envelope([asked]),
+                     "cancellation_scope_id": scope, "cancellation_policy": "try_cancel", "parent_close_policy": "abandon"}
+            parent.complete(first, [child, {"type": "open_signal_wait", "signal_name": "cancel"}])
+            self.wait("the child", lambda: self.cp.t.get(f"/workflows/{self.id}", expect=(200, 404))[0] == 200)
+            self.run_id = self.cp.describe(self.id)["run_id"]
+            self.start_worker(0, group=True)
+            self.wait("the child's timer", lambda: self.recorded("TimerScheduled"))
+            self.cp.signal(name, "cancel")
+            parent.complete(task(), [{"type": "request_scope_cancellation", "scope_id": scope, "reason": "stop", "cleanup_timeout_seconds": case["cleanup_time"]}])
+            last = task()
+            request = next(e["payload"]["request_id"] for e in parent.task_history(last) if e["event_type"] == "CancellationScopeRequested")
+            for route in ("prepare", "deliver"):
+                time.sleep(case.get(f"{route}_after", 0))
+                fields = {"scope_id": scope, "request_id": request, "sequence": 2, "call_kind": "child", "sequence_span": 1, "accepts_cleanup_ends_at": True}
+                parent.scope_route(last, route, fields)
+            parent.complete(last, [{"type": "complete_workflow", "result": avro.envelope(None)}])
+            self.wait("the child to close", self.closed, case["cleanup_time"] + 45)
+            return self.events()
+        finally:
+            parent.deregister()
+
+    def childs_time(self, events: list[dict]) -> list[str]:
+        """The child gets the whole cleanup time of the scope, counted from its own request, and no more."""
+        ends = events[-1]["payload"].get("cancellation_cleanup") or {}
+        wrong, outcome = [], "completed" if "refunds" not in self.case else "deadline_expired"
+        if ends.get("outcome") != outcome:
+            wrong.append(f"the cleanup is {ends.get('outcome')}, not {outcome}")
+        asked = next((e for e in events if e["event_type"] == "CooperativeCancellationRequested"), None)
+        at, until = (datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None for value in (asked and asked["timestamp"], ends.get("cleanup_deadline_at")))
+        given = (until - at).total_seconds() if at and until else None
+        if given is None or not self.case["cleanup_time"] - 1.5 <= given <= self.case["cleanup_time"] + 1:
+            wrong.append(f"the child got {given} seconds for its cleanup, not {self.case['cleanup_time']}")
+        return wrong
+
     def refused(self) -> list[str]:
         """What the worker says when it can't run the refund as a local activity. The run then waits, and nothing is lost."""
         if not self.case.get("may_wait"):
@@ -1021,8 +1074,10 @@ class RefundRun(Run):
         ran = [line for worker in self.workers for line in worker.output if line.startswith("refund ")]
         if len(ran) != len(self.case["seconds"]) or len(set(ran)) != len(ran):
             wrong.append(f"each refund has to run once, and these ran: {ran}")
-        status = "cancelled" if self.case["by"] == "client" else "completed"
+        status = "completed" if self.case["by"] == "workflow" else "cancelled"
         shown = self.cp.describe(self.id)
+        if self.case["by"] == "parent":
+            wrong.extend(self.childs_time(events))
         if shown.get("status") != status:
             wrong.append(f"the run is {shown.get('status')}, not {status}")
         wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])

@@ -230,6 +230,7 @@ their default settings, and nobody sets a cleanup time, unless a case below has 
 | `refund.run.member` | Only for TypeScript: a step that is started with the scope's own context belongs to the scope, so a shield doesn't hold back its cancellation. In a shield, start the steps with `ctx`. |
 | `refund.scope.*` | The same if the workflow cancels the scope itself. Then it goes on after the cleanup. |
 | `refund.scope.inside.*` | The scope has a cleanup time of 5 seconds, and the cleanup inside it takes longer: with activities, a timer or a local activity. No step may be stopped or refused for that. |
+| `refund.child.*` | The run is a child in a scope that its parent cancels. It gets the whole cleanup time of the scope, also if it's asked only when that time is over, as after an outage (`.late`, `.interrupted`), and no more (`.over`). The driver is the parent, so every SDK is asked at the same moments. |
 | `refund.scope.inside.default` | A local activity in the cleanup inside the scope, with a worker's default settings. It runs, or the worker refuses it, names an ordinary activity instead, and the run waits. PHP and Python refuse it unless they have an option for it, which `.local` sets. |
 
 A case passes if each refund starts once and ends once, and the run ends as `cancelled` with a completed cleanup, or as

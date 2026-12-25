@@ -229,11 +229,14 @@
     "where": {
      "id": [
       "refund.scope.open",
-      "refund.scope.away"
+      "refund.scope.away",
+      "refund.child.late",
+      "refund.child.interrupted"
      ]
     },
     "says": [
-     "the cancellation of its scope was never delivered"
+     "the cancellation of its scope was never delivered",
+     "409 cancellation_scope_authority_expired"
     ]
    }
   ],
