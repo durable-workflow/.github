@@ -702,9 +702,8 @@ class LocalRun(RaceRun):
         time.sleep(20)
         if self.closed():
             raise Failed("the refused step ended the run")
-        failure = self.cp.t.get(f"/workflows/{self.id}/debug")[1].get("latest_workflow_task_failure")
-        if not any("activity_type" in str(said) for said in (failure, *self.workers[0].output)):
-            raise Failed(f"nothing says that the Server refused the activity's name: {failure}")
+        if not self.proxy.refusals or not all(re.search("(?i)activity[_ ]type", said) for said in self.proxy.refusals):
+            raise Failed(f"the Server didn't refuse the activity's name: {self.proxy.refusals[:1]}")
         self.early = self.recorded("ActivityCompleted")
         self.workers[0].stop(35)
         self.excused = len(self.workers[0].output)  # its refused tasks are what the case is about
