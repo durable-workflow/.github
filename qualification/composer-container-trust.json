@@ -3431,6 +3431,32 @@
           "mode": 493
         }
       }
+    },
+    "cli-sdk-php-live-tests": {
+      "reason": "Runs sdk-php's live tests against the dw of a pull request, in the container of sdk-php-83-ci-read-only-manifest. The script checks sdk-php's 15 container files against that entry's sums before it builds, and those name the PHP and Composer images by digest.",
+      "target": "cli",
+      "workflows": {
+        "sdk-live-tests.yml": [
+          "php"
+        ]
+      },
+      "commands": [
+        "bash \"$GITHUB_WORKSPACE/scripts/ci/setup-sdk-php-container.sh\" \"$GITHUB_WORKSPACE/sdk-php\""
+      ],
+      "environment": [
+        "SDK_PHP_CI_IMAGE",
+        "SDK_PHP_CI_ROOT",
+        "SDK_PHP_CI_STATE",
+        "SDK_PHP_CI_CONTAINER_PREFIX",
+        "SDK_PHP_CI_COMPOSER_DIST_DIR"
+      ],
+      "absent_files": [],
+      "files": {
+        "scripts/ci/setup-sdk-php-container.sh": {
+          "sha256": "992a940ac2cb090a7e049779494cf15e07dbdbca6b3c50297d1cdac406b80b77",
+          "mode": 493
+        }
+      }
     }
   }
 }
