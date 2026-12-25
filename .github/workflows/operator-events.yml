@@ -1,8 +1,8 @@
 name: Operator events
 
 # Runs ordinary workflows with several workers of one SDK while the workers, the Server or its database are
-# replaced, stopped or frozen (conformance/operator-events). A pull request that changes the check runs it without
-# any event, for two minutes. The events run when somebody starts the workflow.
+# replaced, stopped or frozen (conformance/operator-events). It runs every night with the pinned releases, and when
+# somebody starts it. A pull request that changes the check runs it without any event, for two minutes.
 
 on:
   pull_request:
@@ -10,6 +10,8 @@ on:
     paths:
       - .github/workflows/operator-events.yml
       - conformance/operator-events/**
+  schedule:
+    - cron: '41 1 * * *'
   workflow_dispatch:
     inputs:
       image:
@@ -122,7 +124,7 @@ jobs:
       - name: Run the workflows
         env:
           EVENTS_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image }}
-          EVENTS_MINUTES: ${{ inputs.minutes || '2' }}
+          EVENTS_MINUTES: ${{ inputs.minutes || (github.event_name == 'pull_request' && '2' || '6') }}
           EVENTS_SCENARIOS: ${{ matrix.part.scenarios }}
           EVENTS_SDK: ${{ matrix.sdk }}
           EVENTS_SEED: ${{ inputs.seed }}

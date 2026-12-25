@@ -1,0 +1,45 @@
+{
+  "description": "Faults that this check meets by chance, in the release that has them. A finding counts as known only if known.py finds in the histories, the operator's events and the worker's log what `seen` says. Everything else stays a finding. An entry goes when its version is no longer the one in qualified-artifact-tuple.json; a test fails until then. A run without any of them passes too.",
+  "faults": [
+    {
+      "part": "server", "version": "3.78.0", "fault": "result_lost",
+      "issue": "https://github.com/durable-workflow/server/issues/2233",
+      "seen": "The run is recorded as cancelled without its refund. Its last activity had ended before the cancellation was requested, and the last event says that the workflow never got the cancellation (`not_delivered`)."
+    },
+    {
+      "part": "server", "version": "3.78.0", "fault": "scope_never_delivered",
+      "issue": "https://github.com/durable-workflow/server/issues/2054",
+      "seen": "The run stands still. A scope's cancellation was requested more than 30 seconds ago and never delivered."
+    },
+    {
+      "part": "sdk-python", "version": "2.64.0", "fault": "stopping_worker_keeps_a_task",
+      "issue": "https://github.com/durable-workflow/sdk-python/issues/754",
+      "seen": "The run, or its child, is late only because of a workflow task that was due in the first 3 seconds after a worker's SIGTERM and that the Server repaired up to 35 seconds later."
+    },
+    {
+      "part": "sdk-rust", "version": "6.17.0", "fault": "stopping_worker_keeps_a_task",
+      "issue": "https://github.com/durable-workflow/sdk-rust/issues/741",
+      "seen": "The same as with Python."
+    },
+    {
+      "part": "sdk-rust", "version": "6.17.0", "fault": "local_activity_dropped",
+      "issue": "https://github.com/durable-workflow/sdk-rust/issues/736",
+      "seen": "A local activity was running when its worker got SIGTERM, and runs once more on another worker. The run is late only because the Server repaired that workflow task up to 35 seconds later."
+    },
+    {
+      "part": "sdk-rust", "version": "6.17.0", "fault": "frozen_worker_gives_up",
+      "issue": "https://github.com/durable-workflow/sdk-rust/issues/743",
+      "seen": "A worker ends with exit code 1 within 10 seconds after it was frozen, and its last line is a transport error for the report of a workflow task."
+    },
+    {
+      "part": "sdk-typescript", "version": "0.7.0", "fault": "stopping_worker_keeps_a_task",
+      "issue": "https://github.com/durable-workflow/sdk-typescript/issues/240",
+      "seen": "The same as with Python."
+    },
+    {
+      "part": "sdk-typescript", "version": "0.7.0", "fault": "frozen_worker_keeps_an_activity",
+      "issue": "https://github.com/durable-workflow/sdk-typescript/issues/236",
+      "seen": "The run, or its child, is late only because of an activity that the Server gave out while a worker was frozen. Nobody ran it, and it was retried when its lease of 300 seconds was over."
+    }
+  ]
+}
