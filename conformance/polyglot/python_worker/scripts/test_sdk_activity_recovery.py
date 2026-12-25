@@ -3,12 +3,46 @@
 import copy
 import hashlib
 import json
+import logging
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from sdk_activity_recovery import (
     GO_DIRECTIONS, GO_SCENARIOS, TYPESCRIPT_DIRECTIONS, verify_attempts, verify_effects, verify_progress,
-    verify_results, verify_terminal_failure, verify_unchanged_history,
+    verify_results, verify_terminal_failure, verify_unchanged_history, wire_log,
 )
+
+
+class WireLogTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.saved = Path(folder.name) / "case.stale.requests.json"
+        env = mock.patch.dict(os.environ, {"ACTIVITY_RECOVERY_PROOF": folder.name, "ACTIVITY_RECOVERY_CASE": "case"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_a_quick_step_that_passes_saves_nothing(self):
+        with wire_log("stale"):
+            logging.getLogger("httpx").info("HTTP Request: GET /history 200")
+        self.assertFalse(self.saved.exists())
+
+    def test_a_slow_step_saves_its_requests(self):
+        with wire_log("stale", slow=0):
+            logging.getLogger("httpcore.http11").debug("receive_response_headers.started")
+            logging.getLogger("httpx").info("HTTP Request: GET /history 200")
+        saved = json.loads(self.saved.read_text())
+        self.assertTrue(saved["passed"])
+        self.assertEqual(["receive_response_headers.started", "HTTP Request: GET /history 200"], [text for _, text in saved["lines"]])
+        self.assertTrue(all(saved["began"] - 0.01 <= at <= saved["ended"] + 0.01 for at, _ in saved["lines"]))
+
+    def test_a_failed_step_saves_its_requests_and_still_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "changed durable history"), wire_log("stale"):
+            raise RuntimeError("Stale completion changed durable history.")
+        self.assertFalse(json.loads(self.saved.read_text())["passed"])
 
 
 class RecoveryCoverageTest(unittest.TestCase):

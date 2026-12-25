@@ -5,7 +5,10 @@ import asyncio
 import hashlib
 import importlib.metadata
 import json
+import logging
 import os
+import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.request import urlopen
@@ -50,6 +53,36 @@ def save(suffix, value):
 
 def read(suffix):
     return json.loads(path(suffix).read_text())
+
+
+class Wire(logging.Handler):
+    """Keeps what the HTTP client logs: each connection, request and answer with its time."""
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.lines = []
+
+    def emit(self, record):
+        self.lines.append([round(record.created, 3), record.getMessage()[:300]])
+
+
+@contextmanager
+def wire_log(phase, slow=10):
+    """Saves the requests of a step that failed or took more than `slow` seconds, so that a stall shows where it was."""
+    began, wire = time.time(), Wire()
+    loggers = [logging.getLogger(name) for name in ("httpx", "httpcore")]
+    for logger in loggers:
+        logger.setLevel(logging.DEBUG)
+        logger.addHandler(wire)
+    passed = False
+    try:
+        yield
+        passed = True
+    finally:
+        ended = time.time()
+        for logger in loggers:
+            logger.removeHandler(wire)
+        if not passed or ended - began > slow:
+            save(f".{phase}.requests.json", {"began": round(began, 3), "ended": round(ended, 3), "passed": passed, "lines": wire.lines})
 
 
 def events(history, kind):
@@ -375,6 +408,7 @@ async def main(phase):
                          or (rejection["status"] == 409 and rejection["reason"] == "lease_credential_mismatch")),
                     "Expired attempt heartbeat did not withdraw authority precisely.")
             _, history = await observe(client, record)
+            save(".late-heartbeat.observation.json", {"history": history})
             verify_unchanged_history(history, read(".stale-check.json")["history"], record, second)
             await ownership(client, second["claim"])
             save(".late-heartbeat-check.json", {"rejection": rejection, "history": history})
@@ -425,6 +459,7 @@ async def main(phase):
                     and rejection["task_id"] == first["claim"]["task_id"]
                     and rejection["activity_attempt_id"] == first["claim"]["activity_attempt_id"], "Stale completion lacked precise claim refusal.")
             _, history = await observe(client, record)
+            save(".stale.observation.json", {"history": history})
             verify_unchanged_history(history, second["history"], record, second)
             status = await ownership(client, second["claim"])
             if record["scenario"] == "progress-heartbeat":
@@ -496,4 +531,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("phase", choices=("start", "first", "release-first", "progress", "second", "stale", "late-heartbeat",
                                          "release", "verify", "terminal", "terminal-stale", "summary"))
-    asyncio.run(main(parser.parse_args().phase))
+    step = parser.parse_args().phase
+    if step == "summary":
+        asyncio.run(main(step))
+    else:
+        with wire_log(step):
+            asyncio.run(main(step))
