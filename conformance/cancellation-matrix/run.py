@@ -1124,13 +1124,24 @@ class ChildrenRun(Run):
     def events_of(self, kind: str) -> int:
         return sum(event["event_type"] == kind for event in self.events())
 
+    def stop_them(self, slow: RawWorker, running: list[dict]) -> None:
+        """Lets the group's activities say that they stopped, while the workflow's cleanup runs."""
+        self.wait("the cleanup's first step", lambda: self.events_of("ActivityScheduled") > len(running) or self.closed())
+        kind = "CancellationScopeRequested" if self.case["place"] == "scope" else "CooperativeCancellationRequested"
+        payload = next(event["payload"] for event in self.events() if event["event_type"] == kind)
+        request = payload.get("request_id") or payload["cancellation"]["request_id"]
+        for activity in running:
+            slow.heartbeat_activity(activity, expect=range(200, 500))
+            slow.acknowledge_activity_cancellation(activity, request, expect=range(200, 500))
+
     def names(self, child: tuple[str, str]) -> list[str]:
         return [event["event_type"] for event in self.cp.history(*child)]
 
     def drive(self) -> list[dict]:
         case = self.case
         policy = "" if case["policy"] == "none" else case["policy"]
-        argument = {"place": case["place"], "step": case["step"], "policy": policy, "seconds": 6 if case["place"] == "shielded" else 600}
+        argument = {"place": case["place"], "step": case["step"], "policy": policy, "seconds": 6 if case["place"] == "shielded" else 600,
+                    "members": case.get("members", []), "idle": f"{self.queue}-idle"}
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [argument])["run_id"]
         self.start_worker(case.get("cache", 0))
         if case["place"].startswith("ended"):
@@ -1142,12 +1153,20 @@ class ChildrenRun(Run):
         elif case["step"] != "fails":
             waiting = {"group": 2}.get(case["step"], 1)
             self.wait("the children to wait", lambda: len(found := self.children()) == waiting and all("TimerScheduled" in self.names(child) for child in found))
+            if members := case.get("members"):
+                self.wait("the other members", lambda: self.events_of("ActivityScheduled") == members.count("activity") and self.events_of("TimerScheduled") == members.count("timer"))
+                # The driver runs the group's activities, so that they stop when it says so.
+                slow = RawWorker(self.cp.t, f"{self.queue}-idle", f"{self.queue}-idle", [], ["matrix.step"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
+                slow.register()
+                running = [self.wait("an activity of the group", lambda: slow.poll("activity").get("task")) for member in members if member == "activity"]
             if case["step"] == "race" or case["step"].startswith("started"):
                 self.wait("the parent's timer", lambda: self.recorded("TimerScheduled"))
             if case["place"] == "scope":
                 self.cp.update(self.id, "cancel", [self.dialect.get("update", "outer")], wait_for="accepted")
             else:
                 self.cp.cancel(self.id, REASON)
+            if case.get("members") and running:
+                self.stop_them(slow, running)
         try:
             self.wait("the run to close", self.closed)
         except Failed as failed:
@@ -1163,6 +1182,8 @@ class ChildrenRun(Run):
         expected = "completed" if case["place"] in ("scope", "ended", "ended_itself") or case["step"] == "fails" else "cancelled"
         if status != expected:
             wrong.append(f"the run is {status}, not {expected}")
+        if case["step"] == "mixed" and (steps := sum(event["event_type"] == "ActivityCompleted" for event in events)) != (ran := 3 if case["place"] == "scope" else 2):
+            wrong.append(f"{steps} of {ran} activities have run, with those of the cleanup")
         if activities := {"started_activity": 1, "started_activities": 2}.get(case["step"], 0):
             stopped = sum(event["event_type"] == "ActivityCancelled" for event in events)
             if stopped != activities:

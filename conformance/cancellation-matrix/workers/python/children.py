@@ -39,6 +39,9 @@ class Children:
                 yield child()
             elif case["step"] == "group":
                 yield [child(), child()]
+            elif case["step"] == "mixed":
+                kinds = {"child": child, "timer": lambda: ctx.start_timer(600), "activity": lambda: ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"])}
+                yield [kinds[member]() for member in case["members"]]
             elif case["step"] == "race":
                 yield ctx.select([child(), ctx.start_timer(600)])
             elif case["step"] == "fails":
@@ -55,8 +58,13 @@ class Children:
             else:
                 yield from ctx.cancellation_scope(body, shield_parent=case["place"] == "shielded")
         except WorkflowCancelled:
-            with ctx.cancellation_shield():
+            if case["step"] == "mixed":
                 yield ctx.schedule_activity("matrix.step", ["cleanup"])
+                yield ctx.start_timer(1)
+                yield ctx.schedule_activity("matrix.step", ["cleanup"])
+            else:
+                with ctx.cancellation_shield():
+                    yield ctx.schedule_activity("matrix.step", ["cleanup"])
             if case["place"] != "scope":
                 raise
         yield ctx.schedule_activity("matrix.step", ["after"])

@@ -5,12 +5,14 @@ type WorkflowContext = import('@durable-workflow/sdk').WorkflowContext;
 
 interface Case {
   place: 'run' | 'scope' | 'run_in_scope' | 'shielded' | 'ended' | 'ended_itself';
-  step: 'child' | 'group' | 'race' | 'fails' | 'started' | 'started_before' | 'started_activity' | 'started_activities';
-  policy: '' | 'try_cancel' | 'abandon';
+  step: 'child' | 'group' | 'mixed' | 'race' | 'fails' | 'started' | 'started_before' | 'started_activity' | 'started_activities';
+  policy: '' | 'try_cancel' | 'wait_cancellation_completed' | 'abandon';
   seconds: number;
+  members: ('activity' | 'child' | 'timer')[];
+  idle: string;
 }
 
-export function children({ CancelledError, ChildWorkflowFailure, defineActivity, defineUpdate, defineWorkflow }: Sdk) {
+export function children({ CancelledError, ChildWorkflowFailure, defineActivity, defineUpdate, defineWorkflow, withActivityOptions }: Sdk) {
   const step = defineActivity<[label: string], string>('matrix.step');
   const refund = defineActivity<[label: string, seconds: number], string>('matrix.refund');
   const cancel = defineUpdate<[target: string], string>('cancel');
@@ -36,6 +38,12 @@ export function children({ CancelledError, ChildWorkflowFailure, defineActivity,
             return child(at);
           case 'group':
             return at.all([child(at), child(at)]);
+          case 'mixed':
+            return at.all(
+              input.members.map((member) =>
+                member === 'child' ? child(at) : member === 'timer' ? at.sleep(600) : at.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle'),
+              ),
+            );
           case 'race':
             return at.race({ child: child(at), timer: at.sleep(600) });
           case 'fails':
@@ -80,7 +88,11 @@ export function children({ CancelledError, ChildWorkflowFailure, defineActivity,
         }
       } catch (error) {
         if (!(error instanceof CancelledError)) throw error;
-        await ctx.cancellationShield(async () => ctx.activity(step, 'cleanup'));
+        if (input.step === 'mixed') {
+          await ctx.activity(step, 'cleanup');
+          await ctx.sleep(1);
+          await ctx.activity(step, 'cleanup');
+        } else await ctx.cancellationShield(async () => ctx.activity(step, 'cleanup'));
         if (input.place !== 'scope') throw error;
       }
       await ctx.activity(step, 'after');
