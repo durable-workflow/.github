@@ -17,7 +17,8 @@
   "started": "the workflow starts the child and then waits for a timer (only PHP, Rust and TypeScript can write that)",
   "started_before": "the same, but it starts the child before the scope",
   "started_activity": "the workflow starts an activity instead, only in an ended scope (Rust and TypeScript)",
-  "started_activities": "the same with a group of two activities"
+  "started_activities": "the same with a group of two activities",
+  "mixed": "a group of a child workflow and other steps, in the order of `members`. The activity runs until it's told to stop, and says so during the cleanup; a timer takes 600 seconds. The cleanup has an activity, a timer and an activity, without a shield"
  },
  "cases": [
   {
@@ -186,6 +187,292 @@
    ]
   },
   {
+   "id": "children.run.activity_child.none",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child"
+   ],
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.activity_child.none.cached",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child"
+   ],
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.run.activity_child.try_cancel",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child"
+   ],
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.activity_child.wait_cancellation_completed",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run.activity_child.wait_cancellation_completed.cached",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "cancelled",
+   "cache": 100,
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run.child_activity.none",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "child",
+    "activity"
+   ],
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.child_activity.none.cached",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "child",
+    "activity"
+   ],
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.run.child_activity.try_cancel",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "child",
+    "activity"
+   ],
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.child_activity.wait_cancellation_completed",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "child",
+    "activity"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run.child_activity.wait_cancellation_completed.cached",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "child",
+    "activity"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "cancelled",
+   "cache": 100,
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run.activity_child_activity.none",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child",
+    "activity"
+   ],
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.activity_child_activity.none.cached",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child",
+    "activity"
+   ],
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.run.activity_child_activity.try_cancel",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child",
+    "activity"
+   ],
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.activity_child_activity.wait_cancellation_completed",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child",
+    "activity"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run.activity_child_activity.wait_cancellation_completed.cached",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child",
+    "activity"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "cancelled",
+   "cache": 100,
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run.timer_child_timer.none",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "timer",
+    "child",
+    "timer"
+   ],
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.timer_child_timer.none.cached",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "timer",
+    "child",
+    "timer"
+   ],
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.run.timer_child_timer.try_cancel",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "timer",
+    "child",
+    "timer"
+   ],
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.timer_child_timer.wait_cancellation_completed",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "timer",
+    "child",
+    "timer"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run.timer_child_timer.wait_cancellation_completed.cached",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "timer",
+    "child",
+    "timer"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "cancelled",
+   "cache": 100,
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
    "id": "children.scope.child.none",
    "place": "scope",
    "step": "child",
@@ -271,6 +558,94 @@
    "step": "race",
    "policy": "abandon",
    "child": "goes_on"
+  },
+  {
+   "id": "children.scope.activity_child.none",
+   "place": "scope",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child"
+   ],
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.scope.activity_child.wait_cancellation_completed",
+   "place": "scope",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.scope.activity_child_activity.none",
+   "place": "scope",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child",
+    "activity"
+   ],
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.scope.activity_child_activity.wait_cancellation_completed",
+   "place": "scope",
+   "step": "mixed",
+   "members": [
+    "activity",
+    "child",
+    "activity"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.scope.timer_child_timer.none",
+   "place": "scope",
+   "step": "mixed",
+   "members": [
+    "timer",
+    "child",
+    "timer"
+   ],
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.scope.timer_child_timer.wait_cancellation_completed",
+   "place": "scope",
+   "step": "mixed",
+   "members": [
+    "timer",
+    "child",
+    "timer"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
   },
   {
    "id": "children.scope.started.none",

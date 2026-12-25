@@ -6,14 +6,11 @@ mod messages;
 mod values;
 
 use durable_workflow::{
-    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelFailurePolicy, ParallelOperation, Result,
+    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelFailurePolicy, ParallelOperation, QueryContext, Result,
     StickyCacheOptions, Value, Worker, WorkflowContext,
 };
 use durable_workflow::testing::{WorkflowEnvironment, WorkflowHistory};
-use std::{collections::HashMap, env, error::Error as _, sync::Mutex, time::Duration};
-
-/// The outermost scope of each run, for the update handler.
-static SCOPES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+use std::{env, error::Error as _, time::Duration};
 
 fn is(case: &Value, key: &str, value: &str) -> bool {
     case[key] == json!(value)
@@ -106,18 +103,16 @@ async fn inside(ctx: &WorkflowContext, scope: &WorkflowContext, case: &Value) ->
     }
 }
 
-/// Keeps the run's scope for the update.
-fn remember(ctx: &WorkflowContext, id: &str) -> Result<()> {
-    if let Ok(mut scopes) = SCOPES.lock() {
-        scopes.get_or_insert_with(HashMap::new).insert(ctx.workflow_identity()?.run_id.unwrap_or_default(), id.to_string());
-    }
-    Ok(())
+/// The ID of the run's nth scope, for an update. A new worker's handler runs before the workflow does, so it reads history.
+fn opened(ctx: &QueryContext, nth: usize) -> Result<String> {
+    let mut scopes = ctx.history_events().iter().filter(|event| event.event_type == "CancellationScopeOpened");
+    let scope = scopes.nth(nth).and_then(|event| event.payload["scope_id"].as_str());
+    scope.map(str::to_string).ok_or_else(|| Error::WorkerLoop("no such scope is open".into()))
 }
 
 async fn in_scope(ctx: &WorkflowContext, case: &Value, innermost: &mut Option<String>) -> Result<()> {
     let outer = ctx.open_cancellation_scope(false).await?;
     let id = outer.id().to_string();
-    remember(ctx, &id)?;
     *innermost = Some(id);
     if !is(case, "place", "inner") {
         return inside(ctx, outer.context(), case).await;
@@ -428,9 +423,6 @@ async fn refunds(ctx: &WorkflowContext, case: &Value) -> Result<()> {
 async fn refund_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     let outer = ctx.open_cancellation_scope(false).await?;
     let scope = outer.context();
-    if is(case, "by", "update") {
-        remember(ctx, outer.id())?;
-    }
     if is(case, "where", "saga_waits") {
         let mut saga = scope.saga();
         for (number, seconds) in case["seconds"].as_array().into_iter().flatten().enumerate() {
@@ -567,10 +559,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     worker.declare_workflow_signals("matrix.race", &["go", "arrive", "other"])?;
     for name in ["matrix.exit", "matrix.refund"] {
         worker.register_update(name, "cancel", |ctx, _| async move {
-            let scope = SCOPES.lock().ok().and_then(|scopes| scopes.as_ref()?.get(ctx.run_id.as_deref()?).cloned());
-            if let Some(scope) = scope {
-                ctx.request_scope_cancellation(&scope, Some("stop"))?;
-            }
+            ctx.request_scope_cancellation(&opened(&ctx, 0)?, Some("stop"))?;
             Ok(json!("asked"))
         });
     }

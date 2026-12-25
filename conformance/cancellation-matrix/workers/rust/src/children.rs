@@ -1,12 +1,9 @@
 //! The workflow of ../../../children-v1.json: it waits for a child and is cancelled.
-use std::{collections::HashMap, env, sync::Mutex, time::Duration};
+use std::{env, time::Duration};
 
-use durable_workflow::{json, CancellationPolicy, ChildWorkflowOptions, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
+use durable_workflow::{json, ActivityOptions, CancellationPolicy, ChildWorkflowOptions, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
 
-use crate::cancelled;
-
-/// The scope of each run, for the update.
-static PARENTS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+use crate::{cancelled, opened};
 
 async fn sleep(ctx: WorkflowContext, case: Value) -> Result<Value> {
     let slept = ctx.sleep(Duration::from_secs(case["seconds"].as_u64().unwrap_or_default())).await;
@@ -23,6 +20,7 @@ fn asked(case: &Value) -> (ChildWorkflowOptions, Value) {
     let options = match case["policy"].as_str().unwrap_or_default() {
         "abandon" => options.cancellation_policy(CancellationPolicy::Abandon),
         "try_cancel" => options.cancellation_policy(CancellationPolicy::TryCancel),
+        "wait_cancellation_completed" => options.cancellation_policy(CancellationPolicy::WaitCancellationCompleted),
         _ => options,
     };
     (options, json!([{ "seconds": case["seconds"] }]))
@@ -34,6 +32,15 @@ async fn body(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     match case["step"].as_str().unwrap_or_default() {
         "child" => ctx.start_child_workflow("matrix.sleeper", options, input).await.map(|_| ()),
         "group" => ctx.parallel(vec![child(), child()]).await.map(|_| ()),
+        "mixed" => {
+            let idle = || ActivityOptions::new().task_queue(case["idle"].as_str().unwrap_or_default());
+            let members = case["members"].as_array().into_iter().flatten().map(|member| match member.as_str().unwrap_or_default() {
+                "child" => child(),
+                "timer" => ParallelOperation::timer(Duration::from_secs(600)),
+                _ => ParallelOperation::activity_with_options("matrix.step", idle(), json!(["idle"])),
+            });
+            ctx.parallel(members.collect()).await.map(|_| ())
+        }
         "race" => ctx.select(vec![child(), ParallelOperation::timer(Duration::from_secs(600))]).await.map(|_| ()),
         "started" => {
             let _child = ctx.start(ctx.start_child_workflow("matrix.sleeper", options, input));
@@ -54,7 +61,6 @@ async fn body(ctx: &WorkflowContext, case: &Value) -> Result<()> {
 /// The scope's body ends, and the workflow waits outside.
 async fn ended_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     let scope = ctx.open_cancellation_scope(false).await?;
-    remember(ctx, scope.id())?;
     let (options, input) = asked(case);
     let refund = |label: &str| ParallelOperation::activity("matrix.refund", json!([label, 5]));
     let at = scope.context();
@@ -66,13 +72,6 @@ async fn ended_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
         scope.cancel(Some("stop"))?;
     }
     ctx.sleep(Duration::from_secs(10)).await
-}
-
-fn remember(ctx: &WorkflowContext, scope: &str) -> Result<()> {
-    if let Ok(mut parents) = PARENTS.lock() {
-        parents.get_or_insert_with(HashMap::new).insert(ctx.workflow_identity()?.run_id.unwrap_or_default(), scope.to_string());
-    }
-    Ok(())
 }
 
 async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
@@ -89,14 +88,17 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         ended_scope(&ctx, &case).await
     } else {
         let scope = ctx.open_cancellation_scope(place == "shielded").await?;
-        remember(&ctx, scope.id())?;
         body(scope.context(), &case).await
     };
     if let Err(error) = ended {
         if !cancelled(&error) {
             return Err(error);
         }
-        {
+        if case["step"] == "mixed" {
+            ctx.activity("matrix.step", json!(["cleanup"])).await?;
+            ctx.sleep(Duration::from_secs(1)).await?;
+            ctx.activity("matrix.step", json!(["cleanup"])).await?;
+        } else {
             let _shield = ctx.cancellation_shield()?;
             ctx.activity("matrix.step", json!(["cleanup"])).await?;
         }
@@ -112,10 +114,7 @@ pub fn register(worker: &mut Worker) -> Result<()> {
     worker.register_workflow("matrix.sleeper", |ctx, input: Value| async move { sleep(ctx, input[0].clone()).await });
     worker.register_workflow("matrix.children", |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
     worker.register_update("matrix.children", "cancel", |ctx, _| async move {
-        let scope = PARENTS.lock().ok().and_then(|parents| parents.as_ref()?.get(ctx.run_id.as_deref()?).cloned());
-        if let Some(scope) = scope {
-            ctx.request_scope_cancellation(&scope, Some("stop"))?;
-        }
+        ctx.request_scope_cancellation(&opened(&ctx, 0)?, Some("stop"))?;
         Ok(json!("asked"))
     });
     Ok(())

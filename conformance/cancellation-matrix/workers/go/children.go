@@ -19,6 +19,9 @@ type (
 		Step    string `json:"step"`
 		Policy  string `json:"policy"`
 		Seconds int    `json:"seconds"`
+		// Of a mixed group, and the queue of its activities.
+		Members []string `json:"members"`
+		Idle    string   `json:"idle"`
 	}
 	sleeping struct {
 		Seconds int `json:"seconds"`
@@ -67,6 +70,20 @@ func waitForChild(ctx workflow.Context, input childrenCase) (string, error) {
 		case "group":
 			_, err := workflow.Parallel(ctx, call, call)
 			return err
+		case "mixed":
+			kinds := map[string]func(workflow.Context) (string, error){
+				"child": call,
+				"timer": func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, 600*time.Second) },
+				"activity": func(ctx workflow.Context) (string, error) {
+					return workflow.CallActivityWithOptions(ctx, step, labelled{"idle"}, workflow.ActivityOptions{TaskQueue: input.Idle})
+				},
+			}
+			var members []func(workflow.Context) (string, error)
+			for _, member := range input.Members {
+				members = append(members, kinds[member])
+			}
+			_, err := workflow.Parallel(ctx, members...)
+			return err
 		case "race":
 			one, err := workflow.PrepareChildWorkflowWithOptions(sleeper, sleeping{input.Seconds}, options)
 			if err != nil {
@@ -96,7 +113,17 @@ func waitForChild(ctx workflow.Context, input childrenCase) (string, error) {
 		if !errors.As(err, &cancelled) {
 			return "", err
 		}
-		if failed := tidyUp(ctx, "cleanup"); failed != nil {
+		if input.Step == "mixed" {
+			if _, failed := workflow.CallActivity(ctx, step, labelled{"cleanup"}); failed != nil {
+				return "", failed
+			}
+			if failed := workflow.Sleep(ctx, time.Second); failed != nil {
+				return "", failed
+			}
+			if _, failed := workflow.CallActivity(ctx, step, labelled{"cleanup"}); failed != nil {
+				return "", failed
+			}
+		} else if failed := tidyUp(ctx, "cleanup"); failed != nil {
 			return "", failed
 		}
 		if input.Place != "scope" {

@@ -412,7 +412,8 @@
      ],
      "step": [
       "group",
-      "race"
+      "race",
+      "mixed"
      ]
     },
     "says": [
@@ -429,7 +430,8 @@
      "step": [
       "group",
       "race",
-      "fails"
+      "fails",
+      "mixed"
      ],
      "policy": [
       "try_cancel",
@@ -608,7 +610,8 @@
      ],
      "step": [
       "group",
-      "race"
+      "race",
+      "mixed"
      ]
     },
     "says": [
@@ -630,6 +633,40 @@
     "says": [
      "a child goes on that has to be cancelled",
      "went on that had to be cancelled"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/pull/250",
+    "what": "a worker that replays the run after its cancellation takes the first member's cancellation for the outcome, and the rest of the cleanup is lost",
+    "where": {
+     "place": [
+      "run"
+     ],
+     "step": [
+      "mixed"
+     ],
+     "policy": [
+      "try_cancel"
+     ],
+     "members": [
+      [
+       "activity",
+       "child"
+      ],
+      [
+       "activity",
+       "child",
+       "activity"
+      ],
+      [
+       "timer",
+       "child",
+       "timer"
+      ]
+     ]
+    },
+    "says": [
+     "workflow_nondeterministic"
     ]
    }
   ]
