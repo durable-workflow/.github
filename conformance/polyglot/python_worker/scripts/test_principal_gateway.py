@@ -9,6 +9,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import sdk_namespaces
 from principal_gateway import BODY_FIELDS, HEADERS, Gateway
 
 
@@ -72,6 +73,29 @@ class GatewayForwardingChecks(unittest.TestCase):
         finally:
             connection.close()
         return self.received[-1]
+
+    def test_a_poll_counts_until_the_server_answers_it(self):
+        address = "http://%s:%d" % self.gateway.server_address
+        asked, answer = threading.Event(), threading.Event()
+        self.addCleanup(answer.set)
+        real = self.upstream.RequestHandlerClass.do_POST
+
+        def held(handler):
+            asked.set()
+            answer.wait(10)
+            real(handler)
+
+        self.upstream.RequestHandlerClass.do_POST = held
+        sdk_namespaces.wait_for_polls(address, limit=0)
+        worker = http.client.HTTPConnection(*self.gateway.server_address, timeout=10)
+        worker.request("POST", "/api/worker/workflow-tasks/poll", body="{}")
+        self.assertTrue(asked.wait(5))
+        # The worker is gone, but the Server still has its poll.
+        worker.close()
+        with self.assertRaisesRegex(RuntimeError, "1 polls of killed workers were still open"):
+            sdk_namespaces.wait_for_polls(address, limit=1)
+        answer.set()
+        sdk_namespaces.wait_for_polls(address, limit=5)
 
     def test_start_signal_and_worker_payloads_reach_upstream_with_credentials_unchanged(self):
         for path, body in (

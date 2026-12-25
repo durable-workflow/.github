@@ -49,8 +49,9 @@ perform diagnostic registration, as documented by Server. That operation alone
 does not grant worker polling authority.
 
 After all four remote activities complete and workflows park at their declared
-signal waits, both worker processes receive SIGKILL. Rust callers acknowledge
-completion signals while the workers are absent. Fresh worker containers must
+signal waits, both worker processes receive SIGKILL. The run waits up to 60 seconds
+until the Server has answered their last polls, so that it can't hand a task to a
+worker that is gone. Rust callers acknowledge completion signals while the workers are absent. Fresh worker containers must
 complete the original runs with their original activity and signal-wait
 identities. The persisted results identify the expected namespace and worker,
 with one signal application and one workflow completion per run.
