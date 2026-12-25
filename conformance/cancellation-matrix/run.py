@@ -1324,6 +1324,10 @@ class OverlapRun(Run):
             elif event["event_type"] == "CooperativeCancellationDelivered":
                 story.append("run delivered")
         ran = [line for worker in self.workers for line in worker.output if line.startswith("refund ")]
+        # The two can run on two workers, so history says which one came first.
+        order = [f"refund {avro.decode_envelope(e['payload']['activity']['arguments'])[0]}" for e in events
+                 if e["event_type"] == "ActivityCompleted" and e["payload"].get("activity_type") == "matrix.refund"]
+        ran = order if sorted(ran) == sorted(order) else ran
         self.trace = [*story, *ran, *(e["event_type"] for e in events)]
         # The rule for a workflow that cancels both itself: the outer scope's delivery may count for both, or each
         # scope gets its own, the inner one first. Both cleanups run once, in this order.
