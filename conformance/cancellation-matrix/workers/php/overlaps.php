@@ -19,11 +19,18 @@ final class MatrixOverlap
     {
         $refund = static fn (string $label): mixed => $ctx->cancellationShield(static fn (): mixed => $ctx->activity('matrix.refund', [$label, 1]));
         $silent = ['matrix.silent', [], ['queue' => $case['silent'], 'start_to_close_timeout' => 600,
-            'cancellation_policy' => 'wait_cancellation_completed', 'retry_policy' => ['max_attempts' => 1]]];
+            'cancellation_policy' => $case['by'] === 'later' ? 'try_cancel' : 'wait_cancellation_completed', 'retry_policy' => ['max_attempts' => 1]]];
         try {
             $ctx->cancellationScope(static function (CancellationScope $outer) use ($ctx, $case, $refund, $silent): void {
+                if ($case['by'] === 'later') {
+                    $outer->cancel('stop');
+                    $refund('inner');
+                }
                 try {
                     $ctx->cancellationScope(static function (CancellationScope $inner) use ($ctx, $case, $outer, $silent): void {
+                        if ($case['by'] === 'later') {
+                            $inner->cancel('stop');
+                        }
                         if ($case['by'] !== 'workflow') {
                             $ctx->activity(...$silent);
 
@@ -34,19 +41,31 @@ final class MatrixOverlap
                         $outer->cancel('stop');
                         $ctx->sleep(600);
                     });
-                } catch (WorkflowCancelled) {
+                } catch (WorkflowCancelled $cancelled) {
+                    if ($case['by'] === 'later') {
+                        throw $cancelled;
+                    }
                     $refund('inner');
+                    if ($case['by'] === 'signal') {
+                        throw $cancelled;
+                    }
                 }
                 $ctx->sleep(600);
             });
         } catch (WorkflowCancelled $cancelled) {
             $refund('outer');
-            if ($case['by'] === 'client') {
+            if (in_array($case['by'], ['client', 'signal'], true)) {
                 throw $cancelled;
             }
         }
 
         return $ctx->activity('matrix.step', ['after']);
+    }
+
+    #[Update('note')]
+    public function note(QueryContext $context, string $text): string
+    {
+        return $text;
     }
 
     #[Update('cancel')]
