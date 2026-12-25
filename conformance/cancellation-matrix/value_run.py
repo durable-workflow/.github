@@ -4,7 +4,10 @@ python3 value_run.py --worker COMMAND --sdk go [--only REGEX]
 
 The workflow `matrix.values` sets the value, sleeps for a second and waits for the signal `done`. Then the worker is
 replaced by a new one, which has nothing in memory and replays each run from its start. A case passes if the run ends as
-it should and the value came back as it was sent.
+it should and the value came back as it was sent. The new worker also
+answers a query on each closed run, for which it replays the run to its end.
+
+A workflow records the message of a failed local activity as it first saw it. A replay has to see the same.
 """
 
 from __future__ import annotations
@@ -41,7 +44,7 @@ class Case:
         self.options, self.case, self.queue = options, case, queue
         self.workflow, self.place, self.value = f"{queue}-{case['id']}", case["place"], case["value"]
         self.cp = ControlPlane(Transport(options.server, options.token))
-        self.wrong, self.answer = "", None
+        self.wrong, self.answer, self.run = "", None, None
 
     def input(self, name: str, value) -> list:
         """Go takes one struct, the others take the value itself."""
@@ -105,12 +108,21 @@ class Case:
         deadline = time.monotonic() + 40
         while (shown := self.cp.describe(self.workflow))["status"] in OPEN and time.monotonic() < deadline:
             time.sleep(0.5)
-        events = self.cp.history(self.workflow, shown["run_id"])
+        self.run = shown["run_id"]
+        events = self.cp.history(self.workflow, self.run)
         if shown["status"] in OPEN:
             self.wrong = self.wrong or "it stood still after the worker was replaced"
             self.cp.terminate(self.workflow)
         else:
             self.wrong = self.judge(shown["status"], events)
+
+    def query(self) -> None:
+        """The answer needs the whole run once more, also for a run that ended as it should."""
+        if self.wrong:
+            return
+        answer = self.cp.query(self.workflow, "trace", self.input("value", ""), timeout=40)[1]
+        said = answer["result"] if isinstance(answer.get("result"), list) else avro.decode_envelope(answer.get("result_envelope") or answer["result"])
+        self.wrong = "" if said == ["replayed"] else f"the query on the closed run answered {json.dumps(said)[:300]}"
 
     def judge(self, status: str, events: list[dict]) -> str:
         last, sent, back = events[-1]["payload"], self.value, self.case.get("back", self.value)
@@ -126,9 +138,15 @@ class Case:
             return "" if seen.get("refused") else f"the SDK took it: {seen}"
         if "refused" in seen:
             return f"the SDK refused it: {seen['refused']}"
-        if self.place.endswith("_error"):
-            text = seen["value"] if self.place != "update_error" else (self.answer or {}).get("error") or json.dumps(self.answer)
-            return named(text, sent if self.place != "update_error" else "")
+        if self.place.endswith(("_error", "_type")):
+            if self.place == "update_error":
+                # The client's error quotes the Server's answer, so the text itself is checked in the history.
+                recorded = [event["payload"].get("message") for event in events if event["event_type"] == "UpdateCompleted"]
+                return named((self.answer or {}).get("error") or json.dumps(self.answer), "") or named(recorded[0] if len(recorded) == 1 else None, sent)
+            if self.place.startswith("local_") and seen["live"] != seen["value"]:
+                return f"the workflow first saw {short(seen['live'])}, and {short(seen['value'])} in the replay"
+            # An SDK may refuse a type that is too long, with an error of its own.
+            return named(seen["value"], "" if self.case["id"] == "local_type.long" else sent)
         if self.place == "clock":
             return self.clock(*seen["value"], events)
         if self.place == "scope_reason":
@@ -182,10 +200,19 @@ def same(got, sent) -> str:
     return "" if isinstance(got, bool) == isinstance(sent, bool) and got == sent else f"{json.dumps(got)[:200]} came back for {json.dumps(sent)[:200]}"
 
 
+def short(text) -> str:
+    return repr(text) if len(repr(text)) < 100 else f"{text[:30]!r}... ({len(text)} characters)"
+
+
 def named(message: str | None, sent: str) -> str:
-    """An error has the message that it was raised with, or one that names it."""
-    if sent.strip():
-        return "" if sent.strip() in (message or "") else f"the message is {message!r}, not {sent!r}"
+    """An error has the message that it was raised with, or one that names it.
+
+    An SDK may leave out NULs and what is over 4 KB, but it may not write a NUL as other characters.
+    """
+    if want := sent.replace("\0", "").strip()[:4_000]:
+        got = (message or "").replace("\0", "")
+        changed = "\0" in sent and re.search(r"\\(0|x00|u0000)|\u2400|\ufffd", got)
+        return f"the message is {short(message)}, not {short(sent)}" if changed or want not in got else ""
     return "" if (message or "").strip() else "the error has no message"
 
 
@@ -207,7 +234,7 @@ def main() -> int:
                 getattr(case, action)()
             except (Failed, ProtocolError, OSError, KeyError, TypeError, ValueError) as error:
                 case.wrong = case.wrong or f"{action}: {type(error).__name__}: {str(error)[:300]}"
-        with ThreadPoolExecutor(24) as pool:
+        with ThreadPoolExecutor(4 if action == "query" else 24) as pool:  # The Server queues only a few queries.
             list(pool.map(one, cases))
 
     for name, kind in ATTRIBUTES.values():
@@ -217,7 +244,7 @@ def main() -> int:
             if "exists" not in str(error):
                 raise
     logs = []
-    for actions in (("start", "act", "halfway"), ("finish",)):
+    for actions in (("start", "act", "halfway"), ("finish", "query")):
         worker = Worker(options.worker, options.server, options.token, queue, 0, {})
         try:
             for action in actions:
@@ -225,10 +252,18 @@ def main() -> int:
         finally:
             worker.stop()
             logs += worker.output
+    known = values.KNOWN.get(options.sdk, {})
+    for case in cases:
+        says, issue = known.get(case.case["id"], ("", ""))
+        if says and says in case.wrong:
+            print(f"KNOWN {case.case['id']}: {case.wrong} ({issue})")
+            case.wrong = ""
+        elif says and not case.wrong:
+            case.wrong = f"it passed: take it off the list of known faults ({issue})"
     failed = [case for case in cases if case.wrong]
     for case in failed:
         print(f"FAIL {case.case['id']}: {case.wrong}")
-        for line in [line for line in logs if case.workflow in line][-2:]:
+        for line in [line for line in logs if f"{case.workflow}\"" in line or case.workflow + " " in line or case.run and case.run in line][-2:]:
             print("     ", line[:600])
     if options.report:
         options.report.write_text(json.dumps([{"id": case.case["id"], "wrong": case.wrong} for case in cases], indent=1) + "\n", encoding="utf-8")

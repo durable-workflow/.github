@@ -2,7 +2,7 @@
 import json
 
 from durable_workflow import activity, workflow
-from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, WorkflowCancelled
+from durable_workflow.errors import ActivityFailed, ActivityFailure, CancellationScopeCancelled, ChildWorkflowFailed, WorkflowCancelled
 
 ATTRIBUTES = {"string": "MatrixText", "keyword": "MatrixKeyword", "keywords": "MatrixTags", "float": "MatrixRatio"}
 ONCE = {"retry_policy": {"max_attempts": 1}}
@@ -18,6 +18,11 @@ async def fail(message):
     raise ValueError(*[message] if message else [])
 
 
+@activity.defn(name="matrix.fail.typed")
+async def fail_typed(kind):
+    raise ActivityFailure(kind, "it fails", non_retryable=True)
+
+
 @workflow.defn(name="matrix.values.child")
 class ValueChild:
     def run(self, ctx, value, fails):
@@ -31,6 +36,10 @@ class ValueChild:
 class Values:
     def __init__(self):
         self.done, self.values = False, []
+
+    @workflow.query("trace")
+    def trace(self, *_args):
+        return ["replayed"]
 
     @workflow.signal("done")
     def finish(self, _value):
@@ -55,6 +64,8 @@ class Values:
         place, value = case["place"], case["value"]
         try:
             seen = {"value": (yield from self.set(ctx, place, value))}
+            if place.startswith("local_"):
+                seen["live"] = yield ctx.side_effect(lambda: seen["value"])
         except WorkflowCancelled:
             with ctx.cancellation_shield():
                 yield ctx.schedule_activity("matrix.echo", ["cleanup"])
@@ -101,6 +112,11 @@ class Values:
             true = yield ctx.wait_condition(lambda: "go" in self.values, key="go", timeout=value or None)
             read = [before.isoformat(), ctx.now().isoformat(), true]
             return [(yield ctx.side_effect(lambda: read)), read]
+        elif place == "local_type":
+            try:
+                yield ctx.local_activity("matrix.fail.typed", [value])
+            except ActivityFailed as error:
+                return error.exception_type
         elif place == "scope_reason":
             def body(scope):
                 yield scope.cancel(value)
