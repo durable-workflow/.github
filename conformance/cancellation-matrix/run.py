@@ -725,13 +725,16 @@ class LocalRun(RaceRun):
         status = self.cp.describe(self.id).get("status")
         if status != "completed":
             wrong.append(f"the run is {status}, not completed")
-        if how == "refused" and not self.early:
-            wrong.append("the Server refused the activity's name, and with it the outcome of the local activity before it")
         labels = {"long": ["1"], "refused": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"]}[how]
         if how == "given_away":
             labels += ["1", "2"]  # the next run
-        if sorted(self.ran()) != sorted(f"local {label}" for label in labels):
-            wrong.append(f"these local activities ran: {self.ran()}")
+        ran = self.ran()
+        if how == "refused" and not self.early and len(ran) > 1 and set(ran) == {"local 1"}:
+            wrong.append(f"with the activity's name, the Server refused the outcome of the local activity before it, which ran {len(ran)} times")
+        elif how == "refused" and not self.early:
+            wrong.append(f"history didn't have the outcome of the local activity while the next step was refused; these ran: {ran}")
+        elif sorted(ran) != sorted(f"local {label}" for label in labels):
+            wrong.append(f"these local activities ran: {ran}")
         kept = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.held" for e in events)
         expected = 3 if how == "three" else 1
         if kept != expected:
