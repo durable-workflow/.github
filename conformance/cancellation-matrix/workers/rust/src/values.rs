@@ -68,6 +68,20 @@ async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value>
         }
         "activity_error" => message(ctx.activity_with_options("matrix.fail", ActivityOptions::new().retry_policy(ActivityRetryPolicy::new(1)), json!([value])).await)?,
         "local_error" => message(ctx.local_activity("matrix.fail", json!([value])).await)?,
+        "clock" => {
+            ctx.activity("matrix.echo", json!(["first"])).await?;
+            let before = ctx.replay_now()?;
+            let (seen, options) = (ctx.clone(), ConditionWaitOptions::new("go", "v1"));
+            let options = match value.as_u64() {
+                Some(seconds) if seconds > 0 => options.timeout(Duration::from_secs(seconds)),
+                _ => options,
+            };
+            let is_true = move || Ok(seen.signals("value")?.iter().chain(seen.updates("value")?.iter()).any(|given| given[0] == "go"));
+            let met = ctx.wait_condition(options, is_true).await?;
+            let read = json!([before.to_string(), ctx.replay_now()?.to_string(), met.is_satisfied()]);
+            let first = { let read = read.clone(); ctx.side_effect(move || read)? };
+            json!([first, read])
+        }
         "child_error" => message(child(ctx, value, true).await)?,
         "scope_reason" => {
             let scope = ctx.open_cancellation_scope(false).await?;

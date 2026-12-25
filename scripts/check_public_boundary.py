@@ -38,8 +38,6 @@ DOCKERHUB_CI_ALLOW = (
     ":(exclude,glob)conformance/failures/causes/**",
     # Evidence names the public artifact; the pull uses DURABLE_SERVER_IMAGE.
     ":(exclude)conformance/polyglot/python_worker/scripts/polyglot_smoke.py",
-    # Only its _note text names Docker Hub; its Native pin is already GHCR.
-    ":(exclude)conformance/replay-clock/condition-resolution-artifacts.json",
 )
 
 

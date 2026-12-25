@@ -70,6 +70,14 @@ export function values({ CancelledError, defineActivity, defineSignal, defineUpd
             return message(ctx.activity(fail, value));
           case 'local_error':
             return message(ctx.localActivity(fail, value));
+          case 'clock': {
+            ctx.setSignalHandler(arrives, (given) => { updated.push(given); });
+            await ctx.activity(echo, 'first');
+            const before = ctx.now();
+            const met = await ctx.condition('go', () => updated.includes('go'), value ? { timeout: value } : undefined);
+            const read = [before.toISOString(), ctx.now().toISOString(), met];
+            return [await ctx.sideEffect(() => read), read];
+          }
           case 'child_error':
             return message(ctx.child(child, { args: [value, true] }));
           case 'scope_reason':
