@@ -413,7 +413,8 @@
      "step": [
       "group",
       "race",
-      "mixed"
+      "mixed",
+      "settled"
      ]
     },
     "says": [
@@ -667,6 +668,43 @@
     },
     "says": [
      "workflow_nondeterministic"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2252",
+    "what": "the same at a race that a failure has won, when the workflow waits for the other member",
+    "where": {
+     "step": [
+      "any"
+     ]
+    },
+    "says": [
+     "cancellation_delivery_not_eligible"
+    ],
+    "ends": [
+     "CooperativeCancellationRequested",
+     "ScopeCancellationRequested",
+     "UpdateCompleted"
+    ]
+   }
+  ],
+  "server": [
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2252",
+    "what": "a cancellation is refused for good at a group that waits for all its members, once one of them has failed",
+    "where": {
+     "step": [
+      "settled"
+     ]
+    },
+    "says": [
+     "cancellation_delivery_not_eligible",
+     "timed out waiting for the cleanup's first step"
+    ],
+    "ends": [
+     "CooperativeCancellationRequested",
+     "ScopeCancellationRequested",
+     "UpdateCompleted"
     ]
    }
   ]
