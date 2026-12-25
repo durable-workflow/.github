@@ -63,23 +63,7 @@
     ]
    }
   ],
-  "python": [
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a shield doesn't hold back the cancellation of the scope around it if the workflow cancels the scope: the SDK waits for the Server's fix",
-    "where": {
-     "place": [
-      "shield_in_scope"
-     ],
-     "origin": [
-      "scope"
-     ]
-    },
-    "says": [
-     "held is False"
-    ]
-   }
-  ]
+  "python": []
  },
  "races": {},
  "cleanups": {
@@ -239,72 +223,9 @@
   ]
  },
  "refunds": {
-  "server": [
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a scope that the workflow cancels has 30 seconds: if its cancellation arrives later, because no worker ran, a shield was open or an activity never said that it stopped, the run stays open",
-    "where": {
-     "id": [
-      "refund.scope.open",
-      "refund.scope.away",
-      "refund.scope.silent",
-      "refund.child.late",
-      "refund.child.interrupted"
-     ]
-    },
-    "says": [
-     "the cancellation of its scope was never delivered",
-     "409 cancellation_scope_authority_expired"
-    ]
-   }
-  ],
-  "php": [
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a prepared local activity in a scope that the workflow cancelled ends with the scope's cleanup time. PHP 3.70.0 also breaks it off when it renews the lease, which its next version fixes",
-    "where": {
-     "id": [
-      "refund.scope.inside.local"
-     ]
-    },
-    "says": [
-     "lost trustworthy callback authority",
-     "schedule-to-close deadline expired"
-    ],
-    "ends": [
-     "WorkflowFailed"
-    ]
-   }
-  ],
+  "server": [],
+  "php": [],
   "python": [
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a shield doesn't hold back the cancellation of the scope around it if the workflow cancels the scope: the SDK waits for the Server's fix",
-    "where": {
-     "id": [
-      "refund.scope.open",
-      "refund.scope.open.longer"
-     ]
-    },
-    "says": [
-     "ended 0 times"
-    ]
-   },
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a cleanup timer inside a scope that the workflow cancelled ends after the scope's cleanup time, and the SDK refuses its own history",
-    "where": {
-     "id": [
-      "refund.scope.inside.timer"
-     ]
-    },
-    "says": [
-     "cleanup timer changes its original delivery or authority ceiling"
-    ],
-    "ends": [
-     "TimerFired"
-    ]
-   },
    {
     "issue": "https://github.com/durable-workflow/sdk-python/issues/749",
     "what": "a local activity in a shield inside a cancelled scope never runs, and the run completes without it",
@@ -367,23 +288,7 @@
     ]
    }
   ],
-  "rust": [
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a cleanup timer inside a scope that the workflow cancelled ends after the scope's cleanup time, and the SDK refuses its own history",
-    "where": {
-     "id": [
-      "refund.scope.inside.timer"
-     ]
-    },
-    "says": [
-     "cleanup timer changes its original delivery or authority ceiling"
-    ],
-    "ends": [
-     "TimerFired"
-    ]
-   }
-  ]
+  "rust": []
  },
  "children": {
   "go": [
@@ -669,45 +574,9 @@
     "says": [
      "workflow_nondeterministic"
     ]
-   },
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2252",
-    "what": "the same at a race that a failure has won, when the workflow waits for the other member",
-    "where": {
-     "step": [
-      "any"
-     ]
-    },
-    "says": [
-     "cancellation_delivery_not_eligible"
-    ],
-    "ends": [
-     "CooperativeCancellationRequested",
-     "ScopeCancellationRequested",
-     "UpdateCompleted"
-    ]
    }
   ],
-  "server": [
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2252",
-    "what": "a cancellation is refused for good at a group that waits for all its members, once one of them has failed",
-    "where": {
-     "step": [
-      "settled"
-     ]
-    },
-    "says": [
-     "cancellation_delivery_not_eligible",
-     "timed out waiting for the cleanup's first step"
-    ],
-    "ends": [
-     "CooperativeCancellationRequested",
-     "ScopeCancellationRequested",
-     "UpdateCompleted"
-    ]
-   }
-  ]
+  "server": []
  },
  "overlaps": {
   "go": [
@@ -823,22 +692,6 @@
     ]
    },
    {
-    "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a scope that the workflow cancels has only its cleanup time: if its activity never says that it stopped, the delivery comes too late and is refused, and the run stays open",
-    "where": {
-     "id": [
-      "overlap.workflow.never"
-     ]
-    },
-    "says": [
-     "cancellation_scope_authority_expired",
-     "timed out waiting for the run to close"
-    ],
-    "ends": [
-     "ActivityCancelled:matrix.silent"
-    ]
-   },
-   {
     "issue": "https://github.com/durable-workflow/sdk-rust/issues/754",
     "what": "a step that is started in a cancelled scope stops the run as soon as the workflow goes on",
     "where": {
@@ -867,22 +720,6 @@
     ],
     "ends": [
      "TimerScheduled"
-    ]
-   },
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2054",
-    "what": "a scope that the workflow cancels has only its cleanup time: if its activity never says that it stopped, the delivery comes too late and is refused, and the run stays open",
-    "where": {
-     "id": [
-      "overlap.workflow.never"
-     ]
-    },
-    "says": [
-     "cancellation_scope_authority_expired",
-     "timed out waiting for the run to close"
-    ],
-    "ends": [
-     "ActivityCancelled:matrix.silent"
     ]
    },
    {

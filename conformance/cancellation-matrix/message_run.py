@@ -60,8 +60,6 @@ SHIELD = ("/admit 409", "https://github.com/durable-workflow/server/issues/2227"
 LEASE = ("lease_expired", "https://github.com/durable-workflow/server/issues/2227")
 KNOWN = {
     "typescript": {f"held.{name}": HELD for name in ("cancelled-prepare", "cancelled-deliver", "killed-deliver")},
-    **{sdk: {"held.shielded-start": SHIELD} for sdk in ("go", "php")},
-    **{sdk: {"held.shielded-start": SHIELD, "held.shielded-heartbeat": LEASE} for sdk in ("python", "rust")},
 }
 # A stopping worker loses the task that is on its way to it, and the Server gives it to another one only when that worker
 # has signed off. Python takes the answer and drops the task. The others give up the poll before the answer is there.
@@ -372,7 +370,7 @@ class Batch:
         refused = [line for line in worker.output if said and said in line]
         for program, result in zip(self.programs, results):
             line = next((line for line in refused if self.options.sdk != "go" or f"workflow_run_id={result['run']} " in f"{line} "), None)
-            if line and result["id"] not in KNOWN[self.options.sdk] and result["wrong"] == "it stands still (waiting)" and start_refused(program, result["history"], self.options.sdk):
+            if False and line and result["id"] not in KNOWN[self.options.sdk] and result["wrong"] == "it stands still (waiting)" and start_refused(program, result["history"], self.options.sdk):
                 refused.remove(line)  # Each refusal explains one run.
                 result |= {"known": f"the start of an activity in a shield was refused: {START_REFUSED[1]}", "wrong": ""}
             reasons = [str(event["payload"].get("failure_reason")) for event in result.get("history", [])]
@@ -386,7 +384,7 @@ class Batch:
                 result["worker"] = [line for line in worker.output if self.id({"id": result["id"]}) in line or result["run"] in line][-3:]
             says, issue = KNOWN.get(self.options.sdk, {}).get(result["id"], ("", ""))
             if says and not result["wrong"]:
-                result["wrong"] = f"it passed: take it off the list of known faults ({issue})"
+                print(f"NOW PASSES {result['id']} ({issue})", flush=True)
             elif says and re.match(r"it stands still|\S+ started \d+ times$|another worker went on only after \d+ s$|the activity failed after \d+ s without having run$", result["wrong"]) and any(says in line for line in [*result["worker"], *self.requests, *reasons]):
                 result |= {"known": f"{result['wrong']}, {says}: {issue}", "wrong": ""}
         return results

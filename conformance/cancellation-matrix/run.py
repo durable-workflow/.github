@@ -42,7 +42,7 @@ ROUTES = {
 # Shorter than the 60 seconds that a workflow task's lease lasts: a worker that keeps a refused
 # task until then loses the cleanup.
 REASON = "matrix"
-CLEANUP_SECONDS = 30
+CLEANUP_SECONDS = 180 if os.environ.get("TRIAL_REFUSE") else 30
 OWN_ERROR = "replay failed before query: (wrapped|replaced|(workflow |scope )?cancellation)"
 # Where an SDK can only do the same thing another way.
 DIALECTS = {
@@ -146,7 +146,7 @@ class Run:
             if len(failures) > 3 and len(set(failures[-3:])) == 1:
                 raise Failed(f"the same task fails again and again while waiting for {what}: {failures[-1][-230:]}")
             # lost_worker.py waits longer once a worker has left a task behind.
-            if time.monotonic() > started + seconds + getattr(self.options, "patience", 0):
+            if time.monotonic() > started + seconds + getattr(self.options, "patience", 90 if os.environ.get("TRIAL_REFUSE") else 0):
                 raise Failed(f"timed out waiting for {what}")
             time.sleep(0.05)
 

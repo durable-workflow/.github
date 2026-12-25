@@ -16,6 +16,7 @@ from __future__ import annotations
 import gzip
 import http.client
 import json
+import os
 import re
 import select
 import socket
@@ -181,6 +182,17 @@ class Proxy:
         if loss is not None and loss["what"] == "request":
             self.log.append(f"lost request {path}")
             handler.close_connection = True
+            return
+        if os.environ.get("TRIAL_REFUSE") and not getattr(self, "refused_once", False) and path.endswith(("/deliver-cancellation", "/cancellation-scopes/prepare")):
+            self.refused_once = True
+            data = json.dumps({"message": "refused once by the trial", "reason": "cancellation_delivery_not_eligible"}).encode()
+            self.log.append(f"{time.monotonic():.3f} {path.split('/worker/')[1]} REFUSED ONCE")
+            print(f"REFUSED ONCE {path.rsplit('/', 1)[1]}", flush=True)
+            handler.send_response(409)
+            handler.send_header("Content-Type", "application/json")
+            handler.send_header("Content-Length", str(len(data)))
+            handler.end_headers()
+            handler.wfile.write(data)
             return
         connection = http.client.HTTPConnection(self.host, self.port, timeout=90)
         try:

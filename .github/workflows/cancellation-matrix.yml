@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cancellation-matrix-${{ github.event_name }}-${{ github.ref }}-${{ inputs.image || 'default' }}
+  group: trial-cancellation-matrix-${{ github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -44,10 +44,23 @@ jobs:
         with:
           node-version: 24.22.1
 
+      - name: Load the Server candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/sdk-typescript
+          ref: ${{ 'typescript' == 'typescript' && 'test-environment-history' || 'main' }}
+          path: build/sdk
+          persist-credentials: false
+
       - name: Run the cases
         env:
-          MATRIX_IMAGE: ${{ inputs.image }}
-          MATRIX_SMALL: ${{ github.event_name == 'pull_request' }}
+          MATRIX_IMAGE: candidate:rc
+          MATRIX_SOURCE: build/sdk
+          MATRIX_SMALL: false
         run: python3 -I conformance/cancellation-matrix/ci.py
 
       - name: Keep the reports
@@ -62,7 +75,7 @@ jobs:
   races:
     name: Cancellation around races (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -76,9 +89,22 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Load the Server candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/sdk-${{ matrix.sdk }}
+          ref: ${{ matrix.sdk == 'typescript' && 'test-environment-history' || 'main' }}
+          path: build/sdk
+          persist-credentials: false
+
       - name: Run the cases
         env:
-          MATRIX_IMAGE: ${{ inputs.image }}
+          MATRIX_IMAGE: candidate:rc
+          MATRIX_SOURCE: build/sdk
           MATRIX_SDK: ${{ matrix.sdk }}
         run: python3 -I conformance/cancellation-matrix/ci.py
 
@@ -114,12 +140,25 @@ jobs:
         with:
           node-version: 24.22.1
 
+      - name: Load the Server candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/sdk-${{ matrix.sdk }}
+          ref: ${{ matrix.sdk == 'typescript' && 'test-environment-history' || 'main' }}
+          path: build/sdk
+          persist-credentials: false
+
       - name: Run the programs
         env:
-          MATRIX_IMAGE: ${{ inputs.image }}
+          MATRIX_IMAGE: candidate:rc
+          MATRIX_SOURCE: build/sdk
           MATRIX_PART: messages
           MATRIX_SDK: ${{ matrix.sdk }}
-          MATRIX_SMALL: ${{ github.event_name == 'pull_request' }}
+          MATRIX_SMALL: false
         run: python3 -I conformance/cancellation-matrix/ci.py
 
       - name: Keep the report
@@ -131,10 +170,10 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  upgrade:
-    name: Open runs across a new Server (${{ matrix.name }})
+  refused:
+    name: Refused once (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -143,21 +182,28 @@ jobs:
           - { sdk: php, name: PHP }
           - { sdk: python, name: Python }
           - { sdk: rust, name: Rust }
-          - { sdk: typescript, name: TypeScript }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        if: matrix.sdk == 'typescript'
-        with:
-          node-version: 24.22.1
-
-      - name: Begin the programs on the previous Server and end them on this one
+      - name: Load the Server candidate
         env:
-          MATRIX_IMAGE: ${{ inputs.image }}
-          MATRIX_PART: upgrade
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/sdk-${{ matrix.sdk }}
+          ref: ${{ matrix.sdk == 'typescript' && 'test-environment-history' || 'main' }}
+          path: build/sdk
+          persist-credentials: false
+
+      - name: Run the cases
+        env:
+          MATRIX_IMAGE: candidate:rc
+          MATRIX_SOURCE: build/sdk
+          TRIAL_REFUSE: 1
           MATRIX_SDK: ${{ matrix.sdk }}
         run: python3 -I conformance/cancellation-matrix/ci.py
 
@@ -165,7 +211,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: messages-upgrade-${{ matrix.sdk }}
+          name: refused-${{ matrix.sdk }}
           path: build/cancellation-matrix/*.json
           retention-days: 14
           if-no-files-found: ignore

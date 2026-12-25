@@ -193,7 +193,8 @@ def main() -> int:
     reports.mkdir(parents=True, exist_ok=True)
     if os.environ.get("MATRIX_PART") == "lost-worker":
         return 0 if lost_worker(sdk, reports) else 1
-    worker = install_sdk(sdk, reports / "workers")
+    source = os.environ.get("MATRIX_SOURCE")
+    worker = install_sdk(sdk, reports / "workers", str(Path(source).resolve()) if source else "")
     if os.environ.get("MATRIX_PART") == "upgrade":
         images = [os.environ.get("MATRIX_PREVIOUS") or PINS["previousServerImage"], os.environ.get("MATRIX_IMAGE") or PINS["serverImage"]]
         return 0 if upgrade(sdk, [worker, worker], images, reports) else 1
@@ -236,6 +237,8 @@ def main() -> int:
             suites = [("cases", small), ("exits", ["--suite", "exits"]), *suites]
         elif sdk != "go":
             suites = [("shields", ["--suite", "exits", "--case", "scope_in_shield"]), *suites]
+        if os.environ.get("TRIAL_REFUSE"):  # the first delivery of each run is refused once
+            suites = [("children", ["--suite", "children", "--case", "children.run.", "--case", "children.scope."])]
         for name, options in suites:
             print(f"\n== {name}", flush=True)
             run = subprocess.run([sys.executable, str(HERE / "run.py"), "--server", address, "--token", TOKEN, "--sdk", sdk,
