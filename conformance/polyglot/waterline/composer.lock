@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d4d5d42bfffabde8a749f529c502e7fd",
+    "content-hash": "bd82e1d8f41cd4a76ae35d3f83b571ff",
     "packages": [
         {
             "name": "apache/avro",
@@ -519,12 +519,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/durable-workflow/sdk-php.git",
-                "reference": "077f21405a5ee8298535b37c31be3cda73b1e650"
+                "reference": "a057d11cc8b7542c9b6c9032b7c61fbd71f10351"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/077f21405a5ee8298535b37c31be3cda73b1e650",
-                "reference": "077f21405a5ee8298535b37c31be3cda73b1e650"
+                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/a057d11cc8b7542c9b6c9032b7c61fbd71f10351",
+                "reference": "a057d11cc8b7542c9b6c9032b7c61fbd71f10351"
             },
             "require": {
                 "apache/avro": "^1.12",
