@@ -1,0 +1,416 @@
+{
+  "schema": "durable-workflow.cross-release-replay-set.v1",
+  "sdk": "go",
+  "package_key": "durable-workflow-sdk",
+  "artifact": {
+    "registry": "go-module-proxy",
+    "package": "go.durable-workflow.com/sdk",
+    "version": "v1.28.0",
+    "artifact_sha256": "83dfd14d2f9cb34b5da772cdf3ce62134da222d9e3322837cda0d7d9031dd6b0"
+  },
+  "source_revision": "97af230b5b85603ee7eade0de362ee1a95af6647",
+  "predecessor": {
+    "registry": "go-module-proxy",
+    "package": "go.durable-workflow.com/sdk",
+    "version": "v1.27.0",
+    "artifact_sha256": "676ba0ea50dbb3125ac6e345ab8a2f072d4ee2c2db47f267660057f68bae73ef"
+  },
+  "fixture_version": 2,
+  "runtime": {
+    "kind": "native",
+    "backend": "sqlite",
+    "version": "3.79.0",
+    "image_index": "sha256:42393ce6e002282a0b77a548f76b19d808958965d630a72533511bfd454f419f"
+  },
+  "cases": {
+    "single-activity": {
+      "golden_family": "activity",
+      "variant": "default",
+      "sha256": "af17139c9beaed34942c9f9901185bae9f1184ffbdd990686e1460e3acb41a6a",
+      "checkpoint_history_sequence": 5,
+      "decisions": [
+        {
+          "index": 1,
+          "history_sequence": 2,
+          "commands": [
+            {
+              "sequence": 1,
+              "command_type": "schedule_activity",
+              "authored": {
+                "activity_type": "qualification.release-replay.greet",
+                "arguments": {
+                  "codec": "avro",
+                  "blob": "wwHioz3/VYAiNwwCDgIKVmFsdWUKDHJlcGxheQAA"
+                },
+                "options": {
+                  "queue": "current-single-activity",
+                  "local_activity": false,
+                  "retry_policy": {
+                    "snapshot_version": 1,
+                    "max_attempts": null,
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "non_retryable_error_types": [],
+                    "start_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "schedule_to_close_timeout": null,
+                    "heartbeat_timeout": null
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "history_sequence": 5,
+          "commands": [
+            {
+              "sequence": null,
+              "command_type": "complete_workflow",
+              "authored": {
+                "result": {
+                  "codec": "avro",
+                  "blob": "wwHioz3/VYAiNwocSGVsbG8sIHJlcGxheSE="
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "terminal": {
+        "status": "completed",
+        "result": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwocSGVsbG8sIHJlcGxheSE="
+        }
+      }
+    },
+    "signal-wait": {
+      "golden_family": "signal-update",
+      "variant": "default",
+      "sha256": "c8d6fd675830d0758a470f79e40042ce24454a099918b6650d21ce4b6a505e67",
+      "checkpoint_history_sequence": 3,
+      "decisions": [
+        {
+          "index": 1,
+          "history_sequence": 2,
+          "commands": [
+            {
+              "sequence": 1,
+              "command_type": "open_signal_wait",
+              "authored": {
+                "name": "qualification.release-replay.answer",
+                "options": {}
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "history_sequence": 4,
+          "commands": [
+            {
+              "sequence": null,
+              "command_type": "complete_workflow",
+              "authored": {
+                "result": {
+                  "codec": "avro",
+                  "blob": "wwHioz3/VYAiNwoacmVwbGF5IHNpZ25hbA=="
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "terminal": {
+        "status": "completed",
+        "result": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwoacmVwbGF5IHNpZ25hbA=="
+        }
+      }
+    },
+    "condition-timeout": {
+      "golden_family": "wait-condition",
+      "variant": "default",
+      "sha256": "3a588c44e8679f58101204a1bb0d3cbf457f625ca04bd9c695519cd2fc0ae17c",
+      "checkpoint_history_sequence": 3,
+      "decisions": [
+        {
+          "index": 1,
+          "history_sequence": 2,
+          "commands": [
+            {
+              "sequence": 1,
+              "command_type": "open_condition_wait",
+              "authored": {
+                "name": "fixture.ready",
+                "predicate": "revision:v1:v1",
+                "options": {
+                  "timeout_seconds": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "history_sequence": 5,
+          "commands": [
+            {
+              "sequence": null,
+              "command_type": "complete_workflow",
+              "authored": {
+                "result": {
+                  "codec": "avro",
+                  "blob": "wwHioz3/VYAiNwoSdGltZWQgb3V0"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "terminal": {
+        "status": "completed",
+        "result": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwoSdGltZWQgb3V0"
+        }
+      }
+    },
+    "update-wait": {
+      "golden_family": "wait-condition",
+      "variant": "default",
+      "sha256": "5291ad76f668829630fb0cc51975a335b7b70af796cd275b458fa8096d3aa35a",
+      "checkpoint_history_sequence": 4,
+      "decisions": [
+        {
+          "index": 1,
+          "history_sequence": 2,
+          "commands": [
+            {
+              "sequence": 1,
+              "command_type": "open_signal_wait",
+              "authored": {
+                "name": "qualification.release-replay.answer",
+                "options": {}
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "history_sequence": 4,
+          "commands": [
+            {
+              "sequence": 2,
+              "command_type": "complete_update",
+              "authored": {
+                "name": "qualification.release-replay.decide",
+                "result": {
+                  "codec": "avro",
+                  "blob": "wwHioz3/VYAiNwoacmVwbGF5IHVwZGF0ZQ=="
+                }
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "history_sequence": 8,
+          "commands": [
+            {
+              "sequence": null,
+              "command_type": "complete_workflow",
+              "authored": {
+                "result": {
+                  "codec": "avro",
+                  "blob": "wwHioz3/VYAiNwoacmVwbGF5IHVwZGF0ZQ=="
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "terminal": {
+        "status": "completed",
+        "result": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwoacmVwbGF5IHVwZGF0ZQ=="
+        }
+      }
+    },
+    "version-marker": {
+      "golden_family": "version-marker",
+      "variant": "default",
+      "sha256": "c24af44dfdee2969b55d8170ff6c2250981acfa6ad6bf9b3391b032e5f58c75d",
+      "checkpoint_history_sequence": 3,
+      "decisions": [
+        {
+          "index": 1,
+          "history_sequence": 2,
+          "commands": [
+            {
+              "sequence": 1,
+              "command_type": "record_version_marker",
+              "authored": {
+                "marker_id": "qualification.replay.version-marker",
+                "version": 1,
+                "options": {
+                  "min_supported": -1,
+                  "max_supported": 1
+                }
+              }
+            },
+            {
+              "sequence": 2,
+              "command_type": "open_signal_wait",
+              "authored": {
+                "name": "qualification.release-replay.answer",
+                "options": {}
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "history_sequence": 5,
+          "commands": [
+            {
+              "sequence": null,
+              "command_type": "complete_workflow",
+              "authored": {
+                "result": {
+                  "codec": "avro",
+                  "blob": "wwHioz3/VYAiNwoOcGF0Y2hlZA=="
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "terminal": {
+        "status": "completed",
+        "result": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwoOcGF0Y2hlZA=="
+        }
+      }
+    },
+    "saga-compensation": {
+      "golden_family": "saga-compensation",
+      "variant": "default",
+      "sha256": "e441ceced27949e1d3c3f5078f421c575d2a76e32d8ce0c2e088d04186595d1e",
+      "checkpoint_history_sequence": 5,
+      "decisions": [
+        {
+          "index": 1,
+          "history_sequence": 2,
+          "commands": [
+            {
+              "sequence": 1,
+              "command_type": "start_child_workflow",
+              "authored": {
+                "workflow_type": "qualification.release-replay.saga-child",
+                "arguments": {
+                  "codec": "avro",
+                  "blob": "wwHioz3/VYAiNwwCDgIKVmFsdWUKDHJlcGxheQAA"
+                },
+                "options": {
+                  "queue": "current-saga-compensation",
+                  "retry_policy": null,
+                  "parent_close_policy": "abandon",
+                  "cancellation_policy": "try_cancel",
+                  "timeout_policy": null
+                }
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "history_sequence": 5,
+          "commands": [
+            {
+              "sequence": 2,
+              "command_type": "schedule_activity",
+              "authored": {
+                "activity_type": "qualification.release-replay.compensate",
+                "arguments": {
+                  "codec": "avro",
+                  "blob": "wwHioz3/VYAiNwwCDgIKVmFsdWUKDHJlcGxheQAA"
+                },
+                "options": {
+                  "queue": "current-saga-compensation",
+                  "local_activity": false,
+                  "retry_policy": {
+                    "snapshot_version": 1,
+                    "max_attempts": null,
+                    "backoff_seconds": [
+                      1,
+                      2,
+                      4,
+                      8,
+                      16,
+                      32,
+                      64,
+                      100
+                    ],
+                    "non_retryable_error_types": [],
+                    "start_to_close_timeout": null,
+                    "schedule_to_start_timeout": null,
+                    "schedule_to_close_timeout": null,
+                    "heartbeat_timeout": null
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "history_sequence": 8,
+          "commands": [
+            {
+              "sequence": null,
+              "command_type": "complete_workflow",
+              "authored": {
+                "result": {
+                  "codec": "avro",
+                  "blob": "wwHioz3/VYAiNwomY29tcGVuc2F0ZWQ6IHJlcGxheQ=="
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "terminal": {
+        "status": "completed",
+        "result": {
+          "codec": "avro",
+          "blob": "wwHioz3/VYAiNwomY29tcGVuc2F0ZWQ6IHJlcGxheQ=="
+        }
+      }
+    }
+  },
+  "controls": {
+    "reorder-after-restart": {
+      "sha256": "9bfd28ae45cceaabe48c01099b883af1ffd2c530de141c6bfbc6e881d77026c7",
+      "expected": {
+        "type": "workflow_history_shape_mismatch",
+        "history_sequence": 6,
+        "recorded": "schedule_activity",
+        "replayed": "start_timer"
+      }
+    }
+  }
+}
