@@ -46,7 +46,10 @@ def now() -> float:
 
 
 def docker(*arguments: str, check: bool = True) -> str:
-    return subprocess.run(["docker", *arguments], check=check, capture_output=True, text=True).stdout.strip()
+    result = subprocess.run(["docker", *arguments], check=False, capture_output=True, text=True)
+    if check and result.returncode:
+        raise SystemExit(f"docker {arguments[0]} ended with {result.returncode}: {result.stderr.strip()[-2000:]}")
+    return result.stdout.strip()
 
 
 class Stack:
@@ -64,7 +67,8 @@ class Stack:
         limits = shlex.split(os.environ.get("EVENTS_DOCKER_OPTIONS", ""))
         docker("run", "-d", *limits, "--name", self.database, "--network", self.name, "-e", "POSTGRES_DB=dw", "-e", "POSTGRES_USER=dw", "-e", "POSTGRES_PASSWORD=dw", "postgres:18")
         self.wait_for_database()
-        settings = ["--network", self.name, "-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DB_CONNECTION=pgsql", "-e", f"DB_HOST={self.database}",
+        # A Server that was built from source only starts with DW_RUST_EXPERIMENTAL. A release doesn't need it.
+        settings = ["--network", self.name, "-e", "DW_RUST_EXPERIMENTAL=1", "-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DB_CONNECTION=pgsql", "-e", f"DB_HOST={self.database}",
                     "-e", "DB_PORT=5432", "-e", "DB_DATABASE=dw", "-e", "DB_USERNAME=dw", "-e", "DB_PASSWORD=dw"]
         docker("run", "--rm", *limits, *settings, self.image, "schema-bootstrap")
         docker("run", "-d", *limits, "--name", self.name, "-p", f"127.0.0.1:{self.port}:8080", *settings, self.image)
