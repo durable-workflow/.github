@@ -5,7 +5,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.4",
-        "durable-workflow/sdk": "^3.58.0",
+        "durable-workflow/sdk": "3.71.0",
         "durable-workflow/waterline": "^2.25.12",
         "durable-workflow/workflow": "^2.51.1",
         "laravel/framework": "^13.46.0"
@@ -28,5 +28,126 @@
         "sort-packages": true
     },
     "minimum-stability": "stable",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "repositories": [
+        {
+            "type": "package",
+            "package": {
+                "name": "durable-workflow/sdk",
+                "description": "Write long-running processes as ordinary PHP code that survives crashes, restarts and deployments. SDK for the self-hosted Durable Workflow Server.",
+                "type": "library",
+                "license": "MIT",
+                "keywords": [
+                    "background-jobs",
+                    "durable-execution",
+                    "laravel",
+                    "orchestration",
+                    "saga",
+                    "symfony",
+                    "workflow",
+                    "workflow-engine"
+                ],
+                "homepage": "https://php.durable-workflow.com/",
+                "support": {
+                    "docs": "https://php.durable-workflow.com/",
+                    "issues": "https://github.com/durable-workflow/sdk-php/issues",
+                    "source": "https://github.com/durable-workflow/sdk-php"
+                },
+                "authors": [
+                    {
+                        "name": "Durable Workflow Contributors"
+                    }
+                ],
+                "require": {
+                    "php": "^8.1",
+                    "apache/avro": "^1.12",
+                    "composer-runtime-api": "^2.0",
+                    "ext-json": "*",
+                    "guzzlehttp/guzzle": "^7.8|^8.0",
+                    "nesbot/carbon": "^3.15.2",
+                    "pear/http_request2": "^2.8",
+                    "psr/container": "^1.1|^2.0",
+                    "psr/http-client": "^1.0",
+                    "psr/http-factory": "^1.0",
+                    "psr/http-message": "^1.1|^2.0",
+                    "psr/log": "^1.1|^2.0|^3.0"
+                },
+                "suggest": {
+                    "ext-pcntl": "Required by framework console workers for graceful SIGINT and SIGTERM handling.",
+                    "ext-sodium": "Required to use opt-in ProtectedValue v1 payload protection.",
+                    "laravel/framework": "Enables the auto-discovered service-mode bridge on Laravel 12.77.0 or 13.46.0 and later releases of each major (the patched security minimums).",
+                    "open-telemetry/api": "Optional worker tracing with the application's provider; supports API 1.10.1 and later in the 1.x line.",
+                    "symfony/framework-bundle": "Enables the Symfony 6.4, 7, and 8 service-mode bundle.",
+                    "symfony/console": "Required with symfony/framework-bundle to run the Symfony 6.4, 7, and 8 worker command."
+                },
+                "conflict": {
+                    "open-telemetry/api": "<1.10.1 || >=2.0",
+                    "pear/net_url2": "<2.2.3",
+                    "pear/pear_exception": "<1.0.2"
+                },
+                "autoload": {
+                    "psr-4": {
+                        "DurableWorkflow\\": "src/"
+                    }
+                },
+                "extra": {
+                    "laravel": {
+                        "providers": [
+                            "DurableWorkflow\\Bridge\\Laravel\\DurableWorkflowServiceProvider"
+                        ],
+                        "aliases": {
+                            "DurableWorkflow": "DurableWorkflow\\Bridge\\Laravel\\Facades\\DurableWorkflow"
+                        }
+                    },
+                    "durable-workflow": {
+                        "product-train": "3.71.0",
+                        "minimum-server-version": "3.77.0",
+                        "worker-protocol-version": "1.20",
+                        "control-plane-version": "2",
+                        "payload-codecs": [
+                            "avro"
+                        ],
+                        "version-markers": true,
+                        "version-marker-command": "record_version_marker",
+                        "version-marker-history-event": "VersionMarkerRecorded",
+                        "version-marker-helpers": [
+                            "patched",
+                            "deprecatePatch"
+                        ],
+                        "workflow-streams": {
+                            "contract": "durable-workflow.v2.workflow-streams.contract@1",
+                            "operations": [
+                                "list",
+                                "describe",
+                                "subscribe",
+                                "append",
+                                "close",
+                                "error"
+                            ],
+                            "authoring-command": "record_side_effect.workflow_stream",
+                            "delivery": "at-least-once",
+                            "external-payload-references": "opaque-reference"
+                        },
+                        "frameworks": {
+                            "laravel": "^12.77.0|^13.46.0",
+                            "symfony": "^6.4|^7.0|^8.0"
+                        }
+                    }
+                },
+                "minimum-stability": "stable",
+                "prefer-stable": true,
+                "version": "3.71.0",
+                "dist": {
+                    "type": "zip",
+                    "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/077f21405a5ee8298535b37c31be3cda73b1e650",
+                    "reference": "077f21405a5ee8298535b37c31be3cda73b1e650"
+                },
+                "source": {
+                    "type": "git",
+                    "url": "https://github.com/durable-workflow/sdk-php.git",
+                    "reference": "077f21405a5ee8298535b37c31be3cda73b1e650"
+                }
+            }
+        }
+    ]
 }
