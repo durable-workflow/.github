@@ -39,6 +39,11 @@ final class MatrixChildren
         $body = static fn (): mixed => match ($case['step']) {
             'child' => $ctx->childWorkflow(...$child),
             'group' => $ctx->all([$ctx->deferChildWorkflow(...$child), $ctx->deferChildWorkflow(...$child)]),
+            'mixed' => $ctx->all(array_map(static fn (string $member): mixed => match ($member) {
+                'child' => $ctx->deferChildWorkflow(...$child),
+                'timer' => $ctx->deferTimer(600),
+                'activity' => $ctx->deferActivity('matrix.step', ['idle'], ['queue' => $case['idle']]),
+            }, $case['members'])),
             'race' => $ctx->select(['child' => $ctx->deferChildWorkflow(...$child), 'timer' => $ctx->deferTimer(600)]),
             'fails' => $ctx->all([$ctx->deferChildWorkflow(...$child), $ctx->deferChildWorkflow('matrix.refusing')], 'cancel_remaining'),
             'started' => [$ctx->startChildWorkflow(...$child), $ctx->sleep(600)],
@@ -69,7 +74,13 @@ final class MatrixChildren
                 throw $failed;
             }
         } catch (WorkflowCancelled $cancelled) {
-            $ctx->cancellationShield(static fn (): mixed => $ctx->activity('matrix.step', ['cleanup']));
+            if ($case['step'] === 'mixed') {
+                $ctx->activity('matrix.step', ['cleanup']);
+                $ctx->sleep(1);
+                $ctx->activity('matrix.step', ['cleanup']);
+            } else {
+                $ctx->cancellationShield(static fn (): mixed => $ctx->activity('matrix.step', ['cleanup']));
+            }
             if ($case['place'] !== 'scope') {
                 throw $cancelled;
             }

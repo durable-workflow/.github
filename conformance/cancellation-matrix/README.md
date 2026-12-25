@@ -264,6 +264,13 @@ seconds and have to pass, so another fault can't hide behind that issue.
 The workflow waits for one child, for a group of two, or for a race of a child and a timer. In `children.run.fails.*`,
 nobody cancels the run: the group stops its other child because one has failed (`cancel_remaining`). Only PHP,
 Rust and TypeScript can start a child without waiting for it (`started`, `started_before`).
+
+In the cases with `mixed` steps, the group has a child and other steps: an activity and a child in both orders, a child
+between two activities, and a child between two timers. The activity runs until it's told to stop, and says that it stopped
+while the workflow already cleans up. The cleanup is an activity, a timer and an activity, without a shield. A worker that
+replays the run in the middle of it has to find the place in history where the cancellation arrived. In Go, a child in a
+group can't have `wait_cancellation_completed`, so Go leaves out these cases.
+
 In `children.ended.*`, the scope's body has ended when an update cancels the scope, and in `children.ended_itself.*` the
 workflow cancels it. For Rust and TypeScript, these two also start an activity or a group of two instead of a child.
 

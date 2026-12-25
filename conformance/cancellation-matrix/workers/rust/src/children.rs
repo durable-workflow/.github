@@ -1,7 +1,7 @@
 //! The workflow of ../../../children-v1.json: it waits for a child and is cancelled.
 use std::{collections::HashMap, env, sync::Mutex, time::Duration};
 
-use durable_workflow::{json, CancellationPolicy, ChildWorkflowOptions, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
+use durable_workflow::{json, ActivityOptions, CancellationPolicy, ChildWorkflowOptions, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
 
 use crate::cancelled;
 
@@ -23,6 +23,7 @@ fn asked(case: &Value) -> (ChildWorkflowOptions, Value) {
     let options = match case["policy"].as_str().unwrap_or_default() {
         "abandon" => options.cancellation_policy(CancellationPolicy::Abandon),
         "try_cancel" => options.cancellation_policy(CancellationPolicy::TryCancel),
+        "wait_cancellation_completed" => options.cancellation_policy(CancellationPolicy::WaitCancellationCompleted),
         _ => options,
     };
     (options, json!([{ "seconds": case["seconds"] }]))
@@ -34,6 +35,15 @@ async fn body(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     match case["step"].as_str().unwrap_or_default() {
         "child" => ctx.start_child_workflow("matrix.sleeper", options, input).await.map(|_| ()),
         "group" => ctx.parallel(vec![child(), child()]).await.map(|_| ()),
+        "mixed" => {
+            let idle = || ActivityOptions::new().task_queue(case["idle"].as_str().unwrap_or_default());
+            let members = case["members"].as_array().into_iter().flatten().map(|member| match member.as_str().unwrap_or_default() {
+                "child" => child(),
+                "timer" => ParallelOperation::timer(Duration::from_secs(600)),
+                _ => ParallelOperation::activity_with_options("matrix.step", idle(), json!(["idle"])),
+            });
+            ctx.parallel(members.collect()).await.map(|_| ())
+        }
         "race" => ctx.select(vec![child(), ParallelOperation::timer(Duration::from_secs(600))]).await.map(|_| ()),
         "started" => {
             let _child = ctx.start(ctx.start_child_workflow("matrix.sleeper", options, input));
@@ -96,7 +106,11 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         if !cancelled(&error) {
             return Err(error);
         }
-        {
+        if case["step"] == "mixed" {
+            ctx.activity("matrix.step", json!(["cleanup"])).await?;
+            ctx.sleep(Duration::from_secs(1)).await?;
+            ctx.activity("matrix.step", json!(["cleanup"])).await?;
+        } else {
             let _shield = ctx.cancellation_shield()?;
             ctx.activity("matrix.step", json!(["cleanup"])).await?;
         }
