@@ -268,6 +268,11 @@ Two places are about a wait, not about a value:
 and a case that passes has to come off the list. `REFUSES` lists what an SDK refuses with an error of its own before it
 sends anything. Go's SDK from before this check stood still in twelve of the cases.
 
+`LEFT_OUT` in `message_run.py` is such an entry for the message programs. A random program can meet a fault with any
+seed, so the entry names the cause and not the program. If a run stands still in that way, the driver sends it one more
+message. It only counts as known if the very next step is the scope that was missing, and the program then has to pass
+in full.
+
 ## Add a test for a fault
 
 **A test for a fault counts only after it has failed on it.** Run it once against a version that has the
