@@ -42,7 +42,6 @@ These folders hold cases as JSON files. The SDKs use them in their own tests.
 | [`parallel-groups`](parallel-groups/README.md) | What happens to a group of steps when one of them fails |
 | [`payload-protection`](payload-protection/README.md) | How encrypted values are written |
 | [`payloads`](payloads/README.md) | Values that one language can write and another could misread |
-| [`replay-clock`](replay-clock/README.md) | Which time a workflow sees during replay |
 | [`versioning`](versioning/README.md) | What `patched` answers in new and in old runs |
 
 ## Checks for a Server release

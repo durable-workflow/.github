@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	durableworkflow "go.durable-workflow.com/sdk"
@@ -68,7 +69,7 @@ func registerValues(registry *worker.Registry) error {
 			return anyValue{input.Value}, nil
 		}),
 		worker.RegisterSignal(registry, valued, valueDone, ignore),
-		worker.RegisterSignal(registry, valued, valueArrives, ignore),
+		worker.RegisterSignal(registry, valued, valueArrives, func(ctx workflow.Context, input anyValue) error { update(ctx, input); return nil }),
 		worker.RegisterUpdate(registry, valued, valueTaken, func(ctx workflow.Context, input anyValue) (any, error) {
 			update(ctx, input)
 			return input.Value, nil
@@ -157,6 +158,19 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 	case "local_error":
 		_, err := workflow.CallLocalActivity(ctx, fails, anyValue{value})
 		return seenError(err)
+	case "clock":
+		if _, err := workflow.CallActivity(ctx, echoes, anyValue{"first"}); err != nil {
+			return nil, err
+		}
+		before := ctx.Now()
+		options := workflow.ConditionOptions{Key: "go", Revision: "v1", Timeout: time.Duration(value.(float64)) * time.Second}
+		met, err := workflow.AwaitCondition(ctx, options, func() bool { return slices.Contains(*updated, "go") })
+		if err != nil {
+			return nil, err
+		}
+		read := []any{before.Format(time.RFC3339Nano), ctx.Now().Format(time.RFC3339Nano), met}
+		first, err := workflow.SideEffect(ctx, func() (anyValue, error) { return anyValue{read}, nil })
+		return []any{first.Value, read}, err
 	case "child_error":
 		_, err := workflow.CallChildWorkflow(ctx, valuedChild, valueChild{Value: value, Fails: true})
 		return seenError(err)

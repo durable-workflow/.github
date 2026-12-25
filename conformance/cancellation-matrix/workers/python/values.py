@@ -95,6 +95,12 @@ class Values:
                 yield step()
             except (ActivityFailed, ChildWorkflowFailed) as error:
                 return str(error)
+        elif place == "clock":
+            yield ctx.schedule_activity("matrix.echo", ["first"])
+            before = ctx.now()
+            true = yield ctx.wait_condition(lambda: "go" in self.values, key="go", timeout=value or None)
+            read = [before.isoformat(), ctx.now().isoformat(), true]
+            return [(yield ctx.side_effect(lambda: read)), read]
         elif place == "scope_reason":
             def body(scope):
                 yield scope.cancel(value)
