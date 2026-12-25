@@ -31,7 +31,7 @@ At the end it asks:
 - Did a worker end by itself, or not stop within 45 seconds?
 
 `report.json` has the findings with the event before each, and the Server's refusals. `histories/` has the history of each
-run with a finding, and `histories.jsonl.gz` that of all runs.
+run with a finding and of its children, and `histories.jsonl.gz` that of all runs.
 
 ## Run it
 
