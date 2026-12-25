@@ -30,6 +30,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Load the Server candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
+
       - name: Test the framework-neutral PHP worker against the published SDK
         run: python3 -I conformance/polyglot/scripts/ci.py php-contracts
 
@@ -41,6 +46,11 @@ jobs:
       POLYGLOT_COMPOSE_PROJECT_NAME: conformance-polyglot-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Load the Server candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
 
       - name: Check out the accepted central build source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

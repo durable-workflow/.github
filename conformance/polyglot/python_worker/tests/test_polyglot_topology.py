@@ -88,7 +88,7 @@ class PolyglotTopologyTest(unittest.TestCase):
     def test_documented_command_runs_one_journey_and_cleans_up(self) -> None:
         script = (ROOT / "scripts" / "polyglot.sh").read_text()
         for expected in ("scripts/resolve-current-artifacts.sh", "polyglot-workflow-worker", "python-activity-worker",
-                         "rust-activity-worker", "pull --policy always server", "run --rm --no-deps demo",
+                         "rust-activity-worker", "pull --policy missing server", "run --rm --no-deps demo",
                          "down --volumes --remove-orphans"):
             self.assertIn(expected, script)
         workflow = WORKFLOW.read_text()

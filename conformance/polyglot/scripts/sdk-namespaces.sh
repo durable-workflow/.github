@@ -62,7 +62,7 @@ done
   python -m unittest discover -s /app/scripts -p test_principal_gateway.py
 "${compose[@]}" run --rm --no-deps smoke \
   python -m unittest discover -s /app/scripts -p test_principal_operators.py
-"${compose[@]}" pull --policy always server
+"${compose[@]}" pull --policy missing server
 "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server
 docker image inspect "$DURABLE_SERVER_IMAGE" --format '{{json .RepoDigests}}'
 observer() {

@@ -112,7 +112,7 @@ done
 "${compose[@]}" build "${build_services[@]}"
 "${compose[@]}" run --rm --no-deps --user "$ACTIVITY_RECOVERY_UID:$ACTIVITY_RECOVERY_GID" -T smoke \
   python -m unittest discover -s /app/scripts -p test_sdk_activity_recovery.py
-"${compose[@]}" pull --policy always server
+"${compose[@]}" pull --policy missing server
 "${compose[@]}" up -d --wait --wait-timeout 180 --no-build server "${workers[@]}"
 if $external_effects; then "${compose[@]}" up -d --wait --no-build recovery-effects; fi
 docker image inspect "$DURABLE_SERVER_IMAGE" > "$result_dir/server-image.json"

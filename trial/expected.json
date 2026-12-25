@@ -1,0 +1,37 @@
+{
+ "go": {
+  "release": "v1.27.0",
+  "commit": "fb365ef03976a9779bea7062f73c60126c22dfb6",
+  "suffix": ".go",
+  "files": 434,
+  "sha256": "44688d2409850ae78e18dc0fef96673351691b5f274175e48b52928f7e331059"
+ },
+ "php": {
+  "release": "3.70.0",
+  "commit": "c745ec37d219168f8385717b91b1f48c635f622a",
+  "suffix": ".php",
+  "files": 338,
+  "sha256": "d23735182b0e882d2da778ba074fbf5f0780d66538a864dd5499b707796e3b10"
+ },
+ "python": {
+  "release": "2.64.0",
+  "commit": "ce72f4f15777048c40b543b5c5eb9000daa26970",
+  "suffix": ".py",
+  "files": 70,
+  "sha256": "0c0393d7d9cd99a10f8450361c97fd097a8b4969f12cbca1a5f7a31a8abf510f"
+ },
+ "rust": {
+  "release": "6.17.0",
+  "commit": "d296c47a3cff3c62edefa08531c8f98b8d109e63",
+  "suffix": ".rs",
+  "files": 169,
+  "sha256": "67cadd37b4fec2d4f29e1901cad1e37a23cf5fd1f2ff2208d6dbe04f8bea1de9"
+ },
+ "typescript": {
+  "release": "v0.7.0",
+  "commit": "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6",
+  "suffix": ".js",
+  "files": 57,
+  "sha256": "d979600250e2918ada74cc4da41e5332f0aae546c9e6fc9a5e37fc1d2bd27852"
+ }
+}

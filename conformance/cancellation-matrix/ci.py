@@ -45,7 +45,7 @@ DATABASES = {
 TOKEN = "matrix-token"
 
 
-def install_sdk(sdk: str, build: Path) -> str:
+def install_unchecked(sdk: str, build: Path) -> str:
     """Installs the pinned release into a copy of the SDK's worker and returns the command that starts it."""
     version = PINS["artifacts"][f"sdk-{sdk}"]
     print(f"SDK {sdk} {version}", flush=True)
@@ -93,6 +93,28 @@ def start_database(name: str) -> list[str]:
 def remove_database() -> None:
     subprocess.run(["docker", "rm", "-f", "-v", DATABASE], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(["docker", "network", "rm", DATABASE], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def install_sdk(sdk: str, build: Path) -> str:
+    """Installs the SDK and compares every source file of what is installed with the tag of the release."""
+    import glob, hashlib
+    command, worker = install_unchecked(sdk, build), build / sdk
+    ask = lambda *c: subprocess.run(c, cwd=worker, check=True, capture_output=True, text=True).stdout
+    if sdk == "rust":
+        root = Path(next(p["manifest_path"] for p in json.loads(ask("cargo", "metadata", "--format-version", "1"))["packages"] if p["name"] == "durable-workflow")).parent / "src"
+    elif sdk == "go":
+        root = Path(ask("go", "list", "-m", "-f", "{{.Dir}}", "go.durable-workflow.com/sdk").strip())
+    else:
+        found = {"php": "vendor/durable-workflow/sdk/src", "python": "venv/lib/python*/site-packages/durable_workflow", "typescript": "node_modules/@durable-workflow/sdk/dist"}[sdk]
+        # Without a package.json beside the worker, npm installs into the next directory above that has one, as Node looks it up.
+        root = next(Path(hit) for above in (worker, *worker.parents) for hit in glob.glob(str(above / found)))
+    want = json.loads((HERE.parents[1] / "trial/expected.json").read_text())[sdk]
+    files = sorted(p for p in root.rglob("*" + want["suffix"]) if p.is_file())
+    have = hashlib.sha256("".join(f"{p.relative_to(root)} {hashlib.sha256(p.read_bytes()).hexdigest()}\n" for p in files).encode()).hexdigest()
+    print(f"INSTALLED {sdk} {want['release']} {want['commit']} files={len(files)} sha256={have} {'matches' if have == want['sha256'] else 'IS NOT WHAT THE TAG HAS'}", flush=True)
+    if have != want["sha256"]:
+        raise SystemExit(1)
+    return command
 
 
 def start_server(image: str, keep: bool = False, database: list[str] | None = None) -> str:

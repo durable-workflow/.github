@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sdk-application-package-timers-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: trial-sdk-application-package-timers-${{ github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -29,6 +29,11 @@ jobs:
       SDK_TIMERS_COMPOSE_PROJECT_NAME: conformance-sdk-application-timers-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Load the Server candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
 
       - name: Check out the accepted central build source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

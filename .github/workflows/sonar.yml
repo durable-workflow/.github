@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sonar-${{ github.event_name }}-${{ github.ref }}
+  group: trial-sonar-${{ github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -24,6 +24,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Load the Server candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I trial/load.py
+
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
