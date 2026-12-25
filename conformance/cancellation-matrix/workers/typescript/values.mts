@@ -31,10 +31,15 @@ export function values({ ActivityFailure, ApplicationFailure, CancelledError, de
       return ctx.child('matrix.values', { args: [JSON.stringify({ place: 'ending', value: { where: 'scope', how, by } })], cancellationPolicy: 'wait_cancellation_completed' });
     }
     try {
-      return where === 'root' ? await ctx.sleep(600) : await ctx.cancellationScope((scope) => scope.sleep(600));
+      if (where === 'root') return await ctx.sleep(600);
+      return await ctx.cancellationScope(async (scope) => {
+        if (where === 'own_scope') scope.cancel('too slow');
+        await scope.sleep(600);
+      });
     } catch (error) {
       await ctx.cancellationShield(async () => {
-        await ctx.sleep(how === 'too_late' ? 600 : 1);
+        // In `own_scope`, the run is cancelled meanwhile.
+        await ctx.sleep(how === 'too_late' ? 600 : where === 'own_scope' ? 6 : 1);
         if (how === 'gives_up') {
           await ctx.cancellationScope(async (scope) => {
             scope.cancel('the refund takes too long');
@@ -42,6 +47,11 @@ export function values({ ActivityFailure, ApplicationFailure, CancelledError, de
           });
         }
       });
+      if (where === 'own_scope') {
+        await ctx.sleep(600).catch((run: unknown) => {
+          if (!(run instanceof CancelledError)) throw run; // here the run's cancellation arrives
+        });
+      }
       if (how === 'throws') throw new RangeError('the refund failed');
       if (how === 'wraps') throw new RangeError('the order was withdrawn', { cause: error });
       throw error;

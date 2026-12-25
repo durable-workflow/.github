@@ -6,6 +6,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 
+import { children } from './children.mts';
 import { messages } from './messages.mts';
 import { values } from './values.mts';
 
@@ -580,7 +581,7 @@ const raceFlow = defineWorkflow(
 /** Follows a case of refunds-v1.json: a cleanup that takes a while. */
 const refundFlow = defineWorkflow(
   'matrix.refund',
-  async (ctx, input: { by: 'client' | 'workflow'; where: 'after' | 'inside' | 'open' | 'saga' | 'member'; seconds: number[]; time: number; timer: number; local: boolean; beside: number; outer: boolean; silent: string }) => {
+  async (ctx, input: { by: 'client' | 'workflow' | 'update'; where: 'after' | 'inside' | 'open' | 'saga' | 'saga_waits' | 'member'; seconds: number[]; time: number; timer: number; local: boolean; beside: number; outer: boolean; silent: string }) => {
     const refunds = (at: WorkflowContext = ctx): Promise<void> =>
       ctx.cancellationShield(async () => {
         if (input.timer) await at.sleep(input.timer);
@@ -591,11 +592,25 @@ const refundFlow = defineWorkflow(
       });
     const inScope = (at: WorkflowContext): Promise<void> =>
       at.cancellationScope(async (scope) => {
+        ctx.setUpdateHandler(cancelScope, () => {
+          scope.cancel('stop');
+          return 'asked';
+        });
+        const cancel = () => (input.time === 0 ? scope.cancel('stop') : scope.cancel('stop', { cleanupTimeoutSeconds: input.time }));
+        if (input.where === 'saga_waits') {
+          await scope.saga().run(async (saga) => {
+            for (const [number, seconds] of input.seconds.entries()) saga.addCompensation(refund, String(number), seconds);
+            if (input.by === 'workflow') {
+              await scope.sleep(2);
+              cancel();
+            }
+            await scope.sleep(600);
+          });
+        }
         if (input.by === 'workflow') {
           if (input.silent) await scope.race({ silent: scope.activity(withActivityOptions(silent, { taskQueue: input.silent })), timer: scope.sleep(3) });
           else await scope.sleep(2);
-          if (input.time === 0) scope.cancel('stop');
-          else scope.cancel('stop', { cleanupTimeoutSeconds: input.time });
+          cancel();
         }
         if (input.where === 'open') await refunds();
         if (input.where === 'member') await refunds(scope);
@@ -627,6 +642,7 @@ const refundFlow = defineWorkflow(
     }
     return ctx.activity(step, 'after');
   },
+  { updates: [cancelScope] },
 );
 
 if (process.env['REPLAY']) {
@@ -645,7 +661,7 @@ const worker = new Worker({
   token: process.env['DW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
   ...(process.env['WORKER_ID'] ? { workerId: process.env['WORKER_ID'] } : {}),
-  workflows: [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...valueCases.workflows],
+  workflows: [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), ...valueCases.workflows],
   activities: [
     ...programs.activities,
     ...valueCases.activities,

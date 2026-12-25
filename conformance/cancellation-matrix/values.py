@@ -12,7 +12,7 @@ JSON = {**TEXTS, "map": {}, "keyed": {"0": " a ", "1": ""}, "list": [], "items":
 REPORTS = {**TEXTS, "nul": "before\0after", "nuls": "\0x\0", "lines": "\nx\n", "written": "before\\u0000after", "long": "x" * 71_680}
 # `gives_up`: the cleanup cancels a scope of its own, and the workflow ends with that cancellation. `wraps`: it ends with
 # an error that wraps the interruption. In Go, that's how an error is passed on, so there it's still the interruption.
-ENDINGS = {"finishes": "completed", "throws": "failed", "gives_up": "failed", "wraps": "failed", "too_late": "expired"}
+ENDINGS = {"finishes": "completed", "throws": "failed", "gives_up": "failed", "wraps": "failed", "too_late": "expired", "own_error": "failed"}
 # The bytes that the Server takes for a search attribute.
 LONG, SHORT = 2048, 255
 
@@ -60,9 +60,11 @@ def cases() -> list[dict]:
         add("open_wait", form, form, sdks=sdks)
     # How a cleanup ends, and what the Server records about it. The workflow waits outside a scope, in one, or in one of
     # a child, and a client cancels the run or its time limit is reached (.github#985).
-    for where, by, how in itertools.product(("root", "scope", "child"), ("cancel", "limit"), ENDINGS):
+    for where, by, how in itertools.product(("root", "scope", "child"), ("cancel", "limit"), ("finishes", "throws", "gives_up", "wraps", "too_late")):
         if where != "child" or how in ("finishes", "gives_up"):
             add("ending", f"{where}.{by}.{how}", {"where": where, "by": by, "how": how})
+    # The workflow cancels the scope itself. While it cleans up, the run is cancelled, too, and it ends with the scope's error.
+    add("ending", "own_scope.cancel.own_error", {"where": "own_scope", "by": "cancel", "how": "own_error"})
     return found
 
 
@@ -73,6 +75,7 @@ ENDING = "https://github.com/durable-workflow/.github/issues/985"
 GAVE_UP = ("the cleanup counts as completed, not failed", ENDING)
 WRONG_ENDS = {
     **{f"ending.{form}.gives_up": GAVE_UP for form in ("root.cancel", "scope.cancel", "child.cancel", "child.limit")},
+    "ending.own_scope.cancel.own_error": GAVE_UP,
     "ending.scope.limit.finishes": ("the cleanup counts as failed, not completed", ENDING),
 }
 REFUSED = ("query_rejected", ENDING)

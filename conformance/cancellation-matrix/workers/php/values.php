@@ -131,6 +131,10 @@ final class MatrixValues
             match ($where) {
                 'root' => $ctx->sleep(600),
                 'scope' => $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600)),
+                'own_scope' => $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx): void {
+                    $scope->cancel('too slow');
+                    $ctx->sleep(600);
+                }),
                 'child' => $ctx->childWorkflow('matrix.values', [json_encode(['place' => 'ending', 'value' => ['where' => 'scope', 'how' => $how, 'by' => $by]], JSON_THROW_ON_ERROR)],
                     ['cancellation_policy' => 'wait_cancellation_completed']),
             };
@@ -138,8 +142,9 @@ final class MatrixValues
             if ($where === 'child') {
                 throw $error;
             }
-            $ctx->cancellationShield(static function () use ($ctx, $how): void {
-                $ctx->sleep($how === 'too_late' ? 600 : 1);
+            $ctx->cancellationShield(static function () use ($ctx, $where, $how): void {
+                // In `own_scope`, the run is cancelled meanwhile.
+                $ctx->sleep($how === 'too_late' ? 600 : ($where === 'own_scope' ? 6 : 1));
                 if ($how === 'gives_up') {
                     $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx): void {
                         $scope->cancel('the refund takes too long');
@@ -147,6 +152,13 @@ final class MatrixValues
                     });
                 }
             });
+            if ($where === 'own_scope') {
+                try {
+                    $ctx->sleep(600);
+                } catch (WorkflowCancelled) {
+                    // The run's cancellation arrived.
+                }
+            }
             throw match ($how) {
                 'throws' => new RuntimeException('the refund failed'),
                 'wraps' => new RuntimeException('the order was withdrawn', previous: $error),

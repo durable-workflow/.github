@@ -32,6 +32,7 @@ use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 
 require (getenv('SDK_AUTOLOAD') ?: __DIR__.'/vendor/autoload.php');
+require __DIR__ . '/children.php';
 require __DIR__ . '/messages.php';
 require __DIR__ . '/values.php';
 
@@ -594,6 +595,15 @@ final class MatrixRace
 /** Follows a case of refunds-v1.json: a cleanup that takes a while. */
 final class MatrixRefund
 {
+    #[Update('cancel')]
+    public function cancel(QueryContext $context, string $target): string
+    {
+        $opened = array_column(array_column($context->events('CancellationScopeOpened'), 'payload'), 'scope_id');
+        $context->requestScopeCancellation($opened[array_key_last($opened)], 'stop');
+
+        return 'asked';
+    }
+
     /** @param array<string, mixed> $case */
     #[Workflow('matrix.refund')]
     public function run(WorkflowContext $ctx, array $case): string
@@ -613,6 +623,19 @@ final class MatrixRefund
         });
         try {
             $body = static function (CancellationScope $scope) use ($ctx, $case, $refunds): void {
+                if ($case['where'] === 'saga_waits') {
+                    $saga = $ctx->saga();
+                    foreach ($case['seconds'] as $number => $seconds) {
+                        $saga->addCompensation('matrix.refund', [(string) $number, $seconds]);
+                    }
+                    $saga->run(static function () use ($ctx, $case, $scope): void {
+                        if ($case['by'] === 'workflow') {
+                            $ctx->sleep(2);
+                            $scope->cancel('stop', $case['time'] ?: null);
+                        }
+                        $ctx->sleep(600);
+                    });
+                }
                 if ($case['by'] === 'workflow') {
                     if ($case['silent']) {
                         $silent = $ctx->deferActivity('matrix.silent', [], ['queue' => $case['silent'], 'start_to_close_timeout' => 600,
@@ -712,6 +735,8 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixExit => new MatrixExit()));
         $worker->register(new WorkflowFactory(static fn (): MatrixRefund => new MatrixRefund()));
         $worker->register(new WorkflowFactory(static fn (): MatrixRace => new MatrixRace()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixChildren => new MatrixChildren()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixSleeper => new MatrixSleeper()));
         $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));
         $worker->register(new WorkflowFactory(static fn (): MatrixValues => new MatrixValues()));
         $worker->registerWorkflow('matrix.values.child', static fn (WorkflowContext $ctx, mixed $value, bool $fails): mixed => $fails ? throw new RuntimeException($value) : $value);
