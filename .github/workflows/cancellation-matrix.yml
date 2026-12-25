@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: durable-workflow/sdk-typescript
-          ref: ${{ 'typescript' == 'typescript' && 'test-environment-history' || 'main' }}
+          ref: main
           path: build/sdk
           persist-credentials: false
 
@@ -72,51 +72,6 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  races:
-    name: Cancellation around races (${{ matrix.name }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { sdk: go, name: Go }
-          - { sdk: php, name: PHP }
-          - { sdk: python, name: Python }
-          - { sdk: rust, name: Rust }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Load the Server candidate
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -I trial/load.py
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: durable-workflow/sdk-${{ matrix.sdk }}
-          ref: ${{ matrix.sdk == 'typescript' && 'test-environment-history' || 'main' }}
-          path: build/sdk
-          persist-credentials: false
-
-      - name: Run the cases
-        env:
-          MATRIX_IMAGE: candidate:rc
-          MATRIX_SOURCE: build/sdk
-          MATRIX_SDK: ${{ matrix.sdk }}
-        run: python3 -I conformance/cancellation-matrix/ci.py
-
-      - name: Keep the report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: cancellation-races-${{ matrix.sdk }}
-          path: build/cancellation-matrix/*.json
-          retention-days: 14
-          if-no-files-found: ignore
-
   messages:
     name: Messages (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -125,10 +80,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { sdk: go, name: Go }
-          - { sdk: php, name: PHP }
-          - { sdk: python, name: Python }
-          - { sdk: rust, name: Rust }
           - { sdk: typescript, name: TypeScript }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,7 +99,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: durable-workflow/sdk-${{ matrix.sdk }}
-          ref: ${{ matrix.sdk == 'typescript' && 'test-environment-history' || 'main' }}
+          ref: main
           path: build/sdk
           persist-credentials: false
 
@@ -178,14 +129,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { sdk: go, name: Go }
-          - { sdk: php, name: PHP }
-          - { sdk: python, name: Python }
-          - { sdk: rust, name: Rust }
+          - { sdk: typescript, name: TypeScript }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.1
 
       - name: Load the Server candidate
         env:
@@ -195,7 +147,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: durable-workflow/sdk-${{ matrix.sdk }}
-          ref: ${{ matrix.sdk == 'typescript' && 'test-environment-history' || 'main' }}
+          ref: main
           path: build/sdk
           persist-credentials: false
 

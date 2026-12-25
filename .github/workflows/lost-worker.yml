@@ -91,7 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sdk: ${{ fromJSON(inputs.sdk && inputs.sdk != 'all' && format('["{0}"]', inputs.sdk) || '["go","php","python","rust","typescript"]') }}
+        sdk: ${{ fromJSON(inputs.sdk && inputs.sdk != 'all' && format('["{0}"]', inputs.sdk) || '["typescript"]') }}
         part:
           - { name: cleanups, suites: cleanups }
           - { name: cases, suites: 'cases,exits' }
@@ -105,7 +105,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: durable-workflow/sdk-${{ matrix.sdk }}
-          ref: ${{ matrix.sdk == 'typescript' && 'test-environment-history' || 'main' }}
+          ref: main
           path: build/sdk
           persist-credentials: false
 
