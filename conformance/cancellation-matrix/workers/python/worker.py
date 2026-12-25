@@ -11,7 +11,7 @@ from durable_workflow.workflow import Replayer
 from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
 
 from messages import Messages, busy, report
-from values import ValueChild, Values, echo, fail
+from values import ValueChild, Values, echo, fail, fail_typed
 
 RETRY = {"retry_policy": {"max_attempts": 5}}
 REFUSAL = "the card is closed"
@@ -453,7 +453,7 @@ async def main():
             client,
             task_queue=os.environ["TASK_QUEUE"],
             workflows=[Exit, Race, Refund, Messages, Child, Refusing, Values, ValueChild],
-            activities=[step, cleanup, local, quick, refuse, refund, work, busy, report, echo, fail],
+            activities=[step, cleanup, local, quick, refuse, refund, work, busy, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
             capabilities=["local_activities"],
             poll_timeout=2,

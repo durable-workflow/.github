@@ -5,6 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "conformance/cancellation-matrix"))
@@ -62,6 +63,64 @@ class LateOpen(unittest.TestCase):
 
     def test_another_refusal_of_open_is_red(self):
         self.assertIn("workflow_not_found", judged(EndedRun(self.ALL, refusal="workflow_not_found")))
+
+
+class StandingRun:
+    """A Server with a run that stands still. A message makes it go on with the step `then`, or not at all."""
+
+    def __init__(self, last: str, then: str | None, stream: bool = True, read: dict | None = None):
+        wait = [("SignalWaitOpened", {"signal_name": message_run.STREAM_SIGNAL if stream else "a"})]
+        self.ended, self.then, self.woken = EndedRun(read or LateOpen.ALL), then, 0
+        self.rows = [{"event_type": kind, "recorded_at": "2026-12-25T00:00:00Z", "payload": payload}
+                     for kind, payload in [("WorkflowStarted", {}), *wait, ("MessageCursorAdvanced", {"stream_key": "instance:x"}), (last, {})]]
+
+    def signal(self, workflow, name, *_):
+        assert (workflow, name) == ("messages-x-0-r20812685", "open")
+        self.woken += 1
+        if self.then:
+            self.rows += [{**self.rows[0], "event_type": kind} for kind in ("SignalReceived", self.then)] + self.ended.history()
+
+    def describe(self, _):
+        return {"status": "completed" if self.woken and self.then else "waiting", "run_id": "run-1"}
+
+    def history(self, *_):
+        return list(self.rows)
+
+    def terminate(self, _):
+        pass
+
+
+class ScopeLeftOut(unittest.TestCase):
+    def judge(self, server: StandingRun, sdk: str = "rust") -> dict:
+        batch = message_run.Batch(SimpleNamespace(sdk=sdk, server="http://127.0.0.1:1", token="", cache=0, wait=1), [PROGRAM], 0, "messages-x-0")
+        batch.cp = server
+        with mock.patch.object(message_run.time, "sleep"):
+            return batch.judge(PROGRAM, 0)
+
+    def test_the_known_fault_is_recognised_by_the_scope_that_opens_next(self):
+        for last in ("UpdateCompleted", "SideEffectRecorded"):
+            result = self.judge(StandingRun(last, "CancellationScopeOpened"))
+            self.assertEqual(("", message_run.LEFT_OUT["rust"][1]), (result["wrong"], result.get("known")))
+
+    def test_another_standstill_is_red(self):
+        for server, sdk, woken in (
+            (StandingRun("UpdateCompleted", "ActivityScheduled"), "rust", 1),
+            (StandingRun("UpdateCompleted", None), "rust", 1),
+            (StandingRun("ActivityCompleted", "CancellationScopeOpened"), "rust", 0),
+            (StandingRun("UpdateCompleted", "CancellationScopeOpened", stream=False), "rust", 0),
+            (StandingRun("UpdateCompleted", "CancellationScopeOpened"), "python", 0),
+        ):
+            result = self.judge(server, sdk)
+            self.assertEqual(("it stands still (waiting)", None, woken), (result["wrong"], result.get("known"), server.woken))
+
+    def test_the_rest_of_the_program_still_has_to_be_right(self):
+        server = StandingRun("UpdateCompleted", "CancellationScopeOpened", read={**LateOpen.ALL, "a": []})
+        self.assertEqual("a: [] of 1", self.judge(server)["wrong"])
+
+    def test_the_entry_goes_with_the_pinned_version(self):
+        pins = json.loads((ROOT / "conformance/polyglot/qualified-artifact-tuple.json").read_text())["artifacts"]
+        for sdk, (version, issue) in message_run.LEFT_OUT.items():
+            self.assertEqual(version, pins[f"sdk-{sdk}"], f"remove the entry from LEFT_OUT if the new version has the fix ({issue})")
 
 
 if __name__ == "__main__":

@@ -82,6 +82,36 @@ async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value>
             let first = { let read = read.clone(); ctx.side_effect(move || read)? };
             json!([first, read])
         }
+        "local_type" => match ctx.local_activity("matrix.fail.typed", json!([value])).await {
+            Err(Error::ActivityFailed(failed)) => json!(failed.exception_type),
+            other => other.map(|_| Value::Null)?,
+        },
+        "open_wait" => {
+            let echo = json!(["in the scope"]);
+            match text {
+                "signal" => {
+                    let waits = ctx.start(ctx.wait_signal("value"));
+                    let seen = ctx.open_cancellation_scope(false).await?.context().activity("matrix.echo", echo).await?;
+                    waits.await?;
+                    seen
+                }
+                "condition" => {
+                    let state = ctx.clone();
+                    let there = move || Ok(!state.signals("value")?.is_empty());
+                    let waits = ctx.start(ctx.wait_condition(ConditionWaitOptions::new("value", "v1"), there));
+                    let seen = ctx.open_cancellation_scope(false).await?.context().activity("matrix.echo", echo).await?;
+                    waits.await?;
+                    seen
+                }
+                _ => {
+                    let stream = ctx.message_stream("values")?;
+                    let waits = ctx.start(Box::pin(stream.receive(1)));
+                    let seen = ctx.open_cancellation_scope(false).await?.context().activity("matrix.echo", echo).await?;
+                    waits.await?;
+                    seen
+                }
+            }
+        }
         "child_error" => message(child(ctx, value, true).await)?,
         "scope_reason" => {
             let scope = ctx.open_cancellation_scope(false).await?;
@@ -117,23 +147,33 @@ fn serde_value(value: &durable_workflow::AvroValue) -> Value {
 }
 
 pub fn register(worker: &mut Worker) -> Result<()> {
-    worker.register_workflow(WORKFLOW, |ctx, input: Value| async move {
+    worker.register_replayed_workflow(WORKFLOW, || (), |ctx, input: Value, _| async move {
         let case = input[0].as_str().unwrap_or_default().parse::<Value>()?;
         let place = case["place"].as_str().unwrap_or_default();
         let seen = set(&ctx, place, &case["value"]).await?;
+        let live = if place.starts_with("local_") {
+            let seen = seen.clone();
+            ctx.side_effect(move || seen)?
+        } else {
+            Value::Null
+        };
         ctx.sleep(Duration::from_secs(1)).await?;
         ctx.wait_signal("done").await?;
         if place == "workflow_error" {
             return Err(raise(&case["value"]));
         }
-        let seen = if seen.get("refused").is_some() && place != "memo" { seen } else { json!({"value": seen}) };
+        let seen = if seen.get("refused").is_some() && place != "memo" { seen } else { json!({"value": seen, "live": live}) };
         Ok(json!(seen.to_string()))
     });
+    worker.register_replayed_query(WORKFLOW, "trace", |_, _: std::sync::Arc<()>, _| async move { Ok(json!(["replayed"])) });
     worker.declare_workflow_signals(WORKFLOW, &["done", "value"])?;
     worker.register_update(WORKFLOW, "value", |_, input| async move { Ok(input[0].clone()) });
     worker.register_update(WORKFLOW, "fail", |_, input| async move { Err::<Value, _>(raise(&input[0])) });
     worker.register_workflow(CHILD, |_, input: Value| async move { if input[1] == true { Err(raise(&input[0])) } else { Ok(input[0].clone()) } });
     worker.register_activity("matrix.echo", |_, input| async move { Ok(input[0].clone()) });
+    worker.register_activity("matrix.fail.typed", |_, input| async move {
+        Err::<Value, _>(ActivityError::new(input[0].as_str().unwrap_or_default(), "it fails").non_retryable(true).into())
+    });
     worker.register_activity("matrix.fail", |_, input| async move { Err::<Value, _>(raise(&input[0])) });
     Ok(())
 }

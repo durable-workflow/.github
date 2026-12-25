@@ -240,22 +240,39 @@ field, and an error that was raised without a message.
 
 `values.py` names the places (search attributes, a memo, arguments and results, signals, updates, stream messages, error
 messages and the reasons of a cancellation) and the forms: spaces at the ends, empty, only spaces, an empty map and
-list, a map with numbers for keys, `2.0`, and a text that's too long only because of its spaces. The workflow
-`matrix.values` sets one value, sleeps for a second and waits for a signal. Then a new worker takes over, and the run
-has to finish with the value that was sent. No worker keeps runs in memory, so each task replays the run from its start.
+list, a map with numbers for keys, `2.0`, and a text that's too long only because of its spaces. An error's message also
+has a NUL, NULs or line ends at its ends, a NUL written as `\u0000`, and 70 KB. A local activity also fails with a NUL
+in the error's type and with a type of 300 characters. The workflow `matrix.values` sets one value, sleeps for a second
+and waits for a signal. Then a new worker takes over, and the run has to finish with the value that was sent. No worker
+keeps runs in memory, so each task replays the run from its start. After that the worker answers a query on the closed
+run, for which it replays the run to its end.
+
+**Error messages:** a workflow sees the error of a failed local activity before the Server does, and from then on as
+the history has it. So it records what it saw first, and a replay has to see the same. An SDK may leave out NULs and
+what is over 4 KB, but it may not write a NUL as other characters. CI runs these cases on SQLite, PostgreSQL and MySQL,
+because not every database takes every text.
 
 ```sh
 python3 conformance/cancellation-matrix/value_run.py --server http://127.0.0.1:8080 --token "$TOKEN" \
   --sdk python --worker "python conformance/cancellation-matrix/workers/python/worker.py" --only '^keyword'
 ```
 
-The place `clock` is about the time that the workflow reads after a condition. A signal, an update or the time limit
-ends the wait, or all three arrive together. The workflow records what it read, and the replay has to read the same. A
-time after a true condition lies between the signal or update that made it true and the end of the wait. After a time
-limit it is the time when the timer fired, not the time from before the wait.
+Two places are about a wait, not about a value:
+- `clock`: the time that the workflow reads after a condition. A signal, an update or the time limit ends the wait, or
+  all three arrive together. The workflow records what it read, and the replay has to read the same. A time after a
+  true condition lies between the signal or update that made it true and the end of the wait. After a time limit it is
+  the time when the timer fired, not the time from before the wait.
+- `open_wait`: a wait for a signal, a condition or a message is still open when the workflow opens a cancellation
+  scope. The activity in the scope has to run before anything ends the wait. Only Rust and TypeScript can write that.
 
-`REFUSES` lists what an SDK refuses with an error of its own before it sends anything. Go's SDK from before this check
-stood still in twelve of the cases.
+`KNOWN` lists the faults of published SDKs, each with the error it causes and the issue. Another error isn't excused,
+and a case that passes has to come off the list. `REFUSES` lists what an SDK refuses with an error of its own before it
+sends anything. Go's SDK from before this check stood still in twelve of the cases.
+
+`LEFT_OUT` in `message_run.py` is such an entry for the message programs. A random program can meet a fault with any
+seed, so the entry names the cause and not the program. If a run stands still in that way, the driver sends it one more
+message. It only counts as known if the very next step is the scope that was missing, and the program then has to pass
+in full.
 
 ## Add a test for a fault
 

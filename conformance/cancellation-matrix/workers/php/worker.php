@@ -26,6 +26,7 @@ use DurableWorkflow\Worker\ScopedCancellationContext;
 use DurableWorkflow\Worker\WorkflowContext;
 use DurableWorkflow\Worker\WorkflowFactory;
 use DurableWorkflow\Exception\ActivityFailed;
+use DurableWorkflow\Exception\ActivityFailure;
 use DurableWorkflow\Exception\ChildWorkflowFailed;
 use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
@@ -688,6 +689,7 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->registerWorkflow('matrix.values.child', static fn (WorkflowContext $ctx, mixed $value, bool $fails): mixed => $fails ? throw new RuntimeException($value) : $value);
         $worker->registerActivity('matrix.echo.local', static fn (ActivityContext $ctx, mixed $value): mixed => $value);
         $worker->registerActivity('matrix.fail.local', static fn (ActivityContext $ctx, string $message): mixed => throw new RuntimeException($message));
+        $worker->registerActivity('matrix.fail.typed', static fn (ActivityContext $ctx, string $type): mixed => throw ActivityFailure::nonRetryable($type, 'it fails'));
         $worker->registerWorkflow('matrix.child', static fn (WorkflowContext $ctx): string => 'child');
         $worker->registerWorkflow('matrix.refusing', static fn (WorkflowContext $ctx): string => throw new RuntimeException('the card is closed'));
         // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
