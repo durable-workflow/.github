@@ -25,6 +25,29 @@ export function values({ ActivityFailure, ApplicationFailure, CancelledError, de
     return failing ? raise(value) : value;
   });
 
+  /** Waits until the run is cancelled or its time is over, cleans up and ends as the case says. */
+  const end = async (ctx: WorkflowContext, { where, how, by }: { where: string; how: string; by: string }): Promise<unknown> => {
+    if (where === 'child') {
+      return ctx.child('matrix.values', { args: [JSON.stringify({ place: 'ending', value: { where: 'scope', how, by } })], cancellationPolicy: 'wait_cancellation_completed' });
+    }
+    try {
+      return where === 'root' ? await ctx.sleep(600) : await ctx.cancellationScope((scope) => scope.sleep(600));
+    } catch (error) {
+      await ctx.cancellationShield(async () => {
+        await ctx.sleep(how === 'too_late' ? 600 : 1);
+        if (how === 'gives_up') {
+          await ctx.cancellationScope(async (scope) => {
+            scope.cancel('the refund takes too long');
+            await scope.sleep(600);
+          });
+        }
+      });
+      if (how === 'throws') throw new RangeError('the refund failed');
+      if (how === 'wraps') throw new RangeError('the order was withdrawn', { cause: error });
+      throw error;
+    }
+  };
+
   const workflow = defineWorkflow(
     'matrix.values',
     async (ctx: WorkflowContext, text: string): Promise<string> => {
@@ -111,6 +134,8 @@ export function values({ ActivityFailure, ApplicationFailure, CancelledError, de
               throw error;
             }
             return null;
+          case 'ending':
+            return end(ctx, value);
           case 'cancel_reason':
             try {
               await ctx.condition('never', () => false);

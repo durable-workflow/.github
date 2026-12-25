@@ -28,7 +28,7 @@ final class MatrixValues
     public function run(WorkflowContext $ctx, string $text): string
     {
         $case = json_decode($text, flags: JSON_THROW_ON_ERROR);
-        $seen = $this->set($ctx, $case->place, self::given($case->value));
+        $seen = $this->set($ctx, $case->place, $case->place === 'ending' ? $case->value : self::given($case->value));
         $live = str_starts_with($case->place, 'local_') ? $ctx->sideEffect(static fn (): mixed => $seen) : null;
         $ctx->sleep(1);
         $ctx->waitCondition(static fn (): bool => $ctx->signals('done') !== [], 'done');
@@ -47,6 +47,8 @@ final class MatrixValues
         $codec = new AvroPayloadCodec();
         $input = $codec->decodeEnvelope($context->task['workflow_arguments'] ?? null);
         $end = array_values(array_filter($context->history, static fn (array $event): bool => ($event['event_type'] ?? null) === 'WorkflowFailed'))[0] ?? null;
+        // A cancelled run and one whose time is over close like this, whatever the workflow does.
+        $closed = in_array($context->history[array_key_last($context->history)]['event_type'] ?? null, ['WorkflowCancelled', 'WorkflowTimedOut'], true);
         try {
             $replay = (new Replayer($codec))->replay((new self())->run(...), $context->history, $input, 'matrix', ['workflow_type' => 'matrix.values',
                 'workflow_id' => $context->workflowId, 'run_id' => $context->runId],
@@ -55,11 +57,11 @@ final class MatrixValues
             return ['replayed'];
         } catch (RuntimeException $error) {
             // The workflow's own error, if the run failed with it.
-            return [$end !== null && $error::class === RuntimeException::class ? 'replayed' : $error::class.': '.$error->getMessage()];
+            return [($end !== null || $closed) && $error::class === RuntimeException::class ? 'replayed' : $error::class.': '.$error->getMessage()];
         }
         $commands = array_map(static fn ($command): string => is_array($command) ? $command['type'] : $command->type, $replay->commands);
 
-        return $commands === ['complete_workflow'] ? ['replayed'] : ['The replay ends with '.json_encode($commands)];
+        return $closed || $commands === ['complete_workflow'] ? ['replayed'] : ['The replay ends with '.json_encode($commands)];
     }
 
     #[Signal('done')]
@@ -120,6 +122,37 @@ final class MatrixValues
         }
 
         return null;
+    }
+
+    /** It waits where the case says until the run is cancelled or its time is over, cleans up and ends as the case says. */
+    private function end(WorkflowContext $ctx, string $where, string $how, string $by): void
+    {
+        try {
+            match ($where) {
+                'root' => $ctx->sleep(600),
+                'scope' => $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600)),
+                'child' => $ctx->childWorkflow('matrix.values', [json_encode(['place' => 'ending', 'value' => ['where' => 'scope', 'how' => $how, 'by' => $by]], JSON_THROW_ON_ERROR)],
+                    ['cancellation_policy' => 'wait_cancellation_completed']),
+            };
+        } catch (WorkflowCancelled $error) {
+            if ($where === 'child') {
+                throw $error;
+            }
+            $ctx->cancellationShield(static function () use ($ctx, $how): void {
+                $ctx->sleep($how === 'too_late' ? 600 : 1);
+                if ($how === 'gives_up') {
+                    $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx): void {
+                        $scope->cancel('the refund takes too long');
+                        $ctx->sleep(600);
+                    });
+                }
+            });
+            throw match ($how) {
+                'throws' => new RuntimeException('the refund failed'),
+                'wraps' => new RuntimeException('the order was withdrawn', previous: $error),
+                default => $error,
+            };
+        }
     }
 
     private function set(WorkflowContext $ctx, string $place, mixed $value): mixed
@@ -192,6 +225,10 @@ final class MatrixValues
 
                     return $cancelled->context->reason;
                 }
+
+                return null;
+            case 'ending':
+                $this->end($ctx, $value->where, $value->how, $value->by);
 
                 return null;
             case 'cancel_reason':

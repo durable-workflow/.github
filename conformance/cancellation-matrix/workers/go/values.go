@@ -208,6 +208,9 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 			return cancelled.Reason, nil
 		}
 		return nil, err
+	case "ending":
+		given := value.(map[string]any)
+		return nil, ended(ctx, given["where"].(string), given["how"].(string), given)
 	case "cancel_reason":
 		_, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
 		if _, cleanup := workflow.CallActivity(ctx, echoes, anyValue{"cleanup"}); cleanup != nil {
@@ -216,4 +219,46 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 		return nil, err
 	}
 	return nil, nil
+}
+
+// ended waits where the case says until the run is cancelled or its time is over, cleans up and ends as the case says.
+func ended(ctx workflow.Context, where, how string, given map[string]any) error {
+	long := 10 * time.Minute
+	var err error
+	switch where {
+	case "root":
+		err = workflow.Sleep(ctx, long)
+	case "scope":
+		err = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
+			return workflow.Sleep(ctx, long)
+		})
+	case "child":
+		text, failed := json.Marshal(map[string]any{"place": "ending", "value": map[string]any{"where": "scope", "how": how, "by": given["by"]}})
+		if failed != nil {
+			return failed
+		}
+		_, err = workflow.CallChildWorkflowWithOptions(ctx, valued, valueCase{string(text)}, workflow.ChildWorkflowOptions{CancellationPolicy: workflow.ChildCancellationWaitForCompletion})
+		return err
+	}
+	cleanup := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: true}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+		if how == "too_late" {
+			return workflow.Sleep(ctx, long)
+		}
+		if err := workflow.Sleep(ctx, time.Second); err != nil || how != "gives_up" {
+			return err
+		}
+		if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "the refund takes too long"}); err != nil {
+			return err
+		}
+		return workflow.Sleep(ctx, long)
+	})
+	switch {
+	case cleanup != nil:
+		return cleanup
+	case how == "throws":
+		return raise("the refund failed")
+	case how == "wraps":
+		return fmt.Errorf("the order was withdrawn: %w", err)
+	}
+	return err
 }
