@@ -36,6 +36,8 @@ LATE = {"quiet": 15, "rolling": 45, "together": 60, "server": 90, "database": 15
 # A cleanup has 10 minutes. A run that is still open this long after the last event stands still.
 STUCK = 720
 STOP_TIME = 45
+SDKS = ("go", "php", "python", "rust", "typescript")
+REPORTS = Path("build/operator-events/reports")
 
 
 def now() -> float:
@@ -162,7 +164,7 @@ class Check:
         self.options = options
         self.random = random.Random(f"{options.seed}-{options.scenario}")
         self.queue = "shop"
-        self.directory = Path(options.report)
+        self.directory = REPORTS / f"{options.sdk}-{options.scenario}"
         self.logs = self.directory / "workers"
         self.logs.mkdir(parents=True, exist_ok=True)
         self.steps_file = self.directory / "steps.jsonl"
@@ -175,6 +177,8 @@ class Check:
         self.lost: dict[str, float] = {}
         # When the Server or its database was away.
         self.outages: list[list[float]] = []
+        # The Server's answers other than success.
+        self.answers = collections.Counter()
         self.finished = threading.Event()
         self.ended = 0.0
         self.began = now()
@@ -281,9 +285,11 @@ class Check:
                 return call()
             except (ProtocolError, OSError) as error:
                 status = getattr(error, "status", 0)
+                with self.lock:
+                    self.answers[f"{what} {status} {getattr(error, 'reason', '') or type(error).__name__}"] += 1
                 if status == 409 and getattr(error, "reason", "") == "run_not_active" and what != "start":
                     return None
-                if status == 409:
+                if status == 409 and what == "start":
                     return {}  # an earlier try has started it
                 # The Server says so for an update whose run no worker has seen yet.
                 retry = isinstance(getattr(error, "body", None), dict) and error.body.get("retryable") is True
@@ -464,7 +470,7 @@ class Check:
         summary = {
             "sdk": self.options.sdk, "scenario": self.options.scenario, "image": self.options.image, "seed": self.options.seed, "runs": len(self.results),
             "ended": collections.Counter(f"{run['kind']} {run['status']}" for run in self.results), "events": collections.Counter(event["event"] for event in self.events),
-            "findings": kinds, "allowed_repeats": repeated, "notes": collections.Counter(run["note"] for run in self.results if "note" in run), "continued": sum(run.get("continued", 0) for run in self.results),
+            "findings": kinds, "allowed_repeats": repeated, "answers": self.answers, "notes": collections.Counter(run["note"] for run in self.results if "note" in run), "continued": sum(run.get("continued", 0) for run in self.results),
             "late": {"median": late[len(late) // 2], "p95": late[int(len(late) * 0.95)], "most": late[-1]} if late else {},
         }
         (self.directory / "report.json").write_text(json.dumps({"summary": summary, "findings": self.findings, "events": self.events, "runs": self.results}, indent=1))
@@ -472,10 +478,9 @@ class Check:
         return 1 if self.findings or not self.results else 0
 
 
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--sdk", required=True)
+    parser.add_argument("--sdk", choices=SDKS, required=True)
     parser.add_argument("--worker", required=True, help="the command that starts one worker process")
     parser.add_argument("--image", required=True)
     parser.add_argument("--scenario", choices=LATE, required=True)
@@ -485,7 +490,6 @@ def main() -> int:
     parser.add_argument("--seed", default="1")
     parser.add_argument("--port", type=int, default=18080)
     parser.add_argument("--name", default="operator-events")
-    parser.add_argument("--report", default="build/operator-events")
     return Check(parser.parse_args()).run()
 
 

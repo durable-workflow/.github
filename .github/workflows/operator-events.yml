@@ -1,7 +1,8 @@
 name: Operator events
 
 # Runs ordinary workflows with several workers of one SDK while the workers, the Server or its database are
-# replaced, stopped or frozen (conformance/operator-events).
+# replaced, stopped or frozen (conformance/operator-events). A pull request that changes the check runs it without
+# any event, for two minutes. The events run when somebody starts the workflow.
 
 on:
   pull_request:
@@ -56,12 +57,12 @@ jobs:
       - name: Build the image
         run: |
           docker build --file Dockerfile.native --tag operator-events-server:built .
-          docker save operator-events-server:built | gzip > server.tar.gz
+          docker save --output server.tar operator-events-server:built
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: server-image
-          path: server.tar.gz
+          path: server.tar
           retention-days: 3
           if-no-files-found: error
 
@@ -75,10 +76,12 @@ jobs:
       fail-fast: false
       matrix:
         sdk: [go, php, python, rust, typescript]
-        part:
-          - { name: replaced workers, id: replaced, scenarios: quiet rolling together }
-          - { name: Server and database away, id: away, scenarios: server database }
-          - { name: frozen worker, id: frozen, scenarios: frozen frozen-long }
+        part: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"name": "nothing disturbed", "id": "quiet", "scenarios": "quiet"}]'
+          || '[{"name": "replaced workers", "id": "replaced", "scenarios": "quiet rolling together"},
+          {"name": "Server and database away", "id": "away", "scenarios": "server database"},
+          {"name": "frozen worker", "id": "frozen", "scenarios": "frozen frozen-long"}]') }}
         include:
           - { sdk: go, name: Go }
           - { sdk: php, name: PHP }
@@ -111,12 +114,12 @@ jobs:
 
       - name: Load the built Server
         if: inputs.server_ref
-        run: docker load --input build/server/server.tar.gz
+        run: docker load --input build/server/server.tar
 
       - name: Run the workflows
         env:
           EVENTS_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image }}
-          EVENTS_MINUTES: ${{ inputs.minutes }}
+          EVENTS_MINUTES: ${{ inputs.minutes || '2' }}
           EVENTS_SCENARIOS: ${{ matrix.part.scenarios }}
           EVENTS_SDK: ${{ matrix.sdk }}
           EVENTS_SEED: ${{ inputs.seed }}
