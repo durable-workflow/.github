@@ -736,6 +736,18 @@
     "ends": [
      "WorkflowCancelled"
     ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/pull/759",
+    "what": "the scope's cancellation stops the cleanup in the shield, and the workflow never gets to the inner scope",
+    "where": {
+     "by": [
+      "later"
+     ]
+    },
+    "says": [
+     "a cancellation reached a cleanup in a shield"
+    ]
    }
   ],
   "rust": [
@@ -787,6 +799,18 @@
     "ends": [
      "ActivityCancelled:matrix.silent"
     ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-rust/issues/754",
+    "what": "a step that is started in a cancelled scope stops the run as soon as the workflow goes on",
+    "where": {
+     "by": [
+      "later"
+     ]
+    },
+    "says": [
+     "timed out waiting for the activity in the inner scope"
+    ]
    }
   ],
   "typescript": [
@@ -821,6 +845,18 @@
     ],
     "ends": [
      "ActivityCancelled:matrix.silent"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/247",
+    "what": "a worker that takes over replays the signal before the run's cancellation, where the handler's cancel() is a step that history doesn't have, and the cleanup is lost",
+    "where": {
+     "id": [
+      "overlap.signal.one_task.takeover"
+     ]
+    },
+    "says": [
+     "workflow_nondeterministic"
     ]
    }
   ]
