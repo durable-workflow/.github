@@ -2,7 +2,7 @@ name: Another worker goes on
 
 # Kills the worker in the middle of each case, and another one of the same version has to go on
 # (conformance/cancellation-matrix/lost_worker.py). Start it before each release of an SDK or of the Server.
-# A pull request that changes the check runs it with the published versions.
+# A pull request that changes the check runs it with each SDK's main.
 
 on:
   pull_request:
@@ -13,8 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch, tag or commit of the SDK, empty for the published release
+        description: Branch, tag or commit of the SDK
         required: false
+        default: main
         type: string
       sdk:
         description: Which SDK
@@ -50,7 +51,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: lost-worker-${{ github.event_name }}-${{ github.ref }}-${{ inputs.sdk || 'all' }}-${{ inputs.ref || 'published' }}-${{ inputs.server_ref || inputs.image || 'default' }}
+  group: lost-worker-${{ github.event_name }}-${{ github.ref }}-${{ inputs.sdk || 'all' }}-${{ inputs.ref || 'main' }}-${{ inputs.server_ref || inputs.image || 'default' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -102,10 +103,9 @@ jobs:
           persist-credentials: false
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.ref
         with:
           repository: durable-workflow/sdk-${{ matrix.sdk }}
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || 'main' }}
           path: build/sdk
           persist-credentials: false
 
@@ -128,7 +128,7 @@ jobs:
         env:
           MATRIX_PART: lost-worker
           MATRIX_SDK: ${{ matrix.sdk }}
-          MATRIX_SOURCE: ${{ inputs.ref && 'build/sdk' || '' }}
+          MATRIX_SOURCE: build/sdk
           MATRIX_SUITES: ${{ matrix.part.suites }}
           MATRIX_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image }}
           MATRIX_POINTS: ${{ inputs.points }}
