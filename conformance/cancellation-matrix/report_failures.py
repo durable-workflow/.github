@@ -4,6 +4,7 @@ python3 -I report_failures.py
 
 It reads the artifacts `messages-SDK` and `messages-upgrade-SDK` of the newest scheduled run of cancellation-matrix.yml. Each SDK has one open issue
 at most, and so have all other jobs together. If it's open already, a comment names the new failures. It needs `gh` with a token that may write issues.
+It does the same for the newest scheduled run of operator-events.yml, with the findings that known-faults.json there doesn't explain.
 """
 
 from __future__ import annotations
@@ -59,7 +60,7 @@ def last_night(runs: list[dict], now: datetime) -> dict:
     """The scheduled run of the last day. It has to be over, or its failures would go unnoticed."""
     run = max(runs, key=lambda one: one["createdAt"], default=None)
     if run is None or now - datetime.fromisoformat(run["createdAt"]) > timedelta(hours=26):
-        raise SystemExit("the matrix has no scheduled run in the last 26 hours")
+        raise SystemExit("the workflow has no scheduled run in the last 26 hours")
     if run["status"] != "completed":
         raise SystemExit(f"{run['url']} isn't over yet; start this workflow by hand later")
     return run
@@ -88,20 +89,52 @@ def report(reports: Path, run: dict, jobs: list[dict]) -> list[tuple[str, str]]:
     return issues
 
 
-def main() -> int:
-    runs = json.loads(gh("run", "list", "--workflow", "cancellation-matrix.yml", "--event", "schedule", "--limit", "5", "--json", "databaseId,createdAt,status,conclusion,url"))
+def events_report(reports: dict[str, list[dict]], run: dict, jobs: list[dict]) -> list[tuple[str, str]]:
+    """The same for the operator events: one issue for each SDK with a finding, one for the jobs that failed without any."""
+    issues, others = [], [job["name"] for job in jobs if job["conclusion"] not in ("success", "skipped")]
+    for sdk, name in NAMES.items():
+        found = [(one["summary"], finding) for one in reports.get(sdk, []) for finding in one["findings"]]
+        if not found:
+            continue
+        lines = [f"[The nightly run]({run['url']}) of `conformance/operator-events` has {len(found)} findings with the {name} SDK, seed `{found[0][0]['seed']}`:", ""]
+        for summary, finding in found[:MOST]:
+            detail = " ".join(finding["detail"].split())[-300:].replace("`", "'")
+            lines.append(f"- {summary['scenario']}, {finding['kind']}: `{finding['what']}`: `{detail}`")
+        if len(found) > MOST:
+            lines.append(f"- and {len(found) - MOST} more")
+        lines += ["", f"The histories are in the run's artifacts `operator-events-{sdk}-…`. None of these is a fault from `known-faults.json`."]
+        issues.append((f"Nightly operator events have a finding with the {name} SDK", "\n".join(lines)))
+        others = [job for job in others if not job.startswith(f"{name}, ")]
+    if others:
+        lines = [f"[The nightly run]({run['url']}) of `conformance/operator-events` failed in these jobs, but their reports have no finding. Their logs say why:", ""]
+        issues.append(("The nightly operator events fail", "\n".join(lines + [f"- {job}" for job in others])))
+    return issues
+
+
+def events_kept(directory: Path) -> dict[str, list[dict]]:
+    return {sdk: [json.loads(file.read_text(encoding="utf-8")) for file in sorted(directory.glob(f"operator-events-{sdk}-*/*/report.json"))] for sdk in NAMES}
+
+
+def follow(workflow: str, prefix: str, issues) -> None:
+    """Writes the issues that `issues` makes of a workflow's reports, its last scheduled run and its jobs."""
+    runs = json.loads(gh("run", "list", "--workflow", workflow, "--event", "schedule", "--limit", "5", "--json", "databaseId,createdAt,status,conclusion,url"))
     run = last_night(runs, datetime.now(timezone.utc))
     print(run["url"], run["conclusion"])
     if run["conclusion"] == "success":
-        return 0
+        return
     number = str(run["databaseId"])
     jobs = json.loads(gh("run", "view", number, "--json", "jobs"))["jobs"]
     kept = json.loads(gh("api", f"repos/{REPOSITORY}/actions/runs/{number}/artifacts?per_page=100"))["artifacts"]
     with tempfile.TemporaryDirectory() as directory:
-        if any(one["name"].startswith("messages-") for one in kept):
-            gh("run", "download", number, "--pattern", "messages-*", "--dir", directory)
-        for title, body in report(Path(directory), run, jobs):
+        if any(one["name"].startswith(prefix) for one in kept):
+            gh("run", "download", number, "--pattern", f"{prefix}*", "--dir", directory)
+        for title, body in issues(Path(directory), run, jobs):
             tell(title, body)
+
+
+def main() -> int:
+    follow("cancellation-matrix.yml", "messages-", report)
+    follow("operator-events.yml", "operator-events-", lambda directory, run, jobs: events_report(events_kept(directory), run, jobs))
     return 0
 
 
