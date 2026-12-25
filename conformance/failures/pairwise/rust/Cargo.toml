@@ -8,7 +8,7 @@ publish = false
 [workspace]
 
 [dependencies]
-durable-workflow = "=6.17.0"
+durable-workflow = { git = "https://github.com/durable-workflow/sdk-rust", rev = "6fb5184ea48c9a86d0573b98de0b6f24477026c8" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["fs", "macros", "rt-multi-thread", "signal"] }
