@@ -13,6 +13,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `cleanups.py`, `cleanups-v1.json` | A fourth suite: each kind of wait that is cancelled, times each kind of step in the cleanup. See below. |
 | `locals-v1.json` | A fifth suite: a local activity that takes longer than its task's lease. See below. |
 | `refunds-v1.json` | A sixth suite: a cleanup that takes longer than a few seconds. See below. |
+| `children-v1.json` | A seventh suite: what a cancellation does to a child workflow. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -20,7 +21,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all six. The other SDKs run the last four, and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. With `MATRIX_PART=upgrade` it begins those programs on the previous Server and ends them on this one. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all seven. The other SDKs run the last five, and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. With `MATRIX_PART=upgrade` it begins those programs on the previous Server and ends them on this one. |
 
 ## Run it
 
@@ -32,7 +33,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 - `--case TEXT` runs only the cases whose ID contains the text. Repeat it for more.
 - `--small` runs the cases that cover each pair of target, step and moment.
 - `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth, `--suite locals`
-  the fifth, `--suite refunds` the sixth.
+  the fifth, `--suite refunds` the sixth, `--suite children` the seventh.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -226,6 +227,7 @@ their default settings, and nobody sets a cleanup time, unless a case below has 
 | --- | --- |
 | `refund.run.15`, `.45`, `.75`, `.two` | The run is cancelled while the workflow waits in a scope. The refunds run after the scope, in a shield. |
 | `refund.run.inside`, `.open`, `.saga` | The refunds run inside the scope: after its step was interrupted, in a shield that is already open when the cancellation comes, or in a saga that is compensating. |
+| `refund.run.saga_waits*`, `refund.scope.saga_waits*` | A saga in a scope waits for its next step when the run or the scope is cancelled, by the workflow or by an update. Both refunds it registered before have to run. With `.outer`, the scope is inside another one. |
 | `refund.run.away` | No worker runs for 45 seconds after the cancellation. |
 | `refund.run.member` | Only for TypeScript: a step that is started with the scope's own context belongs to the scope, so a shield doesn't hold back its cancellation. In a shield, start the steps with `ctx`. |
 | `refund.scope.*` | The same if the workflow cancels the scope itself. Then it goes on after the cleanup. |
@@ -242,6 +244,29 @@ that doesn't renew that lease does the refund again and again.
 `refund.scope.open` and `refund.scope.away` need longer than the 30 seconds that a scope has by default, and fail until
 [server#2054](https://github.com/durable-workflow/server/issues/2054) is fixed. The same two cases with `longer` have 300
 seconds and have to pass, so another fault can't hide behind that issue.
+
+## Cancelled children
+
+`children-v1.json` has a workflow that waits for a child workflow and is cancelled. The child has the cancellation policy
+`try_cancel` or `abandon`, or the program sets none. Then `try_cancel` holds, which each SDK sends by itself.
+
+| Where the child was started | No policy, `try_cancel` | `abandon` |
+| --- | --- | --- |
+| The workflow waits for it, outside a scope or in one. The run is cancelled, or the scope. | is cancelled | goes on |
+| In a scope that is shielded against its parent. The run is cancelled. | goes on | goes on |
+| The workflow started it and waits for something else, in a scope. The run is cancelled, or the scope. | is cancelled | goes on |
+| The same outside a scope. The run is cancelled. | goes on | goes on |
+| Before the scope that is cancelled. | goes on | goes on |
+| In a scope whose body has ended, and the workflow waits outside. The workflow or an update cancels the scope. | is cancelled | goes on |
+
+The workflow waits for one child, for a group of two, or for a race of a child and a timer. In `children.run.fails.*`,
+nobody cancels the run: the group stops its other child because one has failed (`cancel_remaining`). Only PHP,
+Rust and TypeScript can start a child without waiting for it (`started`, `started_before`).
+In `children.ended.*`, the scope's body has ended when an update cancels the scope, and in `children.ended_itself.*` the
+workflow cancels it. For Rust and TypeScript, these two also start an activity or a group of two instead of a child.
+
+A case passes if each child is cancelled and has cleaned up, or hasn't been asked to stop, and if the workflow finishes
+its own cleanup. In most cases, the worker replays the run in every task. The cases with `cached` keep it in memory.
 
 ## Values come back as they were sent
 
@@ -279,7 +304,8 @@ Three places aren't about a value:
 - `ending`: how history says that a cleanup ended. The run is cancelled (`cancel`) or reaches its time limit (`limit`)
   while it waits outside a scope (`root`), in a scope (`scope`), or in a child workflow (`child`). Then the cleanup
   `finishes`, `throws` an error, `gives_up` by cancelling a scope of its own, `wraps` the cancellation in another
-  error, or comes `too_late`. It only counts as completed if the workflow ends with the very error that it got. In Go,
+  error, or comes `too_late`. In `own_scope`, the workflow cancels a scope of its own, the run is cancelled during that
+  scope's cleanup, and the workflow then ends with an error of its own: that cleanup failed. It only counts as completed if the workflow ends with the very error that it got. In Go,
   a wrapped cancellation counts too, because `%w` is how Go passes an error on. The closed run also answers a query.
 
 `KNOWN` lists the faults of published SDKs, each with the error it causes and the issue. Another error isn't excused,
@@ -323,7 +349,8 @@ card is closed`. With `ends`, the workflow returns a result after its cleanup (`
 starts itself as a child with that workflow ID, and returns `the child ended` once the child has failed or was
 cancelled. With `REPLAY`, the name of a file with an exported history, the program replays that history offline
 instead of working, prints `replay ok` if the code fits it, and otherwise fails. `REPLAY_CLEANUP` then replaces the
-step of the cleanup.
+step of the cleanup. `children-v1.json` uses the workflow `matrix.children` and its child `matrix.sleeper`, which are in a
+file of their own (`children.*`).
 The Go, Python and Rust workers don't have `matrix.case` yet.
 
 `workers/typescript/worker.mts` is the shortest one to read. If an SDK can do something only

@@ -1,0 +1,655 @@
+{
+ "schema": "durable-workflow.cancelled-children/v1",
+ "description": "What a cancellation does to a child workflow, and to an activity that nobody awaits. `policy` is the child's cancellation policy as the program sets it, `none` if it sets nothing. `child` says what has to become of every child: `cancelled` or `goes_on`. The parent close policy is the default, so the end of the parent stops no child. In the cases without `cache`, the worker replays the run in every task.",
+ "places": {
+  "run": "the workflow waits outside a scope, and a client cancels the run",
+  "scope": "the workflow waits in a scope, and an update cancels the scope; the run goes on",
+  "run_in_scope": "the workflow waits in a scope, and a client cancels the run",
+  "shielded": "the same with a scope that is shielded against its parent; the child ends by itself",
+  "ended": "the workflow starts the step in a scope, the scope's body ends, and the workflow waits outside; an update cancels the scope",
+  "ended_itself": "the same, but the workflow cancels the scope itself at the end of the scope's body"
+ },
+ "steps": {
+  "child": "a child workflow",
+  "group": "a group of two child workflows",
+  "race": "a race of a child workflow and a timer",
+  "fails": "a group of a child workflow and another one that fails. It cancels the others at the first failure (`cancel_remaining`); nobody cancels the run",
+  "started": "the workflow starts the child and then waits for a timer (only PHP, Rust and TypeScript can write that)",
+  "started_before": "the same, but it starts the child before the scope",
+  "started_activity": "the workflow starts an activity instead, only in an ended scope (Rust and TypeScript)",
+  "started_activities": "the same with a group of two activities"
+ },
+ "cases": [
+  {
+   "id": "children.run.child.none",
+   "place": "run",
+   "step": "child",
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.child.none.cached",
+   "place": "run",
+   "step": "child",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.run.child.try_cancel",
+   "place": "run",
+   "step": "child",
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.child.abandon",
+   "place": "run",
+   "step": "child",
+   "policy": "abandon",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.run.group.none",
+   "place": "run",
+   "step": "group",
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.group.none.cached",
+   "place": "run",
+   "step": "group",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.run.group.try_cancel",
+   "place": "run",
+   "step": "group",
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.group.abandon",
+   "place": "run",
+   "step": "group",
+   "policy": "abandon",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.run.race.none",
+   "place": "run",
+   "step": "race",
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.race.none.cached",
+   "place": "run",
+   "step": "race",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.run.race.try_cancel",
+   "place": "run",
+   "step": "race",
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.race.abandon",
+   "place": "run",
+   "step": "race",
+   "policy": "abandon",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.run.fails.none",
+   "place": "run",
+   "step": "fails",
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.fails.none.cached",
+   "place": "run",
+   "step": "fails",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.run.fails.try_cancel",
+   "place": "run",
+   "step": "fails",
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run.fails.abandon",
+   "place": "run",
+   "step": "fails",
+   "policy": "abandon",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.run.started.none",
+   "place": "run",
+   "step": "started",
+   "policy": "none",
+   "child": "goes_on",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run.started.none.cached",
+   "place": "run",
+   "step": "started",
+   "policy": "none",
+   "child": "goes_on",
+   "cache": 100,
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run.started.try_cancel",
+   "place": "run",
+   "step": "started",
+   "policy": "try_cancel",
+   "child": "goes_on",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run.started.abandon",
+   "place": "run",
+   "step": "started",
+   "policy": "abandon",
+   "child": "goes_on",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.scope.child.none",
+   "place": "scope",
+   "step": "child",
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.scope.child.none.cached",
+   "place": "scope",
+   "step": "child",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.scope.child.try_cancel",
+   "place": "scope",
+   "step": "child",
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.scope.child.abandon",
+   "place": "scope",
+   "step": "child",
+   "policy": "abandon",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.scope.group.none",
+   "place": "scope",
+   "step": "group",
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.scope.group.none.cached",
+   "place": "scope",
+   "step": "group",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.scope.group.try_cancel",
+   "place": "scope",
+   "step": "group",
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.scope.group.abandon",
+   "place": "scope",
+   "step": "group",
+   "policy": "abandon",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.scope.race.none",
+   "place": "scope",
+   "step": "race",
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.scope.race.none.cached",
+   "place": "scope",
+   "step": "race",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.scope.race.try_cancel",
+   "place": "scope",
+   "step": "race",
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.scope.race.abandon",
+   "place": "scope",
+   "step": "race",
+   "policy": "abandon",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.scope.started.none",
+   "place": "scope",
+   "step": "started",
+   "policy": "none",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.scope.started.none.cached",
+   "place": "scope",
+   "step": "started",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100,
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.scope.started.try_cancel",
+   "place": "scope",
+   "step": "started",
+   "policy": "try_cancel",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.scope.started.abandon",
+   "place": "scope",
+   "step": "started",
+   "policy": "abandon",
+   "child": "goes_on",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.scope.started_before.none",
+   "place": "scope",
+   "step": "started_before",
+   "policy": "none",
+   "child": "goes_on",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.scope.started_before.none.cached",
+   "place": "scope",
+   "step": "started_before",
+   "policy": "none",
+   "child": "goes_on",
+   "cache": 100,
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.scope.started_before.try_cancel",
+   "place": "scope",
+   "step": "started_before",
+   "policy": "try_cancel",
+   "child": "goes_on",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.scope.started_before.abandon",
+   "place": "scope",
+   "step": "started_before",
+   "policy": "abandon",
+   "child": "goes_on",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run_in_scope.child.none",
+   "place": "run_in_scope",
+   "step": "child",
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run_in_scope.child.none.cached",
+   "place": "run_in_scope",
+   "step": "child",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.run_in_scope.child.try_cancel",
+   "place": "run_in_scope",
+   "step": "child",
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run_in_scope.child.abandon",
+   "place": "run_in_scope",
+   "step": "child",
+   "policy": "abandon",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.run_in_scope.group.none",
+   "place": "run_in_scope",
+   "step": "group",
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run_in_scope.group.none.cached",
+   "place": "run_in_scope",
+   "step": "group",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.run_in_scope.group.try_cancel",
+   "place": "run_in_scope",
+   "step": "group",
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run_in_scope.group.abandon",
+   "place": "run_in_scope",
+   "step": "group",
+   "policy": "abandon",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.run_in_scope.race.none",
+   "place": "run_in_scope",
+   "step": "race",
+   "policy": "none",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run_in_scope.race.none.cached",
+   "place": "run_in_scope",
+   "step": "race",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100
+  },
+  {
+   "id": "children.run_in_scope.race.try_cancel",
+   "place": "run_in_scope",
+   "step": "race",
+   "policy": "try_cancel",
+   "child": "cancelled"
+  },
+  {
+   "id": "children.run_in_scope.race.abandon",
+   "place": "run_in_scope",
+   "step": "race",
+   "policy": "abandon",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.run_in_scope.started.none",
+   "place": "run_in_scope",
+   "step": "started",
+   "policy": "none",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run_in_scope.started.none.cached",
+   "place": "run_in_scope",
+   "step": "started",
+   "policy": "none",
+   "child": "cancelled",
+   "cache": 100,
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run_in_scope.started.try_cancel",
+   "place": "run_in_scope",
+   "step": "started",
+   "policy": "try_cancel",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run_in_scope.started.abandon",
+   "place": "run_in_scope",
+   "step": "started",
+   "policy": "abandon",
+   "child": "goes_on",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.shielded.child.none",
+   "place": "shielded",
+   "step": "child",
+   "policy": "none",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.shielded.child.none.cached",
+   "place": "shielded",
+   "step": "child",
+   "policy": "none",
+   "child": "goes_on",
+   "cache": 100
+  },
+  {
+   "id": "children.shielded.child.try_cancel",
+   "place": "shielded",
+   "step": "child",
+   "policy": "try_cancel",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.shielded.child.abandon",
+   "place": "shielded",
+   "step": "child",
+   "policy": "abandon",
+   "child": "goes_on"
+  },
+  {
+   "id": "children.ended.started.none",
+   "place": "ended",
+   "step": "started",
+   "policy": "none",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.ended.started.try_cancel",
+   "place": "ended",
+   "step": "started",
+   "policy": "try_cancel",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.ended.started.abandon",
+   "place": "ended",
+   "step": "started",
+   "policy": "abandon",
+   "child": "goes_on",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.ended.started_activity",
+   "place": "ended",
+   "step": "started_activity",
+   "policy": "none",
+   "child": "cancelled",
+   "only": [
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.ended.started_activities",
+   "place": "ended",
+   "step": "started_activities",
+   "policy": "none",
+   "child": "cancelled",
+   "only": [
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.ended_itself.started.none",
+   "place": "ended_itself",
+   "step": "started",
+   "policy": "none",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.ended_itself.started.try_cancel",
+   "place": "ended_itself",
+   "step": "started",
+   "policy": "try_cancel",
+   "child": "cancelled",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.ended_itself.started.abandon",
+   "place": "ended_itself",
+   "step": "started",
+   "policy": "abandon",
+   "child": "goes_on",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.ended_itself.started_activity",
+   "place": "ended_itself",
+   "step": "started_activity",
+   "policy": "none",
+   "child": "cancelled",
+   "only": [
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.ended_itself.started_activities",
+   "place": "ended_itself",
+   "step": "started_activities",
+   "policy": "none",
+   "child": "cancelled",
+   "only": [
+    "rust",
+    "typescript"
+   ]
+  }
+ ]
+}

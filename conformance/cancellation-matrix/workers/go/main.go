@@ -535,13 +535,31 @@ func refundFlow(ctx workflow.Context, input refundCase) (string, error) {
 		return nil
 	}
 	cancelledScope := func(ctx workflow.Context, scope *workflow.CancellationScope) error {
-		if input.By == "workflow" && input.Silent == "" {
+		cancel := func() error {
+			if input.By != "workflow" || input.Silent != "" {
+				return nil
+			}
 			if err := workflow.Sleep(ctx, 2*time.Second); err != nil {
 				return err
 			}
-			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop", CleanupTimeout: time.Duration(input.Time) * time.Second}); err != nil {
-				return err
+			return scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop", CleanupTimeout: time.Duration(input.Time) * time.Second})
+		}
+		if input.By == "update" {
+			scopes.Store(ctx.RunID(), scope)
+		}
+		if input.Where == "saga_waits" {
+			var saga workflow.Saga
+			for number, seconds := range input.Seconds {
+				saga.AddCompensation(strconv.Itoa(number), call(number, seconds))
 			}
+			failed := cancel()
+			if failed == nil {
+				failed = workflow.Sleep(ctx, 600*time.Second)
+			}
+			return shielded(ctx, func(ctx workflow.Context) error { return saga.Compensate(ctx, failed) })
+		}
+		if err := cancel(); err != nil {
+			return err
 		}
 		if input.Where == "open" {
 			if err := shielded(ctx, refunds); err != nil {
@@ -687,6 +705,7 @@ func main() {
 	must(worker.RegisterActivity(&registry, step, echo))
 	must(worker.RegisterActivity(&registry, cleanup, echo))
 	must(registerMessages(&registry))
+	must(registerChildren(&registry))
 	must(registerValues(&registry))
 	must(worker.RegisterWorkflow(&registry, refunded, refundFlow))
 	must(worker.RegisterActivity(&registry, refund, func(_ context.Context, input refunding) (string, error) {
@@ -734,14 +753,16 @@ func main() {
 		}
 		return scope.ID(), scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop", CleanupTimeout: limit})
 	}))
-	must(worker.RegisterUpdate(&registry, exit, stop, func(ctx workflow.Context, _ labelled) (string, error) {
+	cancelScope := func(ctx workflow.Context, _ labelled) (string, error) {
 		found, _ := scopes.Load(ctx.RunID())
 		scope, ok := found.(*workflow.CancellationScope)
 		if !ok {
 			return "", errors.New("no scope is open")
 		}
 		return scope.ID(), scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"})
-	}))
+	}
+	must(worker.RegisterUpdate(&registry, exit, stop, cancelScope))
+	must(worker.RegisterUpdate(&registry, refunded, stop, cancelScope))
 	if file := os.Getenv("REPLAY"); file != "" {
 		export, err := os.ReadFile(file)
 		must(err)

@@ -1,10 +1,11 @@
 //! The Rust worker of the cancellation matrix, for the cases of exits.py and races-v1.json. See README.md.
 
+mod children;
 mod messages;
 mod values;
 
 use durable_workflow::{
-    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelOperation, Result,
+    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelFailurePolicy, ParallelOperation, Result,
     StickyCacheOptions, Value, Worker, WorkflowContext,
 };
 use durable_workflow::testing::{WorkflowEnvironment, WorkflowHistory};
@@ -104,12 +105,18 @@ async fn inside(ctx: &WorkflowContext, scope: &WorkflowContext, case: &Value) ->
     }
 }
 
+/// Keeps the run's scope for the update.
+fn remember(ctx: &WorkflowContext, id: &str) -> Result<()> {
+    if let Ok(mut scopes) = SCOPES.lock() {
+        scopes.get_or_insert_with(HashMap::new).insert(ctx.workflow_identity()?.run_id.unwrap_or_default(), id.to_string());
+    }
+    Ok(())
+}
+
 async fn in_scope(ctx: &WorkflowContext, case: &Value, innermost: &mut Option<String>) -> Result<()> {
     let outer = ctx.open_cancellation_scope(false).await?;
     let id = outer.id().to_string();
-    if let Ok(mut scopes) = SCOPES.lock() {
-        scopes.get_or_insert_with(HashMap::new).insert(ctx.workflow_identity()?.run_id.unwrap_or_default(), id.clone());
-    }
+    remember(ctx, &id)?;
     *innermost = Some(id);
     if !is(case, "place", "inner") {
         return inside(ctx, outer.context(), case).await;
@@ -420,6 +427,21 @@ async fn refunds(ctx: &WorkflowContext, case: &Value) -> Result<()> {
 async fn refund_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     let outer = ctx.open_cancellation_scope(false).await?;
     let scope = outer.context();
+    if is(case, "by", "update") {
+        remember(ctx, outer.id())?;
+    }
+    if is(case, "where", "saga_waits") {
+        let mut saga = scope.saga();
+        for (number, seconds) in case["seconds"].as_array().into_iter().flatten().enumerate() {
+            saga.add_compensation("matrix.refund", json!([number.to_string(), seconds]))?;
+        }
+        if is(case, "by", "workflow") {
+            scope.sleep(Duration::from_secs(2)).await?;
+            outer.cancel(Some("stop"))?;
+        }
+        let waited = scope.sleep(Duration::from_secs(600)).await;
+        return saga.finish(waited).await.map(|_| ());
+    }
     if is(case, "by", "workflow") {
         match case["silent"].as_str().unwrap_or_default() {
             "" => scope.sleep(Duration::from_secs(2)).await.map(|_| ())?,
@@ -491,7 +513,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     tracing_subscriber::fmt().with_env_filter("warn").with_ansi(false).init();
     let client = Client::builder(env::var("DW_SERVER_URL")?).token(env::var("DW_AUTH_TOKEN").ok()).build()?;
-    let mut worker = Worker::new(client, env::var("TASK_QUEUE")?).local_activities(true).poll_timeout(Duration::from_secs(2));
+    let mut worker = Worker::new(client, env::var("TASK_QUEUE")?).local_activities(true).poll_timeout(Duration::from_secs(2)).parallel_group_policies([ParallelFailurePolicy::CancelRemaining]);
     let cache: usize = env::var("CACHE_SIZE")?.parse()?;
     if let Ok(id) = env::var("WORKER_ID") {
         worker = worker.worker_id(id);
@@ -500,6 +522,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         worker = worker.sticky_cache(StickyCacheOptions::new(cache))?;
     }
     worker.register_activity("matrix.step", |_, input| async move { Ok(input[0].clone()) });
+    children::register(&mut worker)?;
     messages::register(&mut worker)?;
     values::register(&mut worker)?;
     worker.register_workflow("matrix.refund", |ctx, input: Value| async move { refund(ctx, input[0].clone()).await });
@@ -540,13 +563,15 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     worker.register_replayed_workflow("matrix.race", || (), |ctx, input: Value, _| async move { race(ctx, input[0].clone()).await });
     worker.register_replayed_query("matrix.race", "trace", |_, _: std::sync::Arc<()>, _| async move { Ok(json!(["replayed"])) });
     worker.declare_workflow_signals("matrix.race", &["go", "arrive", "other"])?;
-    worker.register_update("matrix.exit", "cancel", |ctx, _| async move {
-        let scope = SCOPES.lock().ok().and_then(|scopes| scopes.as_ref()?.get(ctx.run_id.as_deref()?).cloned());
-        if let Some(scope) = scope {
-            ctx.request_scope_cancellation(&scope, Some("stop"))?;
-        }
-        Ok(json!("asked"))
-    });
+    for name in ["matrix.exit", "matrix.refund"] {
+        worker.register_update(name, "cancel", |ctx, _| async move {
+            let scope = SCOPES.lock().ok().and_then(|scopes| scopes.as_ref()?.get(ctx.run_id.as_deref()?).cloned());
+            if let Some(scope) = scope {
+                ctx.request_scope_cancellation(&scope, Some("stop"))?;
+            }
+            Ok(json!("asked"))
+        });
+    }
     worker.declare_workflow_signals("matrix.exit", &["go"])?;
     println!("ready");
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;

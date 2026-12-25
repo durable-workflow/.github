@@ -232,6 +232,13 @@ func ended(ctx workflow.Context, where, how string, given map[string]any) error 
 		err = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
 			return workflow.Sleep(ctx, long)
 		})
+	case "own_scope":
+		err = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "too slow"}); err != nil {
+				return err
+			}
+			return workflow.Sleep(ctx, long)
+		})
 	case "child":
 		text, failed := json.Marshal(map[string]any{"place": "ending", "value": map[string]any{"where": "scope", "how": how, "by": given["by"]}})
 		if failed != nil {
@@ -244,7 +251,11 @@ func ended(ctx workflow.Context, where, how string, given map[string]any) error 
 		if how == "too_late" {
 			return workflow.Sleep(ctx, long)
 		}
-		if err := workflow.Sleep(ctx, time.Second); err != nil || how != "gives_up" {
+		pause := time.Second
+		if where == "own_scope" {
+			pause = 6 * time.Second // the run is cancelled meanwhile
+		}
+		if err := workflow.Sleep(ctx, pause); err != nil || how != "gives_up" {
 			return err
 		}
 		if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "the refund takes too long"}); err != nil {
@@ -252,6 +263,12 @@ func ended(ctx workflow.Context, where, how string, given map[string]any) error 
 		}
 		return workflow.Sleep(ctx, long)
 	})
+	if where == "own_scope" && cleanup == nil {
+		var cancelled *workflow.CancellationError
+		if failed := workflow.Sleep(ctx, long); !errors.As(failed, &cancelled) { // here the run's cancellation arrives
+			return failed
+		}
+	}
 	switch {
 	case cleanup != nil:
 		return cleanup

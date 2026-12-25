@@ -1,0 +1,90 @@
+<?php
+
+declare(strict_types=1);
+
+// The workflows of ../../children-v1.json: one waits for a child and is cancelled, the other is the child.
+
+use DurableWorkflow\Attribute\Update;
+use DurableWorkflow\Attribute\Workflow;
+use DurableWorkflow\Exception\ChildWorkflowFailed;
+use DurableWorkflow\Exception\WorkflowCancelled;
+use DurableWorkflow\Worker\CancellationScope;
+use DurableWorkflow\Worker\QueryContext;
+use DurableWorkflow\Worker\WorkflowContext;
+
+final class MatrixSleeper
+{
+    /** @param array<string, mixed> $case */
+    #[Workflow('matrix.sleeper')]
+    public function run(WorkflowContext $ctx, array $case): string
+    {
+        try {
+            $ctx->sleep($case['seconds']);
+        } catch (WorkflowCancelled $cancelled) {
+            $ctx->cancellationShield(static fn (): mixed => $ctx->activity('matrix.step', ['tidy']));
+            throw $cancelled;
+        }
+
+        return 'slept';
+    }
+}
+
+final class MatrixChildren
+{
+    /** @param array<string, mixed> $case */
+    #[Workflow('matrix.children')]
+    public function run(WorkflowContext $ctx, array $case): string
+    {
+        $child = ['matrix.sleeper', [['seconds' => $case['seconds']]], $case['policy'] === '' ? [] : ['cancellation_policy' => $case['policy']]];
+        $body = static fn (): mixed => match ($case['step']) {
+            'child' => $ctx->childWorkflow(...$child),
+            'group' => $ctx->all([$ctx->deferChildWorkflow(...$child), $ctx->deferChildWorkflow(...$child)]),
+            'race' => $ctx->select(['child' => $ctx->deferChildWorkflow(...$child), 'timer' => $ctx->deferTimer(600)]),
+            'fails' => $ctx->all([$ctx->deferChildWorkflow(...$child), $ctx->deferChildWorkflow('matrix.refusing')], 'cancel_remaining'),
+            'started' => [$ctx->startChildWorkflow(...$child), $ctx->sleep(600)],
+            'started_before' => $ctx->sleep(600),
+        };
+        // The scope's body ends, and the workflow waits outside.
+        $ended = static function () use ($ctx, $case, $child): void {
+            $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $case, $child): void {
+                $ctx->startChildWorkflow(...$child);
+                $ctx->sleep(1);
+                if ($case['place'] === 'ended_itself') {
+                    $scope->cancel('stop');
+                }
+            });
+            $ctx->sleep(10);
+        };
+        try {
+            if ($case['step'] === 'started_before') {
+                $ctx->startChildWorkflow(...$child);
+            }
+            match ($case['place']) {
+                'run' => $body(),
+                'ended', 'ended_itself' => $ended(),
+                default => $ctx->cancellationScope($body, $case['place'] === 'shielded'),
+            };
+        } catch (ChildWorkflowFailed $failed) {
+            if ($case['step'] !== 'fails') {
+                throw $failed;
+            }
+        } catch (WorkflowCancelled $cancelled) {
+            $ctx->cancellationShield(static fn (): mixed => $ctx->activity('matrix.step', ['cleanup']));
+            if ($case['place'] !== 'scope') {
+                throw $cancelled;
+            }
+        }
+        $ctx->activity('matrix.step', ['after']);
+
+        return 'went on';
+    }
+
+    #[Update('cancel')]
+    public function cancel(QueryContext $context, string $target): string
+    {
+        $opened = array_column(array_column($context->events('CancellationScopeOpened'), 'payload'), 'scope_id');
+        $context->requestScopeCancellation($opened[0], 'stop');
+
+        return 'asked';
+    }
+}
