@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import re
 import shlex
 import signal
@@ -45,6 +46,7 @@ class Switch:
     def __init__(self, options, case: dict, after: int | None):
         self.options, self.case, self.after = copy.copy(options), case, after
         self.lock, self.switched, self.events = threading.RLock(), False, None
+        self.outlived = False  # a process of the lost worker
         self.workers: list[Taken] = []
         self.histories: dict[str, list] = {}
         self.options.make_worker, self.options.attach = self.make, self.attach
@@ -130,6 +132,8 @@ class Switch:
 
     def go(self) -> dict:
         result = matrix.run_case(self.options, self.case)
+        if self.outlived:
+            result["wrong"].append("a process of the lost worker was still there, so this run shows nothing")
         return {**result, "after": self.after, "switched": self.switched, "events_before": self.events, "tasks": self.tasks, "histories": self.histories,
                 "stopped_at": self.stopped_at, "gone_at": self.gone_at, "left": self.left, "killed": not self.options.stop, "case": self.case}
 
@@ -138,8 +142,8 @@ class Taken(matrix.Worker):
     """A worker whose process a new one can replace."""
 
     def __init__(self, switch: Switch, command, *rest):
-        self.switch, self.rest, self.left = switch, rest, False
-        super().__init__(command, *rest)
+        self.switch, self.rest, self.left = switch, rest[:5], False
+        super().__init__(command, *self.rest, group=True)
 
     def leave(self, kill: bool) -> None:
         """Stops the process, unless the case has done that itself."""
@@ -153,15 +157,23 @@ class Taken(matrix.Worker):
             except subprocess.TimeoutExpired:
                 kill = True
         if kill:
-            self.process.kill()
+            # PHP's worker is several processes. Those that outlive the first one would go on with the run themselves.
+            os.killpg(self.process.pid, signal.SIGKILL)
             self.process.wait()
+        for _ in range(50):
+            try:
+                os.killpg(self.process.pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        self.switch.outlived = True
 
     def come(self, command) -> None:
         if not self.left:
             return
         # What the lost worker reported isn't the new one's fault. The names of steps stay, because cases count them.
         before = ["lost: " + line.replace("task failed", "task went wrong") if line.startswith(("error", "warn")) or "failed" in line or "level=ERROR" in line else line for line in self.output]
-        new = matrix.Worker(command, *self.rest)
+        new = matrix.Worker(command, *self.rest, group=True)
         new.output[:0] = [*before, "== the new worker"]
         self.output, self.process = new.output, new.process
         self.stopped = self.left = False
