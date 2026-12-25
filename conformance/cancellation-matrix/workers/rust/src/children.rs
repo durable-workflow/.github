@@ -3,7 +3,7 @@ use std::{env, time::Duration};
 
 use durable_workflow::{json, ActivityOptions, CancellationPolicy, ChildWorkflowOptions, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
 
-use crate::{cancelled, opened};
+use crate::{cancelled, once, opened};
 
 async fn sleep(ctx: WorkflowContext, case: Value) -> Result<Value> {
     let slept = ctx.sleep(Duration::from_secs(case["seconds"].as_u64().unwrap_or_default())).await;
@@ -26,6 +26,15 @@ fn asked(case: &Value) -> (ChildWorkflowOptions, Value) {
     (options, json!([{ "seconds": case["seconds"] }]))
 }
 
+/// An activity that fails for good, and one that runs on.
+fn two(case: &Value) -> Vec<ParallelOperation> {
+    let idle = ActivityOptions::new().task_queue(case["idle"].as_str().unwrap_or_default());
+    vec![
+        ParallelOperation::activity_with_options("matrix.refuse", once(), json!(["member"])),
+        ParallelOperation::activity_with_options("matrix.step", idle, json!(["idle"])),
+    ]
+}
+
 async fn body(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     let (options, input) = asked(case);
     let child = || ParallelOperation::child_workflow("matrix.sleeper", options.clone(), input.clone());
@@ -40,6 +49,14 @@ async fn body(ctx: &WorkflowContext, case: &Value) -> Result<()> {
                 _ => ParallelOperation::activity_with_options("matrix.step", idle(), json!(["idle"])),
             });
             ctx.parallel(members.collect()).await.map(|_| ())
+        }
+        "settled" => ctx.parallel_settled(two(case)).await.map(|_| ()),
+        "any" => {
+            let won = ctx.select(two(case)).await?;
+            for other in won.remaining() {
+                other.await_result().await?;
+            }
+            Ok(())
         }
         "race" => ctx.select(vec![child(), ParallelOperation::timer(Duration::from_secs(600))]).await.map(|_| ()),
         "started" => {
@@ -94,7 +111,7 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         if !cancelled(&error) {
             return Err(error);
         }
-        if case["step"] == "mixed" {
+        if ["mixed", "settled", "any"].iter().any(|step| case["step"] == *step) {
             ctx.activity("matrix.step", json!(["cleanup"])).await?;
             ctx.sleep(Duration::from_secs(1)).await?;
             ctx.activity("matrix.step", json!(["cleanup"])).await?;

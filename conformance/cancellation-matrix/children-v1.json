@@ -18,7 +18,9 @@
   "started_before": "the same, but it starts the child before the scope",
   "started_activity": "the workflow starts an activity instead, only in an ended scope (Rust and TypeScript)",
   "started_activities": "the same with a group of two activities",
-  "mixed": "a group of a child workflow and other steps, in the order of `members`. The activity runs until it's told to stop, and says so during the cleanup; a timer takes 600 seconds. The cleanup has an activity, a timer and an activity, without a shield"
+  "mixed": "a group of a child workflow and other steps, in the order of `members`. The activity runs until it's told to stop, and says so during the cleanup; a timer takes 600 seconds. The cleanup has an activity, a timer and an activity, without a shield",
+  "settled": "a group of an activity that fails for good and of one that runs until it's told to stop. The group waits for all its members (`settle`), and is cancelled after the failure. No child; the cleanup is that of `mixed`",
+  "any": "a race of the same two activities. The failure has won it, and the workflow waits for the other activity when it's cancelled"
  },
  "cases": [
   {
@@ -1024,6 +1026,56 @@
    "only": [
     "rust",
     "typescript"
+   ]
+  },
+  {
+   "id": "children.run.settled_after_a_failure",
+   "place": "run",
+   "step": "settled",
+   "members": [
+    "refused",
+    "activity"
+   ],
+   "policy": "none",
+   "child": "none"
+  },
+  {
+   "id": "children.run.any_after_a_failure",
+   "place": "run",
+   "step": "any",
+   "members": [
+    "refused",
+    "activity"
+   ],
+   "policy": "none",
+   "child": "none",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "children.scope.settled_after_a_failure",
+   "place": "scope",
+   "step": "settled",
+   "members": [
+    "refused",
+    "activity"
+   ],
+   "policy": "none",
+   "child": "none"
+  },
+  {
+   "id": "children.scope.any_after_a_failure",
+   "place": "scope",
+   "step": "any",
+   "members": [
+    "refused",
+    "activity"
+   ],
+   "policy": "none",
+   "child": "none",
+   "except": [
+    "go"
    ]
   }
  ]
