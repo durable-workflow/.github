@@ -44,7 +44,7 @@ class Case:
         self.options, self.case, self.queue = options, case, queue
         self.workflow, self.place, self.value = f"{queue}-{case['id']}", case["place"], case["value"]
         self.cp = ControlPlane(Transport(options.server, options.token))
-        self.wrong, self.answer, self.run = "", None, None
+        self.wrong, self.stuck, self.answer, self.run = "", "", None, None
 
     def input(self, name: str, value) -> list:
         """Go takes one struct, the others take the value itself."""
@@ -58,7 +58,7 @@ class Case:
         if self.place == "signal":
             self.cp.signal(self.workflow, "value", self.input("value", self.value))
         elif self.place == "message":
-            self.cp.t.post(f"/workflows/{self.workflow}/message-streams/values/messages", {"message_id": "m1", "input": avro.envelope(self.input("value", self.value))})
+            self.message(self.value)
         elif self.place in ("update", "update_error"):
             self.answer = self.update("value" if self.place == "update" else "fail", self.value)
         elif self.place == "clock":
@@ -70,9 +70,20 @@ class Case:
                     self.cp.signal(self.workflow, "value", self.input("value", text))
                 else:
                     self.update("value", text)
+        elif self.place == "open_wait":
+            # Nothing ends the wait before the scope's activity has run, or had the time to.
+            if not self.until(lambda kinds: "ActivityCompleted" in kinds, 15):
+                self.stuck = "the scope didn't open while the wait was open"
+            if self.value == "message":
+                self.message("go")
+            else:
+                self.cp.signal(self.workflow, "value", self.input("value", "go"))
         elif self.place == "cancel_reason":
             self.until(lambda kinds: any(kind.endswith("WaitOpened") for kind in kinds), 20)
             self.cp.cancel(self.workflow, self.value)
+
+    def message(self, value) -> None:
+        self.cp.t.post(f"/workflows/{self.workflow}/message-streams/values/messages", {"message_id": "m1", "input": avro.envelope(self.input("value", value))})
 
     def update(self, name: str, value) -> dict:
         for _ in range(80):  # An update of a run without a worker's first task is refused until then.
@@ -147,6 +158,8 @@ class Case:
                 return f"the workflow first saw {short(seen['live'])}, and {short(seen['value'])} in the replay"
             # An SDK may refuse a type that is too long, with an error of its own.
             return named(seen["value"], "" if self.case["id"] == "local_type.long" else sent)
+        if self.place == "open_wait":
+            return self.stuck or same(seen["value"], "in the scope")
         if self.place == "clock":
             return self.clock(*seen["value"], events)
         if self.place == "scope_reason":
@@ -226,7 +239,8 @@ def main() -> int:
     parser.add_argument("--report", type=Path)
     options = parser.parse_args()
     queue, began = f"values-{options.sdk}-{os.getpid()}", time.monotonic()
-    cases = [Case(options, queue, case) for case in values.cases() if re.search(options.only, case["id"])]
+    cases = [Case(options, queue, case) for case in values.cases()
+             if re.search(options.only, case["id"]) and options.sdk in case.get("sdks", (options.sdk,))]
 
     def each(action: str) -> None:
         def one(case: Case) -> None:

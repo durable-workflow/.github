@@ -86,6 +86,32 @@ async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value>
             Err(Error::ActivityFailed(failed)) => json!(failed.exception_type),
             other => other.map(|_| Value::Null)?,
         },
+        "open_wait" => {
+            let echo = json!(["in the scope"]);
+            match text {
+                "signal" => {
+                    let waits = ctx.start(ctx.wait_signal("value"));
+                    let seen = ctx.open_cancellation_scope(false).await?.context().activity("matrix.echo", echo).await?;
+                    waits.await?;
+                    seen
+                }
+                "condition" => {
+                    let state = ctx.clone();
+                    let there = move || Ok(!state.signals("value")?.is_empty());
+                    let waits = ctx.start(ctx.wait_condition(ConditionWaitOptions::new("value", "v1"), there));
+                    let seen = ctx.open_cancellation_scope(false).await?.context().activity("matrix.echo", echo).await?;
+                    waits.await?;
+                    seen
+                }
+                _ => {
+                    let stream = ctx.message_stream("values")?;
+                    let waits = ctx.start(Box::pin(stream.receive(1)));
+                    let seen = ctx.open_cancellation_scope(false).await?.context().activity("matrix.echo", echo).await?;
+                    waits.await?;
+                    seen
+                }
+            }
+        }
         "child_error" => message(child(ctx, value, true).await)?,
         "scope_reason" => {
             let scope = ctx.open_cancellation_scope(false).await?;
