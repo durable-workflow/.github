@@ -55,7 +55,7 @@ def install_sdk(sdk: str, build: Path) -> str:
         return f"php {worker / 'worker.php'}"
     if sdk == "python":
         run(sys.executable, "-m", "venv", "venv")
-        run("venv/bin/pip", "install", "--quiet", source or f"durable-workflow=={version}")
+        run("venv/bin/pip", "install", "--quiet", "--find-links", "https://raw.githubusercontent.com/durable-workflow/.github/d6e7379bb260b7ae535f90b26987e773124503f7/conformance/ci-only/durable_workflow-2.65.0-py3-none-any.whl", source or f"durable-workflow=={version}")
         return f"{worker / 'venv/bin/python'} {worker / 'worker.py'}"
     if sdk == "rust":
         manifest = worker / "Cargo.toml"
