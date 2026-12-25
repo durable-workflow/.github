@@ -24,7 +24,7 @@ python_identity = importlib.util.module_from_spec(probe_spec)
 probe_spec.loader.exec_module(python_identity)
 FIXTURE = json.loads(matrix.FIXTURE.read_text())
 EXPECTED = next(case["expected"] for case in FIXTURE["application_cases"] if case["id"] == matrix.CASE)
-RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.77.1.json"
+RECEIPT = ROOT / "conformance/failures/pairwise/installed-native-3.78.0.json"
 
 
 def example():
