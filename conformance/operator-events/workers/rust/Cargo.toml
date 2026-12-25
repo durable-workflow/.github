@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-durable-workflow = { git = "https://github.com/durable-workflow/sdk-rust", rev = "6fb5184ea48c9a86d0573b98de0b6f24477026c8" }
+durable-workflow = { git = "https://github.com/durable-workflow/sdk-rust", rev = "06736c5fb18cf3e146efc8d40d36dceff6fd5d74" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 
 [workspace]
