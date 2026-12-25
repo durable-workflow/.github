@@ -18,7 +18,7 @@ use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\Saga;
 use DurableWorkflow\Worker\WorkflowContext;
 
-require __DIR__.'/vendor/autoload.php';
+require_once __DIR__.'/vendor/autoload.php';
 
 /** @param array{id: string, step: string, seconds: float|int} $step */
 function note(array $step, string $phase): void
@@ -95,6 +95,7 @@ final class Approval
     #[Signal('approve')]
     public function approve(array $approval): void
     {
+        // Declares the signal. It is never called.
     }
 
     #[Update('add-note')]
@@ -182,7 +183,7 @@ final class Change
     }
 
     #[Update('change')]
-    public function change(QueryContext $context, array $change): string
+    public function changeOrder(QueryContext $context, array $change): string
     {
         $scope = $context->cancellationScopeId(); // the scope that the workflow is waiting in
         if ($scope === null) {
@@ -194,8 +195,63 @@ final class Change
     }
 }
 
+/** Takes items until the customer closes the cart. After every third item it continues as new. */
+final class Cart
+{
+    #[Workflow('shop.cart')]
+    public function run(WorkflowContext $context, array $plan): string
+    {
+        try {
+            $packed = $plan['packed'];
+            if (! $plan['open']) {
+                $context->activity('shop.step', work($plan, 'open', 0));
+            }
+            $items = static fn (): array => array_map(
+                static fn (array $arguments): int => $arguments[0]['number'],
+                [...$context->signals('item'), ...$context->updates('add')],
+            );
+            $closed = static fn (): bool => $context->signals('close') !== [];
+            $done = [];
+            while (true) {
+                $context->waitCondition(static fn (): bool => $closed() || array_diff($items(), $done) !== [], key: 'item-'.count($done));
+                $left = array_values(array_diff($items(), $done));
+                if ($left === []) {
+                    return implode(',', $packed);
+                }
+                $context->activity('shop.step', work($plan, "pack-{$left[0]}", 1));
+                $packed[] = $done[] = $left[0];
+                if (count($done) >= 3 && array_diff($items(), $done) === [] && ! $closed()) {
+                    $context->continueAsNew([['open' => true, 'packed' => $packed] + $plan]);
+                }
+            }
+        } catch (WorkflowCancelled $request) {
+            $context->cancellationShield(static fn () => $context->activity('shop.step', work($plan, 'refund', 2)));
+
+            throw $request;
+        }
+    }
+
+    #[Signal('item')]
+    public function item(array $item): void
+    {
+        // Declares the signal. It is never called.
+    }
+
+    #[Signal('close')]
+    public function close(array $close): void
+    {
+        // Declares the signal. It is never called.
+    }
+
+    #[Update('add')]
+    public function add(QueryContext $context, array $item): int
+    {
+        return $item['number'];
+    }
+}
+
 $client = new Client((string) getenv('DURABLE_WORKFLOW_SERVER_URL'), token: (string) getenv('DURABLE_WORKFLOW_AUTH_TOKEN'));
 
 Worker::create($client, (string) getenv('TASK_QUEUE'))
-    ->register(Steps::class, Order::class, Approval::class, Parcel::class, Fulfil::class, Trip::class, Cancelled::class, Change::class)
+    ->register(Steps::class, Order::class, Approval::class, Parcel::class, Fulfil::class, Trip::class, Cancelled::class, Change::class, Cart::class)
     ->run();

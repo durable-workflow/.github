@@ -22,6 +22,8 @@ HERE = Path(__file__).resolve().parent
 PINS = json.loads((HERE.parent / "polyglot/qualified-artifact-tuple.json").read_text(encoding="utf-8"))
 # A PHP worker takes one task at a time, so its users start more of them.
 WORKERS = {"php": "10"}
+# Seconds between two new runs. A process that takes one task at a time gets less to do.
+GAPS = {"php": "3"}
 
 
 def install_sdk(sdk: str, build: Path) -> str:
@@ -81,7 +83,7 @@ def main() -> int:
         run = subprocess.run([
             sys.executable, str(HERE / "run.py"), "--sdk", sdk, "--worker", worker, "--scenario", scenario,
             "--image", os.environ.get("EVENTS_IMAGE") or PINS["serverImage"], "--minutes", os.environ.get("EVENTS_MINUTES") or "6",
-            "--workers", WORKERS.get(sdk, "3"), "--seed", os.environ.get("EVENTS_SEED") or time.strftime("%Y-%m-%d", time.gmtime()),
+            "--workers", WORKERS.get(sdk, "3"), "--gap", GAPS.get(sdk, "1"), "--seed", os.environ.get("EVENTS_SEED") or time.strftime("%Y-%m-%d", time.gmtime()),
             "--report", str(build / "reports" / f"{sdk}-{scenario}"),
         ], check=False)
         if run.returncode:

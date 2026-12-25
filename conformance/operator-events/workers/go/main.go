@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,6 +24,8 @@ type plan struct {
 	Queue   string    `json:"queue"`
 	Timer   int       `json:"timer"`
 	Seconds []float64 `json:"seconds"`
+	Open    bool      `json:"open"`
+	Packed  []int     `json:"packed"`
 }
 
 type step struct {
@@ -39,7 +42,19 @@ type note struct {
 	Text string `json:"text"`
 }
 
-type notesKey struct{}
+type item struct {
+	Number int `json:"number"`
+}
+
+type cart struct {
+	items  []int
+	closed bool
+}
+
+type (
+	notesKey struct{}
+	cartKey  struct{}
+)
 
 var (
 	orderFlow     = dw.Workflow[plan, string]("shop.order")
@@ -53,6 +68,10 @@ var (
 	check         = dw.Activity[step, string]("shop.check")
 	charge        = dw.Activity[step, string]("shop.charge")
 	approve       = dw.Signal[approval]("approve")
+	cartFlow      = dw.Workflow[plan, string]("shop.cart")
+	addItem       = dw.Signal[item]("item")
+	addNow        = dw.Update[item, int]("add")
+	closeCart     = dw.Signal[approval]("close")
 	changeOrder   = dw.Update[note, string]("change")
 	addNote       = dw.Update[note, int]("add-note")
 )
@@ -194,6 +213,48 @@ func changeNow(ctx workflow.Context, _ note) (string, error) {
 	return "asked", scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "the order has changed"})
 }
 
+// takeItems takes items until the customer closes the cart. After every third item it continues as new.
+func takeItems(ctx workflow.Context, p plan) (string, error) {
+	result, err := pack(workflow.WithValue(ctx, cartKey{}, &cart{}), p)
+	var request *workflow.CancellationError
+	if errors.As(err, &request) {
+		refund := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: true}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
+			_, err := workflow.CallActivity(ctx, doStep, p.work("refund", 2))
+			return err
+		})
+		return "", errors.Join(err, refund)
+	}
+	return result, err
+}
+
+func pack(ctx workflow.Context, p plan) (string, error) {
+	mine := ctx.Value(cartKey{}).(*cart)
+	if !p.Open {
+		if _, err := workflow.CallActivity(ctx, doStep, p.work("open", 0)); err != nil {
+			return "", err
+		}
+	}
+	for done := 0; ; {
+		options := workflow.ConditionOptions{Key: fmt.Sprintf("item-%d", done), Revision: "v1"}
+		if _, err := workflow.AwaitCondition(ctx, options, func() bool { return mine.closed || len(mine.items) > done }); err != nil {
+			return "", err
+		}
+		if len(mine.items) == done {
+			return strings.Trim(strings.ReplaceAll(fmt.Sprint(p.Packed), " ", ","), "[]"), nil
+		}
+		number := mine.items[done]
+		if _, err := workflow.CallActivity(ctx, doStep, p.work(fmt.Sprintf("pack-%d", number), 1)); err != nil {
+			return "", err
+		}
+		p.Packed = append(p.Packed, number)
+		done++
+		if done >= 3 && len(mine.items) == done && !mine.closed {
+			p.Open = true
+			return "", workflow.ContinueAsNew(ctx, p)
+		}
+	}
+}
+
 func write(what step, phase string) error {
 	line, err := json.Marshal(map[string]any{
 		"t": float64(time.Now().UnixMicro()) / 1e6, "worker": os.Getenv("WORKER_NAME"), "id": what.ID, "step": what.Step, "phase": phase,
@@ -244,6 +305,21 @@ func main() {
 		worker.RegisterWorkflow(&registry, cancelledFlow, cancelled),
 		worker.RegisterWorkflow(&registry, changeFlow, change),
 		worker.RegisterUpdate(&registry, changeFlow, changeOrder, changeNow),
+		worker.RegisterWorkflow(&registry, cartFlow, takeItems),
+		worker.RegisterSignal(&registry, cartFlow, addItem, func(ctx workflow.Context, added item) error {
+			mine := ctx.Value(cartKey{}).(*cart)
+			mine.items = append(mine.items, added.Number)
+			return nil
+		}),
+		worker.RegisterUpdate(&registry, cartFlow, addNow, func(ctx workflow.Context, added item) (int, error) {
+			mine := ctx.Value(cartKey{}).(*cart)
+			mine.items = append(mine.items, added.Number)
+			return len(mine.items), nil
+		}),
+		worker.RegisterSignal(&registry, cartFlow, closeCart, func(ctx workflow.Context, _ approval) error {
+			ctx.Value(cartKey{}).(*cart).closed = true
+			return nil
+		}),
 		worker.RegisterActivity(&registry, doStep, run),
 		worker.RegisterActivity(&registry, check, run),
 		worker.RegisterActivity(&registry, charge, refuse),

@@ -15,6 +15,10 @@ on:
         description: Server image (tag or digest), empty for the qualified one
         required: false
         type: string
+      server_ref:
+        description: Branch or commit of the Server to build and test instead of an image
+        required: false
+        type: string
       ref:
         description: Branch, tag or commit of the SDKs, empty for the published releases
         required: false
@@ -33,12 +37,38 @@ permissions:
   contents: read
 
 concurrency:
-  group: operator-events-${{ github.event_name }}-${{ github.ref }}-${{ inputs.image || 'default' }}-${{ inputs.ref || 'published' }}-${{ inputs.seed || 'date' }}
+  group: operator-events-${{ github.event_name }}-${{ github.ref }}-${{ inputs.server_ref || inputs.image || 'default' }}-${{ inputs.ref || 'published' }}-${{ inputs.seed || 'date' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  server:
+    name: Build the Server
+    if: inputs.server_ref
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/server
+          ref: ${{ inputs.server_ref }}
+          persist-credentials: false
+
+      - name: Build the image
+        run: |
+          docker build --file Dockerfile.native --tag operator-events-server:built .
+          docker save operator-events-server:built | gzip > server.tar.gz
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: server-image
+          path: server.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
   events:
     name: ${{ matrix.name }}, ${{ matrix.part.name }}
+    needs: server
+    if: ${{ !cancelled() && needs.server.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
@@ -73,9 +103,19 @@ jobs:
         with:
           node-version: 24.22.1
 
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        if: inputs.server_ref
+        with:
+          name: server-image
+          path: build/server
+
+      - name: Load the built Server
+        if: inputs.server_ref
+        run: docker load --input build/server/server.tar.gz
+
       - name: Run the workflows
         env:
-          EVENTS_IMAGE: ${{ inputs.image }}
+          EVENTS_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image }}
           EVENTS_MINUTES: ${{ inputs.minutes }}
           EVENTS_SCENARIOS: ${{ matrix.part.scenarios }}
           EVENTS_SDK: ${{ matrix.sdk }}

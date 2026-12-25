@@ -16,18 +16,21 @@ default settings.
 
 A new workflow starts every second: an order with activities, a timer and a local activity, an approval with updates and
 a signal, a parent with two children, a trip whose payment is refused and whose bookings are refunded, an order that a
-client cancels, and one whose shipment is cancelled by an update.
+client cancels, one whose shipment is cancelled by an update, and two carts that take items as signals and updates and
+continue as new after every third one. The first cart is closed, and still gets two items while it finishes. The second
+is cancelled at any moment.
 
 Each activity writes a line to a file when it starts and when it ends. So the check doesn't have to believe the Server.
 At the end it asks:
 
 - Did every run end as its workflow says?
 - Is anything recorded as failed or cancelled that nobody cancelled?
+- Did every signal and update that the Server accepted reach the workflow once, or end visibly?
 - Did every refund run? Did an activity run twice although its worker was there and the Server too?
 - Did a run wait longer than the documented times?
 - Did a worker end by itself, or not stop within 45 seconds?
 
-`report.json` has the findings with the event before each, and `histories/` the history of each run with a finding.
+`report.json` has the findings with the event before each, and `histories/` the history of each run with a finding. `histories.jsonl.gz` has all of them.
 
 ## Run it
 

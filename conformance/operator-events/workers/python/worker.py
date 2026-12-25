@@ -150,12 +150,55 @@ class Change:
         return result
 
 
+@workflow.defn(name="shop.cart")
+class Cart:
+    """Takes items until the customer closes the cart. After every third item it continues as new."""
+
+    def __init__(self):
+        self.items = []
+        self.closed = False
+
+    @workflow.signal("item")
+    def item(self, item):
+        self.items.append(item["number"])
+
+    @workflow.update("add")
+    def add(self, item):
+        self.items.append(item["number"])
+        return len(self.items)
+
+    @workflow.signal("close")
+    def close(self, _close):
+        self.closed = True
+
+    def run(self, ctx, plan):
+        try:
+            packed = list(plan["packed"])
+            if not plan["open"]:
+                yield ctx.schedule_activity("shop.step", work(plan, "open", 0))
+            done = 0
+            while True:
+                yield ctx.wait_condition(lambda: self.closed or len(self.items) > done, key=f"item-{done}")
+                if len(self.items) == done:
+                    return ",".join(str(number) for number in packed)
+                number = self.items[done]
+                yield ctx.schedule_activity("shop.step", work(plan, f"pack-{number}", 1))
+                packed.append(number)
+                done += 1
+                if done >= 3 and len(self.items) == done and not self.closed:
+                    return ctx.continue_as_new({**plan, "open": True, "packed": packed})
+        except WorkflowCancelled:
+            with ctx.cancellation_shield():
+                yield ctx.schedule_activity("shop.step", work(plan, "refund", 2))
+            raise
+
+
 async def main():
     async with Client(os.environ["DURABLE_WORKFLOW_SERVER_URL"], token=os.environ["DURABLE_WORKFLOW_AUTH_TOKEN"]) as client:
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Order, Approval, Parcel, Fulfil, Trip, Cancelled, Change],
+            workflows=[Order, Approval, Parcel, Fulfil, Trip, Cancelled, Change, Cart],
             activities=[step, check, charge],
         )
         await worker.run()

@@ -4,7 +4,7 @@ use std::{env, fs::OpenOptions, io::Write, time::{Duration, SystemTime, UNIX_EPO
 
 use durable_workflow::{
     json, stop_signal, wait_condition, ActivityError, ChildWorkflowOptions, Client, Error, ParallelOperation, ParallelResult,
-    ParentClosePolicy, QueryContext, Result, Value, Worker,
+    ParentClosePolicy, QueryContext, Result, Value, Worker, WorkflowContext,
 };
 
 fn note(step: &Value, phase: &str) {
@@ -31,6 +31,41 @@ fn timer(plan: &Value) -> Duration {
 
 fn cancelled(error: &Error) -> bool {
     matches!(error, Error::CancellationScopeRequested(_) | Error::CooperativeCancellationRequested(_))
+}
+
+/// The items that have arrived and aren't packed yet, and whether the cart is closed.
+fn look(ctx: &WorkflowContext, done: &[Value]) -> Result<(Vec<Value>, bool)> {
+    let items = ctx.signals("item")?.into_iter().chain(ctx.updates("add")?).map(|item| item[0]["number"].clone());
+    Ok((items.filter(|item| !done.contains(item)).collect(), !ctx.signals("close")?.is_empty()))
+}
+
+async fn cart(ctx: &WorkflowContext, plan: &Value) -> Result<Value> {
+    let mut packed = plan["packed"].as_array().cloned().unwrap_or_default();
+    if plan["open"] != true {
+        ctx.activity("shop.step", work(plan, "open", 0)).await?;
+    }
+    let mut done = Vec::new();
+    loop {
+        let (waiting, known) = (ctx.clone(), done.clone());
+        wait_condition!(ctx, format!("item-{}", done.len()), move || {
+            let (items, closed) = look(&waiting, &known)?;
+            Ok(closed || !items.is_empty())
+        })
+        .await?;
+        let Some(item) = look(ctx, &done)?.0.into_iter().next() else {
+            return Ok(json!(packed.iter().map(Value::to_string).collect::<Vec<_>>().join(",")));
+        };
+        ctx.activity("shop.step", work(plan, &format!("pack-{item}"), 1)).await?;
+        packed.push(item.clone());
+        done.push(item);
+        let (items, closed) = look(ctx, &done)?;
+        if done.len() >= 3 && items.is_empty() && !closed {
+            let mut next = plan.clone();
+            next["open"] = json!(true);
+            next["packed"] = json!(packed);
+            return ctx.continue_as_new(json!([next]));
+        }
+    }
 }
 
 fn register(worker: &mut Worker) -> Result<()> {
@@ -138,6 +173,20 @@ fn register(worker: &mut Worker) -> Result<()> {
         ctx.request_scope_cancellation(&scope, Some("the order has changed"))?;
         Ok(json!("asked"))
     });
+    // Takes items until the customer closes the cart. After every third item it continues as new.
+    worker.register_workflow("shop.cart", |ctx, input| async move {
+        let plan = input[0].clone();
+        match cart(&ctx, &plan).await {
+            Err(error) if cancelled(&error) => {
+                let _shield = ctx.cancellation_shield()?;
+                ctx.activity("shop.step", work(&plan, "refund", 2)).await?;
+                Err(error)
+            }
+            other => other,
+        }
+    });
+    worker.declare_workflow_signals("shop.cart", &["item", "close"])?;
+    worker.register_update("shop.cart", "add", |_: QueryContext, args| async move { Ok(args[0]["number"].clone()) });
     worker.register_activity("shop.step", |_, input| async move { run(input[0].clone()).await });
     worker.register_activity("shop.check", |_, input| async move { run(input[0].clone()).await });
     worker.register_activity("shop.charge", |_, input| async move {

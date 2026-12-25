@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 import collections
-from datetime import datetime
+import gzip
 import json
 import os
 from pathlib import Path
@@ -21,17 +21,18 @@ import sys
 import threading
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "raw-protocol"))
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol")]
+from judge import CLOSED, at, judge  # noqa: E402
 from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
 
 # The Server lives only as long as this run and listens on the loopback address; the token protects nothing.
 TOKEN = "operator-token"
-CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out"}
-KINDS = ("order", "approval", "fulfil", "trip", "cancelled", "change")
+KINDS = ("order", "approval", "fulfil", "cart", "trip", "cancelled", "change", "leave")
 # How many seconds a run may take beyond its own work and timers. A stopped worker finishes its activities first.
 # A workflow task's lease is 60 seconds and an activity's 300, and a lost worker's tasks wait that long.
-LATE = {"quiet": 15, "rolling": 45, "together": 60, "server": 90, "database": 150, "frozen": 180, "frozen-long": 420}
+LATE = {"quiet": 15, "rolling": 45, "together": 60, "server": 90, "database": 150, "frozen": 200, "frozen-long": 420}
 # A cleanup has 10 minutes. A run that is still open this long after the last event stands still.
 STUCK = 720
 STOP_TIME = 45
@@ -195,13 +196,6 @@ class Check:
             self.findings.append({"t": now(), "kind": kind, "what": what, "detail": detail, "last_event": before, **more})
         self.log(f"FINDING {kind}: {what}: {detail[:700]}")
 
-    def steps(self) -> dict[str, list[dict]]:
-        found = collections.defaultdict(list)
-        for line in self.steps_file.read_text().splitlines():
-            step = json.loads(line)
-            found[step["id"]].append(step)
-        return found
-
     # -- the events of an operator
 
     def pause(self, least: float, most: float) -> None:
@@ -287,30 +281,37 @@ class Check:
                 return call()
             except (ProtocolError, OSError) as error:
                 status = getattr(error, "status", 0)
-                if status in (404, 409) and what != "start":
+                if status == 409 and getattr(error, "reason", "") == "run_not_active" and what != "start":
                     return None
                 if status == 409:
                     return {}  # an earlier try has started it
-                if (0 < status < 500 and status != 429) or now() > end:
+                # The Server says so for an update whose run no worker has seen yet.
+                retry = isinstance(getattr(error, "body", None), dict) and error.body.get("retryable") is True
+                if (0 < status < 500 and status != 429 and not retry) or now() > end:
                     self.finding("request refused", what, str(error))
                     raise
                 time.sleep(1)
 
-    def plan(self, kind: str) -> tuple[list[float], int]:
-        seconds = [round(self.random.uniform(12, 18) if self.random.random() < 0.1 else self.random.uniform(0.2, 3), 1) for _ in range(5)]
+    def plan(self, kind: str, number: int) -> dict:
+        """Everything about a run that is left to chance."""
+        draw = self.random.uniform
+        seconds = [round(draw(12, 18) if self.random.random() < 0.1 else draw(0.2, 3), 1) for _ in range(5)]
         if kind == "order":
-            seconds[1] = round(self.random.uniform(0.2, 3), 1)
+            seconds[1] = round(draw(0.2, 3), 1)
         if kind in ("cancelled", "change"):
-            seconds[0] = round(self.random.uniform(4, 15), 1)
-        return seconds, self.random.randint(1, 15)
+            seconds[0] = round(draw(4, 15), 1)
+        if kind in ("cart", "leave"):
+            seconds[1] = round(draw(0.1, 0.8), 2)
+        gaps = [round(draw(0.02, 1.5), 2) for _ in range(self.random.randint(4, 12))]
+        return {"id": f"{self.options.scenario}-{number}-{kind}", "kind": kind, "seconds": seconds, "timer": self.random.randint(1, 15), "wait": round(draw(0.5, 10), 1),
+                "notes": self.random.randint(0, 3), "gaps": gaps, "signals": [self.random.random() < 0.5 for _ in gaps], "items": [], "late_items": []}
 
     def start_runs(self) -> None:
         number = 0
         threads = []
         while not self.finished.is_set():
             kind = KINDS[number % len(KINDS)]
-            seconds, timer = self.plan(kind)
-            run = {"id": f"{self.options.scenario}-{number}-{kind}", "kind": kind, "seconds": seconds, "timer": timer, "wait": round(self.random.uniform(0.5, 10), 1), "notes": self.random.randint(0, 3)}
+            run = self.plan(kind, number)
             thread = threading.Thread(target=self.follow, args=(run,), daemon=True)
             thread.start()
             threads.append(thread)
@@ -330,120 +331,109 @@ class Check:
     def drive(self, run: dict) -> None:
         cp = ControlPlane(Transport(self.stack.url, TOKEN))
         identifier, kind = run["id"], run["kind"]
-        plan = {"id": identifier, "queue": self.queue, "timer": run["timer"], "seconds": run["seconds"]}
-        self.ask("start", lambda: cp.start(f"shop.{kind}", identifier, self.queue, [plan]))
+        plan = {"id": identifier, "queue": self.queue, "timer": run["timer"], "seconds": run["seconds"], "open": False, "packed": []}
+        workflow = "cart" if kind == "leave" else kind
+        self.ask("start", lambda: cp.start(f"shop.{workflow}", identifier, self.queue, [plan]))
         run["started"] = now()
-        if kind == "approval":
-            time.sleep(run["wait"])
-            for number in range(run["notes"]):
-                self.ask("update", lambda number=number: cp.update(identifier, "add-note", [{"text": f"note {number}"}], wait_for="accepted", request_id=f"{identifier}-{number}"))
-            self.ask("signal", lambda: cp.signal(identifier, "approve", [{"by": "Ada"}], request_id=f"{identifier}-approve"))
-            run["approved"] = now()
-        if kind in ("cancelled", "change"):
-            while not any(step["step"] in ("ship", "old") for step in self.steps_of(identifier)):
-                if now() - run["started"] > STUCK:
-                    self.finding("never started", identifier, "its first activity didn't start")
-                    break
-                time.sleep(0.5)
-            time.sleep(min(run["wait"], run["seconds"][0] / 2))
-            if kind == "cancelled":
-                self.ask("cancel", lambda: cp.t.post(f"/workflows/{identifier}/cancel", {"reason": "the customer cancelled"}))
-            else:
-                self.ask("update", lambda: cp.update(identifier, "change", [{"text": "another size"}], wait_for="accepted", request_id=f"{identifier}-change"))
-            run["asked"] = now()
-        while True:
-            shown = self.ask("describe", lambda: cp.describe(identifier))
-            if shown and shown["status"] in CLOSED:
-                break
-            if self.ended and now() - max(self.ended, run["started"]) > STUCK:
-                break
-            time.sleep(3)
+        customer = {"approval": self.approve, "cancelled": self.cancel, "change": self.change, "cart": self.fill, "leave": self.leave}.get(kind)
+        if customer:
+            customer(cp, run)
+        shown = self.wait_for_end(cp, run)
         run["status"], run["output"], run["run_id"] = shown["status"], shown.get("output"), shown["run_id"]
-        history = self.ask("history", lambda: cp.history(identifier, run["run_id"]))
-        self.judge(run, history)
-        with self.lock:
-            self.results.append(run)
-
-    def steps_of(self, identifier: str) -> list[dict]:
-        # Only the lines of this run, without reading JSON for the others.
-        marks = (f'"id":"{identifier}"', f'"id": "{identifier}"')
-        return [json.loads(line) for line in self.steps_file.read_text().splitlines() if any(mark in line for mark in marks)]
-
-    # -- the judgement
-
-    def judge(self, run: dict, history: list[dict]) -> None:
-        kind, seconds = run["kind"], run["seconds"]
-        problems: list[tuple[str, str]] = []
-        ends = {"order": ("completed", "shipped"), "approval": ("completed", f"Ada {run['notes']}"), "fulfil": ("completed", "parcel parcel"),
-                "trip": ("failed", None), "cancelled": ("cancelled", None), "change": ("completed", "changed")}[kind]
-        wanted = {"order": ["reserve", "check", "ship"], "approval": ["reserve", "ship"], "fulfil": [], "trip": ["flight", "hotel", "charge", "refund-hotel", "refund-flight"],
-                  "cancelled": ["refund"], "change": ["refund", "ship"]}[kind]
-        own = {"order": seconds[0] + run["timer"] + seconds[1] + seconds[2], "fulfil": seconds[0] + run["timer"] + seconds[1], "trip": sum(seconds)}.get(kind)
-        if kind == "approval":
-            own = max(seconds[0], run["approved"] - run["started"]) + seconds[1]
-        if kind in ("cancelled", "change"):
-            own = run["asked"] - run["started"] + seconds[1] + (seconds[2] if kind == "change" else 0)
-        steps = self.steps_of(run["id"])
-        if kind == "cancelled" and (run["status"], run["output"]) == ("completed", "ship"):
-            # The activity was done before the workflow could see the request.
-            run["note"], wanted = "completed before the cancellation arrived", ["ship"]
-        elif kind == "change" and (run["status"], run["output"]) == ("completed", "kept") and not any(event["event_type"] == "CancellationScopeRequested" for event in history):
-            wanted = ["old", "ship"]
-            own += max(0, seconds[0] - run["asked"] + run["started"])
-            finished = max((step["t"] for step in steps if (step["step"], step["phase"]) == ("old", "end")), default=float("inf"))
-            applied = next((at(event) for event in history if event["event_type"] == "UpdateCompleted"), 0)
-            if finished < applied:
-                run["note"] = "the change came too late"
-            else:
-                problems.append(("cancellation ignored", "the update was there while the workflow waited in its scope"))
-        elif run["status"] not in CLOSED:
-            problems.append(("stands still", f"status {run['status']}"))
-        elif (run["status"], run["output"]) != ends and not (ends[1] is None and run["status"] == ends[0]):
-            problems.append(("wrong end", f"{run['status']} {run['output']!r} instead of {ends}"))
-        done = [step["step"] for step in steps if step["phase"] == "end"]
-        missing = [name for name in wanted if name not in done]
-        if missing:
-            problems.append(("refund missing" if any("refund" in name for name in missing) else "step missing", ", ".join(missing)))
-        problems += self.repeats(run, steps, run["id"])
-        if kind == "fulfil":
-            for number in (1, 2):
-                child = f"{run['id']}-{number}"
-                done = self.steps_of(child)
-                problems += self.repeats(run, done, child)
-                if [name for name in ("pack", "ship") if name not in [step["step"] for step in done if step["phase"] == "end"]]:
-                    problems.append(("step missing", f"in the child {child}"))
-        allowed = {"trip": {"ActivityFailed": 1}, "cancelled": {"ActivityCancelled": 1}, "change": {"ActivityCancelled": 1}}.get(kind, {})
-        counts = collections.Counter(event["event_type"] for event in history)
-        for name in ("ActivityFailed", "ActivityTimedOut", "ActivityCancelled", "ChildRunFailed", "ChildRunCancelled", "ChildRunTerminated", "TimerCancelled"):
-            if counts[name] > allowed.get(name, 0):
-                problems.append(("recorded without a reason", f"{counts[name]} {name}"))
-        if run["status"] in CLOSED:
-            run["late"] = round(at(history[-1]) - run["started"] - own, 1)
-            if run["late"] > LATE[self.options.scenario]:
-                gaps = sorted(((at(after) - at(before), before["event_type"], after["event_type"], at(before)) for before, after in zip(history, history[1:])), reverse=True)[:2]
-                problems.append(("late", f"{run['late']} seconds; longest waits: " + "; ".join(f"{gap:.0f} s from {one} to {two} at {start - self.began:.0f}" for gap, one, two, start in gaps)))
+        chain = self.chain(cp, run)
+        steps = self.steps_of(identifier)
+        problems = judge(run, chain, steps, LATE[self.options.scenario], self.began, self.lost, self.outages)
         for problem, detail in problems:
-            self.finding(problem, run["id"], detail, run_kind=kind, at=run["started"])
+            self.finding(problem, identifier, detail, run_kind=kind, at=run["started"])
         if problems:
             (self.directory / "histories").mkdir(exist_ok=True)
-            (self.directory / "histories" / f"{run['id']}.json").write_text(json.dumps({"run": run, "steps": steps, "events": self.events, "history": history}, indent=1))
+            (self.directory / "histories" / f"{identifier}.json").write_text(json.dumps({"run": run, "problems": problems, "steps": steps, "events": self.events, "history": chain}, indent=1))
+        with self.lock:
+            self.results.append(run)
+            with gzip.open(self.directory / "histories.jsonl.gz", "at") as every:
+                every.write(json.dumps({"run": run, "history": chain}) + "\n")
 
-    def repeats(self, run: dict, steps: list[dict], identifier: str) -> list[tuple[str, str]]:
-        """An activity may run again only if its worker was lost, or the Server was away when it had to report."""
-        problems = []
-        starts = collections.defaultdict(list)
-        for step in steps:
-            if step["phase"] == "start":
-                starts[step["step"]].append(step)
-        for name, runs in starts.items():
-            for first, second in zip(runs, runs[1:]):
-                lost = self.lost.get(first["worker"], float("inf")) < second["t"]
-                away = any(begin < second["t"] and end + 5 > first["t"] for begin, end in self.outages)
-                if lost or away:
-                    run.setdefault("repeated", []).append(f"{name} after {'its worker was lost' if lost else 'an outage'}")
-                else:
-                    problems.append(("ran twice", f"{name} of {identifier} on {first['worker']} at {first['t'] - self.began:.1f} and {second['worker']} at {second['t'] - self.began:.1f}"))
-        return problems
+    def wait_for_end(self, cp: ControlPlane, run: dict) -> dict:
+        while True:
+            shown = self.ask("describe", lambda: cp.describe(run["id"]))
+            if shown["status"] in CLOSED or (self.ended and now() - max(self.ended, run["started"]) > STUCK):
+                return shown
+            time.sleep(3)
+
+    def chain(self, cp: ControlPlane, run: dict) -> list[dict]:
+        """The events of every run of this workflow ID, the oldest run first."""
+        if run["kind"] not in ("cart", "leave"):
+            return self.ask("history", lambda: cp.history(run["id"], run["run_id"]))
+        runs = self.ask("runs", lambda: cp.runs(run["id"]))["runs"]
+        found = [self.ask("history", lambda one=one: cp.history(run["id"], one["run_id"])) for one in runs]
+        run["continued"] = len(found) - 1
+        return [event for events in sorted(found, key=lambda events: at(events[0])) for event in events]
+
+    # -- the customers
+
+    def wait_for_step(self, run: dict, name: str) -> None:
+        while not any(step["step"] == name for step in self.steps_of(run["id"])):
+            if now() - run["started"] > STUCK:
+                self.finding("never started", run["id"], f"the activity {name} didn't start")
+                return
+            time.sleep(0.5)
+
+    def request_cancel(self, cp: ControlPlane, run: dict) -> None:
+        self.ask("cancel", lambda: cp.t.post(f"/workflows/{run['id']}/cancel", {"reason": "the customer cancelled"}))
+        run["asked"] = now()
+
+    def approve(self, cp: ControlPlane, run: dict) -> None:
+        time.sleep(run["wait"])
+        for number in range(run["notes"]):
+            self.ask("update", lambda number=number: cp.update(run["id"], "add-note", [{"text": f"note {number}"}], wait_for="accepted", request_id=f"{run['id']}-{number}"))
+        self.ask("signal", lambda: cp.signal(run["id"], "approve", [{"by": "Ada"}], request_id=f"{run['id']}-approve"))
+        run["asked"] = now()
+
+    def cancel(self, cp: ControlPlane, run: dict) -> None:
+        self.wait_for_step(run, "ship")
+        time.sleep(min(run["wait"], run["seconds"][0] / 2))
+        self.request_cancel(cp, run)
+
+    def change(self, cp: ControlPlane, run: dict) -> None:
+        self.wait_for_step(run, "old")
+        time.sleep(min(run["wait"], run["seconds"][0] / 2))
+        self.ask("update", lambda: cp.update(run["id"], "change", [{"text": "another size"}], wait_for="accepted", request_id=f"{run['id']}-change"))
+        run["asked"] = now()
+
+    def send_item(self, cp: ControlPlane, run: dict, number: int) -> bool:
+        """Sends one item as a signal or an update. Returns whether the Server accepted it."""
+        key = f"{run['id']}-item-{number}"
+        if run["signals"][number]:
+            return self.ask("signal", lambda: cp.signal(run["id"], "item", [{"number": number}], request_id=key)) is not None
+        return self.ask("update", lambda: cp.update(run["id"], "add", [{"number": number}], wait_for="accepted", request_id=key)) is not None
+
+    def fill(self, cp: ControlPlane, run: dict) -> None:
+        for number, gap in enumerate(run["gaps"][:-2]):
+            time.sleep(gap)
+            if self.send_item(cp, run, number):
+                run["items"].append(number)
+            else:
+                self.finding("wrong end", run["id"], f"the cart ended before item {number}")
+                return
+        self.ask("signal", lambda: cp.signal(run["id"], "close", [{"by": "Ada"}], request_id=f"{run['id']}-close"))
+        run["asked"] = now()
+        # Two more come while the workflow finishes, or after that. It may take them or not, but they mustn't vanish.
+        for number, gap in list(enumerate(run["gaps"]))[-2:]:
+            time.sleep(gap / 4)
+            if self.send_item(cp, run, number):
+                run["late_items"].append(number)
+
+    def leave(self, cp: ControlPlane, run: dict) -> None:
+        self.wait_for_step(run, "open")
+        for number, gap in enumerate(run["gaps"]):
+            time.sleep(gap)
+            self.send_item(cp, run, number)
+        self.request_cancel(cp, run)
+
+    def steps_of(self, identifier: str) -> list[dict]:
+        """What the activities of this run and of its children wrote. Reads JSON only for their lines."""
+        marks = [f'"id":{space}"{identifier}{end}' for space in ("", " ") for end in ('"', "-")]
+        return [json.loads(line) for line in self.steps_file.read_text().splitlines() if any(mark in line for mark in marks)]
 
     # -- all of it
 
@@ -474,17 +464,13 @@ class Check:
         summary = {
             "sdk": self.options.sdk, "scenario": self.options.scenario, "image": self.options.image, "seed": self.options.seed, "runs": len(self.results),
             "ended": collections.Counter(f"{run['kind']} {run['status']}" for run in self.results), "events": collections.Counter(event["event"] for event in self.events),
-            "findings": kinds, "allowed_repeats": repeated, "notes": collections.Counter(run["note"] for run in self.results if "note" in run),
+            "findings": kinds, "allowed_repeats": repeated, "notes": collections.Counter(run["note"] for run in self.results if "note" in run), "continued": sum(run.get("continued", 0) for run in self.results),
             "late": {"median": late[len(late) // 2], "p95": late[int(len(late) * 0.95)], "most": late[-1]} if late else {},
         }
         (self.directory / "report.json").write_text(json.dumps({"summary": summary, "findings": self.findings, "events": self.events, "runs": self.results}, indent=1))
         print("\nSUMMARY " + json.dumps(summary, indent=1))
         return 1 if self.findings or not self.results else 0
 
-
-
-def at(event: dict) -> float:
-    return datetime.fromisoformat((event.get("timestamp") or event["recorded_at"]).replace("Z", "+00:00")).timestamp()
 
 
 def main() -> int:

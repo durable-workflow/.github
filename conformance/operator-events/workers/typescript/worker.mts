@@ -8,13 +8,16 @@ import { implementActivity, Worker } from '@durable-workflow/sdk/worker';
 import { CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow } from '@durable-workflow/sdk/workflow';
 
 type Step = { id: string; step: string; seconds: number };
-type Plan = { id: string; queue: string; timer: number; seconds: number[] };
+type Plan = { id: string; queue: string; timer: number; seconds: number[]; open: boolean; packed: number[] };
 
 const step = defineActivity<[step: Step], string>('shop.step');
 const check = defineActivity<[step: Step], string>('shop.check');
 const charge = defineActivity<[step: Step], string>('shop.charge');
 const approve = defineSignal<[approval: { by: string }]>('approve');
 const changeOrder = defineUpdate<[change: { text: string }], string>('change');
+const item = defineSignal<[item: { number: number }]>('item');
+const add = defineUpdate<[item: { number: number }], number>('add');
+const close = defineSignal<[close: { by: string }]>('close');
 const addNote = defineUpdate<[note: { text: string }], number>('add-note');
 
 const work = (plan: Plan, name: string, number: number): Step => ({ id: plan.id, step: name, seconds: plan.seconds[number]! });
@@ -109,6 +112,41 @@ const change = defineWorkflow(
   { updates: [changeOrder] },
 );
 
+// Takes items until the customer closes the cart. After every third item it continues as new.
+const cart = defineWorkflow(
+  'shop.cart',
+  async (ctx, plan: Plan): Promise<string> => {
+    const items: number[] = [];
+    let closed = false;
+    ctx.setSignalHandler(item, (added) => {
+      items.push(added.number);
+    });
+    ctx.setSignalHandler(close, () => {
+      closed = true;
+    });
+    ctx.setUpdateHandler(add, (added) => items.push(added.number));
+    try {
+      const packed = [...plan.packed];
+      if (!plan.open) await ctx.activity(step, work(plan, 'open', 0));
+      for (let done = 0; ; ) {
+        await ctx.condition(`item-${done}`, () => closed || items.length > done);
+        const number = items[done];
+        if (number === undefined) return packed.join(',');
+        await ctx.activity(step, work(plan, `pack-${number}`, 1));
+        packed.push(number);
+        done += 1;
+        if (done >= 3 && items.length === done && !closed) return await ctx.continueAsNew([{ ...plan, open: true, packed }]);
+      }
+    } catch (error) {
+      if (error instanceof CancelledError) {
+        await ctx.cancellationShield(() => ctx.activity(step, work(plan, 'refund', 2)));
+      }
+      throw error;
+    }
+  },
+  { signals: [item, close], updates: [add] },
+);
+
 function note(what: Step, phase: string): void {
   const line = { t: Date.now() / 1000, worker: process.env['WORKER_NAME'], id: what.id, step: what.step, phase };
   appendFileSync(process.env['STEPS_FILE'] as string, `${JSON.stringify(line)}\n`);
@@ -125,7 +163,7 @@ const worker = new Worker({
   endpoint: process.env['DURABLE_WORKFLOW_SERVER_URL'] as string,
   token: process.env['DURABLE_WORKFLOW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
-  workflows: [order, approval, parcel, fulfil, trip, cancelled, change],
+  workflows: [order, approval, parcel, fulfil, trip, cancelled, change, cart],
   activities: [
     implementActivity(step, async (_context, what) => run(what)),
     implementActivity(check, async (_context, what) => run(what)),
