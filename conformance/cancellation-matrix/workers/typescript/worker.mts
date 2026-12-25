@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 import { children } from './children.mts';
+import { overlaps } from './overlaps.mts';
 import { messages } from './messages.mts';
 import { values } from './values.mts';
 
@@ -661,7 +662,7 @@ const worker = new Worker({
   token: process.env['DW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
   ...(process.env['WORKER_ID'] ? { workerId: process.env['WORKER_ID'] } : {}),
-  workflows: [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), ...valueCases.workflows],
+  workflows: [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), overlaps(sdk), ...valueCases.workflows],
   activities: [
     ...programs.activities,
     ...valueCases.activities,

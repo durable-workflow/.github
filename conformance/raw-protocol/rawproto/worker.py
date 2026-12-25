@@ -195,6 +195,9 @@ class Worker:
             body.update(progress)
         return self.t.post(f"/worker/activity-tasks/{task['task_id']}/heartbeat", body, plane="worker", expect=expect)
 
+    def renew_activity(self, task, expect=None):
+        return self.t.post(f"/worker/activity-tasks/{task['task_id']}/renew-lease", self._activity_fence(task), plane="worker", expect=expect)
+
     def acknowledge_activity_cancellation(self, task, request_id, expect=None):
         body = self._activity_fence(task)
         body["request_id"] = request_id

@@ -33,6 +33,7 @@ use DurableWorkflow\Exception\WorkflowCancelled;
 
 require (getenv('SDK_AUTOLOAD') ?: __DIR__.'/vendor/autoload.php');
 require __DIR__ . '/children.php';
+require __DIR__ . '/overlaps.php';
 require __DIR__ . '/messages.php';
 require __DIR__ . '/values.php';
 
@@ -736,6 +737,7 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixRefund => new MatrixRefund()));
         $worker->register(new WorkflowFactory(static fn (): MatrixRace => new MatrixRace()));
         $worker->register(new WorkflowFactory(static fn (): MatrixChildren => new MatrixChildren()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixOverlap => new MatrixOverlap()));
         $worker->register(new WorkflowFactory(static fn (): MatrixSleeper => new MatrixSleeper()));
         $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));
         $worker->register(new WorkflowFactory(static fn (): MatrixValues => new MatrixValues()));

@@ -14,6 +14,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `locals-v1.json` | A fifth suite: a local activity that takes longer than its task's lease. See below. |
 | `refunds-v1.json` | A sixth suite: a cleanup that takes longer than a few seconds. See below. |
 | `children-v1.json` | A seventh suite: what a cancellation does to a child workflow. See below. |
+| `overlaps-v1.json` | An eighth suite: a scope and the scope around it are cancelled at once. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -21,7 +22,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all seven. The other SDKs run the last five, and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. With `MATRIX_PART=upgrade` it begins those programs on the previous Server and ends them on this one. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all eight. The other SDKs run the last six, and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. With `MATRIX_PART=upgrade` it begins those programs on the previous Server and ends them on this one. |
 
 ## Run it
 
@@ -33,7 +34,8 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 - `--case TEXT` runs only the cases whose ID contains the text. Repeat it for more.
 - `--small` runs the cases that cover each pair of target, step and moment.
 - `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth, `--suite locals`
-  the fifth, `--suite refunds` the sixth, `--suite children` the seventh.
+  the fifth, `--suite refunds` the sixth, `--suite children` the seventh, `--suite overlaps`
+  the eighth.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -267,6 +269,23 @@ workflow cancels it. For Rust and TypeScript, these two also start an activity o
 
 A case passes if each child is cancelled and has cleaned up, or hasn't been asked to stop, and if the workflow finishes
 its own cleanup. In most cases, the worker replays the run in every task. The cases with `cached` keep it in memory.
+
+## Two cancellations at once
+
+`overlaps-v1.json` has a scope in a scope. The workflow waits in the inner one for an activity that has to stop first
+(`wait_cancellation_completed`), and stops only after three seconds. The inner scope is cancelled, and before the
+workflow hears of it, the outer scope or the run is cancelled, too.
+
+| Cases | What happens |
+| --- | --- |
+| `overlap.run.*`, `overlap.scope.*` | An update cancels the inner scope. Then a client cancels the run, or another update the outer scope. |
+| `.requested`, `.prepared` | The second cancellation comes when the first is only requested, or when the Server already waits for the activity to stop. |
+| `.takeover` | The worker is killed after both requests, and another one goes on. |
+| `overlap.workflow.*` | The workflow cancels both scopes itself. With `.never`, the activity's worker never says that it stopped. Go has no race in a scope, so its workflow does it without the activity, and without `.never`. |
+
+The workflow has to do both cleanups once, the inner one first, and then the run ends. History has a delivery for each
+scope, the inner one first. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
+both.** PHP delivers to each scope, the other four once for both.
 
 ## Values come back as they were sent
 

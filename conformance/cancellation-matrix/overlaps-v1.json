@@ -1,0 +1,74 @@
+{
+ "schema": "durable-workflow.overlapping-cancellations/v1",
+ "description": "A scope in a scope is cancelled while the workflow waits in it for an activity that has to stop first (`wait_cancellation_completed`). Before the workflow hears of it, the outer scope or the run is cancelled too. The workflow has to get both cancellations, the inner one first, and does a cleanup in a shield after each.",
+ "by": {
+  "client": "a client cancels the run, and an update the inner scope",
+  "update": "updates cancel both scopes",
+  "workflow": "the workflow cancels both scopes itself, one after the other. The outer scope's delivery may then count for both, or each scope gets its own, the inner one first (in Go without the activity)"
+ },
+ "moment": {
+  "requested": "the outer cancellation comes when the inner one is only requested",
+  "prepared": "it comes when the Server waits for the activity to stop"
+ },
+ "stops": {
+  "late": "the activity says after three seconds that it stopped",
+  "never": "its worker never says so, and the inner scope has four seconds for its cleanup"
+ },
+ "takeover": "the worker is killed after both requests, and another one goes on",
+ "cases": [
+  {
+   "id": "overlap.run.prepared",
+   "by": "client",
+   "moment": "prepared",
+   "stops": "late"
+  },
+  {
+   "id": "overlap.run.prepared.takeover",
+   "by": "client",
+   "moment": "prepared",
+   "stops": "late",
+   "takeover": true
+  },
+  {
+   "id": "overlap.run.requested",
+   "by": "client",
+   "moment": "requested",
+   "stops": "late"
+  },
+  {
+   "id": "overlap.scope.prepared",
+   "by": "update",
+   "moment": "prepared",
+   "stops": "late"
+  },
+  {
+   "id": "overlap.scope.prepared.takeover",
+   "by": "update",
+   "moment": "prepared",
+   "stops": "late",
+   "takeover": true
+  },
+  {
+   "id": "overlap.scope.requested",
+   "by": "update",
+   "moment": "requested",
+   "stops": "late"
+  },
+  {
+   "id": "overlap.workflow.prepared",
+   "by": "workflow",
+   "moment": "prepared",
+   "stops": "late"
+  },
+  {
+   "id": "overlap.workflow.never",
+   "by": "workflow",
+   "moment": "prepared",
+   "stops": "never",
+   "cleanup_time": 4,
+   "except": [
+    "go"
+   ]
+  }
+ ]
+}
