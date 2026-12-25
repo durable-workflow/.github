@@ -1126,7 +1126,8 @@ class ChildrenRun(Run):
 
     def stop_them(self, slow: RawWorker, running: list[dict]) -> None:
         """Lets the group's activities say that they stopped, while the workflow's cleanup runs."""
-        self.wait("the cleanup's first step", lambda: self.events_of("ActivityScheduled") > len(running) or self.closed())
+        group = sum(member != "timer" and member != "child" for member in self.case["members"])
+        self.wait("the cleanup's first step", lambda: self.events_of("ActivityScheduled") > group or self.closed())
         kind = "CancellationScopeRequested" if self.case["place"] == "scope" else "CooperativeCancellationRequested"
         payload = next(event["payload"] for event in self.events() if event["event_type"] == kind)
         request = payload.get("request_id") or payload["cancellation"]["request_id"]
@@ -1151,14 +1152,17 @@ class ChildrenRun(Run):
             if case["place"] == "ended":
                 self.cp.update(self.id, "cancel", [self.dialect.get("update", "outer")], wait_for="accepted")
         elif case["step"] != "fails":
-            waiting = {"group": 2}.get(case["step"], 1)
+            waiting = {"group": 2, "settled": 0, "any": 0}.get(case["step"], 1)
             self.wait("the children to wait", lambda: len(found := self.children()) == waiting and all("TimerScheduled" in self.names(child) for child in found))
             if members := case.get("members"):
-                self.wait("the other members", lambda: self.events_of("ActivityScheduled") == members.count("activity") and self.events_of("TimerScheduled") == members.count("timer"))
+                self.wait("the other members", lambda: self.events_of("ActivityScheduled") == members.count("activity") + members.count("refused") and self.events_of("TimerScheduled") == members.count("timer"))
                 # The driver runs the group's activities, so that they stop when it says so.
                 slow = RawWorker(self.cp.t, f"{self.queue}-idle", f"{self.queue}-idle", [], ["matrix.step"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
                 slow.register()
                 running = [self.wait("an activity of the group", lambda: slow.poll("activity").get("task")) for member in members if member == "activity"]
+                if "refused" in members:
+                    self.wait("the group's failure", lambda: self.recorded("ActivityFailed") and (case["step"] != "any" or self.recorded("SelectionResolved")))
+                    time.sleep(3)  # the worker hears of it, and the workflow waits on
             if case["step"] == "race" or case["step"].startswith("started"):
                 self.wait("the parent's timer", lambda: self.recorded("TimerScheduled"))
             if case["place"] == "scope":
@@ -1182,13 +1186,13 @@ class ChildrenRun(Run):
         expected = "completed" if case["place"] in ("scope", "ended", "ended_itself") or case["step"] == "fails" else "cancelled"
         if status != expected:
             wrong.append(f"the run is {status}, not {expected}")
-        if case["step"] == "mixed" and (steps := sum(event["event_type"] == "ActivityCompleted" for event in events)) != (ran := 3 if case["place"] == "scope" else 2):
+        if case.get("members") and (steps := sum(event["event_type"] == "ActivityCompleted" for event in events)) != (ran := 3 if case["place"] == "scope" else 2):
             wrong.append(f"{steps} of {ran} activities have run, with those of the cleanup")
         if activities := {"started_activity": 1, "started_activities": 2}.get(case["step"], 0):
             stopped = sum(event["event_type"] == "ActivityCancelled" for event in events)
             if stopped != activities:
                 wrong.append(f"{activities - stopped} of {activities} activities went on that had to be cancelled")
-        if len(found) != (0 if activities else 2 if case["step"] == "group" else 1):
+        if len(found) != (0 if activities or case["child"] == "none" else 2 if case["step"] == "group" else 1):
             wrong.append(f"history has {len(found)} children")
         if case["child"] == "goes_on":
             time.sleep(3)  # a cancellation that is on its way would arrive now

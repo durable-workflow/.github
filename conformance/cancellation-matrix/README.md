@@ -271,6 +271,11 @@ while the workflow already cleans up. The cleanup is an activity, a timer and an
 replays the run in the middle of it has to find the place in history where the cancellation arrived. In Go, a child in a
 group can't have `wait_cancellation_completed`, so Go leaves out these cases.
 
+In `children.*.settled_after_a_failure` and `children.*.any_after_a_failure`, the group has no child, and one of its
+activities has failed for good when the cancellation comes. The first group waits for all its members, here for an activity
+that runs until it's told to stop. The second one is a race that the failure has won, and the workflow waits for its timer.
+In Go, a workflow can't wait for the loser of a race, so Go leaves the second one out.
+
 In `children.ended.*`, the scope's body has ended when an update cancels the scope, and in `children.ended_itself.*` the
 workflow cancels it. For Rust and TypeScript, these two also start an activity or a group of two instead of a child.
 

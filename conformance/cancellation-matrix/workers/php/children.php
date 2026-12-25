@@ -36,7 +36,15 @@ final class MatrixChildren
     public function run(WorkflowContext $ctx, array $case): string
     {
         $child = ['matrix.sleeper', [['seconds' => $case['seconds']]], $case['policy'] === '' ? [] : ['cancellation_policy' => $case['policy']]];
+        $refused = static fn (): mixed => $ctx->deferActivity('matrix.refuse', ['member'], ['retry_policy' => ['max_attempts' => 1]]);
+        $any = static function () use ($ctx, $refused): mixed {
+            foreach ($ctx->select([$refused(), $ctx->deferTimer(600)])->remaining() as $other) {
+                return $other->await();
+            }
+        };
         $body = static fn (): mixed => match ($case['step']) {
+            'settled' => $ctx->all([$refused(), $ctx->deferActivity('matrix.step', ['idle'], ['queue' => $case['idle']])], 'settle'),
+            'any' => $any(),
             'child' => $ctx->childWorkflow(...$child),
             'group' => $ctx->all([$ctx->deferChildWorkflow(...$child), $ctx->deferChildWorkflow(...$child)]),
             'mixed' => $ctx->all(array_map(static fn (string $member): mixed => match ($member) {
@@ -74,7 +82,7 @@ final class MatrixChildren
                 throw $failed;
             }
         } catch (WorkflowCancelled $cancelled) {
-            if ($case['step'] === 'mixed') {
+            if (in_array($case['step'], ['mixed', 'settled', 'any'], true)) {
                 $ctx->activity('matrix.step', ['cleanup']);
                 $ctx->sleep(1);
                 $ctx->activity('matrix.step', ['cleanup']);
