@@ -196,6 +196,8 @@ fn handle_request(
         r#"{"task":null}"#
     } else if path.ends_with("/complete") || path.ends_with("/fail") {
         r#"{}"#
+    } else if path == "/api/worker/register" {
+        r#"{"registered":true,"worker_id":"probe-worker"}"#
     } else if path == "/api/cluster/info" {
         // Valid completion discovers inline payload placement before publishing.
         r#"{"limits":{"max_payload_bytes":2097152},"namespace":{"external_payload_storage":{"transport":null}}}"#
