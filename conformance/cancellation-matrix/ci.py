@@ -2,8 +2,8 @@
 
 python3 -I conformance/cancellation-matrix/ci.py
 
-TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json, locals-v1.json and
-refunds-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
+TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json, locals-v1.json,
+refunds-v1.json and children-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
 
 MATRIX_PART   `messages` runs values.py, its errors also on PostgreSQL and MySQL, and then the programs of messages.py
               instead: always the named ones and 120 random ones,
@@ -187,7 +187,7 @@ def main() -> int:
                 failed = failed or run.returncode != 0
             return 1 if failed else 0
         small = ["--small"] if os.environ.get("MATRIX_SMALL") == "true" else []
-        suites = [("races", ["--suite", "races"]), ("cleanups", ["--suite", "cleanups"]), ("locals", ["--suite", "locals"]), ("refunds", ["--suite", "refunds"])]
+        suites = [("races", ["--suite", "races"]), ("cleanups", ["--suite", "cleanups"]), ("locals", ["--suite", "locals"]), ("refunds", ["--suite", "refunds"]), ("children", ["--suite", "children"])]
         if sdk == "typescript":
             suites = [("cases", small), ("exits", ["--suite", "exits"]), *suites]
         elif sdk != "go":

@@ -4,6 +4,7 @@
  "by": {
   "client": "a client cancels the run while the workflow waits in a scope",
   "workflow": "the workflow cancels the scope itself, and goes on after the cleanup",
+  "update": "an update cancels the scope while the workflow waits in it, and the workflow goes on after the cleanup",
   "parent": "the run is a child in a scope that its parent cancels. The driver is the parent. `prepare_after` and `deliver_after` say how many seconds it waits before each of the two requests"
  },
  "where": {
@@ -11,7 +12,8 @@
   "inside": "the scope's step is interrupted, and the refunds run in a shield inside the scope",
   "open": "a shield inside the scope is already open when the cancellation comes",
   "saga": "a saga inside the scope is compensating when the cancellation comes",
-  "member": "like `open`, but the refund is started with the scope's own context, so it belongs to the scope and is stopped"
+  "member": "like `open`, but the refund is started with the scope's own context, so it belongs to the scope and is stopped",
+  "saga_waits": "a saga inside the scope waits when the cancellation comes; it has registered the refunds before"
  },
  "away": "no worker runs for so many seconds after the cancellation",
  "cases": [
@@ -70,6 +72,51 @@
    "where": "saga",
    "seconds": [
     45
+   ]
+  },
+  {
+   "id": "refund.run.saga_waits",
+   "by": "client",
+   "where": "saga_waits",
+   "seconds": [
+    3,
+    3
+   ]
+  },
+  {
+   "id": "refund.run.saga_waits.outer",
+   "by": "client",
+   "where": "saga_waits",
+   "seconds": [
+    3
+   ],
+   "outer": true
+  },
+  {
+   "id": "refund.scope.saga_waits",
+   "by": "workflow",
+   "where": "saga_waits",
+   "seconds": [
+    3,
+    3
+   ]
+  },
+  {
+   "id": "refund.scope.saga_waits.outer",
+   "by": "workflow",
+   "where": "saga_waits",
+   "seconds": [
+    3
+   ],
+   "outer": true
+  },
+  {
+   "id": "refund.scope.saga_waits.update",
+   "by": "update",
+   "where": "saga_waits",
+   "seconds": [
+    3,
+    3
    ]
   },
   {

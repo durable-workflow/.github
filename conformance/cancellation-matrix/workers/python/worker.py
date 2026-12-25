@@ -10,6 +10,7 @@ from durable_workflow import Client, Worker, activity, workflow
 from durable_workflow.workflow import Replayer
 from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
 
+from children import Children, Sleeper
 from messages import Messages, beating, busy, report
 from values import ValueChild, Values, echo, fail, fail_typed
 
@@ -395,7 +396,17 @@ class Race:
 class Refund:
     """Follows a case of refunds-v1.json: a cleanup that takes a while."""
 
+    def __init__(self):
+        self.ctx = self.scope = None
+
+    @workflow.update("cancel")
+    def cancel(self, _target):
+        self.ctx.request_scope_cancellation(self.scope, "stop")
+        return "asked"
+
     def run(self, ctx, case):
+        self.ctx = ctx
+
         def refunds():
             with ctx.cancellation_shield():
                 if case["timer"]:
@@ -407,7 +418,18 @@ class Refund:
         def refused(_saga):
             yield ctx.schedule_activity("matrix.refuse", ["step"], retry_policy={"max_attempts": 1})
 
+        def waiting(saga, scope):
+            for number, seconds in enumerate(case["seconds"]):
+                saga.add_compensation("matrix.refund", [str(number), seconds])
+            if case["by"] == "workflow":
+                yield ctx.start_timer(2)
+                yield scope.cancel("stop", cleanup_timeout_seconds=case["time"] or None)
+            yield ctx.start_timer(600)
+
         def body(scope):
+            self.scope = scope.scope_id
+            if case["where"] == "saga_waits":
+                yield from ctx.saga().run(lambda saga: waiting(saga, scope))
             if case["by"] == "workflow":
                 if case["silent"]:
                     silent = ctx.schedule_activity("matrix.silent", [], queue=case["silent"], start_to_close_timeout=600,
@@ -464,11 +486,12 @@ async def main():
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Exit, Race, Refund, Messages, Child, Refusing, Values, ValueChild],
+            workflows=[Exit, Race, Refund, Messages, Child, Children, Sleeper, Refusing, Values, ValueChild],
             activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
             # Without the second one, Python refuses a local activity in a scope.
             capabilities=["local_activities", *(["prepared_local_activities"] if os.environ.get("PREPARED") else [])],
+            parallel_group_policies=["cancel_remaining"],
             poll_timeout=2,
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
             **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": 10}),

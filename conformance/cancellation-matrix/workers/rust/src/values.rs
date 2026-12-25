@@ -33,6 +33,11 @@ async fn end(ctx: &WorkflowContext, given: &Value) -> Result<Value> {
     let ended = match given["where"].as_str().unwrap_or_default() {
         "root" => ctx.sleep(long).await,
         "scope" => ctx.open_cancellation_scope(false).await?.context().sleep(long).await,
+        "own_scope" => {
+            let scope = ctx.open_cancellation_scope(false).await?;
+            scope.cancel(Some("too slow"))?;
+            scope.context().sleep(long).await
+        }
         _ => {
             let mut inner = given.clone();
             inner["where"] = json!("scope");
@@ -42,8 +47,18 @@ async fn end(ctx: &WorkflowContext, given: &Value) -> Result<Value> {
             return Ok(ctx.start_child_workflow(WORKFLOW, options, json!([case])).await?.result);
         }
     };
-    let _shield = ctx.cancellation_shield()?;
-    ctx.sleep(if how == "too_late" { long } else { Duration::from_secs(1) }).await?;
+    let shield = ctx.cancellation_shield()?;
+    // In `own_scope`, the run is cancelled meanwhile.
+    let pause = if given["where"] == "own_scope" { 6 } else { 1 };
+    ctx.sleep(if how == "too_late" { long } else { Duration::from_secs(pause) }).await?;
+    if given["where"] == "own_scope" {
+        drop(shield);
+        // Here the run's cancellation arrives.
+        match ctx.sleep(long).await {
+            Err(Error::CooperativeCancellationRequested(_)) => {}
+            other => other?,
+        }
+    }
     match how {
         "gives_up" => {
             let scope = ctx.open_cancellation_scope(false).await?;

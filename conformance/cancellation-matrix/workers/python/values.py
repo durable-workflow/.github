@@ -1,4 +1,5 @@
 """The workflow of ../../values.py: it sets one value, and then waits while the worker is replaced."""
+import contextlib
 import json
 
 from durable_workflow import activity, workflow
@@ -93,16 +94,21 @@ class Values:
             yield scope.cancel("the refund takes too long")
             yield ctx.start_timer(600)
 
+        pause = 600 if how == "too_late" else 6 if where == "own_scope" else 1  # in own_scope, the run is cancelled meanwhile
+
         try:
             if where == "root":
                 yield ctx.start_timer(600)
             else:
-                yield from ctx.cancellation_scope(waits)
+                yield from ctx.cancellation_scope(gives_up if where == "own_scope" else waits)
         except WorkflowCancelled as error:
             with ctx.cancellation_shield():
-                yield ctx.start_timer(600 if how == "too_late" else 1)
+                yield ctx.start_timer(pause)
                 if how == "gives_up":
                     yield from ctx.cancellation_scope(gives_up)
+            if where == "own_scope":
+                with contextlib.suppress(WorkflowCancelled):
+                    yield ctx.start_timer(600)  # here the run's cancellation arrives
             if how == "throws":
                 raise RuntimeError("the refund failed") from None
             if how == "wraps":
