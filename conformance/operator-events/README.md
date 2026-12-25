@@ -1,0 +1,39 @@
+# Operator events
+
+This check runs ordinary workflows with several workers of one SDK, and meanwhile does what an operator does: it
+replaces workers, restarts the Server, or takes its database away. The workers are written as in the guides and use the
+default settings.
+
+| Scenario | What happens, again and again |
+| --- | --- |
+| `quiet` | Nothing. It shows that the workflows themselves are right. |
+| `rolling` | Each worker gets a successor and then SIGTERM, one after the other. |
+| `together` | All workers get SIGTERM. New ones start when the last one has ended. |
+| `server` | The Server restarts. Its database is kept. |
+| `database` | PostgreSQL is stopped, or answers nothing, for 20 to 60 seconds. |
+| `frozen` | A worker is frozen (SIGSTOP) for 70 to 110 seconds, longer than the lease of a workflow task, and goes on. |
+| `frozen-long` | The same for 330 seconds, longer than the lease of an activity. |
+
+A new workflow starts every second: an order with activities, a timer and a local activity, an approval with updates and
+a signal, a parent with two children, a trip whose payment is refused and whose bookings are refunded, an order that a
+client cancels, and one whose shipment is cancelled by an update.
+
+Each activity writes a line to a file when it starts and when it ends. So the check doesn't have to believe the Server.
+At the end it asks:
+
+- Did every run end as its workflow says?
+- Is anything recorded as failed or cancelled that nobody cancelled?
+- Did every refund run? Did an activity run twice although its worker was there and the Server too?
+- Did a run wait longer than the documented times?
+- Did a worker end by itself, or not stop within 45 seconds?
+
+`report.json` has the findings with the event before each, and `histories/` the history of each run with a finding.
+
+## Run it
+
+In GitHub Actions, start the [Operator events workflow](../../.github/workflows/operator-events.yml). It can take another
+Server image, and a branch of the SDKs instead of the published releases. Locally, with Docker:
+
+```sh
+EVENTS_SDK=go EVENTS_SCENARIOS="rolling server" python3 -I conformance/operator-events/ci.py
+```
