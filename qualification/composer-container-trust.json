@@ -1537,32 +1537,6 @@
         }
       }
     },
-    "sdk-php-published-mixed-cancellation": {
-      "target": "sdk-php",
-      "workflows": {
-        "published-cancellation.yml": [
-          "mixed-cascade"
-        ]
-      },
-      "commands": [
-        "scripts/ci/published-cancellation-php.sh setup"
-      ],
-      "environment": [
-        "PUBLISHED_CANCELLATION_CONTAINER_PREFIX",
-        "PUBLISHED_CANCELLATION_PHP_IMAGE",
-        "PUBLISHED_CANCELLATION_STATE"
-      ],
-      "files": {
-        "docker/php-ci/Dockerfile.published-cancellation": {
-          "sha256": "7fb1dccf7722b37f84e28ca25f4d7148e5b4cf7242d765db4fe6d332257469b3",
-          "mode": 420
-        },
-        "scripts/ci/published-cancellation-php.sh": {
-          "sha256": "c4e0d9515354b59e26bd140f742645d316b514fe1285c5e459d3a11bd2320e42",
-          "mode": 493
-        }
-      }
-    },
     "sdk-php-developer-portal": {
       "target": "sdk-php",
       "workflows": {
@@ -1672,38 +1646,6 @@
         },
         "tests/ci/test_php_container_isolation.py": {
           "sha256": "209b1382e473f674dad3f6a1fbc447557dba647df2d23b70c8af1db2dab97697",
-          "mode": 420
-        }
-      }
-    },
-    "sdk-php-connected-cancellation": {
-      "target": "sdk-php",
-      "workflows": {
-        "ci.yml": [
-          "cooperative-integration",
-          "native-scope-integration",
-          "native-parity-integration"
-        ]
-      },
-      "commands": [
-        "sdk-php/scripts/ci/connected-php-runtime.sh setup"
-      ],
-      "environment": [
-        "CONNECTED_PHP_STATE",
-        "CONNECTED_PHP_IMAGE",
-        "CONNECTED_PHP_CONTAINER_PREFIX"
-      ],
-      "files": {
-        "scripts/ci/connected-php-runtime.sh": {
-          "sha256": "ae14a520289ff0821c8cebe15d8dcc483895f0ee3a75d694ccf0af8f237bbaa2",
-          "mode": 493
-        },
-        "scripts/ci/published-cancellation-php.sh": {
-          "sha256": "c4e0d9515354b59e26bd140f742645d316b514fe1285c5e459d3a11bd2320e42",
-          "mode": 493
-        },
-        "docker/php-ci/Dockerfile.published-cancellation": {
-          "sha256": "7fb1dccf7722b37f84e28ca25f4d7148e5b4cf7242d765db4fe6d332257469b3",
           "mode": 420
         }
       }

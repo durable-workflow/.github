@@ -203,11 +203,9 @@ including `699d09d`, retain their other approved action paths but cannot supply
 the container verifier. Callers must adopt the corrected verifier and complete
 their actual build qualification.
 
-`composer-container-trust.json` registers no Compose build requests. The
-last one, `sdk-php-cooperative-server`, built the retired Laravel Server for
-sdk-php's `cooperative-integration` job, which now runs on a published Native
-image (durable-workflow/sdk-php#710). A new request supplies no trust for
-other build or runtime paths, and needs its own reviewed recipes.
+`composer-container-trust.json` registers no Compose build requests. A new
+request supplies no trust for other build or runtime paths, and needs its own
+reviewed recipes.
 
 The `composer-container-trust` action-release role approves only the container
 verifier path. It cannot supply the clean bootstrap or host Composer verifier.
