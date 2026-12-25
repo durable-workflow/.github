@@ -5,7 +5,8 @@ python3 -I conformance/cancellation-matrix/ci.py
 TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json, locals-v1.json and
 refunds-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
 
-MATRIX_PART   `messages` runs values.py and the programs of messages.py instead: always the named ones and 120 random ones,
+MATRIX_PART   `messages` runs values.py, its errors also on PostgreSQL and MySQL, and then the programs of messages.py
+              instead: always the named ones and 120 random ones,
               the same each time. Unless MATRIX_SMALL is `true`, also 600 random ones that are new each day.
               `upgrade` begins the programs of messages.py on the previous Server, replaces it with the new one, whose
               database is the same, and ends them there. The named ones run with and without runs in the worker's
@@ -31,6 +32,15 @@ HERE = Path(__file__).resolve().parent
 PINS = json.loads((HERE.parent / "polyglot/qualified-artifact-tuple.json").read_text(encoding="utf-8"))
 CONTAINER = "cancellation-matrix-server"
 VOLUME = "cancellation-matrix-data"
+DATABASE = "cancellation-matrix-database"
+# Each has its container, the command that says it is ready, and the Server's settings.
+DATABASES = {
+    "PostgreSQL": (["-e", "POSTGRES_DB=dw", "-e", "POSTGRES_USER=dw", "-e", "POSTGRES_PASSWORD=dw", "postgres:18"],
+                   ["pg_isready", "-h", "127.0.0.1", "-U", "dw"], ["-e", "DB_CONNECTION=pgsql", "-e", "DB_PORT=5432"]),
+    "MySQL": (["-e", "MYSQL_DATABASE=dw", "-e", "MYSQL_USER=dw", "-e", "MYSQL_PASSWORD=dw", "-e", "MYSQL_ROOT_PASSWORD=dw",
+               "mysql:8.4", "--log-bin-trust-function-creators=1"],
+              ["mysqladmin", "-h127.0.0.1", "-udw", "-pdw", "ping"], ["-e", "DB_CONNECTION=mysql", "-e", "DB_PORT=3306"]),
+}
 # The Server lives only as long as this run and listens on the loopback address; the token protects nothing.
 TOKEN = "matrix-token"
 
@@ -68,13 +78,34 @@ def install_sdk(sdk: str, build: Path) -> str:
     return f"node {worker / 'worker.mts'}"
 
 
-def start_server(image: str, keep: bool = False) -> str:
+def start_database(name: str) -> list[str]:
+    """Starts the database in a network of its own and returns the Server's options for it."""
+    run, ready, settings = DATABASES[name]
+    subprocess.run(["docker", "network", "create", DATABASE], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["docker", "run", "-d", "--name", DATABASE, "--network", DATABASE, *run], check=True, stdout=subprocess.DEVNULL)
+    for _ in range(90):
+        if subprocess.run(["docker", "exec", DATABASE, *ready], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode == 0:
+            return ["--network", DATABASE, *settings, "-e", f"DB_HOST={DATABASE}", "-e", "DB_DATABASE=dw", "-e", "DB_USERNAME=dw", "-e", "DB_PASSWORD=dw"]
+        time.sleep(1)
+    raise SystemExit(f"{name} didn't get ready within 90 seconds")
+
+
+def remove_database() -> None:
+    subprocess.run(["docker", "rm", "-f", "-v", DATABASE], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["docker", "network", "rm", DATABASE], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def start_server(image: str, keep: bool = False, database: list[str] | None = None) -> str:
     """Starts the Server on a free port and returns its address once it is ready. `keep` puts its database into a volume."""
     print(f"Server {image}", flush=True)
+    settings = ["-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}"]
+    if database:
+        subprocess.run(["docker", "run", "--rm", *settings, *database, image, "schema-bootstrap"], check=True)
+    else:
+        database = [*(["-v", f"{VOLUME}:/dw"] if keep else ["--tmpfs", "/dw:mode=1777"]), "-e", "DB_DATABASE=/dw/database.sqlite"]
     if keep:
         subprocess.run(["docker", "run", "--rm", "--user", "0", "-v", f"{VOLUME}:/dw", "--entrypoint", "chmod", image, "777", "/dw"], check=True)
-    subprocess.run(["docker", "run", "-d", "--name", CONTAINER, *(["-v", f"{VOLUME}:/dw"] if keep else ["--tmpfs", "/dw:mode=1777"]), "-p", "127.0.0.1::8080", "-e", "DW_AUTH_DRIVER=token",
-                    "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DB_DATABASE=/dw/database.sqlite", image], check=True)
+    subprocess.run(["docker", "run", "-d", "--name", CONTAINER, "-p", "127.0.0.1::8080", *settings, *database, image], check=True)
     port = subprocess.run(["docker", "port", CONTAINER, "8080/tcp"], check=True, capture_output=True, text=True).stdout.splitlines()[0].rsplit(":", 1)[1]
     address = f"http://127.0.0.1:{port}"
     for _ in range(60):
@@ -124,12 +155,26 @@ def main() -> int:
         return 0 if upgrade(sdk, worker, reports) else 1
     failed = False
     try:
-        address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
+        image = os.environ.get("MATRIX_IMAGE") or PINS["serverImage"]
+        address = start_server(image)
         if os.environ.get("MATRIX_PART") == "messages":
             print("\n== values", flush=True)
             run = subprocess.run([sys.executable, str(HERE / "value_run.py"), "--server", address, "--token", TOKEN, "--sdk", sdk,
                                   "--worker", worker, "--report", str(reports / "values.json")], check=False)
             failed = run.returncode != 0
+            # A database may refuse or change a text that another one takes.
+            for name in DATABASES:
+                print(f"\n== errors on {name}", flush=True)
+                remove_server()
+                try:
+                    address = start_server(image, database=start_database(name))
+                    run = subprocess.run([sys.executable, str(HERE / "value_run.py"), "--server", address, "--token", TOKEN, "--sdk", sdk, "--only", "_(error|type)",
+                                          "--worker", worker, "--report", str(reports / f"values-{name.lower()}.json")], check=False)
+                    failed = failed or run.returncode != 0
+                finally:
+                    remove_server()
+                    remove_database()
+            address = start_server(image)
             today = int(time.time() // 86400) * 1000
             parts = [("named", "0"), ("1:60", "0"), ("61:60", "100")]
             if os.environ.get("MATRIX_SMALL") != "true":

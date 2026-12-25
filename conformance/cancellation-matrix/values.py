@@ -6,6 +6,8 @@ replay, and the run stands still. A value that the Server refuses does the same,
 
 TEXTS = {"pad": "  x  ", "empty": "", "spaces": "   "}
 JSON = {**TEXTS, "map": {}, "keyed": {"0": " a ", "1": ""}, "list": [], "items": ["  a ", "b", ""], "float": 2.0}
+# The texts of an error that a Server or an SDK is tempted to change.
+REPORTS = {**TEXTS, "nul": "before\0after", "nuls": "\0x\0", "lines": "\nx\n", "written": "before\\u0000after", "long": "x" * 71_680}
 # The bytes that the Server takes for a search attribute.
 LONG, SHORT = 2048, 255
 
@@ -31,8 +33,11 @@ def cases() -> list[dict]:
     add("float", "float", 2.0)
     # The value is the error's message. Without one, the report names the error's type.
     for place in ("activity_error", "local_error", "child_error", "workflow_error", "update_error"):
-        for form, value in TEXTS.items():
+        for form, value in REPORTS.items():
             add(place, form, value)
+    # Here the value is the error's type. The Server's column for it has 255 characters.
+    for form, value in {"nul": "Before\0After", "long": "T" * 300}.items():
+        add("local_type", form, value)
     for place in ("scope_reason", "cancel_reason"):
         for form, value in TEXTS.items():
             add(place, form, value)
@@ -46,6 +51,13 @@ def cases() -> list[dict]:
         add("clock", f"together_{after}", 2, steps=[("signal", after, "go"), ("update", 0, "go")])
     return found
 
+
+# A fault of a published SDK that a release will fix: the case, what it says then, and the issue. A case that passes, or
+# fails in another way, isn't excused.
+KNOWN = {
+    "python": {"workflow_error.long": ("query: TimeoutError", "https://github.com/durable-workflow/sdk-python/issues/746")},
+    "rust": {f"local_error.{form}": ("the workflow first saw", "https://github.com/durable-workflow/sdk-rust/issues/732") for form in ("pad", "nuls", "lines")},
+}
 
 # An SDK may refuse a value with a clear error before it sends anything. The workflow gets that error.
 REFUSES = {"rust": {"string.empty", "string.spaces", "keyword.empty", "keyword.spaces"}}

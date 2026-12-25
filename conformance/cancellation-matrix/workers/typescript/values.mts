@@ -9,13 +9,16 @@ const ATTRIBUTES = {
 
 const raise = (message: unknown): never => { throw message === '' ? new RangeError() : new RangeError(String(message)); };
 
-export function values({ CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow, implementActivity, withActivityOptions }: Sdk) {
+export function values({ ActivityFailure, ApplicationFailure, CancelledError, defineActivity, defineQuery, defineSignal, defineUpdate, defineWorkflow, implementActivity, withActivityOptions }: Sdk) {
+  const trace = defineQuery<[value: unknown], string[]>('trace');
   const done = defineSignal<[value: unknown]>('done');
   const arrives = defineSignal<[value: unknown]>('value');
   const take = defineUpdate<[value: unknown], unknown>('value');
   const fails = defineUpdate<[value: unknown], unknown>('fail');
   const echo = defineActivity<[value: unknown], unknown>('matrix.echo');
   const fail = withActivityOptions(defineActivity<[message: unknown], unknown>('matrix.fail'), { retryPolicy: { maxAttempts: 1 } });
+
+  const failTyped = defineActivity<[type: string], unknown>('matrix.fail.typed');
 
   const child = defineWorkflow('matrix.values.child', async (ctx: WorkflowContext, value: unknown, failing: boolean): Promise<unknown> => {
     await ctx.sideEffect(() => 1);
@@ -27,6 +30,7 @@ export function values({ CancelledError, defineActivity, defineSignal, defineUpd
     async (ctx: WorkflowContext, text: string): Promise<string> => {
       const { place, value } = JSON.parse(text) as { place: string; value: any };
       const updated: unknown[] = [];
+      ctx.setQueryHandler(trace, () => ['replayed']);
       ctx.setUpdateHandler(take, (given) => { updated.push(given); return given; });
       ctx.setUpdateHandler(fails, (given) => { updated.push(given); return raise(given); });
       const message = async (step: Promise<unknown>) => {
@@ -78,6 +82,14 @@ export function values({ CancelledError, defineActivity, defineSignal, defineUpd
             const read = [before.toISOString(), ctx.now().toISOString(), met];
             return [await ctx.sideEffect(() => read), read];
           }
+          case 'local_type':
+            try {
+              await ctx.localActivity(failTyped, value);
+            } catch (error) {
+              if (error instanceof ActivityFailure) return error.failureType;
+              throw error;
+            }
+            return null;
           case 'child_error':
             return message(ctx.child(child, { args: [value, true] }));
           case 'scope_reason':
@@ -104,15 +116,17 @@ export function values({ CancelledError, defineActivity, defineSignal, defineUpd
             return null;
         }
       };
-      const seen = { value: await set() };
+      const got = await set();
+      const seen = place.startsWith('local_') ? { value: got, live: await ctx.sideEffect(() => got) } : { value: got };
       await ctx.sleep(1);
       await ctx.waitForSignal(done);
       return place === 'workflow_error' ? raise(value) : JSON.stringify(seen);
     },
-    { signals: [done, arrives], updates: [take, fails] },
+    { signals: [done, arrives], queries: [trace], updates: [take, fails] },
   );
   return {
     workflows: [workflow, child],
-    activities: [implementActivity(echo, async (_context, value) => value), implementActivity(fail, async (_context, message) => raise(message))],
+    activities: [implementActivity(echo, async (_context, value) => value), implementActivity(fail, async (_context, message) => raise(message)),
+      implementActivity(failTyped, async (_context, type) => { throw ApplicationFailure.nonRetryable('it fails', type); })],
   };
 }
