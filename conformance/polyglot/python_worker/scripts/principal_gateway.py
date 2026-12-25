@@ -32,6 +32,7 @@ HEADERS = {
 HOP_HEADERS = {"connection", "content-length", "host", "transfer-encoding", "keep-alive",
                "proxy-authenticate", "proxy-authorization", "te", "trailer", "upgrade"}
 RECEIPT_LOCK = threading.Lock()
+POLL = re.compile(r"/api/worker/[a-z-]+/poll")
 MAX_BODY_BYTES = 2 * 1024 * 1024
 # Only Server API paths with plain URL characters are forwarded to the fixed upstream.
 API_TARGET = re.compile(r"/api/[A-Za-z0-9._~:@!$&'()*+,;=%/-]*(?:\?[A-Za-z0-9._~:@!$&'()*+,;=%/?-]*)?")
@@ -73,6 +74,14 @@ def mutation_kind(method, path):
 class Gateway(BaseHTTPRequestHandler):
     upstream = ("server", 8080)
     receipt_path = None
+    # The Server still answers the polls of a worker that was killed. Until then it can hand them a task.
+    open_polls = 0
+    poll_lock = threading.Lock()
+
+    @classmethod
+    def count_poll(cls, change):
+        with cls.poll_lock:
+            cls.open_polls += change
 
     def log_message(self, *_):
         # Request headers, including Authorization, never enter logs.
@@ -83,6 +92,10 @@ class Gateway(BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"ready")
+        elif self.path == "/open-polls":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(str(self.open_polls).encode())
         else:
             self.forward()
 
@@ -112,6 +125,9 @@ class Gateway(BaseHTTPRequestHandler):
                 return
             body = json.dumps({**payload, **BODY_FIELDS}).encode()
         connection = http.client.HTTPConnection(*self.upstream, timeout=35)
+        poll = POLL.fullmatch(path) is not None
+        if poll:
+            self.count_poll(1)
         try:
             connection.request(self.command, target, body=body or None, headers=headers)
             response = connection.getresponse()
@@ -146,6 +162,8 @@ class Gateway(BaseHTTPRequestHandler):
             self.wfile.write(result)
         finally:
             connection.close()
+            if poll:
+                self.count_poll(-1)
 
 
 if __name__ == "__main__":

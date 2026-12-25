@@ -71,8 +71,8 @@ including an SDK paired with itself. Use `--pair php:rust` to select cells.
 The receipt and worker logs stay in the work directory. The runner exits
 nonzero when any cell fails.
 
-The [receipt](receipt-installed-native-3.77.1.json) of the newest full run
+The [receipt](receipt-installed-native-3.78.0.json) of the newest full run
 used the published
-[Server 3.77.1](https://github.com/durable-workflow/server/releases/tag/3.77.1)
+[Server 3.78.0](https://github.com/durable-workflow/server/releases/tag/3.78.0)
 image, Go SDK 1.27.0, PHP SDK 3.70.0, Python SDK 2.64.0, Rust SDK 6.17.0 and
 TypeScript SDK 0.7.0. All 25 producer and reader directions passed.
