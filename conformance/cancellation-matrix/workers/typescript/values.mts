@@ -90,6 +90,13 @@ export function values({ ActivityFailure, ApplicationFailure, CancelledError, de
               throw error;
             }
             return null;
+          case 'open_wait': {
+            if (value === 'condition') ctx.setSignalHandler(arrives, (given) => { updated.push(given); });
+            const waits = value === 'signal' ? ctx.waitForSignal(arrives) : ctx.condition('value', () => updated.length > 0);
+            const inside = await ctx.cancellationScope((scope) => scope.activity(echo, 'in the scope'));
+            await waits;
+            return inside;
+          }
           case 'child_error':
             return message(ctx.child(child, { args: [value, true] }));
           case 'scope_reason':

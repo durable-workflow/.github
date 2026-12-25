@@ -256,10 +256,13 @@ python3 conformance/cancellation-matrix/value_run.py --server http://127.0.0.1:8
   --sdk python --worker "python conformance/cancellation-matrix/workers/python/worker.py" --only '^keyword'
 ```
 
-The place `clock` is about the time that the workflow reads after a condition. A signal, an update or the time limit
-ends the wait, or all three arrive together. The workflow records what it read, and the replay has to read the same. A
-time after a true condition lies between the signal or update that made it true and the end of the wait. After a time
-limit it is the time when the timer fired, not the time from before the wait.
+Two places are about a wait, not about a value:
+- `clock`: the time that the workflow reads after a condition. A signal, an update or the time limit ends the wait, or
+  all three arrive together. The workflow records what it read, and the replay has to read the same. A time after a
+  true condition lies between the signal or update that made it true and the end of the wait. After a time limit it is
+  the time when the timer fired, not the time from before the wait.
+- `open_wait`: a wait for a signal, a condition or a message is still open when the workflow opens a cancellation
+  scope. The activity in the scope has to run before anything ends the wait. Only Rust and TypeScript can write that.
 
 `KNOWN` lists the faults of published SDKs, each with the error it causes and the issue. Another error isn't excused,
 and a case that passes has to come off the list. `REFUSES` lists what an SDK refuses with an error of its own before it
