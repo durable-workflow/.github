@@ -6,6 +6,8 @@ replay, and the run stands still. A value that the Server refuses does the same,
 
 TEXTS = {"pad": "  x  ", "empty": "", "spaces": "   "}
 JSON = {**TEXTS, "map": {}, "keyed": {"0": " a ", "1": ""}, "list": [], "items": ["  a ", "b", ""], "float": 2.0}
+# The texts of an error that a Server or an SDK is tempted to change.
+REPORTS = {**TEXTS, "nul": "before\0after", "nuls": "\0x\0", "lines": "\nx\n", "written": "before\\u0000after", "long": "x" * 71_680}
 # The bytes that the Server takes for a search attribute.
 LONG, SHORT = 2048, 255
 
@@ -31,21 +33,40 @@ def cases() -> list[dict]:
     add("float", "float", 2.0)
     # The value is the error's message. Without one, the report names the error's type.
     for place in ("activity_error", "local_error", "child_error", "workflow_error", "update_error"):
-        for form, value in TEXTS.items():
+        for form, value in REPORTS.items():
             add(place, form, value)
+    # Here the value is the error's type. The Server's column for it has 255 characters.
+    for form, value in {"nul": "Before\0After", "long": "T" * 300}.items():
+        add("local_type", form, value)
     for place in ("scope_reason", "cancel_reason"):
         for form, value in TEXTS.items():
             add(place, form, value)
-    # Here the value is the time limit of a condition in seconds, or 0. `steps` says what a client sends, and how many
-    # seconds after the wait began. Only `go` makes the condition true.
+    # Here the value is the time limit of a condition in seconds, or 0. `steps` says what a client sends, and
+    # how many seconds after the wait began. Only `go` makes the condition true.
     go, noise = ("signal", 0, "go"), [("signal", 0, "noise"), ("signal", 1, "go")]
     for form, seconds, steps in (("signal", 0, [go]), ("update", 0, [("update", 0, "go")]), ("limit", 1, []), ("noise", 0, noise), ("noise_limit", 600, noise)):
         add("clock", form, seconds, steps=steps)
     # A signal, an update and the time limit together. Each of them may end the wait.
     for after in (1.8, 1.9, 1.95, 2.0, 2.05, 2.1):
         add("clock", f"together_{after}", 2, steps=[("signal", after, "go"), ("update", 0, "go")])
+    # A wait that is still open when the workflow opens a cancellation scope in the same task. The value is what it waits for.
+    # Only Rust and TypeScript can write that.
+    for form, sdks in (("signal", ("rust", "typescript")), ("condition", ("rust", "typescript")), ("message", ("rust",))):
+        add("open_wait", form, form, sdks=sdks)
     return found
 
+
+# A fault of a published SDK that a release will fix: the case, what it says then, and the issue. A case that passes, or
+# fails in another way, isn't excused.
+OPEN_WAIT = "https://github.com/durable-workflow/sdk-rust/issues/728"  # Until Server 3.79.0.
+KNOWN = {
+    "python": {"workflow_error.long": ("query: TimeoutError", "https://github.com/durable-workflow/sdk-python/issues/746")},
+    "rust": {
+        **{f"local_error.{form}": ("the workflow first saw", "https://github.com/durable-workflow/sdk-rust/issues/732") for form in ("pad", "nuls", "lines")},
+        **{f"open_wait.{form}": ("the scope didn't open while the wait was open", OPEN_WAIT) for form in ("signal", "condition", "message")},
+    },
+    "typescript": {f"open_wait.{form}": ("it stood still before the worker was replaced", OPEN_WAIT) for form in ("signal", "condition")},
+}
 
 # An SDK may refuse a value with a clear error before it sends anything. The workflow gets that error.
 REFUSES = {"rust": {"string.empty", "string.spaces", "keyword.empty", "keyword.spaces"}}
