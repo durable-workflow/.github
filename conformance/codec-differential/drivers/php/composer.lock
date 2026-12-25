@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b49c56d41049141e810896e90d129c01",
+    "content-hash": "084f0c3c5dd7c783ac50ca0961764df7",
     "packages": [
         {
             "name": "apache/avro",
@@ -146,17 +146,16 @@
         },
         {
             "name": "durable-workflow/sdk",
-            "version": "3.70.0",
+            "version": "3.71.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/durable-workflow/sdk-php.git",
-                "reference": "c745ec37d219168f8385717b91b1f48c635f622a"
+                "reference": "a057d11cc8b7542c9b6c9032b7c61fbd71f10351"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/c745ec37d219168f8385717b91b1f48c635f622a",
-                "reference": "c745ec37d219168f8385717b91b1f48c635f622a",
-                "shasum": ""
+                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/a057d11cc8b7542c9b6c9032b7c61fbd71f10351",
+                "reference": "a057d11cc8b7542c9b6c9032b7c61fbd71f10351"
             },
             "require": {
                 "apache/avro": "^1.12",
@@ -177,14 +176,6 @@
                 "pear/net_url2": "<2.2.3",
                 "pear/pear_exception": "<1.0.2"
             },
-            "require-dev": {
-                "monolog/monolog": "^2.9|^3.0",
-                "open-telemetry/api": "1.10.1",
-                "open-telemetry/sdk": "^1.15",
-                "phpdocumentor/phpdocumentor": "^3.7",
-                "phpstan/phpstan": "^2.0",
-                "phpunit/phpunit": "^10.5|^11.0"
-            },
             "suggest": {
                 "ext-pcntl": "Required by framework console workers for graceful SIGINT and SIGTERM handling.",
                 "ext-sodium": "Required to use opt-in ProtectedValue v1 payload protection.",
@@ -196,26 +187,30 @@
             "type": "library",
             "extra": {
                 "laravel": {
-                    "aliases": {
-                        "DurableWorkflow": "DurableWorkflow\\Bridge\\Laravel\\Facades\\DurableWorkflow"
-                    },
                     "providers": [
                         "DurableWorkflow\\Bridge\\Laravel\\DurableWorkflowServiceProvider"
-                    ]
+                    ],
+                    "aliases": {
+                        "DurableWorkflow": "DurableWorkflow\\Bridge\\Laravel\\Facades\\DurableWorkflow"
+                    }
                 },
                 "durable-workflow": {
-                    "frameworks": {
-                        "laravel": "^12.77.0|^13.46.0",
-                        "symfony": "^6.4|^7.0|^8.0"
-                    },
-                    "product-train": "3.70.0",
+                    "product-train": "3.71.0",
+                    "minimum-server-version": "3.77.0",
+                    "worker-protocol-version": "1.20",
+                    "control-plane-version": "2",
                     "payload-codecs": [
                         "avro"
                     ],
                     "version-markers": true,
+                    "version-marker-command": "record_version_marker",
+                    "version-marker-history-event": "VersionMarkerRecorded",
+                    "version-marker-helpers": [
+                        "patched",
+                        "deprecatePatch"
+                    ],
                     "workflow-streams": {
                         "contract": "durable-workflow.v2.workflow-streams.contract@1",
-                        "delivery": "at-least-once",
                         "operations": [
                             "list",
                             "describe",
@@ -225,17 +220,13 @@
                             "error"
                         ],
                         "authoring-command": "record_side_effect.workflow_stream",
+                        "delivery": "at-least-once",
                         "external-payload-references": "opaque-reference"
                     },
-                    "control-plane-version": "2",
-                    "minimum-server-version": "3.77.0",
-                    "version-marker-command": "record_version_marker",
-                    "version-marker-helpers": [
-                        "patched",
-                        "deprecatePatch"
-                    ],
-                    "worker-protocol-version": "1.20",
-                    "version-marker-history-event": "VersionMarkerRecorded"
+                    "frameworks": {
+                        "laravel": "^12.77.0|^13.46.0",
+                        "symfony": "^6.4|^7.0|^8.0"
+                    }
                 }
             },
             "autoload": {
@@ -243,7 +234,6 @@
                     "DurableWorkflow\\": "src/"
                 }
             },
-            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "MIT"
             ],
@@ -268,9 +258,7 @@
                 "docs": "https://php.durable-workflow.com/",
                 "issues": "https://github.com/durable-workflow/sdk-php/issues",
                 "source": "https://github.com/durable-workflow/sdk-php"
-            },
-            "time": "2026-12-24T17:41:51+00:00",
-            "published-time": "2026-12-24T18:42:08+00:00"
+            }
         },
         {
             "name": "guzzlehttp/guzzle",
