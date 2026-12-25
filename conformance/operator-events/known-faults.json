@@ -12,6 +12,11 @@
       "seen": "The run stands still. A scope's cancellation was requested more than 30 seconds ago and never delivered."
     },
     {
+      "part": "sdk-go", "version": "1.27.0", "fault": "frozen_worker_loses_an_activity",
+      "issue": "https://github.com/durable-workflow/sdk-go/issues/604",
+      "seen": "The run, or its child, is late only because of an activity that was scheduled within 1.5 seconds after a worker was frozen for at least 30 seconds. It started 300 seconds later."
+    },
+    {
       "part": "sdk-python", "version": "2.64.0", "fault": "stopping_worker_keeps_a_task",
       "issue": "https://github.com/durable-workflow/sdk-python/issues/754",
       "seen": "The run, or its child, is late only because of a workflow task that was due in the first 3 seconds after a worker's SIGTERM and that the Server repaired up to 35 seconds later."

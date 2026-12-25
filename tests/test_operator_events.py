@@ -85,6 +85,21 @@ class Known(unittest.TestCase):
         self.check(fault, False, case(ran=True))  # a worker had it
         self.check(fault, False, case(late=520))
 
+    def test_a_frozen_worker_loses_an_activity(self):
+        def case(frozen=(99.4, 180), started=400.1, late=300.0):
+            history = [event(100, "ActivityScheduled", activity_execution_id="a"), event(started, "ActivityStarted", activity_execution_id="a"), event(402, "WorkflowCompleted")]
+            return known.Case([operator(frozen[0], "SIGSTOP", "w1"), operator(frozen[1], "SIGCONT", "w1")], 200, {"id": "r", "late": late}, history)
+
+        fault = "frozen_worker_loses_an_activity"
+        self.check(fault, True, case())
+        self.check(fault, False, case(), "stands still")
+        self.check(fault, False, case(frozen=(90, 180)))  # frozen too long before that
+        self.check(fault, False, case(frozen=(101, 180)))  # nobody was frozen when it was scheduled
+        self.check(fault, False, case(frozen=(99.4, 110)))  # too short to lose the registration
+        self.check(fault, False, case(started=360))  # another wait than the lease
+        self.check(fault, False, case(late=520))
+        self.assertEqual([entry["part"] for entry in known.LISTED if entry["fault"] == fault], ["sdk-go"])
+
     def test_a_result_is_lost(self):
         def case(outcome="not_delivered", ended=100.0):
             history = [event(90, "ActivityScheduled", activity_execution_id="a"), event(ended, "ActivityCompleted", activity_execution_id="a"),

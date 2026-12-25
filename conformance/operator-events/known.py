@@ -91,6 +91,21 @@ def frozen_worker_keeps_an_activity(case: Case, kind: str, _detail: str) -> bool
     return kind == "late" and case.late_only_for(waits)
 
 
+def frozen_worker_loses_an_activity(case: Case, kind: str, _detail: str) -> bool:
+    """The Server records no start for an activity that it only reserved. A Go worker asks every second, so it froze just before."""
+    waits = []
+    for history in case.histories.values():
+        planned = {}
+        for event in history:
+            activity = event["payload"].get("activity_execution_id")
+            if event["event_type"] == "ActivityScheduled":
+                planned[activity] = at(event)
+            elif event["event_type"] == "ActivityStarted" and 295 <= at(event) - planned.get(activity, 0) <= 305:
+                begin = planned[activity]
+                waits += [(begin, at(event))] if any(-0.2 <= begin - stop <= 1.5 and awake - stop >= 30 for stop, awake in freezes(case.events)) else []
+    return kind == "late" and case.late_only_for(waits)
+
+
 def result_lost(case: Case, kind: str, detail: str) -> bool:
     if (kind, detail) != ("refund missing", "refund") or not case.chain:
         return False
@@ -111,7 +126,8 @@ def scope_never_delivered(case: Case, kind: str, detail: str) -> bool:
 
 
 FAULTS = {check.__name__: check for check in (
-    stopping_worker_keeps_a_task, local_activity_dropped, frozen_worker_gives_up, frozen_worker_keeps_an_activity, result_lost, scope_never_delivered)}
+    stopping_worker_keeps_a_task, local_activity_dropped, frozen_worker_gives_up, frozen_worker_keeps_an_activity,
+    frozen_worker_loses_an_activity, result_lost, scope_never_delivered)}
 
 
 def explain(entries: list[dict], case: Case, kind: str, detail: str) -> dict | None:
