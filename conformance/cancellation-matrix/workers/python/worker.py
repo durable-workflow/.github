@@ -398,8 +398,10 @@ class Refund:
     def run(self, ctx, case):
         def refunds():
             with ctx.cancellation_shield():
+                if case["timer"]:
+                    yield ctx.start_timer(case["timer"])
                 for number, seconds in enumerate(case["seconds"]):
-                    yield ctx.schedule_activity("matrix.refund", [str(number), seconds])
+                    yield (ctx.local_activity if case["local"] else ctx.schedule_activity)("matrix.refund", [str(number), seconds])
 
         def refused(_saga):
             yield ctx.schedule_activity("matrix.refuse", ["step"], retry_policy={"max_attempts": 1})
@@ -459,7 +461,8 @@ async def main():
             workflows=[Exit, Race, Refund, Messages, Child, Refusing, Values, ValueChild],
             activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
-            capabilities=["local_activities"],
+            # Without the second one, Python refuses a local activity in a scope.
+            capabilities=["local_activities", *(["prepared_local_activities"] if os.environ.get("PREPARED") else [])],
             poll_timeout=2,
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
             **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": 10}),

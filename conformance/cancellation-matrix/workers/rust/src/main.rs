@@ -401,8 +401,16 @@ async fn race(ctx: WorkflowContext, mut case: Value) -> Result<Value> {
 
 async fn refunds(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     let _shield = ctx.cancellation_shield()?;
+    if let Some(seconds @ 1..) = case["timer"].as_u64() {
+        ctx.sleep(Duration::from_secs(seconds)).await?;
+    }
     for (number, seconds) in case["seconds"].as_array().into_iter().flatten().enumerate() {
-        ctx.activity("matrix.refund", json!([number.to_string(), seconds])).await?;
+        let input = json!([number.to_string(), seconds]);
+        if case["local"] == true {
+            ctx.local_activity("matrix.refund", input).await?;
+        } else {
+            ctx.activity("matrix.refund", input).await?;
+        }
     }
     Ok(())
 }

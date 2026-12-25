@@ -219,7 +219,7 @@ worker's process group. A worker in a container of its own isn't reached by that
 
 In every other suite, the cleanup's activities end at once. Real ones don't: a refund can take a minute. So
 `refunds-v1.json` has cleanups of 15, 20, 45 and 75 seconds, whose activities send no heartbeats. Worker and Server have
-their default settings, and nobody sets a cleanup time, except in the two cases that end in `longer`.
+their default settings, and nobody sets a cleanup time, unless a case below has one.
 
 | Cases | What happens |
 | --- | --- |
@@ -228,6 +228,7 @@ their default settings, and nobody sets a cleanup time, except in the two cases 
 | `refund.run.away` | No worker runs for 45 seconds after the cancellation. |
 | `refund.run.member` | Only for TypeScript: a step that is started with the scope's own context belongs to the scope, so a shield doesn't hold back its cancellation. In a shield, start the steps with `ctx`. |
 | `refund.scope.*` | The same if the workflow cancels the scope itself. Then it goes on after the cleanup. |
+| `refund.scope.inside.*` | The scope has a cleanup time of 5 seconds, and the cleanup inside it takes longer: with activities, a timer or a local activity. No step may be stopped or refused for that. |
 
 A case passes if each refund starts once and ends once, and the run ends as `cancelled` with a completed cleanup, or as
 `completed` if only the scope was cancelled. The Server leases an activity of a cancelled run for 10 seconds, so a worker

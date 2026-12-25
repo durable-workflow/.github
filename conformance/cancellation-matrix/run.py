@@ -936,7 +936,8 @@ class RefundRun(Run):
         by_client = case["by"] == "client"
         completes = self.proxy.gate(COMPLETE, self.workflow, closed=False)
         ahead = self.proxy.gate(rf"{POLL}|{DELIVERY}", closed=False)
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**{key: case[key] for key in ("by", "where", "seconds")}, "time": case.get("cleanup_time", 0)}])["run_id"]
+        self.settings = {"PREPARED": "1"} if case.get("local") else {}
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**{key: case[key] for key in ("by", "where", "seconds")}, "time": case.get("cleanup_time", 0), "timer": case.get("timer", 0), "local": case.get("local", False)}])["run_id"]
         worker = self.start_worker(0, group=True)
         self.wait("the scope's timer", lambda: self.refunds("ActivityStarted") or self.recorded("TimerScheduled"))
         if by_client:
@@ -961,7 +962,9 @@ class RefundRun(Run):
             self.wait("the run to close", self.closed, 100 + sum(case["seconds"]))
         except Failed as failed:
             undelivered = self.recorded("CancellationScopeRequested") and not self.recorded("CancellationScopeDelivered")
-            raise Failed(f"the run didn't close{', and the cancellation of its scope was never delivered' if undelivered else ''}: {failed}") from failed
+            logged = [line for worker in self.workers for line in worker.output if "workflow task" in line][-1:]
+            said = "; the worker logged ".join([str(failed), *logged])
+            raise Failed(f"the run didn't close{', and the cancellation of its scope was never delivered' if undelivered else ''}: {said}") from failed
         return self.events()
 
     @staticmethod

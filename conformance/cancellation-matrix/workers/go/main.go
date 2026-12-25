@@ -476,6 +476,8 @@ type refundCase struct {
 	Where   string `json:"where"`
 	Seconds []int  `json:"seconds"`
 	Time    int    `json:"time"`
+	Timer   int    `json:"timer"`
+	Local   bool   `json:"local"`
 }
 
 type refunding struct {
@@ -495,11 +497,20 @@ func refundFlow(ctx workflow.Context, input refundCase) (string, error) {
 	}
 	call := func(number, seconds int) func(workflow.Context) error {
 		return func(ctx workflow.Context) error {
+			if input.Local {
+				_, err := workflow.CallLocalActivity(ctx, refund, refunding{strconv.Itoa(number), seconds})
+				return err
+			}
 			_, err := workflow.CallActivity(ctx, refund, refunding{strconv.Itoa(number), seconds})
 			return err
 		}
 	}
 	refunds := func(ctx workflow.Context) error {
+		if input.Timer != 0 {
+			if err := workflow.Sleep(ctx, time.Duration(input.Timer)*time.Second); err != nil {
+				return err
+			}
+		}
 		for number, seconds := range input.Seconds {
 			if err := call(number, seconds)(ctx); err != nil {
 				return err

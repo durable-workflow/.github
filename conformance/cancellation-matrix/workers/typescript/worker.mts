@@ -574,10 +574,13 @@ const raceFlow = defineWorkflow(
 /** Follows a case of refunds-v1.json: a cleanup that takes a while. */
 const refundFlow = defineWorkflow(
   'matrix.refund',
-  async (ctx, input: { by: 'client' | 'workflow'; where: 'after' | 'inside' | 'open' | 'saga' | 'member'; seconds: number[]; time: number }) => {
+  async (ctx, input: { by: 'client' | 'workflow'; where: 'after' | 'inside' | 'open' | 'saga' | 'member'; seconds: number[]; time: number; timer: number; local: boolean }) => {
     const refunds = (at: WorkflowContext = ctx): Promise<void> =>
       ctx.cancellationShield(async () => {
-        for (const [number, seconds] of input.seconds.entries()) await at.activity(refund, String(number), seconds);
+        if (input.timer) await at.sleep(input.timer);
+        for (const [number, seconds] of input.seconds.entries()) {
+          await (input.local ? at.localActivity(refund, String(number), seconds) : at.activity(refund, String(number), seconds));
+        }
       });
     try {
       await ctx.cancellationScope(async (scope) => {

@@ -220,6 +220,24 @@
     ]
    }
   ],
+  "php": [
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2054",
+    "what": "a prepared local activity in a scope that the workflow cancelled ends with the scope's cleanup time. PHP 3.70.0 also breaks it off when it renews the lease, which its next version fixes",
+    "where": {
+     "id": [
+      "refund.scope.inside.local"
+     ]
+    },
+    "says": [
+     "lost trustworthy callback authority",
+     "schedule-to-close deadline expired"
+    ],
+    "ends": [
+     "WorkflowFailed"
+    ]
+   }
+  ],
   "python": [
    {
     "issue": "https://github.com/durable-workflow/server/issues/2054",
@@ -232,6 +250,36 @@
     },
     "says": [
      "ended 0 times"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2054",
+    "what": "a cleanup timer inside a scope that the workflow cancelled ends after the scope's cleanup time, and the SDK refuses its own history",
+    "where": {
+     "id": [
+      "refund.scope.inside.timer"
+     ]
+    },
+    "says": [
+     "cleanup timer changes its original delivery or authority ceiling"
+    ],
+    "ends": [
+     "TimerFired"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/issues/749",
+    "what": "a local activity in a shield inside a cancelled scope never runs, and the run completes without it",
+    "where": {
+     "id": [
+      "refund.scope.inside.local"
+     ]
+    },
+    "says": [
+     "2 refunds are expected, and they ended 0 times"
+    ],
+    "ends": [
+     "WorkflowCompleted"
     ]
    }
   ],
@@ -251,6 +299,23 @@
     "ends": [
      "TimerScheduled",
      "ActivityStarted:matrix.step"
+    ]
+   }
+  ],
+  "rust": [
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2054",
+    "what": "a cleanup timer inside a scope that the workflow cancelled ends after the scope's cleanup time, and the SDK refuses its own history",
+    "where": {
+     "id": [
+      "refund.scope.inside.timer"
+     ]
+    },
+    "says": [
+     "cleanup timer changes its original delivery or authority ceiling"
+    ],
+    "ends": [
+     "TimerFired"
     ]
    }
   ]

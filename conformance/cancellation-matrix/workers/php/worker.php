@@ -599,8 +599,12 @@ final class MatrixRefund
     public function run(WorkflowContext $ctx, array $case): string
     {
         $refunds = static fn () => $ctx->cancellationShield(static function () use ($ctx, $case): void {
+            if ($case['timer']) {
+                $ctx->sleep($case['timer']);
+            }
             foreach ($case['seconds'] as $number => $seconds) {
-                $ctx->activity('matrix.refund', [(string) $number, $seconds]);
+                $refund = [(string) $number, $seconds];
+                $case['local'] ? $ctx->localActivity('matrix.refund', $refund) : $ctx->activity('matrix.refund', $refund);
             }
         });
         try {
@@ -678,7 +682,9 @@ $serve = static function (bool $workflows, int $process): never {
     };
     $worker = new Worker($client, (string) getenv('TASK_QUEUE'),
         workerId: getenv('WORKER_ID') ? getenv('WORKER_ID') . "-{$process}" : null,
-        stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log);
+        stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log,
+        // Without these, PHP refuses a local activity in a scope.
+        activityProcesses: (bool) getenv('PREPARED'), enablePreparedLocalActivities: (bool) getenv('PREPARED'));
     if ($workflows) {
         $worker->register(new WorkflowFactory(static fn (): MatrixCase => new MatrixCase()));
         $worker->register(new WorkflowFactory(static fn (): MatrixExit => new MatrixExit()));
