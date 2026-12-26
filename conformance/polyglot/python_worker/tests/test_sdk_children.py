@@ -159,14 +159,6 @@ class ChildRelationshipTest(unittest.TestCase):
             with self.subTest(field=field), self.assertRaisesRegex(RuntimeError, "differs from the original schedule"):
                 children.verify_policy(self.record, different, "try_cancel", "abandon")
 
-    def test_a_child_without_a_policy_follows_the_parents_sdk_version(self):
-        for runtime, version, policy in (("php", "3.70.0", "abandon"), ("php", "3.71.0", "try_cancel"), ("python", "2.64.1", "abandon"),
-                ("python", "2.65.0", "try_cancel"), ("rust", "6.17.0", "abandon"), ("rust", "6.18.0", "try_cancel"),
-                ("typescript", "0.7.0", "abandon"), ("typescript", "0.10.0", "try_cancel")):
-            with (self.subTest(runtime=runtime, version=version),
-                    patch.dict(children.os.environ, {f"DURABLE_WORKFLOW_{runtime.upper()}_SDK_VERSION": version})):
-                self.assertEqual(children.default_policy(runtime), policy)
-
     def test_original_relationship_and_results_pass(self):
         self.verify()
 

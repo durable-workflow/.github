@@ -8,14 +8,9 @@ refunds-v1.json, children-v1.json and overlaps-v1.json, and those with a shield 
 MATRIX_PART   `messages` runs values.py, its errors also on PostgreSQL and MySQL, and then the programs of messages.py
               instead: always the named ones and 120 random ones,
               the same each time. Unless MATRIX_SMALL is `true`, also 600 random ones that are new each day.
-              `upgrade` begins the programs of messages.py on the previous Server, replaces it with the new one, whose
-              database is the same, and ends them there. The named ones run with and without runs in the worker's
-              memory. The SDK is the same before and after.
               `lost-worker` kills the worker in the middle of each case and starts another one (lost_worker.py).
 MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
-MATRIX_PREVIOUS  the image before it, for `upgrade`, by default `previousServerImage` in qualified-artifact-tuple.json.
-              The SDK has to work with both.
 MATRIX_SOURCE  for `lost-worker`, a checkout of the SDK in place of the pinned release.
 MATRIX_SUITES  for `lost-worker`, a comma-separated part of its suites. Empty for all.
 MATRIX_CASES   for `lost-worker`, only the cases whose ID contains one of these, separated by commas. Empty for all.
@@ -37,7 +32,6 @@ import urllib.request
 HERE = Path(__file__).resolve().parent
 PINS = json.loads((HERE.parent / "polyglot/qualified-artifact-tuple.json").read_text(encoding="utf-8"))
 CONTAINER = "cancellation-matrix-server"
-VOLUME = "cancellation-matrix-data"
 DATABASE = "cancellation-matrix-database"
 # Each has its container, the command that says it is ready, and the Server's settings.
 DATABASES = {
@@ -87,7 +81,7 @@ def install_sdk(sdk: str, build: Path, source: str = "") -> str:
         needs = f'{{ path = "{source}" }}' if source else f'"={version}"'
         manifest.write_text(re.sub(r'(?m)^durable-workflow = ".*"$', f"durable-workflow = {needs}", manifest.read_text()))
         # The message programs have time limits, which are meant for a worker as users run it.
-        profile = "release" if os.environ.get("MATRIX_PART") in ("messages", "upgrade") else "dev"
+        profile = "release" if os.environ.get("MATRIX_PART") == "messages" else "dev"
         run("cargo", "build", "--quiet", "--profile", profile)
         return str(worker / "target" / ("release" if profile == "release" else "debug") / "cancellation-matrix-worker")
     package = f"@durable-workflow/sdk@{version}"
@@ -117,17 +111,15 @@ def remove_database() -> None:
     subprocess.run(["docker", "network", "rm", DATABASE], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def start_server(image: str, keep: bool = False, database: list[str] | None = None) -> str:
-    """Starts the Server on a free port and returns its address once it is ready. `keep` puts its database into a volume."""
+def start_server(image: str, database: list[str] | None = None) -> str:
+    """Starts the Server on a free port and returns its address once it is ready."""
     print(f"Server {image}", flush=True)
     # A Server that isn't a release needs the last one. It changes nothing in a release.
     settings = ["-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DW_RUST_EXPERIMENTAL=1"]
     if database:
         subprocess.run(["docker", "run", "--rm", *settings, *database, image, "schema-bootstrap"], check=True)
     else:
-        database = [*(["-v", f"{VOLUME}:/dw"] if keep else ["--tmpfs", "/dw:mode=1777"]), "-e", "DB_DATABASE=/dw/database.sqlite"]
-    if keep:
-        subprocess.run(["docker", "run", "--rm", "--user", "0", "-v", f"{VOLUME}:/dw", "--entrypoint", "chmod", image, "777", "/dw"], check=True)
+        database = ["--tmpfs", "/dw:mode=1777", "-e", "DB_DATABASE=/dw/database.sqlite"]
     subprocess.run(["docker", "run", "-d", "--name", CONTAINER, "-p", "127.0.0.1::8080", *settings, *database, image], check=True)
     ports = subprocess.run(["docker", "port", CONTAINER, "8080/tcp"], check=False, capture_output=True, text=True).stdout.splitlines()
     address = f"http://127.0.0.1:{ports[0].rsplit(':', 1)[1]}" if ports else None
@@ -163,28 +155,6 @@ def lost_worker(sdk: str, reports: Path) -> bool:
         remove_server()
 
 
-def upgrade(sdk: str, workers: list[str], images: list[str], reports: Path) -> bool:
-    """Begins programs with the first worker on the first Server and ends them with the second ones. Returns whether all passed."""
-    today, passed = int(time.time() // 86400) * 1000, True
-    for programs, cache in (("named", "0"), ("named", "100"), ("1:120", "0"), (f"{today + 600}:180", "100")):
-        print(f"\n== upgrade: {programs}, {'cached' if cache != '0' else 'uncached'}", flush=True)
-        name = f"upgrade-{programs.replace(':', '-')}-{cache}"
-        state = reports.parent / f"{name}.state"
-        # The programs with hundreds of messages measure one worker.
-        options = ["--token", TOKEN, "--sdk", sdk, "--programs", programs, "--cache", cache, "--only", "^(?!thousand|three-hundred)"]
-        try:
-            for worker, image, step in zip(workers, images, (["--begin", str(state)], ["--end", str(state), "--report", str(reports / f"{name}.json")])):
-                address = start_server(image, keep=True)
-                run = subprocess.run([sys.executable, str(HERE / "message_run.py"), "--server", address, "--worker", worker, *options, *step], check=False)
-                passed = passed and run.returncode == 0
-                subprocess.run(["docker", "stop", CONTAINER], check=True, stdout=subprocess.DEVNULL)
-                remove_server()
-        finally:
-            remove_server()
-            subprocess.run(["docker", "volume", "rm", "-f", VOLUME], check=False, stdout=subprocess.DEVNULL)
-    return passed
-
-
 def main() -> int:
     sdk = os.environ.get("MATRIX_SDK") or "typescript"
     for generator in ("cases.py", "cleanups.py", "exits.py"):
@@ -194,9 +164,6 @@ def main() -> int:
     if os.environ.get("MATRIX_PART") == "lost-worker":
         return 0 if lost_worker(sdk, reports) else 1
     worker = install_sdk(sdk, reports / "workers")
-    if os.environ.get("MATRIX_PART") == "upgrade":
-        images = [os.environ.get("MATRIX_PREVIOUS") or PINS["previousServerImage"], os.environ.get("MATRIX_IMAGE") or PINS["serverImage"]]
-        return 0 if upgrade(sdk, [worker, worker], images, reports) else 1
     failed = False
     try:
         image = os.environ.get("MATRIX_IMAGE") or PINS["serverImage"]

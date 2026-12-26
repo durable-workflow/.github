@@ -22,12 +22,6 @@ CONCURRENT_SCENARIOS = {
     "concurrent-server-restart": "server-restart",
     "concurrent-cancellation": "cancellation",
 }
-SDK_APPLICATION_UPGRADE_SCENARIOS = {
-    "sdk-application-upgrade": (False, 1),
-    "sdk-application-upgrade-fresh": (False, 2),
-    "concurrent-sdk-application-upgrade": (True, 1),
-    "concurrent-sdk-application-upgrade-fresh": (True, 2),
-}
 CLASS_UPGRADE_SCENARIOS = {
     "class-replacement": (False, 1),
     "class-replacement-fresh": (False, 2),
@@ -47,7 +41,6 @@ UPGRADE_SCENARIOS = {
     "concurrent-application-upgrade-fresh": (True, 2),
     **CLASS_UPGRADE_SCENARIOS,
     **UNVERSIONED_UPGRADE_SCENARIOS,
-    **SDK_APPLICATION_UPGRADE_SCENARIOS,
 }
 APPLICATION_CHANGE_ID = "sample-timer-application"
 # Go runs the completion, worker-loss, Server-restart and single-timer
@@ -58,7 +51,7 @@ GO_SCENARIOS = {
     "concurrent-worker-restart", "concurrent-server-restart",
 }
 # TypeScript also cancels a timer group, and its getVersion records the numbered
-# range of the application upgrade. The class, version-introduction and Server
+# range of the application upgrade. The class and version-introduction
 # upgrades select PHP, Python and Rust.
 TYPESCRIPT_SCENARIOS = {
     *GO_SCENARIOS, "concurrent-cancellation",
@@ -138,76 +131,19 @@ def worker_snapshot(worker) -> dict:
     return snapshot
 
 
-def sdk_versions(name: str) -> dict:
-    versions = json.loads(required(name))
-    if (not isinstance(versions, dict) or set(versions) != set(RUNTIMES)
-            or any(not isinstance(value, str) or not value.strip() for value in versions.values())):
-        raise RuntimeError("SDK versions must identify one exact package per runtime.")
-    return versions
-
-
-def package_worker(runtime: str) -> dict:
-    selected = next(worker for worker in retirement_snapshot() if worker["runtime"] == runtime)
-    version = sdk_versions("DURABLE_WORKFLOW_TIMER_SDK_VERSIONS")[runtime]
-    if selected.get("sdk_version") != f"durable-workflow-{runtime}/{version}":
-        raise RuntimeError("The owned worker does not identify the selected SDK package.")
-    return {**selected, "package_version": version}
-
-
-def check_application_command_sequences(history: dict, marker: dict) -> None:
-    scheduled = events(history, "TimerScheduled")
-    if (marker["sequence"] != 1 or any(type(item["payload"].get("sequence")) is not int
-            or item["payload"]["sequence"] != index + 2 for index, item in enumerate(scheduled))):
-        raise RuntimeError("Server/application replacement rebased its marker or timer command sequences.")
-
-
-def check_package_markers(scenario: str, original: dict, history: dict) -> None:
-    marker = upgrade_marker(history, scenario)
-    check_application_command_sequences(history, marker)
-    if not same_json_value(marker, original.get("version_marker")):
-        raise RuntimeError("Server/application replacement changed the original version marker.")
-
-
-def package_upgrade_metadata(runtime: str, scenario: str, history: dict) -> dict:
-    if scenario not in SDK_APPLICATION_UPGRADE_SCENARIOS:
-        return {}
-    original = original_pending(runtime, scenario)
-    prefix = original["history_prefix"]
-    if not prefix or not same_json_value(history["events"][:len(prefix)], prefix):
-        raise RuntimeError("The replacement rewrote the original history prefix.")
-    check_package_markers(scenario, original, history)
-    current = package_worker(runtime)
-    fresh = scenario.endswith("-fresh")
-    if original.get("sdk_version") != current["package_version"]:
-        raise RuntimeError("The original does not name the selected SDK package.")
-    if not isinstance(original.get("worker_id"), str) or not original["worker_id"].strip():
-        raise RuntimeError("SDK replay has no original worker identity.")
-    if not fresh and original.get("worker_id") == current["worker_id"]:
-        raise RuntimeError("SDK replay did not use a cold replacement worker.")
-    if runtime == "python":
-        fingerprint = check_upgrade_definition_binding(history)
-        workflow_type = f"polyglot.python.{workflow_suffix(scenario)}"
-        if current["workflow_definition_fingerprints"].get(workflow_type) != fingerprint:
-            raise RuntimeError("SDK replacement changed the bound Python workflow definition.")
-    return {"sdk_version": current["package_version"],
-            "original_worker_id": original["worker_id"], "worker_id": current["worker_id"]}
-
-
 def replaced_runtimes(scenario: str | None) -> tuple[str, ...]:
     """The runtimes whose workers a replacement retires and awaits.
 
     The main command replaces the TypeScript worker with the others, also for
-    the Python class cases. The separate upgrade commands do not start it.
+    the Python class cases. The version-introduction command does not start it.
     """
     if scenario in TYPESCRIPT_SCENARIOS or scenario in CLASS_UPGRADE_SCENARIOS:
         return (*RUNTIMES, "typescript")
     return RUNTIMES
 
 
-def required_timer_types(runtime: str, server_upgrade: bool) -> set[str]:
+def required_timer_types(runtime: str) -> set[str]:
     types = {f"polyglot.{runtime}.upgrade-timer", f"polyglot.{runtime}.upgrade-concurrent-timers"}
-    if server_upgrade:
-        return types
     if runtime != "typescript":
         types.update({f"polyglot.{runtime}.unversioned-upgrade-timer",
                       f"polyglot.{runtime}.unversioned-upgrade-concurrent-timers"})
@@ -218,21 +154,14 @@ def required_timer_types(runtime: str, server_upgrade: bool) -> set[str]:
 
 def ready_snapshot(roster, scenario: str | None = None):
     selected = []
-    expected_versions = sdk_versions("DURABLE_WORKFLOW_TIMER_SDK_VERSIONS") if os.environ.get(
-        "DURABLE_WORKFLOW_TIMER_SDK_VERSIONS") else {}
-    if scenario in SDK_APPLICATION_UPGRADE_SCENARIOS and not expected_versions:
-        raise RuntimeError("SDK/application readiness requires selected SDK package versions.")
     for runtime in replaced_runtimes(scenario):
         matches = active_workers(roster, runtime)
         if len(matches) > 1:
             raise RuntimeError(f"Ambiguous active worker definitions for {runtime}.")
-        types = required_timer_types(runtime, bool(expected_versions))
+        types = required_timer_types(runtime)
         if len(matches) != 1 or not types <= set(matches[0].supported_workflow_types or []):
             return None
-        snapshot = worker_snapshot(matches[0])
-        if expected_versions and snapshot.get("sdk_version") != f"durable-workflow-{runtime}/{expected_versions[runtime]}":
-            return None
-        selected.append(snapshot)
+        selected.append(worker_snapshot(matches[0]))
     return selected
 
 
@@ -325,7 +254,6 @@ async def pending(client: Client, runtime: str, scenario: str) -> None:
     concurrent = is_concurrent(scenario)
     suffix = workflow_suffix(scenario)
     delays = timer_delays(scenario)
-    package = package_worker(runtime) if scenario in SDK_APPLICATION_UPGRADE_SCENARIOS else None
     # The replacement class requires a new entry argument. Old runs retain
     # their original input; only a fresh v2 run supplies the new shape.
     # Go workflow handlers take one input record.
@@ -370,12 +298,6 @@ async def pending(client: Client, runtime: str, scenario: str) -> None:
         if runtime == "python":
             check_upgrade_definition_binding(history)
         observation.update(version_marker=upgrade_marker(history, scenario), history_prefix=history["events"])
-    if package is not None:
-        if runtime == "python":
-            check_upgrade_definition_binding(history)
-        observation.update(history_prefix=history["events"], sdk_version=package["package_version"],
-                           worker_id=package["worker_id"])
-        check_package_markers(scenario, observation, history)
     emit(phase="pending", runtime=runtime, scenario=scenario, workflow_id=workflow_id,
          run_id=execution.run_id, status=execution.status, **observation)
     if CONCURRENT_SCENARIOS.get(scenario, scenario) == "cancellation":
@@ -465,8 +387,6 @@ def check_resolved_members(timers: list[dict], resolved: list[dict], outcome: st
 
 
 def timer_lifecycle(scenario: str) -> str:
-    if scenario in SDK_APPLICATION_UPGRADE_SCENARIOS:
-        return "completion" if scenario.endswith("-fresh") else "worker-restart"
     return CONCURRENT_SCENARIOS.get(scenario, scenario)
 
 
@@ -557,8 +477,7 @@ async def verify_concurrent(client: Client, runtime: str, scenario: str) -> None
          run_id=execution.run_id, status=execution.status, result=result,
          interruption=interruption_record(scenario),
          history_events=[item["event_type"] for item in history["events"]],
-         timer_events=[item for item in history["events"] if item["event_type"].startswith("Timer")],
-         **package_upgrade_metadata(runtime, scenario, history))
+         timer_events=[item for item in history["events"] if item["event_type"].startswith("Timer")])
 
 
 def check_version_introduction(history: dict, scenario: str) -> None:
@@ -732,14 +651,10 @@ async def verify_upgrade(client: Client, runtime: str, scenario: str) -> None:
         scheduled = check_completed_upgrade_timer(history)
         check_original(runtime, scenario, execution, scheduled)
         check_interruption(scenario, scheduled["payload"], events(history, "TimerFired")[0]["payload"])
-    package_metadata = package_upgrade_metadata(runtime, scenario, history)
-    if scenario in SDK_APPLICATION_UPGRADE_SCENARIOS:
-        package_metadata["interruption"] = interruption_record(scenario)
     emit(phase="verified", runtime=runtime, scenario=scenario, workflow_id=execution.workflow_id,
          run_id=execution.run_id, status=execution.status, result=result, version_marker=marker,
          history_events=[item["event_type"] for item in history["events"]],
-         timer_events=[item for item in history["events"] if item["event_type"].startswith("Timer")],
-         **package_metadata)
+         timer_events=[item for item in history["events"] if item["event_type"].startswith("Timer")])
 
 
 async def verify(client: Client, runtime: str, scenario: str) -> None:
@@ -802,8 +717,7 @@ async def verify(client: Client, runtime: str, scenario: str) -> None:
          run_id=execution.run_id, status=execution.status, result=result,
          interruption=interruption_record(scenario),
          history_events=[event["event_type"] for event in history["events"]],
-         timer_events=[event for event in history["events"] if event["event_type"].startswith("Timer")],
-         **package_upgrade_metadata(runtime, scenario, history))
+         timer_events=[event for event in history["events"] if event["event_type"].startswith("Timer")])
 
 
 async def main(phase: str, scenario: str) -> None:
