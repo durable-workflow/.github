@@ -6,7 +6,7 @@
   "typescript": [
    {
     "reason": "a local activity can't run in a cancellation scope",
-    "says": "a local activity can't run in a cancellation scope",
+    "says": "where a local activity can't run",
     "where": {
      "target": [
       "scope",
