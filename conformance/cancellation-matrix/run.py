@@ -1245,22 +1245,45 @@ class OverlapRun(Run):
     def requested(self) -> list[dict]:
         return [event["payload"] for event in self.events() if event["event_type"] == "CancellationScopeRequested"]
 
+    def stopped_by(self) -> str:
+        """The request that stops the activity: the one of the scope that it's in."""
+        inner = [event["payload"]["scope_id"] for event in self.events() if event["event_type"] == "CancellationScopeOpened"][-1]
+        return next(request["request_id"] for request in self.requested() if request["scope_id"] == inner)
+
     def drive(self) -> list[dict]:
         case, silent = self.case, f"{self.queue}-silent"
         delivery = self.proxy.gate(DELIVERY, closed=case["moment"] == "requested")
+        answer = self.proxy.gate(r"/workflow-tasks/[^/]+/(complete|fail)$", closed=False)
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"by": case["by"], "silent": silent, "time": case.get("cleanup_time", 0)}])["run_id"]
-        worker = self.start_worker(0, group=True)
+        worker = self.start_worker(100 if case["by"] == "signal" else case.get("cache", 0), group=True)
         slow = RawWorker(self.cp.t, silent, silent, [], ["matrix.silent"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
         slow.register()
         # A Go scope holds no selection, so its workflow can't cancel the scopes while the activity runs.
         alone = self.options.sdk == "go" and case["by"] == "workflow"
-        activity = None if alone else self.wait("the activity in the inner scope", lambda: slow.poll("activity").get("task"))
-        if case["by"] != "workflow":
+        activity = None if alone else self.wait("the activity in the inner scope", lambda: slow.poll("activity").get("task") or case["by"] == "later" and self.closed())
+        if activity is True:  # the scope was cancelled before its activity had begun
+            return self.events()
+        if case["by"] == "signal":
+            self.proxy.set(answer, True)
+            if self.options.sdk == "php":  # a signal that nobody waits for gives its worker no task
+                self.cp.update(self.id, "note", ["hello"], wait_for="accepted")
+            else:
+                self.cp.signal(self.id, "note", [self.dialect.get("update", "hello")])
+            self.wait("the first signal's task", lambda: self.held(answer))
+            self.cp.cancel(self.id, REASON)
+            if self.options.sdk != "typescript":  # only there, a signal's handler can cancel a scope
+                self.cancel("inner")
+            else:
+                self.cp.signal(self.id, "cancel_scope", ["inner"])
+            self.proxy.set(answer, False)
+            self.before_its_end("the prepared delivery", lambda: self.recorded("CancellationScopeDeliveryPrepared"))
+        elif case["by"] not in ("workflow", "later"):
             self.cancel("inner")
-        self.before_its_end("the inner scope's request", self.requested)
+        if case["by"] not in ("signal", "later"):
+            self.before_its_end("the inner scope's request", self.requested)
         if case["moment"] == "requested":
             self.wait("the delivery", lambda: self.held(delivery))
-        else:
+        elif case["by"] != "later":
             self.before_its_end("the prepared delivery", lambda: self.recorded("CancellationScopeDeliveryPrepared"))
         if case["by"] == "client":
             self.cp.cancel(self.id, REASON)
@@ -1282,13 +1305,13 @@ class OverlapRun(Run):
                 if status >= 400 or reply.get("cancel_requested"):
                     break
                 slow.renew_activity(activity, expect=refused)
-            slow.acknowledge_activity_cancellation(activity, self.requested()[0]["request_id"], expect=refused)
+            slow.acknowledge_activity_cancellation(activity, self.stopped_by(), expect=refused)
         self.wait("the run to close", self.closed, 200)
         return self.events()
 
     def check(self, events: list[dict]) -> list[str]:
         wrong, opened = [], [e["payload"]["scope_id"] for e in events if e["event_type"] == "CancellationScopeOpened"]
-        names = {"inner": opened[1], "outer": opened[0]}
+        names = dict(zip(("outer", "inner"), opened))
         story = []
         for event in events:
             payload = event["payload"]
@@ -1300,12 +1323,18 @@ class OverlapRun(Run):
         self.trace = [*story, *ran, *(e["event_type"] for e in events)]
         # The rule for a workflow that cancels both itself: the outer scope's delivery may count for both, or each
         # scope gets its own, the inner one first. Both cleanups run once, in this order.
-        expected = [["inner delivered", "outer delivered"], *([["outer delivered"]] if self.case["by"] == "workflow" else [])]
+        if self.case["by"] in ("signal", "later"):
+            story = []  # how often the workflow hears of the two is up to the SDK
+        expected = [[]] if self.case["by"] in ("signal", "later") else [["inner delivered", "outer delivered"], *([["outer delivered"]] if self.case["by"] == "workflow" else [])]
         if story not in expected:
             wrong.append(f"history has {story}, not {expected[0]}")
+        if self.case["by"] == "later" and len(opened) < 2:
+            wrong.append("the inner scope never opened")
+        if any(event["event_type"] == "ActivityCancelled" and event["payload"].get("activity_type") == "matrix.refund" for event in events):
+            wrong.append("a cancellation reached a cleanup in a shield")
         if ran != ["refund inner", "refund outer"]:
             wrong.append(f"these cleanups ran: {ran}")
-        status, ended = self.cp.describe(self.id).get("status"), "cancelled" if self.case["by"] == "client" else "completed"
+        status, ended = self.cp.describe(self.id).get("status"), "cancelled" if self.case["by"] in ("client", "signal") else "completed"
         if status != ended:
             wrong.append(f"the run is {status}, not {ended}")
         for worker in self.workers:
