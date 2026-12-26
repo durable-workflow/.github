@@ -67,24 +67,6 @@
     ]
    }
   ],
-  "rust": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-rust/issues/747",
-    "what": "a step goes on when its scope is cancelled while the workflow waits outside the scope",
-    "where": {
-     "place": [
-      "ended_itself"
-     ],
-     "child": [
-      "cancelled"
-     ]
-    },
-    "says": [
-     "a child goes on that has to be cancelled",
-     "went on that had to be cancelled"
-    ]
-   }
-  ],
   "typescript": [
    {
     "issue": "https://github.com/durable-workflow/sdk-typescript/issues/243",
