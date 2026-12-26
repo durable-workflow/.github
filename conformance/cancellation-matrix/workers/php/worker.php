@@ -420,14 +420,13 @@ final class MatrixRace
         $open = static fn (string $key): mixed => $ctx->deferCondition(static fn (): bool => $ctx->signals('go') !== [], $key);
         $child = static fn (): mixed => $ctx->deferChildWorkflow('matrix.child');
         $inScope = static function () use ($ctx): void {
-            try {
-                $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600));
-            } catch (WorkflowCancelled $cancelled) {
-                if (! $cancelled->context instanceof ScopedCancellationContext) {
-                    throw $cancelled;
+            $ctx->cancellationScope(static function () use ($ctx): void {
+                try {
+                    $ctx->sleep(600);
+                } catch (WorkflowCancelled) {
+                    // The run's own cancellation arrives at the next step outside.
                 }
-                // The run's own cancellation arrives at the next step.
-            }
+            });
         };
         $waits = [
             'timer' => static fn (): mixed => $ctx->sleep(600),
@@ -552,19 +551,19 @@ final class MatrixRace
 
     private function giveUp(WorkflowContext $ctx, bool $late = false): bool
     {
-        try {
-            $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $late): void {
+        return $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $late): bool {
+            try {
                 if ($late) {
                     $ctx->waitCondition(static fn (): bool => true, 'late');
                 }
                 $scope->cancel('too slow');
                 $ctx->sleep(600);
-            });
-        } catch (WorkflowCancelled $cancelled) {
-            return $cancelled->context instanceof ScopedCancellationContext ? true : throw $cancelled;
-        }
+            } catch (WorkflowCancelled) {
+                return true;
+            }
 
-        throw new RuntimeException("the wait in a cancelled scope wasn't interrupted");
+            throw new RuntimeException("the wait in a cancelled scope wasn't interrupted");
+        });
     }
 
     private function localFirst(WorkflowContext $ctx, bool $fails): bool

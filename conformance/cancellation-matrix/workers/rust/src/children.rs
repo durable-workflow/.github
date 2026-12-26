@@ -72,15 +72,17 @@ async fn body(ctx: &WorkflowContext, case: &Value) -> Result<()> {
 
 /// The scope's body ends, and the workflow waits outside.
 async fn ended_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
-    let scope = ctx.open_cancellation_scope(false).await?;
     let (options, input) = asked(case);
     let refund = |label: &str| ParallelOperation::activity("matrix.refund", json!([label, 5]));
-    let at = scope.context();
-    let _child = (case["step"] == "started").then(|| at.start(at.start_child_workflow("matrix.sleeper", options, input)));
-    let _activity = (case["step"] == "started_activity").then(|| at.start(at.activity("matrix.refund", json!(["1", 5]))));
-    let _activities = (case["step"] == "started_activities").then(|| at.start(at.parallel(vec![refund("1"), refund("2")])));
+    let started = ctx.cancellation_scope(false, |at| async move {
+        let child = (case["step"] == "started").then(|| at.start(at.start_child_workflow("matrix.sleeper", options, input)));
+        let activity = (case["step"] == "started_activity").then(|| at.start(at.activity("matrix.refund", json!(["1", 5]))));
+        let activities = (case["step"] == "started_activities").then(|| at.start(at.parallel(vec![refund("1"), refund("2")])));
+        Ok((child, activity, activities, at.current_cancellation_scope()))
+    });
+    let (_child, _activity, _activities, scope) = started.await?;
     ctx.sleep(Duration::from_secs(1)).await?;
-    if case["place"] == "ended_itself" {
+    if let Some(scope) = scope.filter(|_| case["place"] == "ended_itself") {
         scope.cancel(Some("stop"))?;
     }
     ctx.sleep(Duration::from_secs(10)).await
@@ -99,8 +101,8 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     } else if place.starts_with("ended") {
         ended_scope(&ctx, &case).await
     } else {
-        let scope = ctx.open_cancellation_scope(place == "shielded").await?;
-        body(scope.context(), &case).await
+        let input = &case;
+        ctx.cancellation_scope(place == "shielded", |scope| async move { body(&scope, input).await }).await
     };
     if let Err(error) = ended {
         if !cancelled(&error) {

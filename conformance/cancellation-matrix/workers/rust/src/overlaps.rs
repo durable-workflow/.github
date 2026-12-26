@@ -1,7 +1,7 @@
 //! The workflow of ../../../overlaps-v1.json: a scope in a scope, and both are cancelled.
 use std::time::Duration;
 
-use durable_workflow::{json, CancellationPolicy, CancellationScope, ParallelOperation, Result, Value, Worker, WorkflowContext};
+use durable_workflow::{json, CancellationPolicy, CancellationScope, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
 
 use crate::{cancelled, once, opened};
 
@@ -10,9 +10,16 @@ async fn refund(ctx: &WorkflowContext, label: &str) -> Result<()> {
     ctx.activity("matrix.refund", json!([label, 1])).await.map(|_| ())
 }
 
-async fn in_inner(outer: &CancellationScope, case: &Value) -> Result<()> {
-    let inner = outer.context().open_cancellation_scope(false).await?;
-    let at = inner.context();
+fn this_scope(ctx: &WorkflowContext) -> Result<CancellationScope> {
+    ctx.current_cancellation_scope().ok_or_else(|| Error::WorkerLoop("the code isn't in a scope".into()))
+}
+
+async fn in_inner(outer: &WorkflowContext, case: &Value) -> Result<()> {
+    outer.cancellation_scope(false, |at| async move { silent(&this_scope(outer)?, &at, case).await }).await
+}
+
+async fn silent(outer: &CancellationScope, at: &WorkflowContext, case: &Value) -> Result<()> {
+    let inner = this_scope(at)?;
     let policy = if case["by"] == "later" { CancellationPolicy::TryCancel } else { CancellationPolicy::WaitCancellationCompleted };
     let options = once()
         .task_queue(case["silent"].as_str().unwrap_or_default())
@@ -36,14 +43,13 @@ async fn in_inner(outer: &CancellationScope, case: &Value) -> Result<()> {
     at.sleep(Duration::from_secs(600)).await
 }
 
-async fn in_outer(ctx: &WorkflowContext, case: &Value) -> Result<()> {
-    let outer = ctx.open_cancellation_scope(false).await?;
+async fn in_outer(ctx: &WorkflowContext, outer: &WorkflowContext, case: &Value) -> Result<()> {
     if case["by"] == "later" {
-        outer.cancel(Some("stop"))?;
+        this_scope(outer)?.cancel(Some("stop"))?;
         refund(ctx, "inner").await?;
-        return in_inner(&outer, case).await;
+        return in_inner(outer, case).await;
     }
-    if let Err(error) = in_inner(&outer, case).await {
+    if let Err(error) = in_inner(outer, case).await {
         if !cancelled(&error) {
             return Err(error);
         }
@@ -52,11 +58,12 @@ async fn in_outer(ctx: &WorkflowContext, case: &Value) -> Result<()> {
             return Err(error);
         }
     }
-    outer.context().sleep(Duration::from_secs(600)).await
+    outer.sleep(Duration::from_secs(600)).await
 }
 
 async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
-    if let Err(error) = in_outer(&ctx, &case).await {
+    let (root, input) = (&ctx, &case);
+    if let Err(error) = ctx.cancellation_scope(false, |outer| async move { in_outer(root, &outer, input).await }).await {
         if !cancelled(&error) {
             return Err(error);
         }

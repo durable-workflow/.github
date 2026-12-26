@@ -254,6 +254,12 @@ class Race:
         def in_scope(_scope):
             yield ctx.start_timer(600)
 
+        def handled_in_scope(_scope):
+            try:
+                yield ctx.start_timer(600)
+            except CancellationScopeCancelled:
+                pass  # the run's own cancellation arrives at the next step outside
+
         waits = {
             "timer": lambda: ctx.start_timer(600),
             "activity": lambda: ctx.schedule_activity("matrix.step", ["held"]),
@@ -271,10 +277,7 @@ class Race:
 
         def interrupted(_saga=None):
             if case.get("wait") in ("scope", "scopes"):
-                try:
-                    yield from ctx.cancellation_scope(in_scope)
-                except CancellationScopeCancelled:
-                    pass  # the run's own cancellation arrives at the next step
+                yield from ctx.cancellation_scope(handled_in_scope)
                 if case["wait"] == "scopes":
                     yield from self.give_up(ctx, late=True)
             elif case.get("wait") in ("in_scope", "in_scope_plain"):
@@ -381,16 +384,16 @@ class Race:
 
     def give_up(self, ctx, late=False):
         def slow(scope):
-            if late:
-                yield ctx.wait_condition(lambda: True, key="late")
-            yield scope.cancel("too slow")
-            yield ctx.start_timer(600)
+            try:
+                if late:
+                    yield ctx.wait_condition(lambda: True, key="late")
+                yield scope.cancel("too slow")
+                yield ctx.start_timer(600)
+            except CancellationScopeCancelled:
+                return
+            raise RuntimeError("the wait in a cancelled scope wasn't interrupted")
 
-        try:
-            yield from ctx.cancellation_scope(slow)
-        except CancellationScopeCancelled:
-            return
-        raise RuntimeError("the wait in a cancelled scope wasn't interrupted")
+        yield from ctx.cancellation_scope(slow)
 
 
 @workflow.defn(name="matrix.refund")

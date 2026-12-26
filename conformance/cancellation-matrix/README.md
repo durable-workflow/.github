@@ -84,19 +84,10 @@ worker that sits on a refused task loses the cleanup and fails the case.
 
 ## The suite for a cancellation that leaves a scope
 
-When a run is cancelled while it waits in a cancellation scope, the scope's cancellation comes
-first and the run's own second. Where the second one arrives decides whether a plain cleanup after
-the scope runs. There are two orders
-([#904](https://github.com/durable-workflow/.github/issues/904)):
-
-| Order | The run's cancellation arrives | A plain cleanup after the scope |
-| --- | --- | --- |
-| `next_step` | at the first step after the scope | is interrupted at its first call |
-| `scope_exit` | at the exit of the outermost scope | runs |
-
-A run names its order in `cancellation_order` of its `WorkflowStarted`. Without that field it has
-`next_step`. **Each case has the expected result for both orders,** and the driver uses the one that
-the run has. So the suite checks today's Server and SDKs, and the new order as soon as they have it.
+When a run is cancelled while it waits in a cancellation scope, the scope gets the cancellation first. **The run's own
+arrives where the scope's error leaves the outermost scope.** So the code there gets one error for both, and a plain
+cleanup after the scope runs. If code in the scope handled the error, or replaced it by one that doesn't name it, the
+run's cancellation arrives at the next step outside.
 
 Each case has a `place` (outside a scope, in one, in two, or with a shield), how the error `leaves` the scope, how the
 code outside `catches` it, how it `cleans` up and how it `ends`. `exits-v1.json` explains the values.
@@ -124,8 +115,6 @@ The two `scope_in_shield` rows are what a cleanup needs.
 - Go has no cancellation shield. Its sagas compensate without one, and cases with a shield don't run.
 - Only Python records the first error by itself when another one replaces it (`implicit`). That must
   not count as naming it.
-
-Not covered here: a run that starts in one order and goes on with workers that only know the other.
 
 ## The suite for races and groups
 
@@ -183,12 +172,8 @@ timer, can't hide behind the tests of each one. `cleanups-v1.json` explains the 
 signal with a condition, a shield in Go, and a group of local activities in PHP, Rust and TypeScript.
 
 **After a scope.** With the wait `in_scope`, the run is cancelled inside a scope, and the cleanup after it runs in a
-shield. `in_scope_plain` is the same without the shield. These are known failures until
-[#904](https://github.com/durable-workflow/.github/issues/904) is fixed:
-
-- `in_scope_plain`, and a saga in Go: the first cleanup step gets the run's own cancellation and never starts.
-- `in_scope.continue`: a new run starts, and gets the cancellation again.
-- A group, a race or a service call in Go: its shield is a second scope with `Shielded`, which can't hold them.
+shield. `in_scope_plain` is the same without the shield. Go's worker needs none for `in_scope` either: its shield is a
+scope, and that can't hold a group, a race or a service call.
 
 **Through the parent.** In the cases with `through_parent`, the driver itself is the parent. It starts the run as its child
 and then closes with the policy `request_cancellation`, for each kind of wait.
@@ -297,7 +282,7 @@ workflow hears of it, the outer scope or the run is cancelled, too.
 | `overlap.later*` | The workflow cancels the outer scope and does the first cleanup in a shield. Then it opens the inner scope and cancels it, too, while its activity runs. Go, PHP and Python can't start an activity without waiting for it, so they cancel first and then wait. |
 
 The workflow has to do both cleanups once, the inner one first, and then the run ends. History has a delivery for each
-scope, the inner one first. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
+scope, the inner one first, and in `overlap.run.*` then the run's. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
 both.** PHP delivers to each scope, the other four once for both.
 In `overlap.signal.*` and `overlap.later*`, how many deliveries history has is up to the SDK.
 

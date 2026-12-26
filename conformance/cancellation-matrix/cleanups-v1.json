@@ -51,14 +51,14 @@
    ]
   },
   "scope": {
-   "what": "a timer in a cancellation scope",
+   "what": "a timer in a cancellation scope that handles its cancellation",
    "opened": [
     "TimerScheduled",
     1
    ]
   },
   "in_scope": {
-   "what": "a timer in a cancellation scope, whose cancellation goes straight to a shielded cleanup outside it",
+   "what": "a timer in a cancellation scope, whose cancellation goes straight to a cleanup outside it, in a shield (in Go without one, because its shield holds no group and no race)",
    "opened": [
     "TimerScheduled",
     1

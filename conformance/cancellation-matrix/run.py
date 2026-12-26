@@ -470,19 +470,17 @@ class ExitRun(Run):
         self.replays(wrong)
         if "unanswered" in self.dialect:
             wrong = [line for line in wrong if not re.search(self.dialect["unanswered"], line)]
-        started = next(e["payload"] for e in events if e["event_type"] == "WorkflowStarted")
-        self.order = started.get("cancellation_order") or "next_step"
         self.result = self.shown(events)
         expected = self.case["expected"]
         if self.options.sdk in self.options.no_shield:
             expected = self.case.get("expected_without_shield", expected)
-        for key, value in expected[self.order].items():
+        for key, value in expected.items():
             if isinstance(value, dict):
                 value = value.get(self.options.sdk, value["default"])
             if key == "caught" and self.case["cleans"] == "saga":
                 continue  # a saga catches the error itself
             if self.result[key] != value:
-                wrong.append(f"{key} is {self.result[key]}, not {value} (order {self.order})")
+                wrong.append(f"{key} is {self.result[key]}, not {value}")
         return wrong
 
 
@@ -896,9 +894,7 @@ class CleanupRun(RaceRun):
         for name in set(wanted := self.options.document["cleanups"][cleanup]["records"]):
             # The activity or the child workflow that the run waited for can still end after the delivery.
             late = self.case["wait"] == "child" and name == "ChildRunCompleted"
-            # In Go, the shield of the cleanup is a scope too.
-            shield = self.options.sdk == "go" and self.case["wait"] == "in_scope" and name == "CancellationScopeOpened"
-            if not shield <= recorded.count(name) - wanted.count(name) <= late + shield:
+            if not 0 <= recorded.count(name) - wanted.count(name) <= late:
                 wrong.append(f"history has {name} {recorded.count(name)} times after the delivery, not {wanted.count(name)}")
         ran = recorded.count("ActivityCompleted:matrix.cleanup")
         if ran != (cleanup not in ("continue", "uncaught", *FAILED_CLEANUPS)):
@@ -1336,7 +1332,13 @@ class OverlapRun(Run):
         # scope gets its own, the inner one first. Both cleanups run once, in this order.
         if self.case["by"] in ("signal", "later"):
             story = []  # how often the workflow hears of the two is up to the SDK
-        expected = [[]] if self.case["by"] in ("signal", "later") else [["inner delivered", "outer delivered"], *([["outer delivered"]] if self.case["by"] == "workflow" else [])]
+        expected = [["inner delivered", "outer delivered"]]
+        if self.case["by"] == "client":  # The outer scope's error leaves it, and the run's cancellation comes with it.
+            expected[0].append("run delivered")
+        elif self.case["by"] == "workflow":
+            expected.append(["outer delivered"])
+        elif self.case["by"] in ("signal", "later"):
+            expected = [[]]
         if story not in expected:
             wrong.append(f"history has {story}, not {expected[0]}")
         if self.case["by"] == "later" and len(opened) < 2:
@@ -1363,7 +1365,7 @@ def wrong_end(run: Run, events: list[dict]) -> list[str]:
     if end is None:
         return []
     if isinstance(run, ExitRun):  # exits-v1.json says for each case and language how the cleanup ends
-        outcome = run.case["expected"][run.order].get("outcome")
+        outcome = run.case["expected"].get("outcome")
         outcome = outcome.get(run.options.sdk, outcome["default"]) if isinstance(outcome, dict) else outcome
         says = "failed" if end.get("closed_reason") == "cleanup_failed" else "completed"
         return [] if says == outcome else [f"the cleanup should end as {outcome}, and history says {end.get('message')!r}"]
@@ -1407,7 +1409,7 @@ def run_case(options, case: dict) -> dict:
         result["wrong"] = run.check(events) + reason_lost(events) + wrong_end(run, events)
         result["trace"] = run.trace
         if isinstance(run, ExitRun):
-            result.update(order=run.order, shown=run.result)
+            result.update(shown=run.result)
         if not run.lost:
             result["note"] = f"nothing to lose: {case['lost']}"
     except (Failed, ProtocolError, OSError) as error:

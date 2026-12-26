@@ -6,7 +6,7 @@ mod messages;
 mod values;
 
 use durable_workflow::{
-    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelFailurePolicy, ParallelOperation, QueryContext, Result,
+    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, CancellationScope, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelFailurePolicy, ParallelOperation, QueryContext, Result,
     StickyCacheOptions, Value, Worker, WorkflowContext,
 };
 use durable_workflow::testing::{WorkflowEnvironment, WorkflowHistory};
@@ -110,22 +110,28 @@ fn opened(ctx: &QueryContext, nth: usize) -> Result<String> {
     scope.map(str::to_string).ok_or_else(|| Error::WorkerLoop("no such scope is open".into()))
 }
 
+fn this_scope(ctx: &WorkflowContext) -> Option<CancellationScope> {
+    ctx.current_cancellation_scope()
+}
+
 async fn in_scope(ctx: &WorkflowContext, case: &Value, innermost: &mut Option<String>) -> Result<()> {
-    let outer = ctx.open_cancellation_scope(false).await?;
-    let id = outer.id().to_string();
-    *innermost = Some(id);
-    if !is(case, "place", "inner") {
-        return inside(ctx, outer.context(), case).await;
-    }
-    let result = {
-        let inner = outer.context().open_cancellation_scope(false).await?;
-        *innermost = Some(inner.id().to_string());
-        inside(ctx, inner.context(), case).await
-    };
-    match result {
-        Err(error) if cancelled(&error) && is(case, "leaves", "handled_outside") => Ok(()),
-        other => other,
-    }
+    ctx.cancellation_scope(false, |outer| async move {
+        *innermost = this_scope(&outer).map(|scope| scope.id().to_string());
+        if !is(case, "place", "inner") {
+            return inside(ctx, &outer, case).await;
+        }
+        let result = outer
+            .cancellation_scope(false, |inner| async move {
+                *innermost = this_scope(&inner).map(|scope| scope.id().to_string());
+                inside(ctx, &inner, case).await
+            })
+            .await;
+        match result {
+            Err(error) if cancelled(&error) && is(case, "leaves", "handled_outside") => Ok(()),
+            other => other,
+        }
+    })
+    .await
 }
 
 async fn follow(ctx: &WorkflowContext, case: &Value, innermost: &mut Option<String>) -> Result<Value> {
@@ -229,9 +235,11 @@ async fn tidy(ctx: &WorkflowContext, kind: &str) -> Result<()> {
             _ => Ok(()),
         },
         "scope_child" => {
-            let scope = ctx.open_cancellation_scope(false).await?;
             let queue = env::var("TASK_QUEUE").unwrap_or_default();
-            scope.context().start_child_workflow("matrix.child", ChildWorkflowOptions::new(queue), json!([])).await.map(|_| ())
+            ctx.cancellation_scope(false, |scope| async move {
+                scope.start_child_workflow("matrix.child", ChildWorkflowOptions::new(queue), json!([])).await.map(|_| ())
+            })
+            .await
         }
         "group" => ctx.parallel(vec![call(), ParallelOperation::timer(Duration::from_secs(3))]).await.map(|_| ()),
         "selection" => ctx.select(vec![call(), ParallelOperation::timer(Duration::from_secs(600))]).await.map(|_| ()),
@@ -240,8 +248,7 @@ async fn tidy(ctx: &WorkflowContext, kind: &str) -> Result<()> {
             ctx.start_child_workflow("matrix.child", ChildWorkflowOptions::new(queue), json!([])).await.map(|_| ())
         }
         "scope" => {
-            let scope = ctx.open_cancellation_scope(false).await?;
-            scope.context().activity("matrix.step", json!(["tidy"])).await.map(|_| ())
+            ctx.cancellation_scope(false, |scope| async move { scope.activity("matrix.step", json!(["tidy"])).await.map(|_| ()) }).await
         }
         "condition" => {
             let state = ctx.clone();
@@ -269,20 +276,24 @@ fn child() -> ParallelOperation {
 
 /// Opens a scope and cancels it before a long wait in it, `late` after a condition that is true from the start.
 async fn give_up(ctx: &WorkflowContext, late: bool) -> Result<()> {
-    let scope = ctx.open_cancellation_scope(false).await?;
-    if late {
-        match scope.context().wait_condition(ConditionWaitOptions::new("late", "v1"), || Ok(true)).await {
-            // The condition takes the cancellation that the Server requested, and the workflow still cancels the scope.
-            Ok(_) | Err(Error::CancellationScopeRequested(_)) => {}
-            Err(error) => return Err(error),
+    ctx.cancellation_scope(false, |scope| async move {
+        if late {
+            match scope.wait_condition(ConditionWaitOptions::new("late", "v1"), || Ok(true)).await {
+                // The condition takes the cancellation that the Server requested, and the workflow still cancels the scope.
+                Ok(_) | Err(Error::CancellationScopeRequested(_)) => {}
+                Err(error) => return Err(error),
+            }
         }
-    }
-    scope.cancel(Some("too slow"))?;
-    match scope.context().sleep(Duration::from_secs(600)).await {
-        Err(Error::CancellationScopeRequested(_)) => Ok(()),
-        Err(error) => Err(error),
-        Ok(_) => Err(Error::WorkerLoop("the wait in a cancelled scope wasn't interrupted".into())),
-    }
+        if let Some(scope) = this_scope(&scope) {
+            scope.cancel(Some("too slow"))?;
+        }
+        match scope.sleep(Duration::from_secs(600)).await {
+            Err(Error::CancellationScopeRequested(_)) => Ok(()),
+            Err(error) => Err(error),
+            Ok(_) => Err(Error::WorkerLoop("the wait in a cancelled scope wasn't interrupted".into())),
+        }
+    })
+    .await
 }
 
 /// What the workflow of cleanups-v1.json waits for when it is cancelled.
@@ -302,16 +313,17 @@ async fn wait_for(ctx: &WorkflowContext, wait: &str) -> Result<()> {
         "race" => ctx.select(vec![ParallelOperation::condition(ConditionWaitOptions::new("go", "v1"), open), ParallelOperation::timer(long)]).await.map(|_| ()),
         "group" => ctx.parallel(vec![ParallelOperation::activity("matrix.step", json!(["held"])), ParallelOperation::timer(long)]).await.map(|_| ()),
         "in_scope" | "in_scope_plain" => {
-            let scope = ctx.open_cancellation_scope(false).await?;
-            scope.context().sleep(long).await.map(|_| ())
+            ctx.cancellation_scope(false, |scope| async move { scope.sleep(long).await }).await
         }
         "scope" => {
-            let scope = ctx.open_cancellation_scope(false).await?;
-            match scope.context().sleep(long).await {
-                // The run's own cancellation arrives at the next step.
-                Err(Error::CancellationScopeRequested(_)) => Ok(()),
-                other => other.map(|_| ()),
-            }
+            ctx.cancellation_scope(false, |scope| async move {
+                match scope.sleep(long).await {
+                    // The run's own cancellation arrives at the next step outside.
+                    Err(Error::CancellationScopeRequested(_)) => Ok(()),
+                    other => other,
+                }
+            })
+            .await
         }
         "scopes" => {
             Box::pin(wait_for(ctx, "scope")).await?;
@@ -421,8 +433,14 @@ async fn refunds(ctx: &WorkflowContext, case: &Value) -> Result<()> {
 }
 
 async fn refund_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
-    let outer = ctx.open_cancellation_scope(false).await?;
-    let scope = outer.context();
+    ctx.cancellation_scope(false, |scope| async move {
+        let outer = this_scope(&scope).ok_or_else(replaced)?;
+        in_refund_scope(&outer, &scope, case).await
+    })
+    .await
+}
+
+async fn in_refund_scope(outer: &CancellationScope, scope: &WorkflowContext, case: &Value) -> Result<()> {
     if is(case, "where", "saga_waits") {
         let mut saga = scope.saga();
         for (number, seconds) in case["seconds"].as_array().into_iter().flatten().enumerate() {
@@ -476,13 +494,18 @@ async fn refund_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
 
 /// Follows a case of refunds-v1.json: a cleanup that takes a while.
 async fn refund(ctx: WorkflowContext, case: Value) -> Result<Value> {
-    let outer = if case["outer"] == true { Some(ctx.open_cancellation_scope(false).await?) } else { None };
-    match refund_scope(outer.as_ref().map_or(&ctx, |outer| outer.context()), &case).await {
+    let case = &case;
+    let refunded = if case["outer"] == true {
+        ctx.cancellation_scope(false, |outer| async move { refund_scope(&outer, case).await }).await
+    } else {
+        refund_scope(&ctx, case).await
+    };
+    match refunded {
         Err(error) if cancelled(&error) => {
-            if is(&case, "where", "after") {
-                refunds(&ctx, &case).await?;
+            if is(case, "where", "after") {
+                refunds(&ctx, case).await?;
             }
-            if is(&case, "by", "client") {
+            if is(case, "by", "client") {
                 return Err(error);
             }
         }

@@ -498,27 +498,27 @@ const raceFlow = defineWorkflow(
       group: () => ctx.all([ctx.activity(step, 'held'), ctx.sleep(600)]),
       in_scope: () => ctx.cancellationScope((scope) => scope.sleep(600)),
       in_scope_plain: () => ctx.cancellationScope((scope) => scope.sleep(600)),
-      // The scope's own cancellation comes first. The run's arrives at the next step.
-      scope: () => ctx.cancellationScope((scope) => scope.sleep(600)).catch((error: unknown) => {
-        if (!(error instanceof CancelledError) || error.scopeId === 'root') throw error;
-      }),
+      // The run's own cancellation arrives at the next step outside.
+      scope: () => ctx.cancellationScope((scope) => scope.sleep(600).catch((error: unknown) => {
+        if (!(error instanceof CancelledError)) throw error;
+      })),
       scopes: async () => {
         await waits.scope();
         await giveUp(true);
       },
     };
     const giveUp = async (late = false): Promise<void> => {
-      try {
-        await ctx.cancellationScope(async (scope) => {
+      await ctx.cancellationScope(async (scope) => {
+        try {
           if (late) await scope.condition('late', () => true);
           scope.cancel('too slow');
           await scope.sleep(600);
-        });
-      } catch (error) {
-        if (error instanceof CancelledError && error.scopeId !== 'root') return;
-        throw error;
-      }
-      throw new Error("the wait in a cancelled scope wasn't interrupted");
+        } catch (error) {
+          if (error instanceof CancelledError) return;
+          throw error;
+        }
+        throw new Error("the wait in a cancelled scope wasn't interrupted");
+      });
     };
     // The step that the cleanup takes before its activity.
     const tidy = {
