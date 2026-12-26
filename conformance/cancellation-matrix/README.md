@@ -18,6 +18,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
+| `lost_worker.py` | Kills the worker in the middle of each case and starts another one. See below. |
 | `proxy.py` | Sits between a worker and the Server. It holds requests until history shows an event, and loses requests or answers. So each moment is exact, without waiting for luck. |
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
@@ -299,6 +300,33 @@ The workflow has to do both cleanups once, the inner one first, and then the run
 scope, the inner one first. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
 both.** PHP delivers to each scope, the other four once for both.
 In `overlap.signal.*` and `overlap.later*`, how many deliveries history has is up to the SDK.
+
+## Another worker goes on
+
+`lost_worker.py` runs the cases that CI runs for an SDK (see `ci.py` above), kills the worker in the middle, and starts
+another one of the same version. Every run has to end as its case says.
+
+[Another worker goes on](../../.github/workflows/lost-worker.yml) runs it on GitHub Actions. **Start it before each release
+of an SDK**, with the commit that gets the tag as `ref`, and before each release of the Server, with `server_ref`. `points`
+says where the worker is lost: after one workflow task in the middle of the case, or after each of them, one run for each.
+With `stop`, the worker is asked to stop and isn't killed.
+
+The report counts five kinds of runs. **Only the last one turns the check red, and each such run does:**
+
+| Result | Meaning |
+| --- | --- |
+| go on | The run ended as its case says. |
+| fail as listed in known-failures.json | An entry there has the case and the error. |
+| end as they must after the loss | A rule in `REASONS` in `lost_worker.py` fits. A rule names what went wrong and checks the numbers in the run's history: for example, that the run's own time limit passed before the Server gave the lost activity to another worker. |
+| ended before the loss | The case had fewer workflow tasks than when one worker ran it alone. |
+| UNEXPLAINED | Everything else. |
+
+For an unexplained run, the report says how two more runs with the same stop ended. **That's only a hint:** they meet other
+moments than the first one, so the run stays unexplained even if both go on. A run doesn't count if the test itself lost a
+connection. It's unexplained, too. The artifacts have the complete history of each run.
+
+The three cases with `away` aren't in it, because they lose their worker themselves. Neither are the steps that an SDK
+refuses.
 
 ## Values come back as they were sent
 

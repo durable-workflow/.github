@@ -116,7 +116,8 @@ class Run:
 
     def start_worker(self, cache: int, group: bool = False, worker_id: str | None = None, after: str | None = None) -> Worker:
         env = {"RELEASE": str(self.release)} | self.settings | ({"WORKER_ID": worker_id} if worker_id else {}) | ({"AFTER": after} if after else {})
-        worker = Worker(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, env, group)
+        # lost_worker.py replaces the workers in the middle of a run.
+        worker = getattr(self.options, "make_worker", Worker)(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, env, group)
         self.workers.append(worker)
         return worker
 
@@ -124,7 +125,7 @@ class Run:
         return self.cp.history(self.id, self.run_id)
 
     def wait(self, what: str, check, seconds: float = 30):
-        deadline = time.monotonic() + seconds
+        started = time.monotonic()
         while True:
             try:
                 found = check()
@@ -144,7 +145,8 @@ class Run:
             failures = failures[self.excused:]
             if len(failures) > 3 and len(set(failures[-3:])) == 1:
                 raise Failed(f"the same task fails again and again while waiting for {what}: {failures[-1][-230:]}")
-            if time.monotonic() > deadline:
+            # lost_worker.py waits longer once a worker has left a task behind.
+            if time.monotonic() > started + seconds + getattr(self.options, "patience", 0):
                 raise Failed(f"timed out waiting for {what}")
             time.sleep(0.05)
 
@@ -868,6 +870,7 @@ class CleanupRun(RaceRun):
 
     def request(self) -> None:
         if self.case.get("through_parent"):
+            self.parent_worker.register()  # if the run's worker was lost, the parent has said nothing for minutes
             self.cp.signal(f"{self.id}-parent", "close")
             self.parent_worker.complete(self.parent_task(), [{"type": "complete_workflow", "result": avro.envelope(None)}])
             self.parent_worker.deregister()
@@ -1214,7 +1217,11 @@ class ChildrenRun(Run):
         return wrong
 
     def close(self) -> None:
-        for name, _run in self.children() if self.run_id else []:
+        try:
+            children = self.children() if self.run_id else []
+        except (ProtocolError, OSError):
+            children = []  # the driver has said so already
+        for name, _run in children:
             try:
                 self.cp.terminate(name)
             except (ProtocolError, OSError):
@@ -1320,6 +1327,10 @@ class OverlapRun(Run):
             elif event["event_type"] == "CooperativeCancellationDelivered":
                 story.append("run delivered")
         ran = [line for worker in self.workers for line in worker.output if line.startswith("refund ")]
+        # The two can run on two workers, so history says which one came first.
+        order = [f"refund {avro.decode_envelope(e['payload']['activity']['arguments'])[0]}" for e in events
+                 if e["event_type"] == "ActivityCompleted" and e["payload"].get("activity_type") == "matrix.refund"]
+        ran = order if sorted(ran) == sorted(order) else ran
         self.trace = [*story, *ran, *(e["event_type"] for e in events)]
         # The rule for a workflow that cancels both itself: the outer scope's delivery may count for both, or each
         # scope gets its own, the inner one first. Both cleanups run once, in this order.
@@ -1389,6 +1400,7 @@ def run_case(options, case: dict) -> dict:
     started = time.monotonic()
     result = {"id": case["id"], "events": [], "trace": []}
     run = SUITES[options.suite](options, case)
+    getattr(options, "attach", lambda _run: None)(run)
     try:
         run.lost, run.trace = True, []
         events = run.drive()
@@ -1412,6 +1424,9 @@ def run_case(options, case: dict) -> dict:
             pass
     finally:
         run.close()
+    # Without its connections, a run says nothing about the SDK.
+    result["broken"] = run.proxy.broken[:3]
+    result["wrong"] += [f"the proxy lost a connection, so this run doesn't count: {why[:300]}" for why in result["broken"]]
     result["events"] = [event["event_type"] + (f":{Run.activity(event)}" if Run.activity(event) else "") for event in events]
     if result["wrong"]:
         result["worker"] = [line for worker in run.workers for line in worker.output if line != "ready"][-6:]
@@ -1427,7 +1442,7 @@ def matches(entry: dict, case: dict) -> bool:
 
 def explains(entry: dict, case: dict, result: dict) -> bool:
     """Whether a listed failure is what went wrong. It also has to look like its issue, and end like it: the case can fail for another reason too."""
-    if not result["wrong"] or not matches(entry, case):
+    if not result["wrong"] or result.get("broken") or not matches(entry, case):
         return False
     last, worker = result["events"][-1] if result.get("events") else "", result.get("worker", [])
     said = " ".join([*result["wrong"], *worker, json.dumps(result.get("debug"))])

@@ -8,8 +8,14 @@ refunds-v1.json, children-v1.json and overlaps-v1.json, and those with a shield 
 MATRIX_PART   `messages` runs values.py, its errors also on PostgreSQL and MySQL, and then the programs of messages.py
               instead: always the named ones and 120 random ones,
               the same each time. Unless MATRIX_SMALL is `true`, also 600 random ones that are new each day.
+              `lost-worker` kills the worker in the middle of each case and starts another one (lost_worker.py).
 MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
+MATRIX_SOURCE  for `lost-worker`, a checkout of the SDK in place of the pinned release.
+MATRIX_SUITES  for `lost-worker`, a comma-separated part of its suites. Empty for all.
+MATRIX_CASES   for `lost-worker`, only the cases whose ID contains one of these, separated by commas. Empty for all.
+MATRIX_POINTS  for `lost-worker`, `middle` (default) or `all`: where the worker is lost.
+MATRIX_STOP    for `lost-worker`, `true` asks the worker to stop in place of killing it.
 MATRIX_SMALL  `true` runs the small set of cases.py. The other suites always run whole.
 """
 import json
@@ -35,40 +41,56 @@ DATABASES = {
                "mysql:8.4", "--log-bin-trust-function-creators=1"],
               ["mysqladmin", "-h127.0.0.1", "-udw", "-pdw", "ping"], ["-e", "DB_CONNECTION=mysql", "-e", "DB_PORT=3306"]),
 }
+# What every SDK runs.
+SUITES = ("races", "cleanups", "locals", "refunds", "children", "overlaps")
 # The Server lives only as long as this run and listens on the loopback address; the token protects nothing.
 TOKEN = "matrix-token"
 
 
-def install_sdk(sdk: str, build: Path) -> str:
-    """Installs the pinned release into a copy of the SDK's worker and returns the command that starts it."""
+def install_sdk(sdk: str, build: Path, source: str = "") -> str:
+    """Installs the pinned release, or a checkout, into a copy of the SDK's worker and returns the command that starts it."""
     version = PINS["artifacts"][f"sdk-{sdk}"]
-    print(f"SDK {sdk} {version}", flush=True)
+    print(f"SDK {sdk} {source or version}", flush=True)
     worker = build / sdk
     shutil.rmtree(worker, ignore_errors=True)
     shutil.copytree(HERE / "workers" / sdk, worker, ignore=shutil.ignore_patterns("node_modules", "target", "vendor"))
 
-    def run(*command: str) -> None:
-        subprocess.run(command, cwd=worker, check=True)
+    def run(*command: str, cwd: Path = worker) -> None:
+        subprocess.run(command, cwd=cwd, check=True)
 
     if sdk == "go":
-        run("go", "get", f"go.durable-workflow.com/sdk@v{version}")
+        if source:
+            run("go", "mod", "edit", "-replace", f"go.durable-workflow.com/sdk={source}")
+            run("go", "mod", "tidy")
+        else:
+            run("go", "get", f"go.durable-workflow.com/sdk@v{version}")
         run("go", "build", "-o", "worker", ".")
         return str(worker / "worker")
     if sdk == "php":
+        if source:
+            (worker / "composer.json").write_text(json.dumps({"repositories": [{"type": "path", "url": source, "options": {"symlink": False}}]}))
+            version = "@dev"
         run("composer", "require", "--no-interaction", "--no-progress", f"durable-workflow/sdk:{version}")
         return f"php {worker / 'worker.php'}"
     if sdk == "python":
         run(sys.executable, "-m", "venv", "venv")
-        run("venv/bin/pip", "install", "--quiet", f"durable-workflow=={version}")
+        run("venv/bin/pip", "install", "--quiet", source or f"durable-workflow=={version}")
         return f"{worker / 'venv/bin/python'} {worker / 'worker.py'}"
     if sdk == "rust":
         manifest = worker / "Cargo.toml"
-        manifest.write_text(re.sub(r'(?m)^durable-workflow = ".*"$', f'durable-workflow = "={version}"', manifest.read_text()))
+        needs = f'{{ path = "{source}" }}' if source else f'"={version}"'
+        manifest.write_text(re.sub(r'(?m)^durable-workflow = ".*"$', f"durable-workflow = {needs}", manifest.read_text()))
         # The message programs have time limits, which are meant for a worker as users run it.
         profile = "release" if os.environ.get("MATRIX_PART") == "messages" else "dev"
         run("cargo", "build", "--quiet", "--profile", profile)
         return str(worker / "target" / ("release" if profile == "release" else "debug") / "cancellation-matrix-worker")
-    run("npm", "install", "--no-save", "--no-package-lock", "--ignore-scripts", f"@durable-workflow/sdk@{version}")
+    package = f"@durable-workflow/sdk@{version}"
+    if source:
+        run("npm", "ci", cwd=Path(source))
+        run("npm", "run", "build", cwd=Path(source))
+        run("npm", "pack", "--pack-destination", str(worker), cwd=Path(source))
+        package = str(next(worker.glob("*.tgz")))
+    run("npm", "install", "--no-save", "--no-package-lock", "--ignore-scripts", package)
     return f"node {worker / 'worker.mts'}"
 
 
@@ -92,25 +114,45 @@ def remove_database() -> None:
 def start_server(image: str, database: list[str] | None = None) -> str:
     """Starts the Server on a free port and returns its address once it is ready."""
     print(f"Server {image}", flush=True)
-    settings = ["-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}"]
+    # A Server that isn't a release needs the last one. It changes nothing in a release.
+    settings = ["-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DW_RUST_EXPERIMENTAL=1"]
     if database:
         subprocess.run(["docker", "run", "--rm", *settings, *database, image, "schema-bootstrap"], check=True)
     else:
         database = ["--tmpfs", "/dw:mode=1777", "-e", "DB_DATABASE=/dw/database.sqlite"]
     subprocess.run(["docker", "run", "-d", "--name", CONTAINER, "-p", "127.0.0.1::8080", *settings, *database, image], check=True)
-    port = subprocess.run(["docker", "port", CONTAINER, "8080/tcp"], check=True, capture_output=True, text=True).stdout.splitlines()[0].rsplit(":", 1)[1]
-    address = f"http://127.0.0.1:{port}"
-    for _ in range(60):
+    ports = subprocess.run(["docker", "port", CONTAINER, "8080/tcp"], check=False, capture_output=True, text=True).stdout.splitlines()
+    address = f"http://127.0.0.1:{ports[0].rsplit(':', 1)[1]}" if ports else None
+    for _ in range(60 if address else 0):
         try:
             with urllib.request.urlopen(f"{address}/api/ready", timeout=2):
                 return address
         except (urllib.error.URLError, OSError):
             time.sleep(1)
-    raise SystemExit("the Server didn't get ready within 60 seconds")
+    subprocess.run(["docker", "logs", "--tail", "40", CONTAINER], check=False)
+    raise SystemExit("the Server didn't get ready within 60 seconds" if address else "the Server ended right after its start")
 
 
 def remove_server() -> None:
     subprocess.run(["docker", "rm", "-f", "-v", CONTAINER], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def lost_worker(sdk: str, reports: Path) -> bool:
+    """Loses the worker in the middle of each case. Returns whether another one always goes on."""
+    source = os.environ.get("MATRIX_SOURCE")
+    worker = install_sdk(sdk, reports / "workers", str(Path(source).resolve()) if source else None)
+    command = [sys.executable, str(HERE / "lost_worker.py"), "--sdk", sdk, "--worker", worker, "--token", TOKEN,
+               "--points", os.environ.get("MATRIX_POINTS") or "middle", "--report", str(reports / "lost-worker")]
+    for option, value in (("--suite", os.environ.get("MATRIX_SUITES")), ("--case", os.environ.get("MATRIX_CASES"))):
+        command += [part for one in filter(None, (value or "").split(",")) for part in (option, one)]
+    if sdk == "php":  # one process for each poll: 12 cases at once are too much for a runner
+        command += ["--parallel", "8"]
+    command += ["--stop"] if os.environ.get("MATRIX_STOP") == "true" else []
+    try:
+        address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
+        return subprocess.run([*command, "--server", address], check=False).returncode == 0
+    finally:
+        remove_server()
 
 
 def main() -> int:
@@ -119,6 +161,8 @@ def main() -> int:
         subprocess.run([sys.executable, "-I", str(HERE / generator), "--check"], check=True)
     reports = Path("build/cancellation-matrix").resolve()
     reports.mkdir(parents=True, exist_ok=True)
+    if os.environ.get("MATRIX_PART") == "lost-worker":
+        return 0 if lost_worker(sdk, reports) else 1
     worker = install_sdk(sdk, reports / "workers")
     failed = False
     try:
@@ -154,7 +198,7 @@ def main() -> int:
                 failed = failed or run.returncode != 0
             return 1 if failed else 0
         small = ["--small"] if os.environ.get("MATRIX_SMALL") == "true" else []
-        suites = [("races", ["--suite", "races"]), ("cleanups", ["--suite", "cleanups"]), ("locals", ["--suite", "locals"]), ("refunds", ["--suite", "refunds"]), ("children", ["--suite", "children"]), ("overlaps", ["--suite", "overlaps"])]
+        suites = [(suite, ["--suite", suite]) for suite in SUITES]
         if sdk == "typescript":
             suites = [("cases", small), ("exits", ["--suite", "exits"]), *suites]
         elif sdk != "go":
