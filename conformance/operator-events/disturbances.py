@@ -7,6 +7,8 @@ from datetime import datetime
 TASK_LOST = 17
 # The most that it can take: the lease of a workflow task is 60 seconds, and the worker can have renewed it just before.
 LEASE_LOST = 62
+# The lease of an ordinary activity: a killed worker's activity comes back when it's over, within so many seconds more.
+ACTIVITY_LOST, ACTIVITY_BACK = 300, 5
 # Seconds until every worker asks again after an outage.
 BACK = 10
 # A run that is quiet for so many seconds waits for something.
@@ -70,6 +72,30 @@ def disturbances(chain: list[dict], own: list[dict], events: list[dict], begin: 
     return found + list(hit.values())
 
 
+def leases_lost(chain: list[dict], own: list[dict], events: list[dict]) -> int:
+    """How many times the run waited for the whole lease of an ordinary activity because its worker was killed.
+
+    The worker had begun it, or it was killed just when the activity was scheduled, so that nobody else got it. The
+    next thing that history has of the activity comes when the lease is over: the retry, or the start on another worker.
+    """
+    found = 0
+    kills = [event for event in events if event["event"] == "SIGKILL"]
+    for number, event in enumerate(chain):
+        key, begin = event["payload"].get("activity_execution_id"), at(event)
+        if key is None or event["event_type"] not in ("ActivityScheduled", "ActivityStarted"):
+            continue
+        after = next((later for later in chain[number + 1:] if later["payload"].get("activity_execution_id") == key), None)
+        if after is None or after["event_type"] not in ("ActivityRetryScheduled", "ActivityStarted") or not ACTIVITY_LOST - 1 <= at(after) - begin <= ACTIVITY_LOST + ACTIVITY_BACK:
+            continue
+        if event["event_type"] == "ActivityScheduled":
+            hit = any(abs(kill["t"] - begin) <= 1 for kill in kills)
+        else:
+            workers = {step["worker"] for step in own if step["phase"] == "start" and abs(step["t"] - begin) <= 1}
+            hit = any(kill["worker"] in workers and begin - 1 <= kill["t"] < at(after) for kill in kills)
+        found += hit
+    return found
+
+
 def interrupted(chain: list[dict], own: list[dict], events: list[dict]) -> list[str]:
     """Why each local activity with one attempt ended as `interrupted`: what the operator did to its worker, or an outage, soon before that.
 
@@ -87,9 +113,14 @@ def interrupted(chain: list[dict], own: list[dict], events: list[dict]) -> list[
             continue
         workers = {step["worker"] for step in own if step["phase"] == "start" and abs(step["t"] - start) <= 1}
         for one in events:
-            if one["event"] in WORKER_EVENTS and one["worker"] in workers and start - 1 <= one["t"] <= failed <= one["t"] + LEASE_LOST:
-                found.append(one["event"])
-                break
+            if one["event"] in WORKER_EVENTS and one["worker"] in workers and start - 1 <= one["t"] <= failed:
+                # The next worker waits for the lease. If it's killed as well, the Server repairs the task again, and the one after it waits.
+                second = next((two for two in events if two["event"] == "SIGKILL" and two["worker"] != one["worker"] and one["t"] < two["t"] <= min(failed, one["t"] + LEASE_LOST) and failed <= two["t"] + LEASE_LOST
+                               and any(event["event_type"] == "RepairRequested" and one["t"] < at(event) < two["t"] for event in chain)
+                               and any(event["event_type"] == "RepairRequested" and two["t"] < at(event) <= failed + 0.5 for event in chain)), None)
+                if failed <= one["t"] + LEASE_LOST or second:
+                    found.append(one["event"] if failed <= one["t"] + LEASE_LOST else f"{one['event']} of two workers")
+                    break
             if one["event"] in AWAY and one["t"] <= failed and start <= (back := until(events, one, AWAY[one["event"]])) and failed <= max(back + BACK, one["t"] + LEASE_LOST):
                 found.append(one["event"])
                 break
