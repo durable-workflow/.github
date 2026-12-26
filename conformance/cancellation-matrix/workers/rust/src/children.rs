@@ -16,7 +16,9 @@ async fn sleep(ctx: WorkflowContext, case: Value) -> Result<Value> {
 
 /// The child's options and input.
 fn asked(case: &Value) -> (ChildWorkflowOptions, Value) {
-    let options = ChildWorkflowOptions::new(env::var("TASK_QUEUE").unwrap_or_default());
+    let own = env::var("TASK_QUEUE").unwrap_or_default();
+    let idle = case["idle"].as_str().filter(|_| case["alone"] == true);
+    let options = ChildWorkflowOptions::new(idle.unwrap_or(&own));
     let options = match case["policy"].as_str().unwrap_or_default() {
         "abandon" => options.cancellation_policy(CancellationPolicy::Abandon),
         "try_cancel" => options.cancellation_policy(CancellationPolicy::TryCancel),
@@ -30,13 +32,21 @@ async fn body(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     let (options, input) = asked(case);
     let child = || ParallelOperation::child_workflow("matrix.sleeper", options.clone(), input.clone());
     let refused = || ParallelOperation::activity_with_options("matrix.refuse", once(), json!(["member"]));
+    let held = || {
+        ActivityOptions::new()
+            .task_queue(case["idle"].as_str().unwrap_or_default())
+            .heartbeat_timeout(Duration::from_secs(5))
+            .cancellation_policy(CancellationPolicy::WaitCancellationCompleted)
+    };
     match case["step"].as_str().unwrap_or_default() {
+        "held" => ctx.activity_with_options("matrix.step", held(), json!(["idle"])).await.map(|_| ()),
         "child" => ctx.start_child_workflow("matrix.sleeper", options, input).await.map(|_| ()),
         "group" => ctx.parallel(vec![child(), child()]).await.map(|_| ()),
         "mixed" => {
             let idle = || ActivityOptions::new().task_queue(case["idle"].as_str().unwrap_or_default());
             let members = case["members"].as_array().into_iter().flatten().map(|member| match member.as_str().unwrap_or_default() {
                 "child" => child(),
+                "held" => ParallelOperation::activity_with_options("matrix.step", held(), json!(["idle"])),
                 "timer" => ParallelOperation::timer(Duration::from_secs(600)),
                 _ => ParallelOperation::activity_with_options("matrix.step", idle(), json!(["idle"])),
             });
@@ -72,15 +82,17 @@ async fn body(ctx: &WorkflowContext, case: &Value) -> Result<()> {
 
 /// The scope's body ends, and the workflow waits outside.
 async fn ended_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
-    let scope = ctx.open_cancellation_scope(false).await?;
     let (options, input) = asked(case);
     let refund = |label: &str| ParallelOperation::activity("matrix.refund", json!([label, 5]));
-    let at = scope.context();
-    let _child = (case["step"] == "started").then(|| at.start(at.start_child_workflow("matrix.sleeper", options, input)));
-    let _activity = (case["step"] == "started_activity").then(|| at.start(at.activity("matrix.refund", json!(["1", 5]))));
-    let _activities = (case["step"] == "started_activities").then(|| at.start(at.parallel(vec![refund("1"), refund("2")])));
+    let started = ctx.cancellation_scope(false, |at| async move {
+        let child = (case["step"] == "started").then(|| at.start(at.start_child_workflow("matrix.sleeper", options, input)));
+        let activity = (case["step"] == "started_activity").then(|| at.start(at.activity("matrix.refund", json!(["1", 5]))));
+        let activities = (case["step"] == "started_activities").then(|| at.start(at.parallel(vec![refund("1"), refund("2")])));
+        Ok((child, activity, activities, at.current_cancellation_scope()))
+    });
+    let (_child, _activity, _activities, scope) = started.await?;
     ctx.sleep(Duration::from_secs(1)).await?;
-    if case["place"] == "ended_itself" {
+    if let Some(scope) = scope.filter(|_| case["place"] == "ended_itself") {
         scope.cancel(Some("stop"))?;
     }
     ctx.sleep(Duration::from_secs(10)).await
@@ -99,14 +111,14 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     } else if place.starts_with("ended") {
         ended_scope(&ctx, &case).await
     } else {
-        let scope = ctx.open_cancellation_scope(place == "shielded").await?;
-        body(scope.context(), &case).await
+        let input = &case;
+        ctx.cancellation_scope(place == "shielded", |scope| async move { body(&scope, input).await }).await
     };
     if let Err(error) = ended {
         if !cancelled(&error) {
             return Err(error);
         }
-        if ["mixed", "settled", "any"].iter().any(|step| case["step"] == *step) {
+        if ["mixed", "settled", "any"].iter().any(|step| case["step"] == *step) || case["alone"] == true {
             ctx.activity("matrix.step", json!(["cleanup"])).await?;
             ctx.sleep(Duration::from_secs(1)).await?;
             ctx.activity("matrix.step", json!(["cleanup"])).await?;

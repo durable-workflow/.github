@@ -35,7 +35,11 @@ final class MatrixChildren
     #[Workflow('matrix.children')]
     public function run(WorkflowContext $ctx, array $case): string
     {
-        $child = ['matrix.sleeper', [['seconds' => $case['seconds']]], $case['policy'] === '' ? [] : ['cancellation_policy' => $case['policy']]];
+        $child = ['matrix.sleeper', [['seconds' => $case['seconds']]], [
+            ...($case['policy'] === '' ? [] : ['cancellation_policy' => $case['policy']]),
+            ...($case['alone'] ? ['queue' => $case['idle']] : []),
+        ]];
+        $held = ['matrix.step', ['idle'], ['queue' => $case['idle'], 'heartbeat_timeout' => 5, 'cancellation_policy' => $case['policy']]];
         $refused = static fn (): mixed => $ctx->deferActivity('matrix.refuse', ['member'], ['retry_policy' => ['max_attempts' => 1]]);
         $any = static function () use ($ctx, $refused): mixed {
             foreach ($ctx->select([$refused(), $ctx->deferTimer(600)])->remaining() as $other) {
@@ -46,9 +50,11 @@ final class MatrixChildren
             'settled' => $ctx->all([$refused(), $ctx->deferActivity('matrix.step', ['idle'], ['queue' => $case['idle']])], 'settle'),
             'any' => $any(),
             'child' => $ctx->childWorkflow(...$child),
+            'held' => $ctx->activity(...$held),
             'group' => $ctx->all([$ctx->deferChildWorkflow(...$child), $ctx->deferChildWorkflow(...$child)]),
             'mixed' => $ctx->all(array_map(static fn (string $member): mixed => match ($member) {
                 'child' => $ctx->deferChildWorkflow(...$child),
+                'held' => $ctx->deferActivity(...$held),
                 'timer' => $ctx->deferTimer(600),
                 'activity' => $ctx->deferActivity('matrix.step', ['idle'], ['queue' => $case['idle']]),
             }, $case['members'])),
@@ -82,7 +88,7 @@ final class MatrixChildren
                 throw $failed;
             }
         } catch (WorkflowCancelled $cancelled) {
-            if (in_array($case['step'], ['mixed', 'settled', 'any'], true)) {
+            if (in_array($case['step'], ['mixed', 'settled', 'any'], true) || $case['alone']) {
                 $ctx->activity('matrix.step', ['cleanup']);
                 $ctx->sleep(1);
                 $ctx->activity('matrix.step', ['cleanup']);

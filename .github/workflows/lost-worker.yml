@@ -96,7 +96,7 @@ jobs:
           - { name: cleanups, suites: cleanups }
           - { name: cases, suites: 'cases,exits' }
           - { name: children, suites: children }
-          - { name: others, suites: 'races,locals,refunds,overlaps' }
+          - { name: others, suites: 'races,locals,refunds,overlaps,handles' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

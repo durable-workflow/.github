@@ -241,25 +241,29 @@ type wentKey struct{}
 
 // giveUp opens a scope and cancels it before a long wait in it, late after a condition that is true from the start.
 func giveUp(ctx workflow.Context, late bool) error {
-	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+	return workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
 		if late {
 			if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "late", Revision: "v1"}, func() bool { return true }); err != nil {
-				return err
+				return handled(err)
 			}
 		}
 		if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "too slow"}); err != nil {
 			return err
 		}
-		return workflow.Sleep(ctx, 600*time.Second)
-	})
-	var cancelled *workflow.CancellationError
-	if err == nil {
+		if err := workflow.Sleep(ctx, 600*time.Second); err != nil {
+			return handled(err)
+		}
 		return errors.New("the wait in a cancelled scope wasn't interrupted")
+	})
+}
+
+// handled takes the cancellation of the scope around the code. The run's own arrives at the next step outside.
+func handled(err error) error {
+	var cancelled *workflow.CancellationError
+	if errors.As(err, &cancelled) && cancelled.ScopeID != "" {
+		return nil
 	}
-	if !errors.As(err, &cancelled) || cancelled.ScopeID == "" {
-		return err
-	}
-	return nil
+	return err
 }
 
 // tidy is the step that a cleanup takes before its activity.
@@ -381,13 +385,8 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 	case "scope", "scopes":
 		err = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
 			_, err := long(ctx)
-			return err
+			return handled(err)
 		})
-		// The scope's own cancellation comes first. The run's arrives at the next step.
-		var scoped *workflow.CancellationError
-		if errors.As(err, &scoped) && scoped.ScopeID != "" {
-			err = nil
-		}
 		if err == nil && input.Wait == "scopes" {
 			err = giveUp(ctx, true)
 		}
@@ -480,6 +479,7 @@ type refundCase struct {
 	Time    int    `json:"time"`
 	Timer   int    `json:"timer"`
 	Local   bool   `json:"local"`
+	Once    bool   `json:"once"`
 	Beside  int    `json:"beside"`
 	Outer   bool   `json:"outer"`
 	Silent  string `json:"silent"`
@@ -507,7 +507,11 @@ func refundFlow(ctx workflow.Context, input refundCase) (string, error) {
 				_, err := workflow.CallLocalActivity(ctx, refund, refunding{strconv.Itoa(number), seconds})
 				return err
 			}
-			_, err := workflow.CallActivity(ctx, refund, refunding{strconv.Itoa(number), seconds})
+			var options workflow.ActivityOptions
+			if input.Once {
+				options.RetryPolicy = &workflow.ActivityRetryPolicy{MaxAttempts: 1}
+			}
+			_, err := workflow.CallActivityWithOptions(ctx, refund, refunding{strconv.Itoa(number), seconds}, options)
 			return err
 		}
 	}
@@ -659,19 +663,11 @@ func race(ctx workflow.Context, input raceCase) (string, error) {
 		}
 		return "", saga.Compensate(ctx, err)
 	}
-	cleanUp := func(ctx workflow.Context) error {
-		if failed := tidy(ctx, input.Cleanup, isOpen); failed != nil {
-			return failed
-		}
-		return clean(ctx)
+	// Go's shield is a scope, which holds no group and no race. The cleanup needs none, also after a scope.
+	if failed := tidy(ctx, input.Cleanup, isOpen); failed != nil {
+		return "", failed
 	}
-	failed := error(nil)
-	if input.Wait == "in_scope" {
-		failed = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: true}, func(ctx workflow.Context, _ *workflow.CancellationScope) error { return cleanUp(ctx) })
-	} else {
-		failed = cleanUp(ctx)
-	}
-	if failed != nil {
+	if failed := clean(ctx); failed != nil {
 		return "", failed
 	}
 	if input.Ends == "own_error" {
@@ -786,9 +782,13 @@ func main() {
 	if os.Getenv("SHUTDOWN") == "default" {
 		shutdown = 0
 	}
+	polls := 2 * time.Second
+	if seconds, err := strconv.Atoi(os.Getenv("POLL_SECONDS")); err == nil {
+		polls = time.Duration(seconds) * time.Second
+	}
 	err := worker.New(&registry, worker.Config{
 		Endpoint: os.Getenv("DW_SERVER_URL"), Token: os.Getenv("DW_AUTH_TOKEN"), Namespace: "default", TaskQueue: os.Getenv("TASK_QUEUE"),
-		WorkerID: workerID, PollTimeout: 2 * time.Second, ShutdownTimeout: shutdown,
+		WorkerID: workerID, PollTimeout: polls, ShutdownTimeout: shutdown,
 		LocalActivities: true, StickyExecution: cache > 0, StickyCacheSize: cache, Logger: slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn})),
 	}).Run(ctx)
 	if err != nil && ctx.Err() == nil {

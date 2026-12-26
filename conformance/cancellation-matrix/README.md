@@ -15,6 +15,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `refunds-v1.json` | A sixth suite: a cleanup that takes longer than a few seconds. See below. |
 | `children-v1.json` | A seventh suite: what a cancellation does to a child workflow. See below. |
 | `overlaps-v1.json` | An eighth suite: a scope and the scope around it are cancelled at once. See below. |
+| `handles-v1.json` | A ninth suite: a cancellation right after the workflow got the result of a handle. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -23,7 +24,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all eight. The other SDKs run the last six, and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all nine. The other SDKs run the last seven (Go has no handles, so it skips the ninth), and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -36,7 +37,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 - `--small` runs the cases that cover each pair of target, step and moment.
 - `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth, `--suite locals`
   the fifth, `--suite refunds` the sixth, `--suite children` the seventh, `--suite overlaps`
-  the eighth.
+  the eighth, `--suite handles` the ninth.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -84,19 +85,10 @@ worker that sits on a refused task loses the cleanup and fails the case.
 
 ## The suite for a cancellation that leaves a scope
 
-When a run is cancelled while it waits in a cancellation scope, the scope's cancellation comes
-first and the run's own second. Where the second one arrives decides whether a plain cleanup after
-the scope runs. There are two orders
-([#904](https://github.com/durable-workflow/.github/issues/904)):
-
-| Order | The run's cancellation arrives | A plain cleanup after the scope |
-| --- | --- | --- |
-| `next_step` | at the first step after the scope | is interrupted at its first call |
-| `scope_exit` | at the exit of the outermost scope | runs |
-
-A run names its order in `cancellation_order` of its `WorkflowStarted`. Without that field it has
-`next_step`. **Each case has the expected result for both orders,** and the driver uses the one that
-the run has. So the suite checks today's Server and SDKs, and the new order as soon as they have it.
+When a run is cancelled while it waits in a cancellation scope, the scope gets the cancellation first. **The run's own
+arrives where the scope's error leaves the outermost scope.** So the code there gets one error for both, and a plain
+cleanup after the scope runs. If code in the scope handled the error, or replaced it by one that doesn't name it, the
+run's cancellation arrives at the next step outside.
 
 Each case has a `place` (outside a scope, in one, in two, or with a shield), how the error `leaves` the scope, how the
 code outside `catches` it, how it `cleans` up and how it `ends`. `exits-v1.json` explains the values.
@@ -124,8 +116,6 @@ The two `scope_in_shield` rows are what a cleanup needs.
 - Go has no cancellation shield. Its sagas compensate without one, and cases with a shield don't run.
 - Only Python records the first error by itself when another one replaces it (`implicit`). That must
   not count as naming it.
-
-Not covered here: a run that starts in one order and goes on with workers that only know the other.
 
 ## The suite for races and groups
 
@@ -183,12 +173,8 @@ timer, can't hide behind the tests of each one. `cleanups-v1.json` explains the 
 signal with a condition, a shield in Go, and a group of local activities in PHP, Rust and TypeScript.
 
 **After a scope.** With the wait `in_scope`, the run is cancelled inside a scope, and the cleanup after it runs in a
-shield. `in_scope_plain` is the same without the shield. These are known failures until
-[#904](https://github.com/durable-workflow/.github/issues/904) is fixed:
-
-- `in_scope_plain`, and a saga in Go: the first cleanup step gets the run's own cancellation and never starts.
-- `in_scope.continue`: a new run starts, and gets the cancellation again.
-- A group, a race or a service call in Go: its shield is a second scope with `Shielded`, which can't hold them.
+shield. `in_scope_plain` is the same without the shield. Go's worker needs none for `in_scope` either: its shield is a
+scope, and that can't hold a group, a race or a service call.
 
 **Through the parent.** In the cases with `through_parent`, the driver itself is the parent. It starts the run as its child
 and then closes with the policy `request_cancellation`, for each kind of wait.
@@ -230,6 +216,8 @@ their default settings, and nobody sets a cleanup time, unless a case below has 
 | `refund.run.inside`, `.open`, `.saga` | The refunds run inside the scope: after its step was interrupted, in a shield that is already open when the cancellation comes, or in a saga that is compensating. |
 | `refund.run.saga_waits*`, `refund.scope.saga_waits*` | A saga in a scope waits for its next step when the run or the scope is cancelled, by the workflow or by an update. Both refunds it registered before have to run. With `.outer`, the scope is inside another one. |
 | `refund.run.away` | No worker runs for 45 seconds after the cancellation. |
+| `refund.run.stopping`, `refund.scope.stopping` | The worker gets a SIGTERM while the answer with the refund is on its way, as in a rolling deployment. The refund has one attempt. The worker has to run it or give it back. With `.killed`, it's killed at that moment, and the run has 30 seconds for its cleanup: another worker has to do the refund in that time. |
+| `refund.run.waiting_poll` | The poll that gets the refund has been open for 20 seconds, which is longer than the Server reserves an activity in a cleanup. |
 | `refund.run.member` | Only for TypeScript: in a shield, the refund is started with the scope's own context. The shield holds back the cancellation for it, too. |
 | `refund.scope.*` | The same if the workflow cancels the scope itself. Then it goes on after the cleanup. |
 | `refund.scope.silent` | The scope waits until its activity has stopped, and the activity's worker never says so. The run goes on when the cleanup time is over, and still does its cleanup. |
@@ -278,6 +266,11 @@ In Go, a workflow can't wait for the loser of a race, so Go leaves the second on
 In `children.ended.*`, the scope's body has ended when an update cancels the scope, and in `children.ended_itself.*` the
 workflow cancels it. For Rust and TypeScript, these two also start an activity or a group of two instead of a child.
 
+In the cases with `lost` or `silent` in their name, the activity or the child has the policy `wait_cancellation_completed`,
+and nobody ever says that it has stopped: its worker is gone, or sends heartbeats and nothing else. The Server ends such a
+wait in time for the cleanup, so the workflow has to finish its cleanup while the child is still open. History has to say
+why the wait for the activity ended, and the activity's late result has to be refused.
+
 A case passes if each child is cancelled and has cleaned up, or hasn't been asked to stop, and if the workflow finishes
 its own cleanup. In most cases, the worker replays the run in every task. The cases with `cached` keep it in memory.
 
@@ -297,9 +290,26 @@ workflow hears of it, the outer scope or the run is cancelled, too.
 | `overlap.later*` | The workflow cancels the outer scope and does the first cleanup in a shield. Then it opens the inner scope and cancels it, too, while its activity runs. Go, PHP and Python can't start an activity without waiting for it, so they cancel first and then wait. |
 
 The workflow has to do both cleanups once, the inner one first, and then the run ends. History has a delivery for each
-scope, the inner one first. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
+scope, the inner one first, and in `overlap.run.*` then the run's. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
 both.** PHP delivers to each scope, the other four once for both.
 In `overlap.signal.*` and `overlap.later*`, how many deliveries history has is up to the SDK.
+
+## A cancellation after a handle
+
+In `handles-v1.json`, the workflow starts something, waits for it later through its handle, gets the result and goes on.
+It is cancelled at the next step. Waiting for a handle leaves nothing in history, so a replay could take the cancellation
+for the wait that had ended before. Then the run stands still, or its code goes another way than the first time.
+
+| Cases | What happens |
+| --- | --- |
+| `handles.run.*`, `handles.run_in_scope.*`, `handles.scope.*` | A client cancels the run, whose code is in no scope or in one, or an update cancels the scope. |
+| `.activity.*`, `.child.*`, `.timer.*` | The handle of a race's member that didn't win. |
+| `.winner.*` | The handle of the member that won. |
+| `.started_child.*`, `.started_activity.*` | A step that the workflow started without waiting for it. Only PHP, Rust and TypeScript can start a child like that, and only Rust and TypeScript an activity. |
+| The last part | The next step: a timer, an activity, a race, or the handle of a member that is still open. |
+
+The cancellation has to arrive at the next step. The label of the cleanup's activities says where the workflow was. Go has
+no handles that a workflow can wait for after a race, so it has no cases here.
 
 ## Another worker goes on
 

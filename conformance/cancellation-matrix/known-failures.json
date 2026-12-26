@@ -1,12 +1,12 @@
 {
  "schema": "durable-workflow.cancellation-matrix-known-failures/v1",
- "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart, if the failure has one of the words in `says` and the history ends with one of the rows in `ends`. With `logged`, a worker also has to log that line, and nothing else may be wrong. An entry with `version` goes with the next version of the SDK, and a test fails until it does. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, `cleanups` for cleanups-v1.json, `locals` for locals-v1.json, `refunds` for refunds-v1.json, `children` for children-v1.json, all by SDK or under `server` for all of them.",
+ "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart, if the failure has one of the words in `says` and the history ends with one of the rows in `ends`. With `logged`, a worker also has to log that line, and nothing else may be wrong. An entry with `version` goes with the next version of the SDK, and a test fails until it does. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, `cleanups` for cleanups-v1.json, `locals` for locals-v1.json, `refunds` for refunds-v1.json, `children` for children-v1.json, `handles` for handles-v1.json, all by SDK or under `server` for all of them.",
  "server": [],
  "refused": {
   "typescript": [
    {
     "reason": "a local activity can't run in a cancellation scope",
-    "says": "a local activity can't run in a cancellation scope",
+    "says": "where a local activity can't run",
     "where": {
      "target": [
       "scope",
@@ -42,89 +42,7 @@
  },
  "exits": {},
  "races": {},
- "cleanups": {
-  "server": [
-   {
-    "issue": "https://github.com/durable-workflow/.github/issues/904",
-    "what": "after a scope, the first step of a cleanup without a shield gets the run's own cancellation and never starts",
-    "where": {
-     "wait": [
-      "in_scope_plain"
-     ]
-    },
-    "says": [
-     "the cleanup's activity ran 0 times",
-     "ActivityFailed:matrix.refuse 0 times"
-    ],
-    "ends": [
-     "WorkflowCancelled"
-    ]
-   },
-   {
-    "issue": "https://github.com/durable-workflow/.github/issues/904",
-    "what": "after a scope, a shielded cleanup can still continue as new; the new run gets the cancellation again",
-    "where": {
-     "wait": [
-      "in_scope"
-     ],
-     "cleanup": [
-      "continue"
-     ]
-    },
-    "says": [
-     "a cancelled run was continued"
-    ],
-    "ends": [
-     "WorkflowContinuedAsNew"
-    ]
-   }
-  ],
-  "go": [
-   {
-    "issue": "https://github.com/durable-workflow/.github/issues/904",
-    "what": "a saga in Go has no shield, so the same happens to its compensations",
-    "where": {
-     "wait": [
-      "in_scope"
-     ],
-     "cleanup": [
-      "saga",
-      "saga_refused"
-     ]
-    },
-    "says": [
-     "the cleanup's activity ran 0 times",
-     "ActivityFailed:matrix.refuse 0 times"
-    ],
-    "ends": [
-     "WorkflowCancelled"
-    ]
-   },
-   {
-    "issue": "https://github.com/durable-workflow/.github/issues/904",
-    "what": "Go's shield is a scope, which can't hold a group, a race or a service call, so a cleanup after a scope can't use them",
-    "where": {
-     "wait": [
-      "in_scope"
-     ],
-     "cleanup": [
-      "local_group",
-      "group",
-      "selection",
-      "selection_timer",
-      "children",
-      "service_call"
-     ]
-    },
-    "says": [
-     "the cleanup's activity ran 0 times"
-    ],
-    "ends": [
-     "WorkflowCancelled"
-    ]
-   }
-  ]
- },
+ "cleanups": {},
  "locals": {},
  "refunds": {},
  "children": {
@@ -146,24 +64,6 @@
     },
     "says": [
      "cancellation_scope_member_not_supported"
-    ]
-   }
-  ],
-  "rust": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-rust/issues/747",
-    "what": "a step goes on when its scope is cancelled while the workflow waits outside the scope",
-    "where": {
-     "place": [
-      "ended_itself"
-     ],
-     "child": [
-      "cancelled"
-     ]
-    },
-    "says": [
-     "a child goes on that has to be cancelled",
-     "went on that had to be cancelled"
     ]
    }
   ],
@@ -189,5 +89,25 @@
    }
   ]
  },
- "overlaps": {}
+ "overlaps": {},
+ "handles": {
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/243",
+    "what": "no child runs in a race in a cancellation scope: the worker refuses it, and the run waits",
+    "where": {
+     "place": [
+      "scope",
+      "run_in_scope"
+     ],
+     "handle": [
+      "child"
+     ]
+    },
+    "says": [
+     "unsupported_group_member"
+    ]
+   }
+  ]
+ }
 }

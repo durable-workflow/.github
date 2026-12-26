@@ -34,8 +34,10 @@ At the end it asks:
   off only if two events hit the run, or one left too little time (`disturbances.py`). The report counts those runs
   under `notes`, with the reason. What a lost worker had begun for the cleanup is lost with it, with the time it took.
 - Go tries a local activity once. If its worker is lost or the Server is away during that attempt, history has it as
-  `interrupted`, and the cleanup that needed it failed. That's right, so it's a note as well.
-- Did a run wait longer than the documented times?
+  `interrupted`, and the cleanup that needed it failed. That's right, so it's a note as well. If the next worker is
+  killed too while it waits for the lost one's lease, that comes later.
+- Did a run wait longer than the documented times? The activity of a killed worker comes back after 300 seconds. A run
+  that lost several workers that way may take 300 seconds for each, and the report has a note.
 - Did a worker end by itself, or not stop within 45 seconds?
 
 `report.json` has the findings with the event before each, and the Server's refusals. `histories/` has the history of each

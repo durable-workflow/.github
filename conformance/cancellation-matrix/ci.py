@@ -3,7 +3,7 @@
 python3 -I conformance/cancellation-matrix/ci.py
 
 TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json, locals-v1.json,
-refunds-v1.json, children-v1.json and overlaps-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
+refunds-v1.json, children-v1.json, overlaps-v1.json and (not Go) handles-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
 
 MATRIX_PART   `messages` runs values.py, its errors also on PostgreSQL and MySQL, and then the programs of messages.py
               instead: always the named ones and 120 random ones,
@@ -42,7 +42,7 @@ DATABASES = {
               ["mysqladmin", "-h127.0.0.1", "-udw", "-pdw", "ping"], ["-e", "DB_CONNECTION=mysql", "-e", "DB_PORT=3306"]),
 }
 # What every SDK runs.
-SUITES = ("races", "cleanups", "locals", "refunds", "children", "overlaps")
+SUITES = ("races", "cleanups", "locals", "refunds", "children", "overlaps", "handles")
 # The Server lives only as long as this run and listens on the loopback address; the token protects nothing.
 TOKEN = "matrix-token"
 
@@ -198,7 +198,7 @@ def main() -> int:
                 failed = failed or run.returncode != 0
             return 1 if failed else 0
         small = ["--small"] if os.environ.get("MATRIX_SMALL") == "true" else []
-        suites = [(suite, ["--suite", suite]) for suite in SUITES]
+        suites = [(suite, ["--suite", suite]) for suite in SUITES if (sdk, suite) != ("go", "handles")]  # Go has no handles
         if sdk == "typescript":
             suites = [("cases", small), ("exits", ["--suite", "exits"]), *suites]
         elif sdk != "go":

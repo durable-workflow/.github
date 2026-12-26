@@ -20,9 +20,8 @@ WAITS = {
     "signal": ("a signal", "SignalWaitOpened", 1),
     "race": ("a race of a condition and a timer", "ConditionWaitOpened", 1),
     "group": ("a group of an activity and a timer", "ActivityStarted", 1),
-    "scope": ("a timer in a cancellation scope", "TimerScheduled", 1),
-    "in_scope": ("a timer in a cancellation scope, whose cancellation goes straight to a shielded cleanup outside it", "TimerScheduled", 1),
-    # The first step of the cleanup gets the run's own cancellation. It fails: https://github.com/durable-workflow/.github/issues/904
+    "scope": ("a timer in a cancellation scope that handles its cancellation", "TimerScheduled", 1),
+    "in_scope": ("a timer in a cancellation scope, whose cancellation goes straight to a cleanup outside it, in a shield (in Go without one, because its shield holds no group and no race)", "TimerScheduled", 1),
     "in_scope_plain": ("the same, with a cleanup without a shield", "TimerScheduled", 1),
     # The Server cancels the second scope together with the run as soon as it opens, and the worker learns of that with
     # its next task. Both requests are in history: the Server's and the workflow's own.
@@ -77,8 +76,6 @@ EXCEPT = {
 def document() -> dict:
     cases = []
     for wait, cleanup in itertools.product(WAITS, CLEANUPS):
-        if wait == "in_scope_plain" and cleanup not in ("activity", "refused"):
-            continue
         without = sorted({sdk for key in (("wait", wait), ("cleanup", cleanup), (wait, cleanup)) for sdk in EXCEPT.get(key, [])})
         cases.append({"id": f"cleanup.{wait}.{cleanup}", "wait": wait, "cleanup": cleanup, **({"except": without} if without else {})})
     # The parent of a cancelled child learns how the cleanup ended.

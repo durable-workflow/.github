@@ -16,6 +16,12 @@
   "saga_waits": "a saga inside the scope waits when the cancellation comes; it has registered the refunds before"
  },
  "away": "no worker runs for so many seconds after the cancellation",
+ "stopping": {
+  "asked": "the worker is asked to stop when the Server has given it the refund, and before it gets the answer. Another worker starts",
+  "killed": "the worker is killed at that moment"
+ },
+ "once": "the refund has one attempt",
+ "poll": "the worker's polls stay open for so many seconds, as with an SDK's default settings, and not for 2",
  "cases": [
   {
    "id": "refund.run.15",
@@ -129,6 +135,38 @@
    "away": 45
   },
   {
+   "id": "refund.run.stopping",
+   "by": "client",
+   "where": "after",
+   "seconds": [
+    3
+   ],
+   "once": true,
+   "stopping": "asked"
+  },
+  {
+   "id": "refund.run.stopping.killed",
+   "by": "client",
+   "where": "after",
+   "seconds": [
+    3
+   ],
+   "once": true,
+   "stopping": "killed",
+   "cleanup_time": 30
+  },
+  {
+   "id": "refund.run.waiting_poll",
+   "by": "client",
+   "where": "after",
+   "seconds": [
+    3
+   ],
+   "timer": 20,
+   "poll": 30,
+   "cleanup_time": 60
+  },
+  {
    "id": "refund.run.member",
    "by": "client",
    "where": "member",
@@ -180,6 +218,16 @@
     15
    ],
    "away": 45
+  },
+  {
+   "id": "refund.scope.stopping",
+   "by": "workflow",
+   "where": "after",
+   "seconds": [
+    3
+   ],
+   "once": true,
+   "stopping": "asked"
   },
   {
    "id": "refund.scope.open.longer",

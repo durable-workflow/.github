@@ -11,6 +11,7 @@ from durable_workflow.workflow import Replayer
 from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
 
 from children import Children, Sleeper
+from handles import Handle
 from overlaps import Overlap
 from messages import Messages, beating, busy, report
 from values import ValueChild, Values, echo, fail, fail_typed
@@ -254,6 +255,12 @@ class Race:
         def in_scope(_scope):
             yield ctx.start_timer(600)
 
+        def handled_in_scope(_scope):
+            try:
+                yield ctx.start_timer(600)
+            except CancellationScopeCancelled:
+                pass  # the run's own cancellation arrives at the next step outside
+
         waits = {
             "timer": lambda: ctx.start_timer(600),
             "activity": lambda: ctx.schedule_activity("matrix.step", ["held"]),
@@ -271,10 +278,7 @@ class Race:
 
         def interrupted(_saga=None):
             if case.get("wait") in ("scope", "scopes"):
-                try:
-                    yield from ctx.cancellation_scope(in_scope)
-                except CancellationScopeCancelled:
-                    pass  # the run's own cancellation arrives at the next step
+                yield from ctx.cancellation_scope(handled_in_scope)
                 if case["wait"] == "scopes":
                     yield from self.give_up(ctx, late=True)
             elif case.get("wait") in ("in_scope", "in_scope_plain"):
@@ -381,16 +385,16 @@ class Race:
 
     def give_up(self, ctx, late=False):
         def slow(scope):
-            if late:
-                yield ctx.wait_condition(lambda: True, key="late")
-            yield scope.cancel("too slow")
-            yield ctx.start_timer(600)
+            try:
+                if late:
+                    yield ctx.wait_condition(lambda: True, key="late")
+                yield scope.cancel("too slow")
+                yield ctx.start_timer(600)
+            except CancellationScopeCancelled:
+                return
+            raise RuntimeError("the wait in a cancelled scope wasn't interrupted")
 
-        try:
-            yield from ctx.cancellation_scope(slow)
-        except CancellationScopeCancelled:
-            return
-        raise RuntimeError("the wait in a cancelled scope wasn't interrupted")
+        yield from ctx.cancellation_scope(slow)
 
 
 @workflow.defn(name="matrix.refund")
@@ -412,8 +416,9 @@ class Refund:
             with ctx.cancellation_shield():
                 if case["timer"]:
                     yield ctx.start_timer(case["timer"])
+                once = {"retry_policy": {"max_attempts": 1}} if case["once"] else {}
                 for number, seconds in enumerate(case["seconds"]):
-                    refund = (ctx.local_activity if case["local"] else ctx.schedule_activity)("matrix.refund", [str(number), seconds])
+                    refund = (ctx.local_activity if case["local"] else ctx.schedule_activity)("matrix.refund", [str(number), seconds], **once)
                     yield [refund, ctx.start_timer(case["beside"])] if case["beside"] else refund
 
         def refused(_saga):
@@ -487,13 +492,13 @@ async def main():
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Exit, Race, Refund, Messages, Child, Children, Sleeper, Overlap, Refusing, Values, ValueChild],
+            workflows=[Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Refusing, Values, ValueChild],
             activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
             # Without the second one, Python refuses a local activity in a scope.
             capabilities=["local_activities", *(["prepared_local_activities"] if os.environ.get("PREPARED") else [])],
             parallel_group_policies=["cancel_remaining", "settle"],
-            poll_timeout=2,
+            poll_timeout=float(os.environ.get("POLL_SECONDS", "2")),
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
             **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": 10}),
         )

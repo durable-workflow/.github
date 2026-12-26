@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 import { children } from './children.mts';
+import { handles } from './handles.mts';
 import { overlaps } from './overlaps.mts';
 import { messages } from './messages.mts';
 import { values } from './values.mts';
@@ -189,20 +190,11 @@ const flow = defineWorkflow(
       seen.push('after');
     };
     const inScope = input.target === 'run_in_scope' || input.target === 'run_in_inner';
-    const scoped = inScope || (input.target === 'run' && input.step === 'open_scope');
-    // After a cancelled scope, the run's own cancellation interrupts the next root step once.
-    const again = <T,>(call: () => Promise<T>): Promise<T> =>
-      call().catch((error: unknown) => {
-        if (scoped && error instanceof CancelledError && error.scopeId === 'root') {
-          return call();
-        }
-        throw error;
-      });
     const cleanUp = async (): Promise<void> => {
       for (const [index, kind] of input.cleanup.entries()) {
         const label = `cleanup:${index + 1}`;
         if (kind === 'activity') {
-          await again(async () => ctx.activity(cleanupStep, label, [...seen]));
+          await ctx.activity(cleanupStep, label, [...seen]);
         } else if (kind === 'timer') {
           await ctx.sleep(1);
         } else {
@@ -498,27 +490,27 @@ const raceFlow = defineWorkflow(
       group: () => ctx.all([ctx.activity(step, 'held'), ctx.sleep(600)]),
       in_scope: () => ctx.cancellationScope((scope) => scope.sleep(600)),
       in_scope_plain: () => ctx.cancellationScope((scope) => scope.sleep(600)),
-      // The scope's own cancellation comes first. The run's arrives at the next step.
-      scope: () => ctx.cancellationScope((scope) => scope.sleep(600)).catch((error: unknown) => {
-        if (!(error instanceof CancelledError) || error.scopeId === 'root') throw error;
-      }),
+      // The run's own cancellation arrives at the next step outside.
+      scope: () => ctx.cancellationScope((scope) => scope.sleep(600).catch((error: unknown) => {
+        if (!(error instanceof CancelledError)) throw error;
+      })),
       scopes: async () => {
         await waits.scope();
         await giveUp(true);
       },
     };
     const giveUp = async (late = false): Promise<void> => {
-      try {
-        await ctx.cancellationScope(async (scope) => {
+      await ctx.cancellationScope(async (scope) => {
+        try {
           if (late) await scope.condition('late', () => true);
           scope.cancel('too slow');
           await scope.sleep(600);
-        });
-      } catch (error) {
-        if (error instanceof CancelledError && error.scopeId !== 'root') return;
-        throw error;
-      }
-      throw new Error("the wait in a cancelled scope wasn't interrupted");
+        } catch (error) {
+          if (error instanceof CancelledError) return;
+          throw error;
+        }
+        throw new Error("the wait in a cancelled scope wasn't interrupted");
+      });
     };
     // The step that the cleanup takes before its activity.
     const tidy = {
@@ -582,12 +574,12 @@ const raceFlow = defineWorkflow(
 /** Follows a case of refunds-v1.json: a cleanup that takes a while. */
 const refundFlow = defineWorkflow(
   'matrix.refund',
-  async (ctx, input: { by: 'client' | 'workflow' | 'update'; where: 'after' | 'inside' | 'open' | 'saga' | 'saga_waits' | 'member'; seconds: number[]; time: number; timer: number; local: boolean; beside: number; outer: boolean; silent: string }) => {
+  async (ctx, input: { by: 'client' | 'workflow' | 'update'; where: 'after' | 'inside' | 'open' | 'saga' | 'saga_waits' | 'member'; seconds: number[]; time: number; timer: number; local: boolean; once: boolean; beside: number; outer: boolean; silent: string }) => {
     const refunds = (at: WorkflowContext = ctx): Promise<void> =>
       ctx.cancellationShield(async () => {
         if (input.timer) await at.sleep(input.timer);
         for (const [number, seconds] of input.seconds.entries()) {
-          const refunding = input.local ? at.localActivity(refund, String(number), seconds) : at.activity(refund, String(number), seconds);
+          const refunding = input.local ? at.localActivity(refund, String(number), seconds) : at.activity(input.once ? withActivityOptions(refund, { retryPolicy: { maxAttempts: 1 } }) : refund, String(number), seconds);
           await (input.beside ? at.all([refunding, at.sleep(input.beside)]) : refunding);
         }
       });
@@ -662,7 +654,7 @@ const worker = new Worker({
   token: process.env['DW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
   ...(process.env['WORKER_ID'] ? { workerId: process.env['WORKER_ID'] } : {}),
-  workflows: [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), overlaps(sdk), ...valueCases.workflows],
+  workflows: [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), ...valueCases.workflows],
   activities: [
     ...programs.activities,
     ...valueCases.activities,
@@ -697,7 +689,7 @@ const worker = new Worker({
     }),
   ],
   stickyCacheSize: cache,
-  pollTimeoutSeconds: 2,
+  pollTimeoutSeconds: Number(process.env['POLL_SECONDS'] ?? 2),
   ...(process.env['SHUTDOWN'] === 'default' ? {} : { activityShutdownGraceMs: 0 }),
   logger: {
     warn: (message, fields) => console.error('warn', message, JSON.stringify(fields)),

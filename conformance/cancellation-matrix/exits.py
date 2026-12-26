@@ -1,13 +1,8 @@
 """Generates the cases for a run that is cancelled while it waits in a cancellation scope.
 
-They are about what happens when the cancellation leaves the scope, in both orders that
-https://github.com/durable-workflow/.github/issues/904 describes:
-
-- `next_step`: the run's own cancellation arrives at the first step after the scope.
-- `scope_exit`: it arrives at the exit of the outermost scope.
-
-A run says in its `WorkflowStarted` which order it has (`cancellation_order`; without it,
-`next_step`). Every case has the expected result for both.
+They are about what happens when the cancellation leaves the scope. The run's own cancellation
+arrives where the scope's error leaves the outermost scope
+(https://github.com/durable-workflow/.github/issues/904).
 """
 
 from __future__ import annotations
@@ -78,7 +73,7 @@ STEPS = 2
 SHIELDED = ["scope_in_shield", "shield_in_scope"]
 
 
-def expected(case: dict, order: str, shield: bool = True) -> dict:
+def expected(case: dict, shield: bool = True) -> dict:
     """What the finished run shows.
 
     `delivered`: where the run's cancellation arrived: at a `step`, at the scope's `exit` or `never`.
@@ -93,13 +88,13 @@ def expected(case: dict, order: str, shield: bool = True) -> dict:
         # after both. The scope around a shield gets its own at its first step after the shield.
         held = place == "shield_in_scope" or case["origin"] == "run"
         like = {**case, "place": "root" if place == "scope_in_shield" and held else "scope"}
-        return {**expected(like, order, shield), "held": held}
+        return {**expected(like, shield), "held": held}
     if cleans == "saga" and not shield:
         cleans = "plain"
     cancels_run = case["origin"] != "scope"
     in_scope = place != "root"
     named = leaves in ("same", "wrapped")
-    exits = order == "scope_exit" and in_scope and named and case["origin"] == "run"
+    exits = in_scope and named and case["origin"] == "run"
     handled = leaves.startswith("handled")
     caught = "run" if not in_scope or handled else {"same": "scope", "wrapped": "wrapped"}.get(leaves, "replaced")
     if not cancels_run:
@@ -191,8 +186,8 @@ def generate() -> list[dict]:
         if best["cleans"] == "shield":
             only = {"except": NO_SHIELD}
         elif best["cleans"] == "saga" and best["place"] != "root":
-            only = {"expected_without_shield": {order: expected(best, order, shield=False) for order in ("next_step", "scope_exit")}}
-        cases.append({"id": "exit." + ".".join(name), **best, **only, "expected": {order: expected(best, order) for order in ("next_step", "scope_exit")}})
+            only = {"expected_without_shield": expected(best, shield=False)}
+        cases.append({"id": "exit." + ".".join(name), **best, **only, "expected": expected(best)})
     return cases
 
 
@@ -213,7 +208,7 @@ def shields() -> list[dict]:
                 "moment": "open" if not held else "request_first" if origin == "run" else "request_handled", "worker": WORKERS[(number + number // 3) % 3], "lost": None,
             }
             cases.append({"id": ".".join(["exit", place, origin, by, case["cleans"], step]), **case, "except": NO_SHIELD,
-                          "expected": {order: expected(case, order) for order in ("next_step", "scope_exit")}})
+                          "expected": expected(case)})
     return cases
 
 

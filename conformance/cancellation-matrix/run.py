@@ -470,19 +470,17 @@ class ExitRun(Run):
         self.replays(wrong)
         if "unanswered" in self.dialect:
             wrong = [line for line in wrong if not re.search(self.dialect["unanswered"], line)]
-        started = next(e["payload"] for e in events if e["event_type"] == "WorkflowStarted")
-        self.order = started.get("cancellation_order") or "next_step"
         self.result = self.shown(events)
         expected = self.case["expected"]
         if self.options.sdk in self.options.no_shield:
             expected = self.case.get("expected_without_shield", expected)
-        for key, value in expected[self.order].items():
+        for key, value in expected.items():
             if isinstance(value, dict):
                 value = value.get(self.options.sdk, value["default"])
             if key == "caught" and self.case["cleans"] == "saga":
                 continue  # a saga catches the error itself
             if self.result[key] != value:
-                wrong.append(f"{key} is {self.result[key]}, not {value} (order {self.order})")
+                wrong.append(f"{key} is {self.result[key]}, not {value}")
         return wrong
 
 
@@ -896,9 +894,7 @@ class CleanupRun(RaceRun):
         for name in set(wanted := self.options.document["cleanups"][cleanup]["records"]):
             # The activity or the child workflow that the run waited for can still end after the delivery.
             late = self.case["wait"] == "child" and name == "ChildRunCompleted"
-            # In Go, the shield of the cleanup is a scope too.
-            shield = self.options.sdk == "go" and self.case["wait"] == "in_scope" and name == "CancellationScopeOpened"
-            if not shield <= recorded.count(name) - wanted.count(name) <= late + shield:
+            if not 0 <= recorded.count(name) - wanted.count(name) <= late:
                 wrong.append(f"history has {name} {recorded.count(name)} times after the delivery, not {wanted.count(name)}")
         ran = recorded.count("ActivityCompleted:matrix.cleanup")
         if ran != (cleanup not in ("continue", "uncaught", *FAILED_CLEANUPS)):
@@ -967,6 +963,8 @@ class RefundRun(Run):
         completes = self.proxy.gate(COMPLETE, self.workflow, closed=False)
         ahead = self.proxy.gate(rf"{POLL}|{DELIVERY}", closed=False)
         self.settings = {"PREPARED": "1"} if case.get("local") and not case.get("may_wait") else {}
+        if "poll" in case:
+            self.settings["POLL_SECONDS"] = str(case["poll"])
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [self.asked()])["run_id"]
         worker = self.start_worker(0, group=True)
         if case.get("silent"):
@@ -975,11 +973,13 @@ class RefundRun(Run):
             self.wait("the scope's timer", lambda: self.refunds("ActivityStarted") or self.recorded("TimerScheduled"))
         if case["by"] == "update":
             self.cp.update(self.id, "cancel", [self.dialect.get("update", "outer")], wait_for="accepted")
+        refund = self.proxy.gate_task(r"/activity-tasks/poll$") if case.get("stopping") else None
         if by_client:
             if away:
                 self.kill(worker)
             # Without a cleanup time, as in the guides.
-            self.cp.t.post(f"/workflows/{self.id}/cancel", {"reason": REASON})
+            time_left = {"cleanup_timeout_seconds": case["cleanup_time"]} if "cleanup_time" in case else {}
+            self.cp.t.post(f"/workflows/{self.id}/cancel", {"reason": REASON, **time_left})
         elif away:
             # The task that cancels the scope is reported, and no worker takes the one after it.
             self.proxy.set(completes, True)
@@ -990,6 +990,16 @@ class RefundRun(Run):
             self.kill(worker)
         if away:
             time.sleep(away)
+            self.proxy.open()
+            self.start_worker(0, group=True)
+        if refund:
+            self.wait("the refund for the open poll", lambda: self.held(refund))
+            if case["stopping"] == "killed":
+                self.kill(worker)
+            else:
+                worker.stopped = True
+                worker.process.send_signal(signal.SIGTERM)
+                time.sleep(1)
             self.proxy.open()
             self.start_worker(0, group=True)
         try:
@@ -1013,7 +1023,7 @@ class RefundRun(Run):
     def asked(self, **other: object) -> dict:
         """What the workflow gets."""
         case = {**self.case, **other}
-        unset = {"timer": 0, "beside": 0, "local": False, "outer": False}
+        unset = {"timer": 0, "beside": 0, "local": False, "once": False, "outer": False}
         silent = f"{self.queue}-silent" if case.get("silent") else ""
         return {**{key: case[key] for key in ("by", "where", "seconds")}, "time": case.get("cleanup_time", 0), **{key: case.get(key, value) for key, value in unset.items()}, "silent": silent}
 
@@ -1119,6 +1129,8 @@ class ChildrenRun(Run):
 
     workflow = "matrix.children"
 
+    late = ""  # what the Server said to the late result
+
     def children(self) -> list[tuple[str, str]]:
         started = [e["payload"] for e in self.events() if e["event_type"] == "ChildRunStarted" and e["payload"]["child_workflow_type"] == "matrix.sleeper"]
         return [(one["child_workflow_instance_id"], one["child_workflow_run_id"]) for one in started]
@@ -1144,7 +1156,9 @@ class ChildrenRun(Run):
         case = self.case
         policy = "" if case["policy"] == "none" else case["policy"]
         argument = {"place": case["place"], "step": case["step"], "policy": policy, "seconds": 6 if case["place"] == "shielded" else 600,
-                    "members": case.get("members", []), "idle": f"{self.queue}-idle"}
+                    "members": case.get("members", []), "idle": f"{self.queue}-idle", "alone": "worker" in case}
+        if "worker" in case:
+            return self.leave_alone(argument)
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [argument])["run_id"]
         self.start_worker(case.get("cache", 0))
         if case["place"].startswith("ended"):
@@ -1182,13 +1196,61 @@ class ChildrenRun(Run):
             raise
         return self.events()
 
+    def leave_alone(self, argument: dict) -> list[dict]:
+        """Nobody ever says that the activity or the child has stopped. The workflow has to clean up in time."""
+        case, idle, refused = self.case, argument["idle"], range(200, 500)
+        steps = case.get("members", [case["step"]])
+        # The driver is the worker that gets lost.
+        other = RawWorker(self.cp.t, idle, idle, ["matrix.sleeper"], ["matrix.step"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
+        other.register()
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [argument])["run_id"]
+        self.start_worker(case.get("cache", 0))
+        activity = self.wait("the activity", lambda: other.poll("activity").get("task")) if "held" in steps else None
+        if "child" in steps:
+            other.complete(self.wait("the child", other.poll_workflow), [{"type": "start_timer", "delay_seconds": 600}])
+        if case["place"] == "scope":
+            self.cp.update(self.id, "cancel", [self.dialect.get("update", "outer")], wait_for="accepted")
+        else:
+            self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=45)
+        spoke = 0.0
+
+        def closed() -> bool:
+            nonlocal spoke
+            if case["worker"] == "silent" and time.monotonic() > spoke + 1.5:
+                spoke = time.monotonic()
+                other.heartbeat_activity(activity, expect=refused)
+            if activity and not self.late and self.recorded("ActivityCancellationAcknowledged"):  # and the cleanup still runs
+                status, answer = other.complete_activity(activity, "late", expect=refused)
+                self.late = f"{status} {answer.get('reason')}"
+            return self.closed()
+
+        self.wait("the run to close", closed, 60)
+        return self.events()
+
+    def alone(self, events: list[dict]) -> list[str]:
+        """What history has to show if nobody said that the activity or the child has stopped."""
+        case, wrong, kinds = self.case, [], [event["event_type"] for event in events]
+        steps = case.get("members", [case["step"]])
+        delivered = max((at for at, kind in enumerate(kinds) if kind in ("CooperativeCancellationDelivered", "CancellationScopeDelivered")), default=0)
+        if "held" in steps:
+            why = [event["payload"].get("evidence_source") for event in events if event["event_type"] == "ActivityCancellationAcknowledged"]
+            if why != (due := [{"lost": "heartbeat_timeout", "silent": "wait_limit"}[case["worker"]]]):
+                wrong.append(f"the wait for the activity ended with {why}, not {due}")
+            if self.late != "409 stale_attempt":
+                wrong.append(f"the activity's late result got {self.late}")
+        if "child" in steps and ("ChildCancellationRequested" not in kinds[:delivered] or "ChildCancellationResolved" in kinds):
+            wrong.append("the child has stopped, or wasn't asked before the delivery")
+        return wrong
+
     def check(self, events: list[dict]) -> list[str]:
         case, wrong, found = self.case, [], self.children()
+        if "worker" in case:
+            wrong += self.alone(events)
         status = self.cp.describe(self.id).get("status")
         expected = "completed" if case["place"] in ("scope", "ended", "ended_itself") or case["step"] == "fails" else "cancelled"
         if status != expected:
             wrong.append(f"the run is {status}, not {expected}")
-        if case.get("members") and (steps := sum(event["event_type"] == "ActivityCompleted" for event in events)) != (ran := 3 if case["place"] == "scope" else 2):
+        if (case.get("members") or "worker" in case) and (steps := sum(event["event_type"] == "ActivityCompleted" for event in events)) != (ran := 3 if case["place"] == "scope" else 2):
             wrong.append(f"{steps} of {ran} activities have run, with those of the cleanup")
         if activities := {"started_activity": 1, "started_activities": 2}.get(case["step"], 0):
             stopped = sum(event["event_type"] == "ActivityCancelled" for event in events)
@@ -1201,6 +1263,10 @@ class ChildrenRun(Run):
         for child in found:
             names = self.names(child)
             asked, ended = "CooperativeCancellationRequested" in names, names[-1]
+            if case["child"] == "left":
+                if not asked or ended.startswith("Workflow"):
+                    wrong.append(f"the child was{'' if asked else ' not'} asked to stop, and its last event is {ended}")
+                continue
             if case["child"] == "goes_on":
                 if asked or ended == "WorkflowCancelled":
                     wrong.append(f"a child was cancelled that has to go on: it ended with {ended}")
@@ -1253,9 +1319,9 @@ class OverlapRun(Run):
         return [event["payload"] for event in self.events() if event["event_type"] == "CancellationScopeRequested"]
 
     def stopped_by(self) -> str:
-        """The request that stops the activity: the one of the scope that it's in."""
-        inner = [event["payload"]["scope_id"] for event in self.events() if event["event_type"] == "CancellationScopeOpened"][-1]
-        return next(request["request_id"] for request in self.requested() if request["scope_id"] == inner)
+        """The request that stops the activity: the one of the scope that it's in. A shield can have opened a scope since then."""
+        outer = next(event["payload"]["scope_id"] for event in self.events() if event["event_type"] == "CancellationScopeOpened")
+        return next(request["request_id"] for request in self.requested() if request["scope_id"] != outer)
 
     def drive(self) -> list[dict]:
         case, silent = self.case, f"{self.queue}-silent"
@@ -1336,7 +1402,13 @@ class OverlapRun(Run):
         # scope gets its own, the inner one first. Both cleanups run once, in this order.
         if self.case["by"] in ("signal", "later"):
             story = []  # how often the workflow hears of the two is up to the SDK
-        expected = [[]] if self.case["by"] in ("signal", "later") else [["inner delivered", "outer delivered"], *([["outer delivered"]] if self.case["by"] == "workflow" else [])]
+        expected = [["inner delivered", "outer delivered"]]
+        if self.case["by"] == "client":  # The outer scope's error leaves it, and the run's cancellation comes with it.
+            expected[0].append("run delivered")
+        elif self.case["by"] == "workflow":
+            expected.append(["outer delivered"])
+        elif self.case["by"] in ("signal", "later"):
+            expected = [[]]
         if story not in expected:
             wrong.append(f"history has {story}, not {expected[0]}")
         if self.case["by"] == "later" and len(opened) < 2:
@@ -1354,7 +1426,56 @@ class OverlapRun(Run):
         return [*wrong, f"the run ended with {self.ended()}"] if wrong else []
 
 
-SUITES = {"cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun}
+class HandleRun(OverlapRun):
+    """A case of handles-v1.json: the workflow is cancelled one step after it got the result of a handle."""
+
+    workflow = "matrix.handle"
+    ended_by = {"child": "ChildRunCompleted", "started_child": "ChildRunCompleted", "timer": "TimerFired", "winner": "SelectionResolved"}
+    opened_by = {"activity": "ActivityScheduled", "handle": "SelectionResolved"}
+
+    def at_the_next_step(self) -> bool:
+        """The handle's step has ended, the next one is open, and nothing has happened for two seconds."""
+        before = self.events()
+        types = [event["event_type"] for event in before]
+        ended = self.ended_by.get(self.case["handle"], "ActivityCompleted")
+        if ended not in types or self.opened_by.get(self.case["next"], "TimerScheduled") not in types[types.index(ended) + 1:]:
+            return False
+        time.sleep(2)
+        return len(self.events()) == len(before)
+
+    def drive(self) -> list[dict]:
+        case = self.case
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**{name: case[name] for name in ("place", "handle", "next")}, "idle": f"{self.queue}-idle"}])["run_id"]
+        self.start_worker(0)
+        self.before_its_end("the next step", self.at_the_next_step)
+        if case["place"] == "scope":
+            self.cancel("scope")
+            self.before_its_end("the scope's request", self.requested)
+        else:
+            self.cp.cancel(self.id, REASON)
+        self.wait("the run to close", self.closed, 60)
+        return self.events()
+
+    def check(self, events: list[dict]) -> list[str]:
+        self.trace, scope, wrong = [event["event_type"] for event in events], self.case["place"] == "scope", []
+        ran = [avro.decode_envelope(e["payload"]["activity"]["arguments"])[0] for e in events
+               if e["event_type"] == "ActivityCompleted" and e["payload"].get("activity_type") == "matrix.step"]
+        ran = [label for label in ran if label != "quick"]
+        if ran != ["cleanup next"] * 2 + ["after"] * scope:
+            wrong.append(f"these steps ran after the cancellation: {ran}")
+        delivered = self.trace.count("CancellationScopeDelivered" if scope else "CooperativeCancellationDelivered")
+        if delivered != 1:
+            wrong.append(f"history has {delivered} deliveries, not 1")
+        status, ended = self.cp.describe(self.id).get("status"), "completed" if scope else "cancelled"
+        if status != ended:
+            wrong.append(f"the run is {status}, not {ended}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return [*wrong, f"the run ended with {self.ended()}"] if wrong else []
+
+
+SUITES = {"cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
@@ -1363,7 +1484,7 @@ def wrong_end(run: Run, events: list[dict]) -> list[str]:
     if end is None:
         return []
     if isinstance(run, ExitRun):  # exits-v1.json says for each case and language how the cleanup ends
-        outcome = run.case["expected"][run.order].get("outcome")
+        outcome = run.case["expected"].get("outcome")
         outcome = outcome.get(run.options.sdk, outcome["default"]) if isinstance(outcome, dict) else outcome
         says = "failed" if end.get("closed_reason") == "cleanup_failed" else "completed"
         return [] if says == outcome else [f"the cleanup should end as {outcome}, and history says {end.get('message')!r}"]
@@ -1407,7 +1528,7 @@ def run_case(options, case: dict) -> dict:
         result["wrong"] = run.check(events) + reason_lost(events) + wrong_end(run, events)
         result["trace"] = run.trace
         if isinstance(run, ExitRun):
-            result.update(order=run.order, shown=run.result)
+            result.update(shown=run.result)
         if not run.lost:
             result["note"] = f"nothing to lose: {case['lost']}"
     except (Failed, ProtocolError, OSError) as error:

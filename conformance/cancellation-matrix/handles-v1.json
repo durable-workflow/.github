@@ -1,0 +1,582 @@
+{
+ "schema": "durable-workflow.cancelled-after-a-handle/v1",
+ "description": "The workflow waits for the handle of a step that it started earlier, gets the result and goes on. It is cancelled at the next step. Waiting for a handle leaves nothing in history, so a replay must not take the cancellation for the wait that had ended before. Go has no such handles.",
+ "place": {
+  "run": "a client cancels the run, whose code is in no scope",
+  "run_in_scope": "a client cancels the run, whose code is in a scope",
+  "scope": "an update cancels the scope"
+ },
+ "handle": {
+  "activity": "a race's member that lost: an activity",
+  "child": "the same with a child",
+  "timer": "the same with a timer",
+  "winner": "the member that won",
+  "started_child": "a child that the workflow started without waiting (PHP, Rust and TypeScript)",
+  "started_activity": "the same with an activity (Rust and TypeScript)"
+ },
+ "next": {
+  "timer": "a timer",
+  "activity": "an activity that no worker takes",
+  "race": "a race of the two",
+  "handle": "the handle of a race's member that is still open"
+ },
+ "small_set": [
+  "handles.run.activity.timer",
+  "handles.run_in_scope.child.timer",
+  "handles.scope.winner.timer"
+ ],
+ "cases": [
+  {
+   "id": "handles.run.activity.timer",
+   "place": "run",
+   "handle": "activity",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.activity.activity",
+   "place": "run",
+   "handle": "activity",
+   "next": "activity",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.activity.race",
+   "place": "run",
+   "handle": "activity",
+   "next": "race",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.activity.handle",
+   "place": "run",
+   "handle": "activity",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.child.timer",
+   "place": "run",
+   "handle": "child",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.child.handle",
+   "place": "run",
+   "handle": "child",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.timer.timer",
+   "place": "run",
+   "handle": "timer",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.timer.handle",
+   "place": "run",
+   "handle": "timer",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.winner.timer",
+   "place": "run",
+   "handle": "winner",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.winner.handle",
+   "place": "run",
+   "handle": "winner",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.started_child.timer",
+   "place": "run",
+   "handle": "started_child",
+   "next": "timer",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.started_child.activity",
+   "place": "run",
+   "handle": "started_child",
+   "next": "activity",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.started_child.race",
+   "place": "run",
+   "handle": "started_child",
+   "next": "race",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.started_child.handle",
+   "place": "run",
+   "handle": "started_child",
+   "next": "handle",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.started_activity.timer",
+   "place": "run",
+   "handle": "started_activity",
+   "next": "timer",
+   "only": [
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.started_activity.handle",
+   "place": "run",
+   "handle": "started_activity",
+   "next": "handle",
+   "only": [
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.activity.timer",
+   "place": "run_in_scope",
+   "handle": "activity",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.activity.activity",
+   "place": "run_in_scope",
+   "handle": "activity",
+   "next": "activity",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.activity.race",
+   "place": "run_in_scope",
+   "handle": "activity",
+   "next": "race",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.activity.handle",
+   "place": "run_in_scope",
+   "handle": "activity",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.child.timer",
+   "place": "run_in_scope",
+   "handle": "child",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.child.handle",
+   "place": "run_in_scope",
+   "handle": "child",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.timer.timer",
+   "place": "run_in_scope",
+   "handle": "timer",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.timer.handle",
+   "place": "run_in_scope",
+   "handle": "timer",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.winner.timer",
+   "place": "run_in_scope",
+   "handle": "winner",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.winner.handle",
+   "place": "run_in_scope",
+   "handle": "winner",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.started_child.timer",
+   "place": "run_in_scope",
+   "handle": "started_child",
+   "next": "timer",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.started_child.activity",
+   "place": "run_in_scope",
+   "handle": "started_child",
+   "next": "activity",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.started_child.race",
+   "place": "run_in_scope",
+   "handle": "started_child",
+   "next": "race",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.started_child.handle",
+   "place": "run_in_scope",
+   "handle": "started_child",
+   "next": "handle",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.started_activity.timer",
+   "place": "run_in_scope",
+   "handle": "started_activity",
+   "next": "timer",
+   "only": [
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.started_activity.handle",
+   "place": "run_in_scope",
+   "handle": "started_activity",
+   "next": "handle",
+   "only": [
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.activity.timer",
+   "place": "scope",
+   "handle": "activity",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.activity.activity",
+   "place": "scope",
+   "handle": "activity",
+   "next": "activity",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.activity.race",
+   "place": "scope",
+   "handle": "activity",
+   "next": "race",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.activity.handle",
+   "place": "scope",
+   "handle": "activity",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.child.timer",
+   "place": "scope",
+   "handle": "child",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.child.handle",
+   "place": "scope",
+   "handle": "child",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.timer.timer",
+   "place": "scope",
+   "handle": "timer",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.timer.handle",
+   "place": "scope",
+   "handle": "timer",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.winner.timer",
+   "place": "scope",
+   "handle": "winner",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.winner.handle",
+   "place": "scope",
+   "handle": "winner",
+   "next": "handle",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.started_child.timer",
+   "place": "scope",
+   "handle": "started_child",
+   "next": "timer",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.started_child.activity",
+   "place": "scope",
+   "handle": "started_child",
+   "next": "activity",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.started_child.race",
+   "place": "scope",
+   "handle": "started_child",
+   "next": "race",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.started_child.handle",
+   "place": "scope",
+   "handle": "started_child",
+   "next": "handle",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.started_activity.timer",
+   "place": "scope",
+   "handle": "started_activity",
+   "next": "timer",
+   "only": [
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.started_activity.handle",
+   "place": "scope",
+   "handle": "started_activity",
+   "next": "handle",
+   "only": [
+    "rust",
+    "typescript"
+   ]
+  }
+ ]
+}
