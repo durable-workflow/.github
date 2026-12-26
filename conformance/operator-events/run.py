@@ -30,13 +30,15 @@ from rawproto.http import ProtocolError, Transport  # noqa: E402
 
 # The Server lives only as long as this run and listens on the loopback address; the token protects nothing.
 TOKEN = "operator-token"
-KINDS = ("order", "approval", "fulfil", "cart", "trip", "cancelled", "change", "leave")
+KINDS = ("order", "approval", "fulfil", "cart", "trip", "cancelled", "change", "quoted", "tidied", "leave")
 # How many seconds a run may take beyond its own work and timers. A stopped worker finishes its activities first.
 # A workflow task's lease is 60 seconds and an activity's 300, and a lost worker's tasks wait that long.
-LATE = {"quiet": 15, "rolling": 12, "together": 60, "server": 90, "database": 150, "frozen": 200, "frozen-long": 420}
+LATE = {"quiet": 15, "rolling": 12, "together": 60, "server": 90, "database": 150, "frozen": 200, "frozen-long": 420, "killed": 420}
 # A cleanup has 10 minutes. A run that is still open this long after the last event stands still.
 STUCK = 720
 STOP_TIME = 45
+# How many seconds a customer gives the cleanup. None is the default, 600.
+CLEANUPS = (None, 60, 30)
 SDKS = ("go", "php", "python", "rust", "typescript")
 REPORTS = Path("build/operator-events/reports")
 
@@ -284,10 +286,22 @@ class Check:
         self.event("SIGCONT", worker=worker.name)
         self.pause(20, 40)
 
+    def kill(self) -> None:
+        with self.fleet.lock:
+            slot = self.random.randrange(len(self.fleet.slots))
+            worker = self.fleet.slots[slot]
+            worker.asked = True
+            self.lost[worker.name] = now()
+            self.event("SIGKILL", worker=worker.name)
+            os.killpg(worker.process.pid, signal.SIGKILL)
+            worker.process.wait()
+            self.fleet.slots[slot] = self.fleet.new()
+        self.pause(20, 40)
+
     def play(self) -> None:
         events = {
             "quiet": lambda: self.pause(10, 10), "rolling": self.rolling, "together": self.together, "server": self.server, "database": self.database,
-            "frozen": lambda: self.freeze(self.random.uniform(70, 110)), "frozen-long": lambda: self.freeze(330),
+            "frozen": lambda: self.freeze(self.random.uniform(70, 110)), "frozen-long": lambda: self.freeze(330), "killed": self.kill,
         }[self.options.scenario]
         end = now() + self.options.minutes * 60
         time.sleep(20)
@@ -323,13 +337,18 @@ class Check:
         seconds = [round(draw(12, 18) if self.random.random() < 0.1 else draw(0.2, 3), 1) for _ in range(5)]
         if kind == "order":
             seconds[1] = round(draw(0.2, 3), 1)
-        if kind in ("cancelled", "change"):
+        if kind in ("cancelled", "change", "quoted", "tidied"):
             seconds[0] = round(draw(4, 15), 1)
+        if kind == "quoted":
+            seconds[1] = round(draw(0.2, 3), 1)
+        if kind == "tidied":
+            seconds[1] = round(draw(12, 20), 1)
         if kind in ("cart", "leave"):
             seconds[1] = round(draw(0.1, 0.8), 2)
         gaps = [round(draw(0.02, 1.5), 2) for _ in range(self.random.randint(4, 12))]
         return {"id": f"{self.options.scenario}-{number}-{kind}", "kind": kind, "seconds": seconds, "timer": self.random.randint(1, 15), "wait": round(draw(0.5, 10), 1),
-                "notes": self.random.randint(0, 3), "gaps": gaps, "signals": [self.random.random() < 0.5 for _ in gaps], "items": [], "late_items": []}
+                "notes": self.random.randint(0, 3), "gaps": gaps, "signals": [self.random.random() < 0.5 for _ in gaps], "items": [], "late_items": [],
+                "sdk": self.options.sdk, "cleanup": self.random.choice(CLEANUPS) if kind in ("cancelled", "quoted", "tidied") else None}
 
     def start_runs(self) -> None:
         number = 0
@@ -360,14 +379,14 @@ class Check:
         workflow = "cart" if kind == "leave" else kind
         self.ask("start", lambda: cp.start(f"shop.{workflow}", identifier, self.queue, [plan]))
         run["started"] = now()
-        customer = {"approval": self.approve, "cancelled": self.cancel, "change": self.change, "cart": self.fill, "leave": self.leave}.get(kind)
+        customer = {"approval": self.approve, "cancelled": self.cancel, "change": self.change, "quoted": self.cancel, "tidied": self.cancel, "cart": self.fill, "leave": self.leave}.get(kind)
         if customer:
             customer(cp, run)
         shown = self.wait_for_end(cp, run)
         run["status"], run["output"], run["run_id"] = shown["status"], shown.get("output"), shown["run_id"]
         chain = self.chain(cp, run)
         steps = self.steps_of(identifier)
-        problems = judge(run, chain, steps, LATE[self.options.scenario], self.began, self.lost, self.outages)
+        problems = judge(run, chain, steps, LATE[self.options.scenario], self.began, self.lost, self.outages, self.events)
         if problems:
             children = self.children(cp, chain)
             case = Case(self.events, LATE[self.options.scenario], run, chain, children, steps)
@@ -411,7 +430,7 @@ class Check:
             time.sleep(0.5)
 
     def request_cancel(self, cp: ControlPlane, run: dict) -> None:
-        self.ask("cancel", lambda: cp.t.post(f"/workflows/{run['id']}/cancel", {"reason": "the customer cancelled"}))
+        self.ask("cancel", lambda: cp.t.post(f"/workflows/{run['id']}/cancel", {"reason": "the customer cancelled", **({"cleanup_timeout_seconds": run["cleanup"]} if run["cleanup"] else {})}))
         run["asked"] = now()
 
     def approve(self, cp: ControlPlane, run: dict) -> None:
@@ -422,7 +441,7 @@ class Check:
         run["asked"] = now()
 
     def cancel(self, cp: ControlPlane, run: dict) -> None:
-        self.wait_for_step(run, "ship")
+        self.wait_for_step(run, "quote" if run["kind"] == "quoted" else "ship")
         time.sleep(min(run["wait"], run["seconds"][0] / 2))
         self.request_cancel(cp, run)
 
