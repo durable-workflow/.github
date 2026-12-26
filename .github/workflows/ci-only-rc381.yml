@@ -1,0 +1,83 @@
+name: Candidate of 3.81.0
+on:
+  push:
+    branches: [general/ci-only-rc381-suites]
+permissions:
+  contents: read
+jobs:
+  server:
+    name: Build the Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/server
+          ref: 8e727d06393a0d26cfe7ee2eb13e16e7f9621aa7
+          path: build/server/source
+          persist-credentials: false
+
+      - name: Build the image
+        run: python3 -I conformance/operator-events/server_image.py build
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: server-image
+          path: build/server/server.tar
+          retention-days: 3
+          if-no-files-found: error
+
+  suites:
+    name: ${{ matrix.part }} (${{ matrix.sdk }})
+    needs: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [go, php, python, rust, typescript]
+        part: [suites, messages]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/sdk-${{ matrix.sdk }}
+          ref: general/ci-only-rc381
+          path: build/sdk
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.sdk == 'typescript'
+        with:
+          node-version: 24.22.1
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: server-image
+          path: build/server
+
+      - name: Load the built Server
+        run: python3 -I conformance/operator-events/server_image.py load
+
+      - name: Run them
+        env:
+          MATRIX_PART: ${{ matrix.part }}
+          MATRIX_SDK: ${{ matrix.sdk }}
+          MATRIX_SOURCE: build/sdk
+          MATRIX_IMAGE: operator-events-server:built
+        run: python3 -I conformance/cancellation-matrix/ci.py
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ${{ matrix.part }}-${{ matrix.sdk }}
+          path: build/cancellation-matrix/*.json
+          retention-days: 14
+          if-no-files-found: ignore
