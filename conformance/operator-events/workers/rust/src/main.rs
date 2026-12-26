@@ -1,9 +1,9 @@
 //! The Rust worker of the operator-event check: ordinary workflows, written as in the guides, with default settings.
 
-use std::{env, fs::OpenOptions, io::Write, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{env, fs::OpenOptions, io::Write, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
 use durable_workflow::{
-    json, stop_signal, wait_condition, ActivityError, ChildWorkflowOptions, Client, Error, ParallelOperation, ParallelResult,
+    json, stop_signal, wait_condition, ActivityContext, ActivityError, ChildWorkflowOptions, Client, Error, ParallelOperation, ParallelResult,
     ParentClosePolicy, QueryContext, Result, Value, Worker, WorkflowContext,
 };
 
@@ -17,6 +17,18 @@ fn note(step: &Value, phase: &str) {
 async fn run(step: Value) -> Result<Value> {
     note(&step, "start");
     tokio::time::sleep(Duration::from_secs_f64(step["seconds"].as_f64().unwrap_or_default())).await;
+    note(&step, "end");
+    Ok(step["step"].clone())
+}
+
+/// Stops when the run is cancelled.
+async fn quote(ctx: ActivityContext, step: Value) -> Result<Value> {
+    note(&step, "start");
+    let end = Instant::now() + Duration::from_secs_f64(step["seconds"].as_f64().unwrap_or_default());
+    while Instant::now() < end {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        ctx.heartbeat(json!({})).await?;
+    }
     note(&step, "end");
     Ok(step["step"].clone())
 }
@@ -145,6 +157,34 @@ fn register(worker: &mut Worker) -> Result<()> {
             other => other,
         }
     });
+    worker.register_workflow("shop.quoted", |ctx, input| async move {
+        let plan = input[0].clone();
+        let shipped = async {
+            ctx.local_activity("shop.quote", work(&plan, "quote", 0)).await?;
+            ctx.activity("shop.step", work(&plan, "ship", 2)).await
+        }
+        .await;
+        match shipped {
+            Err(error) if cancelled(&error) => {
+                let _shield = ctx.cancellation_shield()?;
+                ctx.activity("shop.step", work(&plan, "refund", 1)).await?;
+                Err(error)
+            }
+            other => other,
+        }
+    });
+    // Refunds with a long local activity.
+    worker.register_workflow("shop.tidied", |ctx, input| async move {
+        let plan = input[0].clone();
+        match ctx.activity("shop.step", work(&plan, "ship", 0)).await {
+            Err(error) if cancelled(&error) => {
+                let _shield = ctx.cancellation_shield()?;
+                ctx.local_activity("shop.check", work(&plan, "refund", 1)).await?;
+                Err(error)
+            }
+            other => other,
+        }
+    });
     worker.register_workflow("shop.change", |ctx, input| async move {
         let plan = input[0].clone();
         let shipped = ctx
@@ -189,6 +229,7 @@ fn register(worker: &mut Worker) -> Result<()> {
     worker.register_update("shop.cart", "add", |_: QueryContext, args| async move { Ok(args[0]["number"].clone()) });
     worker.register_activity("shop.step", |_, input| async move { run(input[0].clone()).await });
     worker.register_activity("shop.check", |_, input| async move { run(input[0].clone()).await });
+    worker.register_activity("shop.quote", |ctx, input| async move { quote(ctx, input[0].clone()).await });
     worker.register_activity("shop.charge", |_, input| async move {
         run(input[0].clone()).await?;
         Err::<Value, _>(ActivityError::new("shop.card_refused", "The card is refused.").non_retryable(true).into())

@@ -13,6 +13,7 @@ type Plan = { id: string; queue: string; timer: number; seconds: number[]; open:
 const step = defineActivity<[step: Step], string>('shop.step');
 const check = defineActivity<[step: Step], string>('shop.check');
 const charge = defineActivity<[step: Step], string>('shop.charge');
+const quote = defineActivity<[step: Step], string>('shop.quote');
 const approve = defineSignal<[approval: { by: string }]>('approve');
 const changeOrder = defineUpdate<[change: { text: string }], string>('change');
 const item = defineSignal<[item: { number: number }]>('item');
@@ -79,6 +80,30 @@ const cancelled = defineWorkflow('shop.cancelled', async (ctx, plan: Plan) => {
   } catch (error) {
     if (error instanceof CancelledError) {
       await ctx.cancellationShield(() => ctx.activity(step, work(plan, 'refund', 1)));
+    }
+    throw error;
+  }
+});
+
+const quoted = defineWorkflow('shop.quoted', async (ctx, plan: Plan) => {
+  try {
+    await ctx.localActivity(quote, work(plan, 'quote', 0));
+    return await ctx.activity(step, work(plan, 'ship', 2));
+  } catch (error) {
+    if (error instanceof CancelledError) {
+      await ctx.cancellationShield(() => ctx.activity(step, work(plan, 'refund', 1)));
+    }
+    throw error;
+  }
+});
+
+// Refunds with a long local activity.
+const tidied = defineWorkflow('shop.tidied', async (ctx, plan: Plan) => {
+  try {
+    return await ctx.activity(step, work(plan, 'ship', 0));
+  } catch (error) {
+    if (error instanceof CancelledError) {
+      await ctx.cancellationShield(() => ctx.localActivity(check, work(plan, 'refund', 1)));
     }
     throw error;
   }
@@ -152,9 +177,9 @@ function note(what: Step, phase: string): void {
   appendFileSync(process.env['STEPS_FILE'] as string, `${JSON.stringify(line)}\n`);
 }
 
-async function run(what: Step): Promise<string> {
+async function run(what: Step, signal?: AbortSignal): Promise<string> {
   note(what, 'start');
-  await sleep(what.seconds * 1000);
+  await sleep(what.seconds * 1000, undefined, { signal });
   note(what, 'end');
   return what.step;
 }
@@ -163,10 +188,11 @@ const worker = new Worker({
   endpoint: process.env['DURABLE_WORKFLOW_SERVER_URL'] as string,
   token: process.env['DURABLE_WORKFLOW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
-  workflows: [order, approval, parcel, fulfil, trip, cancelled, change, cart],
+  workflows: [order, approval, parcel, fulfil, trip, cancelled, change, quoted, tidied, cart],
   activities: [
     implementActivity(step, async (_context, what) => run(what)),
     implementActivity(check, async (_context, what) => run(what)),
+    implementActivity(quote, async (context, what) => run(what, context.signal)), // stops when the run is cancelled
     implementActivity(charge, async (_context, what) => {
       await run(what);
       throw ApplicationFailure.nonRetryable('The card is refused.', 'shop.card_refused');

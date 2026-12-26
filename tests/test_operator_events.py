@@ -19,6 +19,14 @@ def event(seconds: float, name: str, **payload) -> dict:
     return {"event_type": name, "recorded_at": datetime.fromtimestamp(seconds, timezone.utc).isoformat(), "payload": payload}
 
 
+def step(seconds: float, phase: str, worker: str = "w1", name: str = "check", run: str = "r") -> dict:
+    return {"t": seconds, "phase": phase, "worker": worker, "step": name, "id": run}
+
+
+def operator(seconds: float, name: str, worker: str | None = None) -> dict:
+    return {"t": seconds, "event": name, **({"worker": worker} if worker else {})}
+
+
 class Known(unittest.TestCase):
     def check(self, fault: str, expected: bool, case: known.Case, kind: str = "late", detail: str = "") -> None:
         entry = known.explain([{"fault": fault}], case, kind, detail)
@@ -59,6 +67,119 @@ class Change(unittest.TestCase):
         self.assertTrue(self.came_too_late("UpdateApplied", "ActivityCompleted", "CancellationScopeRequested"))
         self.assertTrue(self.came_too_late("ActivityCompleted", "UpdateApplied"))
         self.assertFalse(self.came_too_late("UpdateApplied", "CancellationScopeRequested", "ActivityCompleted"))
+
+
+class Quoted(unittest.TestCase):
+    """The run is cancelled during a long local activity. Its cleanup has to run, also with a short time for it."""
+    RUN = {"id": "r", "kind": "quoted", "sdk": "go", "status": "cancelled", "output": None, "started": 0, "asked": 5, "seconds": [10, 1, 1], "timer": 0}
+
+    def problems(self, end: float, *steps: dict, **changes) -> list[str]:
+        history = [event(0, "WorkflowStarted"), event(5, "CooperativeCancellationRequested"), event(end, "WorkflowCancelled")]
+        return [kind for kind, _ in judge.judge({**self.RUN, **changes}, history, [step(1, "start", name="quote"), *steps], 5, 0, {}, [])]
+
+    def test_the_refund_runs(self):
+        refund = [step(16, "start", name="refund"), step(17, "end", name="refund")]
+        self.assertEqual(self.problems(18, *refund), [])
+        self.assertEqual(self.problems(65, *refund), ["late"])
+        self.assertEqual(self.problems(18, step(16, "start", name="refund")), ["refund missing"])
+
+    def test_the_activity_ended_first(self):
+        done = [step(6, "end", name="quote"), step(7, "start", name="ship"), step(8, "end", name="ship")]
+        self.assertEqual(self.problems(8, *done, status="completed", output="ship"), [])
+
+
+class CutOff(unittest.TestCase):
+    """The Server closes the run at the end of its cleanup time, before the refund has ended."""
+
+    def outcome(self, events: list[dict], cleanup: int = 60, refund: float = 2, history: tuple = (), steps: tuple = ()) -> tuple[list[str], str]:
+        run = {"id": "r", "kind": "tidied", "sdk": "php", "status": "cancelled", "output": None, "started": 90, "asked": 100, "seconds": [15, refund, 1], "timer": 0, "cleanup": cleanup}
+        chain = [event(90, "WorkflowStarted"), event(100, "CooperativeCancellationRequested"), *history,
+                 event(100 + cleanup, "WorkflowCancelled", cancellation_cleanup={"outcome": "deadline_expired"})]
+        return [kind for kind, _ in judge.judge(run, chain, [step(91, "start", name="ship"), *steps], 5, 0,
+                                             {one["worker"]: one["t"] for one in events if one["event"] in ("SIGKILL", "SIGSTOP")}, [], events)], run.get("note", "")
+
+    def test_nothing_happened(self):
+        self.assertEqual(self.outcome([]), (["refund missing", "late", "cleanup cut off"], ""))
+        self.assertEqual(self.outcome([operator(50, "SIGKILL", "w1"), operator(300, "Server restarts"), operator(301, "Server ready")])[1], "")
+
+    def test_one_lost_worker_leaves_enough_time(self):
+        self.assertIn("cleanup cut off", self.outcome([operator(101, "SIGKILL", "w1")])[0])
+        self.assertIn("cleanup cut off", self.outcome([operator(101, "SIGKILL", "w1")], cleanup=30)[0])
+
+    def test_one_lost_worker_leaves_too_little_time(self):
+        self.assertEqual(self.outcome([operator(101, "SIGKILL", "w1")], cleanup=30, refund=15), ([], "the cleanup was cut off: SIGKILL, and too little time was left"))
+
+    def test_many_stopped_workers_and_one_wait(self):
+        self.assertIn("cleanup cut off", self.outcome([operator(100 + number, "SIGTERM", f"w{number}") for number in range(4)])[0])
+
+    def test_two_waits(self):
+        events = [operator(101, "SIGKILL", "w1"), operator(125, "SIGKILL", "w2")]
+        steps = (step(118, "start", "w2", "refund"),)
+        self.assertEqual(self.outcome(events, refund=15, history=(event(118, "CooperativeCancellationDelivered"),), steps=steps), ([], "the cleanup was cut off: SIGKILL and SIGKILL"))
+
+    def test_the_worker_with_the_refund_is_frozen(self):
+        history = (event(100.1, "CooperativeCancellationDelivered"), event(100.2, "ActivityScheduled"))
+        for name, worked in (("SIGSTOP", True), ("SIGTERM", False)):
+            problems, note = self.outcome([operator(100.3, name, "w1")], history=history)
+            self.assertEqual((problems == [], "with the refund" in note), (worked, worked))
+
+    def test_an_outage(self):
+        def outage(end: float) -> list[dict]:
+            return [operator(95, "database pause"), operator(end, "database back")]
+        self.assertEqual(self.outcome(outage(155)), ([], "the cleanup was cut off: database pause, and too little time was left"))
+        self.assertIn("cleanup cut off", self.outcome(outage(120))[0])
+
+    def test_the_time_before_the_kill_is_lost_too(self):
+        """The worker had worked for the refund for 8 seconds when it was killed. Another event of the run came in between."""
+        history = (event(100.1, "CooperativeCancellationDelivered"), event(104.6, "ActivityCancellationAcknowledged"))
+        begun = step(100.1, "start", "w9", "refund")
+        killed, again = [operator(107.7, "SIGKILL", "w9")], step(120.1, "start", "w8", "refund")
+        self.assertEqual(self.outcome(killed, 30, 14, history, (begun, again)), ([], "the cleanup was cut off: SIGKILL, and too little time was left"))
+        self.assertIn("cleanup cut off", self.outcome([operator(107.7, "SIGKILL", "w7")], 30, 14, history, (begun, again))[0])  # it had nothing of this run
+        self.assertIn("cleanup cut off", self.outcome(killed, 60, 14, history, (begun, again))[0])  # there was time for another try
+
+    def test_a_frozen_worker_ends_its_step_much_later(self):
+        steps = (step(100.1, "start", "w1", "refund"), step(123.4, "start", "w3", "refund"), step(189, "end", "w1", "refund"))
+        self.assertEqual(self.outcome([operator(111.2, "SIGSTOP", "w1"), operator(188, "SIGCONT", "w1")], 30, 14, steps=steps)[0], [])
+
+    def test_the_deadline_stops_the_refund(self):
+        """The database was away from before the refund's end until after the deadline, so the Server records the refund as cancelled."""
+        def stopped(when: float, count: int = 1) -> list[str]:
+            chain = [event(90, "WorkflowStarted"), event(100, "CooperativeCancellationRequested"), event(100, "ActivityCancelled"), *[event(when, "ActivityCancelled")] * count,
+                     event(134.6, "WorkflowCancelled", cancellation_cleanup={"outcome": "deadline_expired", "cleanup_deadline_at": datetime.fromtimestamp(130, timezone.utc).isoformat()})]
+            run = {"id": "r", "kind": "cancelled", "sdk": "php", "status": "cancelled", "output": None, "started": 90, "asked": 100, "seconds": [15, 14, 1], "timer": 0, "cleanup": 30}
+            steps = [step(91, "start", name="ship"), step(100.1, "start", "w1", "refund"), step(114.8, "end", "w1", "refund")]
+            return [kind for kind, _ in judge.judge(run, chain, steps, 5, 0, {}, [], [operator(102.4, "database stop"), operator(135, "database back")])]
+        self.assertEqual(stopped(134.6), [])
+        self.assertEqual(stopped(134.6, 2), [])
+        self.assertEqual(stopped(120), ["recorded without a reason"])  # there was still time
+
+
+class Interrupted(unittest.TestCase):
+    """Go tries a local activity once. If its worker is lost, the activity failed, and with it the cleanup."""
+
+    def problems(self, events: list[dict], attempts: int = 1, reason: str = "interrupted", mode: str = "local", failed: float = 160.3) -> list[str]:
+        activity = {"retry_policy": {"max_attempts": attempts}, "attempt_count": 1}
+        chain = [event(90, "WorkflowStarted"), event(97, "CooperativeCancellationRequested"), event(97, "ActivityCancelled"), event(97, "ActivityStarted", activity_execution_id="a"),
+                 event(failed, "ActivityFailed", activity_execution_id="a", execution_mode=mode, exception_type=reason, activity=activity),
+                 event(failed, "WorkflowCancelled", cancellation_cleanup={"outcome": "failed"})]
+        run = {"id": "r", "kind": "tidied", "sdk": "go", "status": "cancelled", "output": None, "started": 90, "asked": 97, "seconds": [15, 14, 1], "timer": 0, "cleanup": 600}
+        return [kind for kind, _ in judge.judge(run, chain, [step(91, "start", name="ship"), step(97, "start", "w2", "refund")], 90, 0, {}, [], events)]
+
+    def test_its_worker_was_lost(self):
+        self.assertEqual(self.problems([operator(100, "SIGKILL", "w2")]), [])
+        self.assertEqual(self.problems([operator(100, "SIGSTOP", "w2")]), [])
+        self.assertEqual(self.problems([operator(101, "database pause"), operator(155, "database back")]), [])
+
+    def test_everything_else_is_red(self):
+        killed, red = [operator(100, "SIGKILL", "w2")], ["refund missing", "recorded without a reason"]
+        self.assertEqual(self.problems([]), red)
+        self.assertEqual(self.problems([operator(100, "SIGKILL", "w1")]), red)  # another worker
+        self.assertEqual(self.problems([operator(90, "SIGKILL", "w2")]), red)  # before it began
+        self.assertEqual(self.problems([operator(98, "SIGKILL", "w2")], failed=165), red)  # later than the lease
+        self.assertEqual(self.problems(killed, attempts=2), red)
+        self.assertEqual(self.problems(killed, reason="shop.closed"), red)
+        self.assertEqual(self.problems(killed, mode="remote"), red)
 
 
 class Night(unittest.TestCase):

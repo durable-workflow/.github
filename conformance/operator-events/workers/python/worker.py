@@ -31,6 +31,18 @@ async def check(step):
     return await do(step)
 
 
+@activity.defn(name="shop.quote")
+async def quote(step):
+    """Stops when the run is cancelled."""
+    note(step, "start")
+    end = time.monotonic() + step["seconds"]
+    while time.monotonic() < end:
+        await asyncio.sleep(0.5)
+        await activity.context().heartbeat()
+    note(step, "end")
+    return step["step"]
+
+
 @activity.defn(name="shop.charge")
 async def charge(step):
     await do(step)
@@ -120,6 +132,31 @@ class Cancelled:
             raise
 
 
+@workflow.defn(name="shop.quoted")
+class Quoted:
+    def run(self, ctx, plan):
+        try:
+            yield ctx.local_activity("shop.quote", work(plan, "quote", 0))
+            return (yield ctx.schedule_activity("shop.step", work(plan, "ship", 2)))
+        except WorkflowCancelled:
+            with ctx.cancellation_shield():
+                yield ctx.schedule_activity("shop.step", work(plan, "refund", 1))
+            raise
+
+
+@workflow.defn(name="shop.tidied")
+class Tidied:
+    """Refunds with a long local activity."""
+
+    def run(self, ctx, plan):
+        try:
+            return (yield ctx.schedule_activity("shop.step", work(plan, "ship", 0)))
+        except WorkflowCancelled:
+            with ctx.cancellation_shield():
+                yield ctx.local_activity("shop.check", work(plan, "refund", 1))
+            raise
+
+
 @workflow.defn(name="shop.change")
 class Change:
     def __init__(self):
@@ -198,8 +235,8 @@ async def main():
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Order, Approval, Parcel, Fulfil, Trip, Cancelled, Change, Cart],
-            activities=[step, check, charge],
+            workflows=[Order, Approval, Parcel, Fulfil, Trip, Cancelled, Change, Quoted, Tidied, Cart],
+            activities=[step, check, charge, quote],
         )
         await worker.run()
 

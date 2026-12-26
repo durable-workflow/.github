@@ -13,12 +13,15 @@ default settings.
 | `database` | PostgreSQL is stopped, or answers nothing, for 20 to 60 seconds. |
 | `frozen` | A worker is frozen (SIGSTOP) for 70 to 110 seconds, longer than the lease of a workflow task, and goes on. |
 | `frozen-long` | The same for 330 seconds, longer than the lease of an activity. |
+| `killed` | A worker gets SIGKILL, and a new one starts at once. |
 
 A new workflow starts every second (every three with PHP, whose workers do one task at a time): an order with
 activities, a timer and a local activity, an approval with updates and a signal, a parent with two children, a trip
-whose payment is refused and whose bookings are refunded, an order that a client cancels, one whose shipment is
-cancelled by an update, and two carts that take items as signals and updates and continue as new after every third one.
-The first cart is closed, and still gets two items while it finishes. The second is cancelled at any moment.
+whose payment is refused and whose bookings are refunded, an order that a client cancels, one that a client cancels
+during a long local activity, one whose refund is a long local activity, one whose shipment is cancelled by an update,
+and two carts that take items as signals and updates and continue as new after every third one. The first cart is
+closed, and still gets two items while it finishes. The second is cancelled at any moment. The clients give the cleanup
+30, 60 or 600 seconds.
 
 Each activity writes a line to a file when it starts and when it ends. So the check doesn't have to believe the Server.
 At the end it asks:
@@ -27,6 +30,11 @@ At the end it asks:
 - Is anything recorded as failed or cancelled that nobody cancelled?
 - Did every signal and update that the Server accepted reach the workflow once, or end visibly?
 - Did every refund run? Did an activity run twice although its worker was there and the Server too?
+- Did the refund run in the time that the client gave it? It has to, also if one worker is lost. A cleanup may be cut
+  off only if two events hit the run, or one left too little time (`disturbances.py`). The report counts those runs
+  under `notes`, with the reason. What a lost worker had begun for the cleanup is lost with it, with the time it took.
+- Go tries a local activity once. If its worker is lost or the Server is away during that attempt, history has it as
+  `interrupted`, and the cleanup that needed it failed. That's right, so it's a note as well.
 - Did a run wait longer than the documented times?
 - Did a worker end by itself, or not stop within 45 seconds?
 

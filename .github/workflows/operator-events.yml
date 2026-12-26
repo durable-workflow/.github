@@ -86,7 +86,7 @@ jobs:
           && '[{"name": "nothing disturbed", "id": "quiet", "scenarios": "quiet"}]'
           || '[{"name": "replaced workers", "id": "replaced", "scenarios": "quiet rolling together"},
           {"name": "Server and database away", "id": "away", "scenarios": "server database"},
-          {"name": "frozen worker", "id": "frozen", "scenarios": "frozen frozen-long"}]') }}
+          {"name": "frozen or killed worker", "id": "frozen", "scenarios": "frozen frozen-long killed"}]') }}
         include:
           - { sdk: go, name: Go }
           - { sdk: php, name: PHP }

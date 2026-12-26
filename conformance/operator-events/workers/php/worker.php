@@ -50,6 +50,21 @@ final class Steps
         return $this->step($context, $step);
     }
 
+    /** Stops when the run is cancelled. */
+    #[Activity('shop.quote')]
+    public function quote(ActivityContext $context, array $step): string
+    {
+        note($step, 'start');
+        $end = microtime(true) + $step['seconds'];
+        while (microtime(true) < $end) {
+            usleep(500_000);
+            $context->heartbeat();
+        }
+        note($step, 'end');
+
+        return $step['step'];
+    }
+
     #[Activity('shop.charge')]
     public function charge(ActivityContext $context, array $step): string
     {
@@ -165,6 +180,39 @@ final class Cancelled
     }
 }
 
+final class Quoted
+{
+    #[Workflow('shop.quoted')]
+    public function run(WorkflowContext $context, array $plan): string
+    {
+        try {
+            $context->localActivity('shop.quote', work($plan, 'quote', 0));
+
+            return $context->activity('shop.step', work($plan, 'ship', 2));
+        } catch (WorkflowCancelled $request) {
+            $context->cancellationShield(static fn () => $context->activity('shop.step', work($plan, 'refund', 1)));
+
+            throw $request;
+        }
+    }
+}
+
+/** Refunds with a long local activity. */
+final class Tidied
+{
+    #[Workflow('shop.tidied')]
+    public function run(WorkflowContext $context, array $plan): string
+    {
+        try {
+            return $context->activity('shop.step', work($plan, 'ship', 0));
+        } catch (WorkflowCancelled $request) {
+            $context->cancellationShield(static fn () => $context->localActivity('shop.check', work($plan, 'refund', 1)));
+
+            throw $request;
+        }
+    }
+}
+
 final class Change
 {
     #[Workflow('shop.change')]
@@ -253,5 +301,5 @@ final class Cart
 $client = new Client((string) getenv('DURABLE_WORKFLOW_SERVER_URL'), token: (string) getenv('DURABLE_WORKFLOW_AUTH_TOKEN'));
 
 Worker::create($client, (string) getenv('TASK_QUEUE'))
-    ->register(Steps::class, Order::class, Approval::class, Parcel::class, Fulfil::class, Trip::class, Cancelled::class, Change::class, Cart::class)
+    ->register(Steps::class, Order::class, Approval::class, Parcel::class, Fulfil::class, Trip::class, Cancelled::class, Change::class, Quoted::class, Tidied::class, Cart::class)
     ->run();
