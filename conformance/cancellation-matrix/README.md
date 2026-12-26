@@ -22,7 +22,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all eight. The other SDKs run the last six, and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. With `MATRIX_PART=upgrade` it begins those programs on the previous Server and ends them on this one. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all eight. The other SDKs run the last six, and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -113,9 +113,7 @@ check that at each kind of wait. `held` says whether the code inside went on aft
 | `scope_in_shield` | `scope`, by its own request | no |
 | `shield_in_scope`: a shield inside a scope | `run` or `scope` | yes |
 
-The two `scope_in_shield` rows are what a cleanup needs. The third row needs a change in the Server
-first (durable-workflow/server#2054), so it's on the list of known failures for each SDK that waits
-for it.
+The two `scope_in_shield` rows are what a cleanup needs.
 
 **Differences between SDKs that the cases state:**
 - With nested scopes, the error names the innermost scope in PHP, Python and Rust. In Go and TypeScript
@@ -231,7 +229,7 @@ their default settings, and nobody sets a cleanup time, unless a case below has 
 | `refund.run.inside`, `.open`, `.saga` | The refunds run inside the scope: after its step was interrupted, in a shield that is already open when the cancellation comes, or in a saga that is compensating. |
 | `refund.run.saga_waits*`, `refund.scope.saga_waits*` | A saga in a scope waits for its next step when the run or the scope is cancelled, by the workflow or by an update. Both refunds it registered before have to run. With `.outer`, the scope is inside another one. |
 | `refund.run.away` | No worker runs for 45 seconds after the cancellation. |
-| `refund.run.member` | Only for TypeScript: a step that is started with the scope's own context belongs to the scope, so a shield doesn't hold back its cancellation. In a shield, start the steps with `ctx`. |
+| `refund.run.member` | Only for TypeScript: in a shield, the refund is started with the scope's own context. The shield holds back the cancellation for it, too. |
 | `refund.scope.*` | The same if the workflow cancels the scope itself. Then it goes on after the cleanup. |
 | `refund.scope.silent` | The scope waits until its activity has stopped, and the activity's worker never says so. The run goes on when the cleanup time is over, and still does its cleanup. |
 | `refund.scope.inside.*` | The scope has a cleanup time of 5 seconds, and the cleanup inside it takes longer: with activities, a timer or a local activity. No step may be stopped or refused for that. |
@@ -341,12 +339,7 @@ Three places aren't about a value:
 
 `KNOWN` lists the faults of published SDKs, each with the error it causes and the issue. Another error isn't excused,
 and a case that passes has to come off the list. `REFUSES` lists what an SDK refuses with an error of its own before it
-sends anything. Go's SDK from before this check stood still in twelve of the cases.
-
-`LEFT_OUT` in `message_run.py` is such an entry for the message programs. A random program can meet a fault with any
-seed, so the entry names the cause and not the program. If a run stands still in that way, the driver sends it one more
-message. It only counts as known if the very next step is the scope that was missing, and the program then has to pass
-in full.
+sends anything. `KNOWN` in `message_run.py` does the same for the message programs.
 
 ## Add a test for a fault
 

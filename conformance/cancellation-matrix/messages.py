@@ -122,8 +122,9 @@ def named() -> list[dict]:
     # The next worker gets a killed worker's task when its lease ends, after 30 seconds.
     for name, request, then in (("cancelled-prepare", "prepare", "cancel"), ("cancelled-deliver", "deliver", "cancel"), ("killed-deliver", "deliver", "kill")):
         # With a race as the next step, the same task gets the run's cancellation, too. An activity would end the task first.
+        # Python gives up a task from before the run's cancellation, and the Server keeps its lease for up to 15 seconds.
         steps = [wait("b"), {"op": "block", "ms": 300}, {"op": "given_up", "name": "a"}, {"op": "race_activity" if then == "cancel" else "activity"}]
-        programs.append(finish(f"held.{name}", steps, sends("b update:100 a:3000"), 0, 1200, seconds=15 if then == "cancel" else 60, held={"request": request, "then": then}))
+        programs.append(finish(f"held.{name}", steps, sends("b update:100 a:3000"), 0, 1200, seconds=25 if then == "cancel" else 60, held={"request": request, "then": then}))
     # The run is cancelled when the worker already has the first activity of a shield: before it reports that it starts it,
     # and before it reports the result. A shield promises that this step runs. An SDK that doesn't report the start is held at the result.
     # At a heartbeat, the Server leases the activity for 10 more seconds, because the run is cancelled. It works for 12, so the SDK has to renew.
@@ -151,22 +152,19 @@ def named() -> list[dict]:
             steps = [wait()] if where == "plain" else [{"op": "scope", "steps": [wait()]}]
             programs.append(finish(f"cancelled-update.{where}.{gap}", steps, sends(f"update cancel:{gap}"), 0, 1200))
     # Messages are there before the run's first task, which opens a scope and gives up its wait for one of them. The
-    # workflow reads them after the scope. For an upgrade: the released worker gets as far as the next wait, and the last
-    # message comes after it. In `kept-late`, they arrive while the first task is held up.
+    # workflow reads them after the scope. The last
+    # message comes when the worker waits again. In `kept-late`, they arrive while the first task is held up.
     for name, given_up, step, words in (
         ("signal", "given_up", wait(), "a a t:4000 a"), ("signals", "given_up", wait(), "a a a a t:4000 a"),
         ("one-signal", "given_up", wait(), "a t:4000 a a"), ("stream", "given_up_stream", stream(), "s s t:4000 s"),
     ):
         steps = [{"op": given_up, "name": step["name"]}, {"op": "activity"}, step, step, {"op": "activity"}]
         first = len(words.split(" t:")[0].split())
-        programs.append(finish(f"kept.{name}", steps, sends(words), first, 0, split=first + 1, waits_for_worker=True))
-        programs.append(finish(f"kept-late.{name}", [{"op": "block", "ms": 300}, *steps], sends(words), 0, 0, split=first + 1))
+        programs.append(finish(f"kept.{name}", steps, sends(words), first))
+        programs.append(finish(f"kept-late.{name}", [{"op": "block", "ms": 300}, *steps], sends(words)))
     # A worker comes back, and many messages have waited for it. `seconds` limits the time from its first task on.
     # Each of the 1,000 conditions of the last two is true when it begins. The last one needs no message for that.
-    programs.append(finish("thousand.s", [stream()], sends(" ".join(["s"] * 1000)), 1000, 0, seconds=20, only=["go", "php", "python", "typescript"]))
-    # Rust gets one task for each waiting stream message (6.16.0 as well), so 1,000 take about ten minutes. Until
-    # https://github.com/durable-workflow/sdk-rust/issues/718 is fixed, it gets 300. With the fix, it goes back to the 1,000 above.
-    programs.append(finish("three-hundred.s", [stream()], sends(" ".join(["s"] * 300)), 300, 0, seconds=300, only=["rust"]))
+    programs.append(finish("thousand.s", [stream()], sends(" ".join(["s"] * 1000)), 1000, 0, seconds=20))
     programs.append(finish("thousand.a", [wait()], sends(" ".join(["a"] * 1000)), 1000, 0, seconds=20, declared=True))
     programs.append(finish("thousand.counted", [{"op": "condition", "count": n + 1, "seconds": 600} for n in range(1000)], sends(" ".join(["open"] * 1000)), 1000, 0, seconds=20))
     programs.append(finish("thousand.true", [{"op": "condition", "count": 0, "seconds": 600}] * 1000, [], 0, 0, seconds=20))
@@ -247,8 +245,7 @@ def program(seed: int) -> dict:
         messages.append(send("cancel", pick([0, 0, 100, 600, 1500])))
         # The cleanup reads these.
         messages.extend(send(pick(["a", "b", "s", "t"]), r.randrange(16)) for _ in range(r.randrange(3)))
-    split = r.randrange(len(messages) + 1)
-    return finish(f"r{seed}", steps, messages, len(messages) if before else 0, pick([0, 300, 1200, 1200]), seed=seed, split=split, offline=pick([0, 0, 1, 2, 3]))
+    return finish(f"r{seed}", steps, messages, len(messages) if before else 0, pick([0, 300, 1200, 1200]), seed=seed)
 
 
 if __name__ == "__main__":

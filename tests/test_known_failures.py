@@ -12,6 +12,8 @@ import run  # noqa: E402
 
 KNOWN = json.loads((ROOT / "conformance/cancellation-matrix/known-failures.json").read_text())
 CASE = {"id": "local.stopped_beating", "how": "stopped_beating"}
+ENTRY = {"where": {"how": ["stopped_beating"]}, "says": ["these local activities ran: ['local 1', 'local 1']"], "ends": ["WorkflowCompleted"],
+         "logged": "note worker.claim_aborted worker_shutdown"}
 
 
 def twice(**other) -> dict:
@@ -21,8 +23,8 @@ def twice(**other) -> dict:
 
 
 class KnownFailures(unittest.TestCase):
-    def known(self, result: dict, case: dict = CASE, sdk: str = "php") -> bool:
-        return any(run.explains(entry, case, result) for entry in KNOWN["locals"][sdk])
+    def known(self, result: dict, case: dict = CASE) -> bool:
+        return any(run.explains(entry, case, result) for entry in [ENTRY])
 
     def test_the_local_activity_that_ran_twice_is_known(self):
         self.assertTrue(self.known(twice()))

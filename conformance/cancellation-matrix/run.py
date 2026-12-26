@@ -294,8 +294,7 @@ class Run:
         """What the workers logged as errors, except what the driver itself caused."""
         # A held answer outlasts the time that a stopping worker has.
         caused = ["the request was aborted", "the request was given up"]
-        # PHP 3.70.0 also says so while an activity hasn't confirmed its stop. That part goes with PHP 3.71.0.
-        if (self.case.get("moment") == "during_delivery" or self.case.get("silent") or self.case.get("stops")) and "gives_up" in self.dialect:
+        if self.case.get("moment") == "during_delivery" and "gives_up" in self.dialect:
             caused.append(self.dialect["gives_up"])
         lines = [line for worker in self.workers for line in worker.output if line.startswith("error")]
         return [line for line in lines if not re.search("|".join(caused), line)]

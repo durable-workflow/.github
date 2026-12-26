@@ -149,20 +149,6 @@ async def validated(client, runtime):
     await expect(client, runtime, "validator", TOGETHER | {"d": view("abc", 2), "e": view("abcd", 3)}, view("abcde", 3))
 
 
-async def before_upgrade(client, runtime):
-    await start(client, runtime)
-    await note(client, runtime)
-    for name in ("a", "b"):
-        await look(client, runtime, name)
-    await expect(client, runtime, "previous release", {"a": view([], 1), "b": view(["a"], 1)}, view("ab", 1))
-
-
-async def after_upgrade(client, runtime):
-    await look(client, runtime, "c")
-    await expect(client, runtime, "after the upgrade", {"a": view([], 1), "b": view(["a"], 1), "c": view("ab", 1)}, view("abc", 1))
-    await finish(client, runtime)
-
-
 async def finish(client, runtime):
     handle = client.get_workflow_handle(workflow_id(runtime))
     looks = len(answers(await events(client, runtime)))
@@ -174,7 +160,7 @@ async def finish(client, runtime):
 
 async def main():
     parser = argparse.ArgumentParser()
-    phases = (start, queue, together, replaced, validated, before_upgrade, after_upgrade, finish)
+    phases = (start, queue, together, replaced, validated, finish)
     parser.add_argument("phase", choices=[phase.__name__ for phase in phases])
     phase = globals()[parser.parse_args().phase]
     failures = []

@@ -2,7 +2,7 @@
 
 python3 -I report_failures.py
 
-It reads the artifacts `messages-SDK` and `messages-upgrade-SDK` of the newest scheduled run of cancellation-matrix.yml. Each SDK has one open issue
+It reads the artifacts `messages-SDK` of the newest scheduled run of cancellation-matrix.yml. Each SDK has one open issue
 at most, and so have all other jobs together. If it's open already, a comment names the new failures. It needs `gh` with a token that may write issues.
 It does the same for the newest scheduled run of operator-events.yml, with the findings that known-faults.json there doesn't explain.
 """
@@ -35,8 +35,7 @@ def command(sdk: str, failure: dict) -> str:
         return f"`value_run.py --sdk {sdk} --only '^{failure['id']}$'`"
     seed = re.fullmatch(r"r(\d+)", failure["id"])
     programs = f"{seed[1]}:1" if seed else f"named --only '^{failure['id']}$'"
-    twice = ", first with `--begin FILE` on the previous Server, then with `--end FILE` on this one" if failure["report"].startswith("upgrade-") else ""
-    return f"`message_run.py --sdk {sdk} --programs {programs} --cache {failure['report'].rsplit('-', 1)[1]}`{twice}"
+    return f"`message_run.py --sdk {sdk} --programs {programs} --cache {failure['report'].rsplit('-', 1)[1]}`"
 
 
 def text(sdk: str, failed: list[dict], url: str) -> str:
@@ -80,9 +79,9 @@ def report(reports: Path, run: dict, jobs: list[dict]) -> list[tuple[str, str]]:
     """The title and the text of each issue: one for each SDK whose programs or values failed, one for all other jobs."""
     issues, others = [], [job["name"] for job in jobs if job["conclusion"] not in ("success", "skipped")]
     for sdk, name in NAMES.items():
-        if failed := failures(reports / f"messages-{sdk}") + failures(reports / f"messages-upgrade-{sdk}"):
+        if failed := failures(reports / f"messages-{sdk}"):
             issues.append((f"A nightly program fails with the {name} SDK", text(sdk, failed, run["url"])))
-            others = [job for job in others if job not in (f"Messages ({name})", f"Open runs across a new Server ({name})")]
+            others = [job for job in others if job != f"Messages ({name})"]
     if others:
         lines = [f"[The nightly run]({run['url']}) of `conformance/cancellation-matrix` failed in these jobs. Their logs and reports name the cases:", ""]
         issues.append(("The nightly cancellation matrix fails", "\n".join(lines + [f"- {job}" for job in others])))

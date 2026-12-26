@@ -18,23 +18,23 @@ from urllib.request import urlopen
 from uuid import uuid4
 from zipfile import ZipFile
 
-NATIVE_VERSION = "3.78.0"
-NATIVE_DIGEST = "95df7d69406e7be12f1dcb9d81ed83ccf9ba9a99fc35be9efc7dec41b695f13f"
+NATIVE_VERSION = "3.80.0"
+NATIVE_DIGEST = "8155f760d486f924efc438c82548c57f69966dcf3ae0ce2cbcb2f8450e869a37"
 NATIVE_IMAGE = f"ghcr.io/durable-workflow/server@sha256:{NATIVE_DIGEST}"
 PACKAGES = {
-    "go": ("v1.27.0", "676ba0ea50dbb3125ac6e345ab8a2f072d4ee2c2db47f267660057f68bae73ef"),
-    "php": ("3.70.0", "4ea30537119ce8747015b0a5e121a6a9e3440e875b10f5422ef71d165511abce"),
-    "python": ("2.64.0", "a9cf422d7c983d6c388e8ca90073652b0d22e275937cc93895400cf42d576dd0"),
-    "rust": ("6.17.0", "0b0bbf79b06ff3dabf88b7b51642e2ee4852111921668b4e0cb7b08ab7069f89"),
+    "go": ("v1.28.1", "d4a3f375aeaf062b9879adf7af9f31bfae32d8a012e0902ad132873c9d3bb1cc"),
+    "php": ("3.71.1", "b866d8e8cc6abc8b53a210d1614c6bcc8ee5e01269757494756dc4e8106266c9"),
+    "python": ("2.65.1", "32291a1f90daf31ffb68781d601ceb47c813d43b4a5c80279b371b27587971d9"),
+    "rust": ("6.18.1", "a46c1d92d846eeaa4ea6b5320e11922a1d1605f0e51ed6c5ee9ed733006ea39f"),
 }
 GO_MODULE = "go.durable-workflow.com/sdk"
-PHP_REFERENCE = "c745ec37d219168f8385717b91b1f48c635f622a"
+PHP_REFERENCE = "4f0bbc58ca8be182d7ed5b9062919ae0bd1c013f"
 SOURCES = {
-    "php": "027eaba656a076077ccbeb597fccf3f0ddf2b9a1265a44e5ba981005cba97891",
-    "python": "f0f619e4b03527ffa687454298b8bf52bc8c57c3480efd776144849a553ba774",
+    "php": "785a26c5e0c648992fbc5c13a7c69496c1c25704e43dda3c9a18144328dadad8",
+    "python": "457f0a1b24fdbabca6426d89509d2211f79457ffbc0770ba66314be6fbe66bcd",
 }
 IDENTITIES = {
-    "go": {"module": GO_MODULE, "version": PACKAGES["go"][0], "sum": "h1:lobQBg16vWMegpR/8NNnN+4KNO1ILN+u3ejpRNBb1DM="},
+    "go": {"module": GO_MODULE, "version": PACKAGES["go"][0], "sum": "h1:GYCJS2ijgKiH4WEDkkKG8zOUB72tQi7PwJ6MNvWxTow="},
     "php": {"version": PACKAGES["php"][0], "reference": PHP_REFERENCE, "dist_reference": PHP_REFERENCE,
             "dist_type": "zip", "installation_source": "dist", "archive_sha256": PACKAGES["php"][1],
             "sources_sha256": SOURCES["php"]},
@@ -47,10 +47,10 @@ IDENTITIES = {
 # equal the release tag's commit. The adapter scripts are not in the package,
 # so they come from a checkout of that commit.
 TYPESCRIPT = "typescript"
-TYPESCRIPT_REVISION = "eb4451bda9b7a5a1a37ba861a69a5e99289b0ff6"
-TYPESCRIPT_PACKAGE = ("0.7.0", "09a25e2bd058db3a2e70e1f572a85029b27ad6adc0aa85227abfb9d02a81c597")
-TYPESCRIPT_SOURCES = "ada90750e24b8c6b9ea1061b3a4f411c42a9dae9c87671b2c166e327c039c52d"
-TYPESCRIPT_INSTALLED = "a90b1c2f43f75b538258923f467796415e25a79355f5388e6cfaa7b510f8893e"
+TYPESCRIPT_REVISION = "1bb4c2131caf254d21a1ea0eb1ac58fccfc8cfa5"
+TYPESCRIPT_PACKAGE = ("0.8.0", "40c51c196c0a38fa22882fb7365a89678936990ec59c19687eee8e52e298f01c")
+TYPESCRIPT_SOURCES = "5d15517c01bc0ee9a1253695a2742f7766c2d74dd087da74e993d9c22f3c7e53"
+TYPESCRIPT_INSTALLED = "124622bee9f36eebcf1fca52695f27a222b010931098ee4f9d949570b33ad2dc"
 TYPESCRIPT_ADAPTER = "scripts/conformance/failure_envelope/adapter.ts"
 TYPESCRIPT_ADAPTER_FILES = (TYPESCRIPT_ADAPTER, "scripts/conformance/support.ts")
 IDENTITIES[TYPESCRIPT] = {"version": TYPESCRIPT_PACKAGE[0], "source_revision": TYPESCRIPT_REVISION,

@@ -9,7 +9,7 @@ name = "worker"
 path = "src/main.rs"
 
 [dependencies]
-durable-workflow = "=6.17.0"
+durable-workflow = "=6.18.1"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 tracing-subscriber = "0.3"

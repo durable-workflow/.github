@@ -39,9 +39,6 @@ POLICY_DIRECTIONS = {
     "close-request_cancellation": DIRECTIONS + TYPESCRIPT_PARENTS,
     "close-terminate": DIRECTIONS + TYPESCRIPT_PAIRS,
 }
-# These versions and newer ones send try_cancel for a child that has no
-# cancellation policy. Without a policy from the SDK, the Server records abandon.
-TRY_CANCEL_SINCE = {"php": (3, 71, 0), "python": (2, 65, 0), "rust": (6, 18, 0), "typescript": (0, 8, 0)}
 PARENT_EVENTS = {"WorkflowStarted", "ChildWorkflowScheduled", "ChildRunStarted",
                  "ChildRunCompleted", "ChildRunFailed", "ChildRunCancelled", "ChildRunTerminated",
                  "WorkflowCompleted", "WorkflowFailed", "WorkflowCancelled", "WorkflowTerminated"}
@@ -659,11 +656,6 @@ def terminal(history, kind):
     return events[0]
 
 
-def default_policy(runtime):
-    version = tuple(int(part) for part in required(f"DURABLE_WORKFLOW_{runtime.upper()}_SDK_VERSION").split("."))
-    return "try_cancel" if version >= TRY_CANCEL_SINCE[runtime] else "abandon"
-
-
 def verify_policy(record, parent, cancellation, parent_close):
     scheduled = one(parent, "ChildWorkflowScheduled")["payload"]
     if (scheduled.get("cancellation_policy") != cancellation or scheduled.get("parent_close_policy") != parent_close
@@ -755,7 +747,7 @@ async def normal_parent_close(client, record, policy):
     parent_handle = client.get_workflow_handle(record["parent_workflow_id"], run_id=record["parent_run_id"])
     await parent_handle.signal("parent-finish")
     parent = await closed_history(client, record["parent_workflow_id"], record["parent_run_id"], "completed")
-    verify_policy(record, parent, default_policy(record["parent"]), policy)
+    verify_policy(record, parent, "try_cancel", policy)
     parent_terminal = terminal(parent, "WorkflowCompleted")
     received = one(parent, "SignalReceived")
     applied_signal = one(parent, "SignalApplied")
