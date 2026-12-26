@@ -1,7 +1,7 @@
 # Installed activity failure matrix
 
 Run each producer and workflow reader in separate workers and task queues
-on a disposable [Server 3.78.0](https://github.com/durable-workflow/server/releases/tag/3.78.0)
+on a disposable [Server 3.80.0](https://github.com/durable-workflow/server/releases/tag/3.80.0)
 container. Each workflow schedules the foreign activity with one empty Avro
 map and two allowed attempts. The activity throws the shared
 `retryable_outer_classification_keeps_inner_stop` case. The runner checks
@@ -28,11 +28,11 @@ loads the SDK from those directories. Generated Python bytecode is omitted.
 
 | Adapter | Package and artifact | Command |
 | --- | --- | --- |
-| Go | `go.durable-workflow.com/sdk@v1.27.0`, public Go proxy ZIP | In the [Go fixture](https://github.com/durable-workflow/sdk-go/tree/v1.27.0/scripts/conformance/failure_envelope) from the v1.27.0 tag, run `go get go.durable-workflow.com/sdk@v1.27.0`. Then build it with `GOWORK=off go build`. Use the resulting executable. |
-| PHP | `durable-workflow/sdk:3.70.0`, Composer dist ZIP from commit `c745ec37d219168f8385717b91b1f48c635f622a` | `php php.php <vendor/autoload.php>` with PHP CLI and pcntl. |
-| Python | `durable-workflow==2.64.0`, PyPI wheel | Install with `pip install --index-url https://pypi.org/simple durable-workflow==2.64.0`. Use the virtualenv's Python with `-I` and the [Python adapter](https://github.com/durable-workflow/sdk-python/blob/2.64.0/scripts/conformance/activity_failure/adapter.py) from that tag. |
-| Rust | `durable-workflow = "=6.17.0"`, crates.io archive | `cargo build --locked -j 2 --manifest-path rust/Cargo.toml`. Match the archive hash to `durable-workflow` in the lock before using the executable. |
-| TypeScript | `@durable-workflow/sdk@0.7.0`, npm registry tarball | In a checkout of the `v0.7.0` tag, run `scripts/conformance/install.sh` with the tarball from `npm pack @durable-workflow/sdk@0.7.0`. Use Node.js 22.18 or later with the checkout's [`scripts/conformance/failure_envelope/adapter.ts`](https://github.com/durable-workflow/sdk-typescript/tree/v0.7.0/scripts/conformance/failure_envelope), because the adapter isn't part of the package. |
+| Go | `go.durable-workflow.com/sdk@v1.28.1`, public Go proxy ZIP | In the [Go fixture](https://github.com/durable-workflow/sdk-go/tree/v1.28.1/scripts/conformance/failure_envelope) from the v1.28.1 tag, run `go get go.durable-workflow.com/sdk@v1.28.1`. Then build it with `GOWORK=off go build`. Use the resulting executable. |
+| PHP | `durable-workflow/sdk:3.71.1`, Composer dist ZIP from commit `4f0bbc58ca8be182d7ed5b9062919ae0bd1c013f` | `php php.php <vendor/autoload.php>` with PHP CLI and pcntl. |
+| Python | `durable-workflow==2.65.1`, PyPI wheel | Install with `pip install --index-url https://pypi.org/simple durable-workflow==2.65.1`. Use the virtualenv's Python with `-I` and the [Python adapter](https://github.com/durable-workflow/sdk-python/blob/2.65.1/scripts/conformance/activity_failure/adapter.py) from that tag. |
+| Rust | `durable-workflow = "=6.18.1"`, crates.io archive | `cargo build --locked -j 2 --manifest-path rust/Cargo.toml`. Match the archive hash to `durable-workflow` in the lock before using the executable. |
+| TypeScript | `@durable-workflow/sdk@0.8.0`, npm registry tarball | In a checkout of the `v0.8.0` tag, run `scripts/conformance/install.sh` with the tarball from `npm pack @durable-workflow/sdk@0.8.0`. Use Node.js 22.18 or later with the checkout's [`scripts/conformance/failure_envelope/adapter.ts`](https://github.com/durable-workflow/sdk-typescript/tree/v0.8.0/scripts/conformance/failure_envelope), because the adapter isn't part of the package. |
 
 Create a local JSON object keyed by `go`, `php`, `python`, `rust` and
 `typescript`. Each entry has `version`, the path to its `artifact`, and the
@@ -61,5 +61,5 @@ python3 -I run.py adapters.json --work "$WORK_DIR" \
 Use `--pair rust:php` to repeat an individual direction. A selected run writes a
 partial receipt, which cannot qualify the full matrix. The runner keeps local
 worker logs separate from the portable receipt and prints the receipt path.
-The [checked-in installed receipt](installed-native-3.78.0.json) records all 20
+The [checked-in installed receipt](installed-native-3.80.0.json) records all 20
 passing directions. Shared contract CI exercises the strict receipt validator.
