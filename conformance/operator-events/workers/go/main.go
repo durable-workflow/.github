@@ -64,9 +64,12 @@ var (
 	tripFlow      = dw.Workflow[plan, string]("shop.trip")
 	cancelledFlow = dw.Workflow[plan, string]("shop.cancelled")
 	changeFlow    = dw.Workflow[plan, string]("shop.change")
+	quotedFlow    = dw.Workflow[plan, string]("shop.quoted")
+	tidiedFlow    = dw.Workflow[plan, string]("shop.tidied")
 	doStep        = dw.Activity[step, string]("shop.step")
 	check         = dw.Activity[step, string]("shop.check")
 	charge        = dw.Activity[step, string]("shop.charge")
+	quote         = dw.Activity[step, string]("shop.quote")
 	approve       = dw.Signal[approval]("approve")
 	cartFlow      = dw.Workflow[plan, string]("shop.cart")
 	addItem       = dw.Signal[item]("item")
@@ -185,6 +188,33 @@ func cancelled(ctx workflow.Context, p plan) (string, error) {
 	return shipped, err
 }
 
+// quoted runs a long local activity, which stops when the run is cancelled.
+func quoted(ctx workflow.Context, p plan) (string, error) {
+	_, err := workflow.CallLocalActivity(ctx, quote, p.work("quote", 0))
+	if err == nil {
+		_, err = workflow.CallActivity(ctx, doStep, p.work("ship", 2))
+	}
+	var request *workflow.CancellationError
+	if errors.As(err, &request) {
+		return "", errors.Join(err, refundShielded(ctx, p))
+	}
+	return "ship", err
+}
+
+// tidied refunds with a long local activity.
+func tidied(ctx workflow.Context, p plan) (string, error) {
+	shipped, err := workflow.CallActivity(ctx, doStep, p.work("ship", 0))
+	var request *workflow.CancellationError
+	if errors.As(err, &request) {
+		refund := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: true}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
+			_, err := workflow.CallLocalActivity(ctx, check, p.work("refund", 1))
+			return err
+		})
+		return "", errors.Join(err, refund)
+	}
+	return shipped, err
+}
+
 func change(ctx workflow.Context, p plan) (string, error) {
 	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
 		_, err := workflow.CallActivity(ctx, doStep, p.work("old", 0))
@@ -278,6 +308,18 @@ func run(_ context.Context, what step) (string, error) {
 	return what.Step, write(what, "end")
 }
 
+func stoppable(ctx context.Context, what step) (string, error) {
+	if err := write(what, "start"); err != nil {
+		return "", err
+	}
+	select {
+	case <-ctx.Done():
+		return "", context.Cause(ctx)
+	case <-time.After(time.Duration(what.Seconds * float64(time.Second))):
+		return what.Step, write(what, "end")
+	}
+}
+
 func refuse(ctx context.Context, what step) (string, error) {
 	if _, err := run(ctx, what); err != nil {
 		return "", err
@@ -304,6 +346,8 @@ func main() {
 		worker.RegisterWorkflow(&registry, tripFlow, trip),
 		worker.RegisterWorkflow(&registry, cancelledFlow, cancelled),
 		worker.RegisterWorkflow(&registry, changeFlow, change),
+		worker.RegisterWorkflow(&registry, quotedFlow, quoted),
+		worker.RegisterWorkflow(&registry, tidiedFlow, tidied),
 		worker.RegisterUpdate(&registry, changeFlow, changeOrder, changeNow),
 		worker.RegisterWorkflow(&registry, cartFlow, takeItems),
 		worker.RegisterSignal(&registry, cartFlow, addItem, func(ctx workflow.Context, added item) error {
@@ -323,6 +367,7 @@ func main() {
 		worker.RegisterActivity(&registry, doStep, run),
 		worker.RegisterActivity(&registry, check, run),
 		worker.RegisterActivity(&registry, charge, refuse),
+		worker.RegisterActivity(&registry, quote, stoppable),
 	); err != nil {
 		log.Fatal(err)
 	}

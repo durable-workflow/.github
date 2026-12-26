@@ -5,6 +5,8 @@ import collections
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from disturbances import cut_off, interrupted
+
 CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out"}
 UNWANTED = ("ActivityFailed", "ActivityTimedOut", "ActivityCancelled", "ChildRunFailed", "ChildRunCancelled", "ChildRunTerminated", "TimerCancelled")
 # How a message ends. One without such an event is lost without a word.
@@ -38,6 +40,9 @@ def expected(run: dict) -> Expected:
         "fulfil": lambda: Expected("completed", "parcel parcel", [], sum(seconds[:2]) + timer),
         "trip": lambda: Expected("failed", None, ["flight", "hotel", "charge", "refund-hotel", "refund-flight"], sum(seconds), {"ActivityFailed": 1}),
         "cancelled": lambda: Expected("cancelled", None, ["refund"], asked + seconds[1], {"ActivityCancelled": 1}),
+        # Go drops the workflow task with the local activity, and the Server waits 15 seconds before it sends another.
+        "quoted": lambda: Expected("cancelled", None, ["refund"], asked + seconds[1] + (16 if run.get("sdk") == "go" else 0), {"ActivityCancelled": 1}),
+        "tidied": lambda: Expected("cancelled", None, ["refund"], asked + seconds[1], {"ActivityCancelled": 1}),
         "change": lambda: Expected("completed", "changed", ["refund", "ship"], asked + sum(seconds[1:3]), {"ActivityCancelled": 1}),
         "cart": lambda: Expected("completed", None, ["open", *(f"pack-{number}" for number in run["items"])], max(seconds[0], asked) + seconds[1] * (len(run["items"]) + 2)),
         "leave": lambda: Expected("cancelled", None, ["refund"], asked + seconds[2], {"ActivityCancelled": 1}),
@@ -51,8 +56,10 @@ def came_too_late(run: dict, history: list[dict]) -> Expected | None:
     the activity has ended, the scope ends as if nobody had asked.
     """
     seconds, asked = run["seconds"], run.get("asked", run["started"]) - run["started"]
-    if (run["kind"], run["status"], run["output"]) == ("cancelled", "completed", "ship"):
+    if run["kind"] in ("cancelled", "tidied") and (run["status"], run["output"]) == ("completed", "ship"):
         return Expected("completed", "ship", ["ship"], max(asked, seconds[0]))
+    if (run["kind"], run["status"], run["output"]) == ("quoted", "completed", "ship"):
+        return Expected("completed", "ship", ["quote", "ship"], max(asked, seconds[0] + seconds[2]))
     if (run["kind"], run["status"], run["output"]) == ("change", "completed", "kept"):
         order = [event["event_type"] for event in history if event["event_type"] in ("ActivityCompleted", "CancellationScopeRequested")]
         if order and order[0] == "ActivityCompleted":
@@ -127,15 +134,43 @@ def end_problems(run: dict, right: Expected) -> list[Problem]:
 def lateness(run: dict, chain: list[dict], right: Expected, limit: float, began: float) -> list[Problem]:
     if run["status"] not in CLOSED:
         return []
-    run["late"] = round(at(chain[-1]) - run["started"] - right.seconds, 1)
+    closed = next(event for event in reversed(chain) if event["event_type"] != "ActivityCancellationAcknowledged")
+    run["late"] = round(at(closed) - run["started"] - right.seconds, 1)
     if run["late"] <= limit:
         return []
     waits = sorted(((at(after) - at(before), before["event_type"], after["event_type"], at(before) - began) for before, after in zip(chain, chain[1:])), reverse=True)[:2]
     return [("late", f"{run['late']} seconds; longest waits: " + "; ".join(f"{wait:.0f} s from {one} to {two} at {start:.0f}" for wait, one, two, start in waits))]
 
 
-def judge(run: dict, chain: list[dict], steps: list[dict], limit: float, began: float, lost: dict[str, float], outages: list[list[float]]) -> list[Problem]:
-    """`chain` has the events of all runs of the workflow ID, `steps` what its activities wrote, those of its children too."""
+def cleanup_problems(run: dict, chain: list[dict], own: list[dict], right: Expected, events: list[dict], problems: list[Problem]) -> list[Problem]:
+    """A cleanup that the Server cut off is a problem, unless the operator took the time for it. Then the run gets a note."""
+    ended = chain[-1] if chain and chain[-1]["event_type"] == "WorkflowCancelled" else next((event for event in chain if event["event_type"] == "WorkflowCancelled"), None)
+    if ended is None or (ended["payload"].get("cancellation_cleanup") or {}).get("outcome") != "deadline_expired":
+        return problems
+    need = right.seconds - (run["asked"] - run["started"]) + 3
+    if reason := cut_off(chain, own, events, at(ended), need):
+        run["note"] = f"the cleanup was cut off: {reason}"
+        # At the end of the time, the Server stops the refund that still runs, or whose end it didn't hear of during an outage.
+        deadline = ended["payload"]["cancellation_cleanup"].get("cleanup_deadline_at")
+        stopped = [event for event in chain if deadline and event["event_type"] == "ActivityCancelled" and at(event) >= at({"recorded_at": deadline}) - 0.5]
+        expected_too = ("recorded without a reason", f"{right.allowed.get('ActivityCancelled', 0) + len(stopped)} ActivityCancelled")
+        return [(kind, detail) for kind, detail in problems if kind not in ("late", "refund missing") and (not stopped or (kind, detail) != expected_too)]
+    return [*problems, ("cleanup cut off", f"after {run.get('cleanup') or 600} seconds, although it needs only {need:.0f}")]
+
+
+def interrupted_problems(run: dict, chain: list[dict], own: list[dict], right: Expected, events: list[dict], problems: list[Problem]) -> list[Problem]:
+    """If the operator took the only attempt of a local activity, its failure is right, and a refund that it did can be missing."""
+    if not (reasons := interrupted(chain, own, events)):
+        return problems
+    failed = ("recorded without a reason", f"{right.allowed.get('ActivityFailed', 0) + len(reasons)} ActivityFailed")
+    if failed not in problems:
+        return problems
+    run["note"] = f"the only attempt of a local activity was interrupted: {' and '.join(reasons)}"
+    return [problem for problem in problems if problem != failed and problem != ("refund missing", "refund")]
+
+
+def judge(run: dict, chain: list[dict], steps: list[dict], limit: float, began: float, lost: dict[str, float], outages: list[list[float]], events: list[dict] | None = None) -> list[Problem]:
+    """`chain` has the events of all runs of the workflow ID, `steps` what its activities wrote, those of its children too, and `events` is what the operator did."""
     right = expected(run)
     if late := came_too_late(run, chain):
         right, run["note"] = late, "the cancellation came too late"
@@ -153,4 +188,5 @@ def judge(run: dict, chain: list[dict], steps: list[dict], limit: float, began: 
     problems += [("recorded without a reason", f"{counts[name]} {name}") for name in UNWANTED if counts[name] > right.allowed.get(name, 0)]
     if run["status"] in CLOSED:
         problems += unsettled(chain)
-    return problems + lateness(run, chain, right, limit, began)
+    problems = interrupted_problems(run, chain, own, right, events or [], problems + lateness(run, chain, right, limit, began))
+    return cleanup_problems(run, chain, own, right, events or [], problems)
