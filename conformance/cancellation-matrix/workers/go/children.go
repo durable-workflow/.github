@@ -84,6 +84,14 @@ func waitForChild(ctx workflow.Context, input childrenCase) (string, error) {
 			}
 			_, err := workflow.Parallel(ctx, members...)
 			return err
+		case "settled":
+			failing := func(ctx workflow.Context) (string, error) {
+				return workflow.CallActivityWithOptions(ctx, refuse, labelled{"member"}, workflow.ActivityOptions{RetryPolicy: &workflow.ActivityRetryPolicy{MaxAttempts: 1}})
+			}
+			_, err := workflow.ParallelSettled(ctx, failing, func(ctx workflow.Context) (string, error) {
+				return workflow.CallActivityWithOptions(ctx, step, labelled{"idle"}, workflow.ActivityOptions{TaskQueue: input.Idle})
+			})
+			return err
 		case "race":
 			one, err := workflow.PrepareChildWorkflowWithOptions(sleeper, sleeping{input.Seconds}, options)
 			if err != nil {
@@ -113,7 +121,7 @@ func waitForChild(ctx workflow.Context, input childrenCase) (string, error) {
 		if !errors.As(err, &cancelled) {
 			return "", err
 		}
-		if input.Step == "mixed" {
+		if input.Step == "mixed" || input.Step == "settled" {
 			if _, failed := workflow.CallActivity(ctx, step, labelled{"cleanup"}); failed != nil {
 				return "", failed
 			}

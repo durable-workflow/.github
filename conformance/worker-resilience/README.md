@@ -236,7 +236,7 @@ If a signal ends a race whose condition is false, a workflow can take a refusal
 for an approval, and no error shows it. If the signal starts the time of the
 race again, the workflow waits longer than it says.
 
-Both update cases are known failures before Server 3.77.0. Go also refuses a
+Go refuses a
 race with a condition in a workflow that has update handlers.
 
 ## Long history

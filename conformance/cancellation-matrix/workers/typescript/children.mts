@@ -5,15 +5,16 @@ type WorkflowContext = import('@durable-workflow/sdk').WorkflowContext;
 
 interface Case {
   place: 'run' | 'scope' | 'run_in_scope' | 'shielded' | 'ended' | 'ended_itself';
-  step: 'child' | 'group' | 'mixed' | 'race' | 'fails' | 'started' | 'started_before' | 'started_activity' | 'started_activities';
+  step: 'child' | 'group' | 'mixed' | 'settled' | 'any' | 'race' | 'fails' | 'started' | 'started_before' | 'started_activity' | 'started_activities';
   policy: '' | 'try_cancel' | 'wait_cancellation_completed' | 'abandon';
   seconds: number;
-  members: ('activity' | 'child' | 'timer')[];
+  members: ('activity' | 'child' | 'timer' | 'refused')[];
   idle: string;
 }
 
 export function children({ CancelledError, ChildWorkflowFailure, defineActivity, defineUpdate, defineWorkflow, withActivityOptions }: Sdk) {
   const step = defineActivity<[label: string], string>('matrix.step');
+  const refuse = withActivityOptions(defineActivity<[label: string], string>('matrix.refuse'), { retryPolicy: { maxAttempts: 1 } });
   const refund = defineActivity<[label: string, seconds: number], string>('matrix.refund');
   const cancel = defineUpdate<[target: string], string>('cancel');
 
@@ -44,6 +45,10 @@ export function children({ CancelledError, ChildWorkflowFailure, defineActivity,
                 member === 'child' ? child(at) : member === 'timer' ? at.sleep(600) : at.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle'),
               ),
             );
+          case 'settled':
+            return at.allSettled([at.activity(refuse, 'member'), at.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle')]);
+          case 'any':
+            return at.any({ refused: at.activity(refuse, 'member'), timer: at.sleep(600) });
           case 'race':
             return at.race({ child: child(at), timer: at.sleep(600) });
           case 'fails':
@@ -88,7 +93,7 @@ export function children({ CancelledError, ChildWorkflowFailure, defineActivity,
         }
       } catch (error) {
         if (!(error instanceof CancelledError)) throw error;
-        if (input.step === 'mixed') {
+        if (input.step === 'mixed' || input.step === 'settled' || input.step === 'any') {
           await ctx.activity(step, 'cleanup');
           await ctx.sleep(1);
           await ctx.activity(step, 'cleanup');

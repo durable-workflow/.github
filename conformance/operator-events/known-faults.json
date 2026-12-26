@@ -1,0 +1,10 @@
+{
+  "description": "Faults that this check meets by chance, in the release that has them. A finding counts as known only if known.py finds in the histories, the operator's events and the worker's log what `seen` says. Everything else stays a finding. An entry goes when its version is no longer the one in qualified-artifact-tuple.json; a test fails until then. A run without any of them passes too.",
+  "faults": [
+    {
+      "part": "server", "version": "3.80.0", "fault": "result_lost",
+      "issue": "https://github.com/durable-workflow/server/issues/2233",
+      "seen": "The run is recorded as cancelled without its refund. Its last activity had ended before the cancellation was requested, and the last event says that the workflow never got the cancellation (`not_delivered`)."
+    }
+  ]
+}

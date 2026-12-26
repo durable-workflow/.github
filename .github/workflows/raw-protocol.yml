@@ -20,7 +20,7 @@ on:
       image:
         description: Server image (tag or digest) to test
         required: true
-        default: ghcr.io/durable-workflow/server:3.78.0
+        default: ghcr.io/durable-workflow/server:3.80.0
   workflow_call:
     inputs:
       image:
@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      RAW_PROTOCOL_IMAGE: ${{ inputs.image || 'ghcr.io/durable-workflow/server:3.78.0' }}
+      RAW_PROTOCOL_IMAGE: ${{ inputs.image || 'ghcr.io/durable-workflow/server:3.80.0' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -61,8 +61,8 @@ jobs:
         if: ${{ inputs.image }}
         run: python3 -I conformance/raw-protocol/run.py --report raw-protocol-report/report.json
 
-      # 3.78.0 is the current release. Every ordering must pass on it, apart from known-failures.json.
-      - name: Run every scenario ordering against 3.78.0
+      # 3.80.0 is the current release. Every ordering must pass on it, apart from known-failures.json.
+      - name: Run every scenario ordering against 3.80.0
         if: ${{ !inputs.image }}
         run: python3 -I conformance/raw-protocol/run.py --report raw-protocol-report/report.json
 

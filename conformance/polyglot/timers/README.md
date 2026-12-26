@@ -103,7 +103,7 @@ The remaining cases are not applicable to Go:
 | Case | Why Go is not applicable |
 | --- | --- |
 | Concurrent-group cancellation | A Go parallel group cannot receive cooperative cancellation delivery (`workflow.Parallel` and `workflow.All`). |
-| Application upgrade, version introduction and Server/application upgrade | Go's `workflow.Patched` records a patched-or-legacy decision. It has no numbered version or supported range for `sample-timer-application` versions 1 and 2. |
+| Application upgrade and version introduction | Go's `workflow.Patched` records a patched-or-legacy decision. It has no numbered version or supported range for `sample-timer-application` versions 1 and 2. |
 | Class replacement | This is a Python definition-fingerprint case. |
 
 ### TypeScript cases
@@ -124,7 +124,7 @@ The remaining cases are not applicable to TypeScript:
 | Case | Why TypeScript is not applicable |
 | --- | --- |
 | Class replacement | This is a Python definition-fingerprint case. |
-| Version introduction and Server/application upgrades | These separate commands select PHP, Python and Rust only. |
+| Version introduction | This separate command selects PHP, Python and Rust only. |
 
 Every start also checks the public API's `waiting` status. The Python SDK is the
 observer and control client. Go, PHP, Python, Rust and TypeScript author and execute their own
@@ -183,50 +183,8 @@ Report these twelve outcomes separately from the fifty-nine above in
 [the SDK audit](https://github.com/durable-workflow/.github/issues/122).
 Include the exact runner commit, artifact tuple and original outcomes. Keep
 observer source tests distinct from actual installed-package replay. Build-ID
-rollouts and incompatible class adoption remain separate cases. The step to a new
-Server uses its own command below.
+rollouts and incompatible class adoption remain separate cases. 
 
-## Upgrade the Server and application logic together
-
-With the same prepared checkout and resolved published tuple, run:
-
-```bash
-SDK_TIMERS_COMPOSE_PROJECT_NAME=conformance-sdk-application-timers \
-  scripts/sdk-timers.sh --sdk-application-upgrades
-```
-
-This separate twelve-original experiment uses Python 3 from the prepared image. It replaces the tuple's
-`previousServerImage` with the current Server on the same database, and the versioned application helper with its second
-revision. The SDKs are the tuple's, the same before and after. Before an original starts, each installed package is
-verified: PHP reports Composer's installed version and reference, Python uses installed package metadata, and Rust
-reports the SDK identity compiled into the executable. The worker roster must name that exact language and version.
-
-PHP, Python and Rust each start single and concurrent timers on the previous Server and
-application revision one. That helper records version 1 with authored range
-1..1. All workers are killed and the original timers must fire during absence.
-The current Server then takes over the database, and cold workers use the revision-two helper, whose authored
-range is 1..2. They must complete those same original runs using version 1,
-with the stored marker, full history prefix, timer/barrier identities,
-sequences and original deadlines unchanged. The result must identify revision
-two while preserving the old branch and typed values.
-
-Fresh controls on the current Server must select version 2/range 1..2 and the new
-timer durations. Python's registered workflow wrappers remain unchanged and
-their recorded definition must match the replacement; this does not qualify
-incompatible class adoption. Wrong package identities, rebound definitions,
-changed marker bounds or history prefixes, scalar substitutions and timers
-firing outside worker absence refuse qualification.
-
-Two updates before the replacement and one after it must each count once.
-
-
-Record the six combined upgrades and six fresh controls separately in
-[the SDK audit](https://github.com/durable-workflow/.github/issues/122), with
-both Servers, the packages, original run/worker identities and version
-markers. Existing pending, absent-worker and result budgets stay unchanged.
-Cleanup removes the images and the isolated stack. Constructed
-observer tests are not actual package replay; use the owning run's outcome.
-Other durable operations and build routing retain their separate coverage gaps.
 
 ## Single Rust restart example
 

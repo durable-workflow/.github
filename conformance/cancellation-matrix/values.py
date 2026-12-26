@@ -70,32 +70,10 @@ def cases() -> list[dict]:
 
 # A fault of a published SDK that a release will fix: the case, what it says then, and the issue. A case that passes, or
 # fails in another way, isn't excused.
-OPEN_WAIT = "https://github.com/durable-workflow/sdk-rust/issues/728"  # Until Server 3.79.0.
-ENDING = "https://github.com/durable-workflow/.github/issues/985"
-GAVE_UP = ("the cleanup counts as completed, not failed", ENDING)
-WRONG_ENDS = {
-    **{f"ending.{form}.gives_up": GAVE_UP for form in ("root.cancel", "scope.cancel", "child.cancel", "child.limit")},
-    "ending.own_scope.cancel.own_error": GAVE_UP,
-    "ending.scope.limit.finishes": ("the cleanup counts as failed, not completed", ENDING),
-}
-REFUSED = ("query_rejected", ENDING)
+OPEN_WAIT = "https://github.com/durable-workflow/sdk-rust/issues/728"
 KNOWN = {
-    "go": {
-        **WRONG_ENDS, "ending.root.limit.gives_up": GAVE_UP,
-        "ending.scope.limit.wraps": ("the cleanup counts as failed, not completed", ENDING),
-        **{f"ending.{form}.limit.too_late": REFUSED for form in ("root", "scope")},
-    },
-    "php": WRONG_ENDS,
-    "python": {
-        **WRONG_ENDS, **{f"ending.{form}.limit.{how}": ("workflow replay failed before query", ENDING) for form in ("root", "scope") for how in ("throws", "gives_up", "wraps")},
-        "workflow_error.long": ("query: TimeoutError", "https://github.com/durable-workflow/sdk-python/issues/746"),
-    },
-    "rust": {
-        **WRONG_ENDS,
-        **{f"local_error.{form}": ("the workflow first saw", "https://github.com/durable-workflow/sdk-rust/issues/732") for form in ("pad", "nuls", "lines")},
-        **{f"open_wait.{form}": ("the scope didn't open while the wait was open", OPEN_WAIT) for form in ("signal", "condition", "message")},
-    },
-    "typescript": {**WRONG_ENDS, **{f"open_wait.{form}": ("it stood still before the worker was replaced", OPEN_WAIT) for form in ("signal", "condition")}},
+    "python": {"workflow_error.long": ("query: TimeoutError", "https://github.com/durable-workflow/sdk-python/issues/746")},
+    "rust": {f"open_wait.{form}": ("the scope didn't open while the wait was open", OPEN_WAIT) for form in ("signal", "condition", "message")},
 }
 
 # An SDK may refuse a value with a clear error before it sends anything. The workflow gets that error.

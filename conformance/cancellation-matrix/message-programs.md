@@ -20,8 +20,6 @@ A program says what a workflow does and what it's sent. Each SDK's worker has on
 | `stopping` | the task that is on its way to the worker when it's asked to stop, while its last activity runs for 12 seconds: after a `signal`, the `start` of the run or a `timer`, or an `activity`, also one with only one attempt (`only_attempt`), which may not fail without having run. A second worker starts at once, and the run has to go on within 4 seconds. A stopping worker asks for no new work, and what still arrives is done or given back at once. Such a program runs alone |
 | `only` | the SDKs that have the program |
 | `declared` | only for Go: a workflow type whose worker declares `a` and `b`. A signal needs a handler for that, and a condition uses up what a handler got. So only programs without a condition can use it |
-| `waits_for_worker` | only for an upgrade: `early` counts there, too |
-| `split`, `offline` | only for an upgrade: how many go to the old Server while its worker runs, and how many after that worker has stopped |
 
 A send has a `gap_ms` to wait first and a `kind`: `signal`, `stream`, `update`, `open` (a signal that a handler counts), `stop` (see `stoppable`) or `cancel`. The values of each name count from 0. With `twice`, the driver sends the same signal or message again, with the same ID, as a sender does that got no answer. The workflow still reads it once.
 
@@ -50,20 +48,6 @@ The workflow keeps a list of what it has read for each name. It leaves out a ste
 | `again` | continues as new with the steps that follow, if no signal of `a` and `b` is left. Otherwise it does nothing |
 
 After the last step the workflow reads the rest, waits for all updates, and passes its lists to the activity `matrix.report`. A cancelled workflow reads the rest in a shield, without the updates, and reports as well.
-
-## An upgrade
-
-`message_run.py --begin FILE` runs the programs on the previous Server up to a point, and `--end FILE` continues them on
-the new one, with the same or another version of the SDK. What a run had recorded before has to stay as it was.
-`MATRIX_PART=upgrade` of `ci.py` does this with the pinned SDK. By hand, run it twice, with `--cache 0` and with `--cache 100` for both workers.
-A worker without a cache replays each task from the start, and an SDK can record other rows then. The cache is on by
-default, so that's the run that users have.
-
-A scope that a program gives up has a cleanup time of 600 seconds. With the default of 30 seconds, a run stands still if
-no worker runs for that long at that moment ([server#2054](https://github.com/durable-workflow/server/issues/2054)).
-
-A run that the released pair alone gets wrong as well isn't explained by that. Read its history and its error: the new
-version can still be the one that stops it.
 
 ## Where an SDK does something else
 
