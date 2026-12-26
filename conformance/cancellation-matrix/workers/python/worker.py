@@ -416,8 +416,9 @@ class Refund:
             with ctx.cancellation_shield():
                 if case["timer"]:
                     yield ctx.start_timer(case["timer"])
+                once = {"retry_policy": {"max_attempts": 1}} if case["once"] else {}
                 for number, seconds in enumerate(case["seconds"]):
-                    refund = (ctx.local_activity if case["local"] else ctx.schedule_activity)("matrix.refund", [str(number), seconds])
+                    refund = (ctx.local_activity if case["local"] else ctx.schedule_activity)("matrix.refund", [str(number), seconds], **once)
                     yield [refund, ctx.start_timer(case["beside"])] if case["beside"] else refund
 
         def refused(_saga):

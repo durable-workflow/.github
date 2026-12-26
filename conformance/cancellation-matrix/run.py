@@ -971,11 +971,13 @@ class RefundRun(Run):
             self.wait("the scope's timer", lambda: self.refunds("ActivityStarted") or self.recorded("TimerScheduled"))
         if case["by"] == "update":
             self.cp.update(self.id, "cancel", [self.dialect.get("update", "outer")], wait_for="accepted")
+        refund = self.proxy.gate_task(r"/activity-tasks/poll$") if case.get("stopping") else None
         if by_client:
             if away:
                 self.kill(worker)
             # Without a cleanup time, as in the guides.
-            self.cp.t.post(f"/workflows/{self.id}/cancel", {"reason": REASON})
+            time_left = {"cleanup_timeout_seconds": case["cleanup_time"]} if "cleanup_time" in case else {}
+            self.cp.t.post(f"/workflows/{self.id}/cancel", {"reason": REASON, **time_left})
         elif away:
             # The task that cancels the scope is reported, and no worker takes the one after it.
             self.proxy.set(completes, True)
@@ -986,6 +988,16 @@ class RefundRun(Run):
             self.kill(worker)
         if away:
             time.sleep(away)
+            self.proxy.open()
+            self.start_worker(0, group=True)
+        if refund:
+            self.wait("the refund for the open poll", lambda: self.held(refund))
+            if case["stopping"] == "killed":
+                self.kill(worker)
+            else:
+                worker.stopped = True
+                worker.process.send_signal(signal.SIGTERM)
+                time.sleep(1)
             self.proxy.open()
             self.start_worker(0, group=True)
         try:
@@ -1009,7 +1021,7 @@ class RefundRun(Run):
     def asked(self, **other: object) -> dict:
         """What the workflow gets."""
         case = {**self.case, **other}
-        unset = {"timer": 0, "beside": 0, "local": False, "outer": False}
+        unset = {"timer": 0, "beside": 0, "local": False, "once": False, "outer": False}
         silent = f"{self.queue}-silent" if case.get("silent") else ""
         return {**{key: case[key] for key in ("by", "where", "seconds")}, "time": case.get("cleanup_time", 0), **{key: case.get(key, value) for key, value in unset.items()}, "silent": silent}
 

@@ -426,6 +426,8 @@ async fn refunds(ctx: &WorkflowContext, case: &Value) -> Result<()> {
             ctx.parallel(vec![ParallelOperation::activity("matrix.refund", input), ParallelOperation::timer(Duration::from_secs(beside))]).await?;
         } else if case["local"] == true {
             ctx.local_activity("matrix.refund", input).await?;
+        } else if case["once"] == true {
+            ctx.activity_with_options("matrix.refund", once(), input).await?;
         } else {
             ctx.activity("matrix.refund", input).await?;
         }

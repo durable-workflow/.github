@@ -216,6 +216,7 @@ their default settings, and nobody sets a cleanup time, unless a case below has 
 | `refund.run.inside`, `.open`, `.saga` | The refunds run inside the scope: after its step was interrupted, in a shield that is already open when the cancellation comes, or in a saga that is compensating. |
 | `refund.run.saga_waits*`, `refund.scope.saga_waits*` | A saga in a scope waits for its next step when the run or the scope is cancelled, by the workflow or by an update. Both refunds it registered before have to run. With `.outer`, the scope is inside another one. |
 | `refund.run.away` | No worker runs for 45 seconds after the cancellation. |
+| `refund.run.stopping`, `refund.scope.stopping` | The worker gets a SIGTERM while the answer with the refund is on its way, as in a rolling deployment. The refund has one attempt. The worker has to run it or give it back. With `.killed`, it's killed at that moment, and the run has 30 seconds for its cleanup: another worker has to do the refund in that time. |
 | `refund.run.member` | Only for TypeScript: in a shield, the refund is started with the scope's own context. The shield holds back the cancellation for it, too. |
 | `refund.scope.*` | The same if the workflow cancels the scope itself. Then it goes on after the cleanup. |
 | `refund.scope.silent` | The scope waits until its activity has stopped, and the activity's worker never says so. The run goes on when the cleanup time is over, and still does its cleanup. |

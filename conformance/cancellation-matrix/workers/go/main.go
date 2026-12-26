@@ -479,6 +479,7 @@ type refundCase struct {
 	Time    int    `json:"time"`
 	Timer   int    `json:"timer"`
 	Local   bool   `json:"local"`
+	Once    bool   `json:"once"`
 	Beside  int    `json:"beside"`
 	Outer   bool   `json:"outer"`
 	Silent  string `json:"silent"`
@@ -506,7 +507,11 @@ func refundFlow(ctx workflow.Context, input refundCase) (string, error) {
 				_, err := workflow.CallLocalActivity(ctx, refund, refunding{strconv.Itoa(number), seconds})
 				return err
 			}
-			_, err := workflow.CallActivity(ctx, refund, refunding{strconv.Itoa(number), seconds})
+			var options workflow.ActivityOptions
+			if input.Once {
+				options.RetryPolicy = &workflow.ActivityRetryPolicy{MaxAttempts: 1}
+			}
+			_, err := workflow.CallActivityWithOptions(ctx, refund, refunding{strconv.Itoa(number), seconds}, options)
 			return err
 		}
 	}

@@ -619,7 +619,7 @@ final class MatrixRefund
                     $ctx->all([$ctx->deferActivity('matrix.refund', $refund), $ctx->deferTimer($case['beside'])]);
                     continue;
                 }
-                $case['local'] ? $ctx->localActivity('matrix.refund.local', $refund) : $ctx->activity('matrix.refund', $refund);
+                $case['local'] ? $ctx->localActivity('matrix.refund.local', $refund) : $ctx->activity('matrix.refund', $refund, $case['once'] ? ['retry_policy' => ['max_attempts' => 1]] : []);
             }
         });
         try {
