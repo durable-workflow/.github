@@ -1,6 +1,6 @@
 {
  "schema": "durable-workflow.cancelled-children/v1",
- "description": "What a cancellation does to a child workflow, and to an activity that nobody awaits. `policy` is the child's cancellation policy as the program sets it, `none` if it sets nothing. `child` says what has to become of every child: `cancelled` or `goes_on`. The parent close policy is the default, so the end of the parent stops no child. In the cases without `cache`, the worker replays the run in every task.",
+ "description": "What a cancellation does to a child workflow, and to an activity that nobody awaits. `policy` is the child's cancellation policy as the program sets it, `none` if it sets nothing. `child` says what has to become of every child: `cancelled`, `goes_on` or `left`: it's asked to stop and is still open when the run closes. With `worker`, nobody ever says that the activity or the child has stopped, and the cleanup still has to run. The parent close policy is the default, so the end of the parent stops no child. In the cases without `cache`, the worker replays the run in every task.",
  "places": {
   "run": "the workflow waits outside a scope, and a client cancels the run",
   "scope": "the workflow waits in a scope, and an update cancels the scope; the run goes on",
@@ -20,7 +20,8 @@
   "started_activities": "the same with a group of two activities",
   "mixed": "a group of a child workflow and other steps, in the order of `members`. The activity runs until it's told to stop, and says so during the cleanup; a timer takes 600 seconds. The cleanup has an activity, a timer and an activity, without a shield",
   "settled": "a group of an activity that fails for good and of one that runs until it's told to stop. The group waits for all its members (`settle`), and is cancelled after the failure. No child; the cleanup is that of `mixed`",
-  "any": "a race of an activity that fails for good and a timer. The failure has won it, and the workflow waits for the timer when it's cancelled"
+  "any": "a race of an activity that fails for good and a timer. The failure has won it, and the workflow waits for the timer when it's cancelled",
+  "held": "an activity with the policy of the case and a heartbeat timeout of 5 seconds. The cleanup is that of `mixed`"
  },
  "cases": [
   {
@@ -1077,6 +1078,165 @@
    "except": [
     "go"
    ]
+  },
+  {
+   "id": "children.run.lost_activity.wait_cancellation_completed",
+   "place": "run",
+   "step": "held",
+   "policy": "wait_cancellation_completed",
+   "child": "none",
+   "worker": "lost"
+  },
+  {
+   "id": "children.run.lost_activity.wait_cancellation_completed.cached",
+   "place": "run",
+   "step": "held",
+   "policy": "wait_cancellation_completed",
+   "child": "none",
+   "worker": "lost",
+   "cache": 100
+  },
+  {
+   "id": "children.run.silent_activity.wait_cancellation_completed",
+   "place": "run",
+   "step": "held",
+   "policy": "wait_cancellation_completed",
+   "child": "none",
+   "worker": "silent"
+  },
+  {
+   "id": "children.run.silent_activity.wait_cancellation_completed.cached",
+   "place": "run",
+   "step": "held",
+   "policy": "wait_cancellation_completed",
+   "child": "none",
+   "worker": "silent",
+   "cache": 100
+  },
+  {
+   "id": "children.run.lost_child.wait_cancellation_completed",
+   "place": "run",
+   "step": "child",
+   "policy": "wait_cancellation_completed",
+   "child": "left",
+   "worker": "lost"
+  },
+  {
+   "id": "children.run.lost_child.wait_cancellation_completed.cached",
+   "place": "run",
+   "step": "child",
+   "policy": "wait_cancellation_completed",
+   "child": "left",
+   "worker": "lost",
+   "cache": 100
+  },
+  {
+   "id": "children.run_in_scope.lost_activity.wait_cancellation_completed",
+   "place": "run_in_scope",
+   "step": "held",
+   "policy": "wait_cancellation_completed",
+   "child": "none",
+   "worker": "lost"
+  },
+  {
+   "id": "children.run_in_scope.lost_activity.wait_cancellation_completed.cached",
+   "place": "run_in_scope",
+   "step": "held",
+   "policy": "wait_cancellation_completed",
+   "child": "none",
+   "worker": "lost",
+   "cache": 100
+  },
+  {
+   "id": "children.run_in_scope.silent_activity.wait_cancellation_completed",
+   "place": "run_in_scope",
+   "step": "held",
+   "policy": "wait_cancellation_completed",
+   "child": "none",
+   "worker": "silent"
+  },
+  {
+   "id": "children.run_in_scope.silent_activity.wait_cancellation_completed.cached",
+   "place": "run_in_scope",
+   "step": "held",
+   "policy": "wait_cancellation_completed",
+   "child": "none",
+   "worker": "silent",
+   "cache": 100
+  },
+  {
+   "id": "children.run_in_scope.lost_child.wait_cancellation_completed",
+   "place": "run_in_scope",
+   "step": "child",
+   "policy": "wait_cancellation_completed",
+   "child": "left",
+   "worker": "lost"
+  },
+  {
+   "id": "children.run_in_scope.lost_child.wait_cancellation_completed.cached",
+   "place": "run_in_scope",
+   "step": "child",
+   "policy": "wait_cancellation_completed",
+   "child": "left",
+   "worker": "lost",
+   "cache": 100
+  },
+  {
+   "id": "children.scope.lost_activity.wait_cancellation_completed",
+   "place": "scope",
+   "step": "held",
+   "policy": "wait_cancellation_completed",
+   "child": "none",
+   "worker": "lost"
+  },
+  {
+   "id": "children.scope.lost_activity.wait_cancellation_completed.cached",
+   "place": "scope",
+   "step": "held",
+   "policy": "wait_cancellation_completed",
+   "child": "none",
+   "worker": "lost",
+   "cache": 100
+  },
+  {
+   "id": "children.run.lost_activity_child.wait_cancellation_completed",
+   "place": "run",
+   "step": "mixed",
+   "members": [
+    "held",
+    "child"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "left",
+   "worker": "lost",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "children.run_in_scope.lost_activity_child.wait_cancellation_completed",
+   "place": "run_in_scope",
+   "step": "mixed",
+   "members": [
+    "held",
+    "child"
+   ],
+   "policy": "wait_cancellation_completed",
+   "child": "left",
+   "worker": "lost",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
   }
- ]
+ ],
+ "workers": {
+  "lost": "the worker of the activity or the child takes it and says nothing more. For the activity, the wait ends with the heartbeat timeout; for the child, at the limit of the wait",
+  "silent": "the activity's worker sends heartbeats, but never says that the activity has stopped. The wait ends at its limit"
+ }
 }

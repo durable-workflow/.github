@@ -5,11 +5,12 @@ type WorkflowContext = import('@durable-workflow/sdk').WorkflowContext;
 
 interface Case {
   place: 'run' | 'scope' | 'run_in_scope' | 'shielded' | 'ended' | 'ended_itself';
-  step: 'child' | 'group' | 'mixed' | 'settled' | 'any' | 'race' | 'fails' | 'started' | 'started_before' | 'started_activity' | 'started_activities';
+  step: 'child' | 'group' | 'mixed' | 'settled' | 'any' | 'race' | 'fails' | 'held' | 'started' | 'started_before' | 'started_activity' | 'started_activities';
   policy: '' | 'try_cancel' | 'wait_cancellation_completed' | 'abandon';
   seconds: number;
-  members: ('activity' | 'child' | 'timer' | 'refused')[];
+  members: ('activity' | 'child' | 'timer' | 'refused' | 'held')[];
   idle: string;
+  alone: boolean;
 }
 
 export function children({ CancelledError, ChildWorkflowFailure, defineActivity, defineUpdate, defineWorkflow, withActivityOptions }: Sdk) {
@@ -32,17 +33,21 @@ export function children({ CancelledError, ChildWorkflowFailure, defineActivity,
     'matrix.children',
     async (ctx, input: Case): Promise<string> => {
       const child = (at: WorkflowContext) =>
-        at.child(sleeper, { args: [{ seconds: input.seconds }], ...(input.policy === '' ? {} : { cancellationPolicy: input.policy }) });
+        at.child(sleeper, { args: [{ seconds: input.seconds }], ...(input.policy === '' ? {} : { cancellationPolicy: input.policy }), ...(input.alone ? { taskQueue: input.idle } : {}) });
+      const held = (at: WorkflowContext) =>
+        at.activity(withActivityOptions(step, { taskQueue: input.idle, heartbeatTimeout: 5, cancellationPolicy: 'wait_cancellation_completed' }), 'idle');
       const body = async (at: WorkflowContext): Promise<unknown> => {
         switch (input.step) {
           case 'child':
             return child(at);
+          case 'held':
+            return held(at);
           case 'group':
             return at.all([child(at), child(at)]);
           case 'mixed':
             return at.all(
               input.members.map((member) =>
-                member === 'child' ? child(at) : member === 'timer' ? at.sleep(600) : at.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle'),
+                member === 'child' ? child(at) : member === 'held' ? held(at) : member === 'timer' ? at.sleep(600) : at.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle'),
               ),
             );
           case 'settled':
@@ -93,7 +98,7 @@ export function children({ CancelledError, ChildWorkflowFailure, defineActivity,
         }
       } catch (error) {
         if (!(error instanceof CancelledError)) throw error;
-        if (input.step === 'mixed' || input.step === 'settled' || input.step === 'any') {
+        if (input.step === 'mixed' || input.step === 'settled' || input.step === 'any' || input.alone) {
           await ctx.activity(step, 'cleanup');
           await ctx.sleep(1);
           await ctx.activity(step, 'cleanup');

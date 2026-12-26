@@ -1140,7 +1140,9 @@ class ChildrenRun(Run):
         case = self.case
         policy = "" if case["policy"] == "none" else case["policy"]
         argument = {"place": case["place"], "step": case["step"], "policy": policy, "seconds": 6 if case["place"] == "shielded" else 600,
-                    "members": case.get("members", []), "idle": f"{self.queue}-idle"}
+                    "members": case.get("members", []), "idle": f"{self.queue}-idle", "alone": "worker" in case}
+        if "worker" in case:
+            return self.leave_alone(argument)
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [argument])["run_id"]
         self.start_worker(case.get("cache", 0))
         if case["place"].startswith("ended"):
@@ -1178,13 +1180,61 @@ class ChildrenRun(Run):
             raise
         return self.events()
 
+    def leave_alone(self, argument: dict) -> list[dict]:
+        """Nobody ever says that the activity or the child has stopped. The workflow has to clean up in time."""
+        case, idle, refused = self.case, argument["idle"], range(200, 500)
+        steps = case.get("members", [case["step"]])
+        # The driver is the worker that gets lost.
+        other = RawWorker(self.cp.t, idle, idle, ["matrix.sleeper"], ["matrix.step"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
+        other.register()
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [argument])["run_id"]
+        self.start_worker(case.get("cache", 0))
+        activity = self.wait("the activity", lambda: other.poll("activity").get("task")) if "held" in steps else None
+        if "child" in steps:
+            other.complete(self.wait("the child", other.poll_workflow), [{"type": "start_timer", "delay_seconds": 600}])
+        if case["place"] == "scope":
+            self.cp.update(self.id, "cancel", [self.dialect.get("update", "outer")], wait_for="accepted")
+        else:
+            self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=45)
+        spoke = 0.0
+
+        def closed() -> bool:
+            nonlocal spoke
+            if case["worker"] == "silent" and time.monotonic() > spoke + 1.5:
+                spoke = time.monotonic()
+                other.heartbeat_activity(activity, expect=refused)
+            return self.closed()
+
+        self.wait("the run to close", closed, 60)
+        if activity:
+            status, answer = other.complete_activity(activity, "late", expect=refused)
+            self.late = f"{status} {answer.get('reason')}"
+        return self.events()
+
+    def alone(self, events: list[dict]) -> list[str]:
+        """What history has to show if nobody said that the activity or the child has stopped."""
+        case, wrong, kinds = self.case, [], [event["event_type"] for event in events]
+        steps = case.get("members", [case["step"]])
+        delivered = max((at for at, kind in enumerate(kinds) if kind in ("CooperativeCancellationDelivered", "CancellationScopeDelivered")), default=0)
+        if "held" in steps:
+            why = [event["payload"].get("evidence_source") for event in events if event["event_type"] == "ActivityCancellationAcknowledged"]
+            if why != (due := [{"lost": "heartbeat_timeout", "silent": "wait_limit"}[case["worker"]]]):
+                wrong.append(f"the wait for the activity ended with {why}, not {due}")
+            if self.late != "409 stale_attempt":
+                wrong.append(f"the activity's late result got {self.late}")
+        if "child" in steps and ("ChildCancellationRequested" not in kinds[:delivered] or "ChildCancellationResolved" in kinds):
+            wrong.append("the child has stopped, or wasn't asked before the delivery")
+        return wrong
+
     def check(self, events: list[dict]) -> list[str]:
         case, wrong, found = self.case, [], self.children()
+        if "worker" in case:
+            wrong += self.alone(events)
         status = self.cp.describe(self.id).get("status")
         expected = "completed" if case["place"] in ("scope", "ended", "ended_itself") or case["step"] == "fails" else "cancelled"
         if status != expected:
             wrong.append(f"the run is {status}, not {expected}")
-        if case.get("members") and (steps := sum(event["event_type"] == "ActivityCompleted" for event in events)) != (ran := 3 if case["place"] == "scope" else 2):
+        if (case.get("members") or "worker" in case) and (steps := sum(event["event_type"] == "ActivityCompleted" for event in events)) != (ran := 3 if case["place"] == "scope" else 2):
             wrong.append(f"{steps} of {ran} activities have run, with those of the cleanup")
         if activities := {"started_activity": 1, "started_activities": 2}.get(case["step"], 0):
             stopped = sum(event["event_type"] == "ActivityCancelled" for event in events)
@@ -1197,6 +1247,10 @@ class ChildrenRun(Run):
         for child in found:
             names = self.names(child)
             asked, ended = "CooperativeCancellationRequested" in names, names[-1]
+            if case["child"] == "left":
+                if not asked or ended.startswith("Workflow"):
+                    wrong.append(f"the child was{'' if asked else ' not'} asked to stop, and its last event is {ended}")
+                continue
             if case["child"] == "goes_on":
                 if asked or ended == "WorkflowCancelled":
                     wrong.append(f"a child was cancelled that has to go on: it ended with {ended}")

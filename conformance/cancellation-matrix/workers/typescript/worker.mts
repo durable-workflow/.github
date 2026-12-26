@@ -189,20 +189,11 @@ const flow = defineWorkflow(
       seen.push('after');
     };
     const inScope = input.target === 'run_in_scope' || input.target === 'run_in_inner';
-    const scoped = inScope || (input.target === 'run' && input.step === 'open_scope');
-    // After a cancelled scope, the run's own cancellation interrupts the next root step once.
-    const again = <T,>(call: () => Promise<T>): Promise<T> =>
-      call().catch((error: unknown) => {
-        if (scoped && error instanceof CancelledError && error.scopeId === 'root') {
-          return call();
-        }
-        throw error;
-      });
     const cleanUp = async (): Promise<void> => {
       for (const [index, kind] of input.cleanup.entries()) {
         const label = `cleanup:${index + 1}`;
         if (kind === 'activity') {
-          await again(async () => ctx.activity(cleanupStep, label, [...seen]));
+          await ctx.activity(cleanupStep, label, [...seen]);
         } else if (kind === 'timer') {
           await ctx.sleep(1);
         } else {

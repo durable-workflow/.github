@@ -263,6 +263,11 @@ In Go, a workflow can't wait for the loser of a race, so Go leaves the second on
 In `children.ended.*`, the scope's body has ended when an update cancels the scope, and in `children.ended_itself.*` the
 workflow cancels it. For Rust and TypeScript, these two also start an activity or a group of two instead of a child.
 
+In the cases with `lost` or `silent` in their name, the activity or the child has the policy `wait_cancellation_completed`,
+and nobody ever says that it has stopped: its worker is gone, or sends heartbeats and nothing else. The Server ends such a
+wait in time for the cleanup, so the workflow has to finish its cleanup while the child is still open. History has to say
+why the wait for the activity ended, and the activity's late result has to be refused.
+
 A case passes if each child is cancelled and has cleaned up, or hasn't been asked to stop, and if the workflow finishes
 its own cleanup. In most cases, the worker replays the run in every task. The cases with `cached` keep it in memory.
 
