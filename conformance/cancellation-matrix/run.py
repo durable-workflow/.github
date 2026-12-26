@@ -963,6 +963,8 @@ class RefundRun(Run):
         completes = self.proxy.gate(COMPLETE, self.workflow, closed=False)
         ahead = self.proxy.gate(rf"{POLL}|{DELIVERY}", closed=False)
         self.settings = {"PREPARED": "1"} if case.get("local") and not case.get("may_wait") else {}
+        if "poll" in case:
+            self.settings["POLL_SECONDS"] = str(case["poll"])
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [self.asked()])["run_id"]
         worker = self.start_worker(0, group=True)
         if case.get("silent"):

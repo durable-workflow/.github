@@ -790,7 +790,7 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->registerActivity('matrix.failing', static fn (ActivityContext $ctx, string $label): string => throw new RuntimeException('it fails'));
     }
     try {
-        $worker->run(2);
+        $worker->run((int) (getenv('POLL_SECONDS') ?: 2));
         exit(0);
     } catch (Throwable $error) {
         echo 'error the worker stopped: ', $error->getMessage(), "\n";
