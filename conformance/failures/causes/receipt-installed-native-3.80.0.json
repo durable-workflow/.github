@@ -50,7 +50,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWHPJRAWRF0FRWDZPMHHW3"
+      "run_id": "01MAR16PVFX2AJS9SD7KWWRJA5"
     },
     "go->php": {
       "attempts": 2,
@@ -101,7 +101,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWHWJTGXRZDSNW8MTVX3S3"
+      "run_id": "01MAR16WRDKRC4SQH66BMXX863"
     },
     "go->python": {
       "attempts": 2,
@@ -152,7 +152,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWJ2C0B1J79ZC242T1S3AJ"
+      "run_id": "01MAR173NWSF7SBZ677P3JTGJ7"
     },
     "go->rust": {
       "attempts": 2,
@@ -203,7 +203,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWJ6NJ8ZPMVJKNY2M6XSN7"
+      "run_id": "01MAR179953900F6ZVJ0YEMEZ8"
     },
     "go->typescript": {
       "attempts": 2,
@@ -254,7 +254,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWJC7HT41PW8TGGB7XAFJ4"
+      "run_id": "01MAR17ESHMS94AFWSR5EW9CWC"
     },
     "php->go": {
       "attempts": 2,
@@ -305,7 +305,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWJKQV7RCBBBVXZ83KGTRK"
+      "run_id": "01MAR17M5ECKNMJQY97SEB7SPH"
     },
     "php->php": {
       "attempts": 2,
@@ -356,7 +356,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWJZHVM6JFS331YEXZG4XV"
+      "run_id": "01MAR17W7AW84XNK6WJAR90N7A"
     },
     "php->python": {
       "attempts": 2,
@@ -407,7 +407,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWK6TWD95XFBX1DHNMKDHP"
+      "run_id": "01MAR1846VFJ8DFPB16AWM01JG"
     },
     "php->rust": {
       "attempts": 2,
@@ -458,7 +458,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWKDK8C1FY4Q8V6BHB1S35"
+      "run_id": "01MAR18C0S9QQP1RD77NDH7NV3"
     },
     "php->typescript": {
       "attempts": 2,
@@ -509,7 +509,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWKMWMEXKFFR0JVRDG1GRS"
+      "run_id": "01MAR18KVM1WP9N8PCN6R1NAJS"
     },
     "python->go": {
       "attempts": 2,
@@ -560,7 +560,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWKVS31EZR6RABNCJH1JM6"
+      "run_id": "01MAR18VNBKQWZ1PWESD4J7G2S"
     },
     "python->php": {
       "attempts": 2,
@@ -611,7 +611,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWM1XKW6VBX9ZN13FG0SEF"
+      "run_id": "01MAR191N2R2BABX11PAD1NFT9"
     },
     "python->python": {
       "attempts": 2,
@@ -662,7 +662,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWM8ZYJWPJ9NQ54ZJBS0A6"
+      "run_id": "01MAR198DZZ5BYXXSHC4KYKVC4"
     },
     "python->rust": {
       "attempts": 2,
@@ -713,7 +713,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWME9E7YFTF0AR1SC23H7Z"
+      "run_id": "01MAR19DWZEVA1RZ12QK45KJ21"
     },
     "python->typescript": {
       "attempts": 2,
@@ -764,7 +764,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWMMB8ZSEPCJ7EKKN001P0"
+      "run_id": "01MAR19KSXJW0EBAD6H5TP92TG"
     },
     "rust->go": {
       "attempts": 2,
@@ -815,7 +815,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWMTVV5EKTPPXDDHBJ8NFM"
+      "run_id": "01MAR19S52KDRR1BQDMX17JWQ1"
     },
     "rust->php": {
       "attempts": 2,
@@ -866,7 +866,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWN04PBPV7KHMGP583J2QS"
+      "run_id": "01MAR19YVZBM521XGHKXDBXQB9"
     },
     "rust->python": {
       "attempts": 2,
@@ -917,7 +917,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWN74WZMJGCSBR09HX0CF6"
+      "run_id": "01MAR1A5NYWDPDJCDF0VE2S0XA"
     },
     "rust->rust": {
       "attempts": 2,
@@ -968,7 +968,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWNCGGKBWSBWC2763719BY"
+      "run_id": "01MAR1ABVB408XR2DEZSZPQT84"
     },
     "rust->typescript": {
       "attempts": 2,
@@ -1019,7 +1019,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWNJTSP4VA93TKKT8SCKJ1"
+      "run_id": "01MAR1AHC6D1WKMYM4SJPYEP4T"
     },
     "typescript->go": {
       "attempts": 2,
@@ -1070,7 +1070,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWNR1MC7JGQBBD1N2MKV9W"
+      "run_id": "01MAR1APW798XWK32K04DWA8JF"
     },
     "typescript->php": {
       "attempts": 2,
@@ -1121,7 +1121,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWNXYSSHT1V359K8415SKF"
+      "run_id": "01MAR1AWX29Y7W4RDTWDMAVT72"
     },
     "typescript->python": {
       "attempts": 2,
@@ -1172,7 +1172,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWP6ZXER1PJGGNSBCB2BQK"
+      "run_id": "01MAR1B3YG79GR83FSXH6GGHZT"
     },
     "typescript->rust": {
       "attempts": 2,
@@ -1223,7 +1223,7 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWPCTCEPQMPFTKZJPW2R8D"
+      "run_id": "01MAR1B9BP40VSMW002TV1H0M6"
     },
     "typescript->typescript": {
       "attempts": 2,
@@ -1274,13 +1274,13 @@
         "ActivityRetryScheduled",
         "ActivityFailed"
       ],
-      "run_id": "01MANWPHVGFCKFEVFGDQ62MEJP"
+      "run_id": "01MAR1BF48GT286KFCRAZPYEVZ"
     }
   },
   "runtime": {
-    "image": "ghcr.io/durable-workflow/server@sha256:95df7d69406e7be12f1dcb9d81ed83ccf9ba9a99fc35be9efc7dec41b695f13f",
-    "image_id": "sha256:95df7d69406e7be12f1dcb9d81ed83ccf9ba9a99fc35be9efc7dec41b695f13f",
-    "server_commit": "67d60b98436d8610e419d8de48c6c02f7fd9d929",
+    "image": "ghcr.io/durable-workflow/server@sha256:8155f760d486f924efc438c82548c57f69966dcf3ae0ce2cbcb2f8450e869a37",
+    "image_id": "sha256:8155f760d486f924efc438c82548c57f69966dcf3ae0ce2cbcb2f8450e869a37",
+    "server_commit": "09ae52250d77d9d8b5d7a78f0a0d8e4d40446e2f",
     "settings": {
       "DW_ACTIVITY_FAILURE_CAUSES_ENABLED": "true",
       "DW_ENV_AUDIT_STRICT": "1",
@@ -1289,11 +1289,11 @@
   },
   "schema": "durable-workflow.activity-failure-causes-pairwise/v1",
   "sdks": {
-    "go": "1.27.0",
-    "php": "3.70.0",
-    "python": "2.64.0",
-    "rust": "6.17.0",
-    "typescript": "0.7.0"
+    "go": "1.28.1",
+    "php": "3.71.1",
+    "python": "2.65.1",
+    "rust": "6.18.1",
+    "typescript": "0.8.0"
   },
   "selected_pairs": [
     "go->go",
