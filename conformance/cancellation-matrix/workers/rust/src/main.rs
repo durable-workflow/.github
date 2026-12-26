@@ -1,6 +1,7 @@
 //! The Rust worker of the cancellation matrix, for the cases of exits.py and races-v1.json. See README.md.
 
 mod children;
+mod handles;
 mod overlaps;
 mod messages;
 mod values;
@@ -539,6 +540,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     worker.register_activity("matrix.step", |_, input| async move { Ok(input[0].clone()) });
     children::register(&mut worker)?;
+    handles::register(&mut worker)?;
     overlaps::register(&mut worker)?;
     messages::register(&mut worker)?;
     values::register(&mut worker)?;

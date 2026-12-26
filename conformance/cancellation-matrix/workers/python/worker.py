@@ -11,6 +11,7 @@ from durable_workflow.workflow import Replayer
 from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
 
 from children import Children, Sleeper
+from handles import Handle
 from overlaps import Overlap
 from messages import Messages, beating, busy, report
 from values import ValueChild, Values, echo, fail, fail_typed
@@ -490,7 +491,7 @@ async def main():
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Exit, Race, Refund, Messages, Child, Children, Sleeper, Overlap, Refusing, Values, ValueChild],
+            workflows=[Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Refusing, Values, ValueChild],
             activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
             # Without the second one, Python refuses a local activity in a scope.

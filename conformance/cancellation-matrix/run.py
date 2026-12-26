@@ -1410,7 +1410,56 @@ class OverlapRun(Run):
         return [*wrong, f"the run ended with {self.ended()}"] if wrong else []
 
 
-SUITES = {"cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun}
+class HandleRun(OverlapRun):
+    """A case of handles-v1.json: the workflow is cancelled one step after it got the result of a handle."""
+
+    workflow = "matrix.handle"
+    ended_by = {"child": "ChildRunCompleted", "started_child": "ChildRunCompleted", "timer": "TimerFired", "winner": "SelectionResolved"}
+    opened_by = {"activity": "ActivityScheduled", "handle": "SelectionResolved"}
+
+    def at_the_next_step(self) -> bool:
+        """The handle's step has ended, the next one is open, and nothing has happened for two seconds."""
+        before = self.events()
+        types = [event["event_type"] for event in before]
+        ended = self.ended_by.get(self.case["handle"], "ActivityCompleted")
+        if ended not in types or self.opened_by.get(self.case["next"], "TimerScheduled") not in types[types.index(ended) + 1:]:
+            return False
+        time.sleep(2)
+        return len(self.events()) == len(before)
+
+    def drive(self) -> list[dict]:
+        case = self.case
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**{name: case[name] for name in ("place", "handle", "next")}, "idle": f"{self.queue}-idle"}])["run_id"]
+        self.start_worker(0)
+        self.before_its_end("the next step", self.at_the_next_step)
+        if case["place"] == "scope":
+            self.cancel("scope")
+            self.before_its_end("the scope's request", self.requested)
+        else:
+            self.cp.cancel(self.id, REASON)
+        self.wait("the run to close", self.closed, 60)
+        return self.events()
+
+    def check(self, events: list[dict]) -> list[str]:
+        self.trace, scope, wrong = [event["event_type"] for event in events], self.case["place"] == "scope", []
+        ran = [avro.decode_envelope(e["payload"]["activity"]["arguments"])[0] for e in events
+               if e["event_type"] == "ActivityCompleted" and e["payload"].get("activity_type") == "matrix.step"]
+        ran = [label for label in ran if label != "quick"]
+        if ran != ["cleanup next"] * 2 + ["after"] * scope:
+            wrong.append(f"these steps ran after the cancellation: {ran}")
+        delivered = self.trace.count("CancellationScopeDelivered" if scope else "CooperativeCancellationDelivered")
+        if delivered != 1:
+            wrong.append(f"history has {delivered} deliveries, not 1")
+        status, ended = self.cp.describe(self.id).get("status"), "completed" if scope else "cancelled"
+        if status != ended:
+            wrong.append(f"the run is {status}, not {ended}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return [*wrong, f"the run ended with {self.ended()}"] if wrong else []
+
+
+SUITES = {"cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
