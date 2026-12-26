@@ -76,8 +76,6 @@ EXCEPT = {
 def document() -> dict:
     cases = []
     for wait, cleanup in itertools.product(WAITS, CLEANUPS):
-        if wait == "in_scope_plain" and cleanup not in ("activity", "refused"):
-            continue
         without = sorted({sdk for key in (("wait", wait), ("cleanup", cleanup), (wait, cleanup)) for sdk in EXCEPT.get(key, [])})
         cases.append({"id": f"cleanup.{wait}.{cleanup}", "wait": wait, "cleanup": cleanup, **({"except": without} if without else {})})
     # The parent of a cancelled child learns how the cleanup ended.

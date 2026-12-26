@@ -1837,9 +1837,161 @@
    "cleanup": "activity"
   },
   {
+   "id": "cleanup.in_scope_plain.local_activity",
+   "wait": "in_scope_plain",
+   "cleanup": "local_activity"
+  },
+  {
+   "id": "cleanup.in_scope_plain.local_group",
+   "wait": "in_scope_plain",
+   "cleanup": "local_group",
+   "except": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "cleanup.in_scope_plain.timer",
+   "wait": "in_scope_plain",
+   "cleanup": "timer"
+  },
+  {
+   "id": "cleanup.in_scope_plain.side_effect",
+   "wait": "in_scope_plain",
+   "cleanup": "side_effect"
+  },
+  {
+   "id": "cleanup.in_scope_plain.version",
+   "wait": "in_scope_plain",
+   "cleanup": "version"
+  },
+  {
+   "id": "cleanup.in_scope_plain.memo",
+   "wait": "in_scope_plain",
+   "cleanup": "memo"
+  },
+  {
+   "id": "cleanup.in_scope_plain.group",
+   "wait": "in_scope_plain",
+   "cleanup": "group"
+  },
+  {
+   "id": "cleanup.in_scope_plain.selection",
+   "wait": "in_scope_plain",
+   "cleanup": "selection"
+  },
+  {
+   "id": "cleanup.in_scope_plain.selection_timer",
+   "wait": "in_scope_plain",
+   "cleanup": "selection_timer"
+  },
+  {
+   "id": "cleanup.in_scope_plain.child",
+   "wait": "in_scope_plain",
+   "cleanup": "child"
+  },
+  {
+   "id": "cleanup.in_scope_plain.children",
+   "wait": "in_scope_plain",
+   "cleanup": "children"
+  },
+  {
+   "id": "cleanup.in_scope_plain.condition",
+   "wait": "in_scope_plain",
+   "cleanup": "condition"
+  },
+  {
+   "id": "cleanup.in_scope_plain.limit",
+   "wait": "in_scope_plain",
+   "cleanup": "limit"
+  },
+  {
+   "id": "cleanup.in_scope_plain.signal_wait",
+   "wait": "in_scope_plain",
+   "cleanup": "signal_wait",
+   "except": [
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "cleanup.in_scope_plain.external_signal",
+   "wait": "in_scope_plain",
+   "cleanup": "external_signal"
+  },
+  {
+   "id": "cleanup.in_scope_plain.service_call",
+   "wait": "in_scope_plain",
+   "cleanup": "service_call"
+  },
+  {
+   "id": "cleanup.in_scope_plain.scope",
+   "wait": "in_scope_plain",
+   "cleanup": "scope"
+  },
+  {
+   "id": "cleanup.in_scope_plain.scope_child",
+   "wait": "in_scope_plain",
+   "cleanup": "scope_child"
+  },
+  {
+   "id": "cleanup.in_scope_plain.give_up",
+   "wait": "in_scope_plain",
+   "cleanup": "give_up"
+  },
+  {
+   "id": "cleanup.in_scope_plain.give_up_in_shield",
+   "wait": "in_scope_plain",
+   "cleanup": "give_up_in_shield",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "cleanup.in_scope_plain.continue",
+   "wait": "in_scope_plain",
+   "cleanup": "continue"
+  },
+  {
+   "id": "cleanup.in_scope_plain.uncaught",
+   "wait": "in_scope_plain",
+   "cleanup": "uncaught"
+  },
+  {
+   "id": "cleanup.in_scope_plain.returns",
+   "wait": "in_scope_plain",
+   "cleanup": "returns"
+  },
+  {
+   "id": "cleanup.in_scope_plain.saga",
+   "wait": "in_scope_plain",
+   "cleanup": "saga"
+  },
+  {
+   "id": "cleanup.in_scope_plain.without_reason",
+   "wait": "in_scope_plain",
+   "cleanup": "without_reason"
+  },
+  {
    "id": "cleanup.in_scope_plain.refused",
    "wait": "in_scope_plain",
    "cleanup": "refused"
+  },
+  {
+   "id": "cleanup.in_scope_plain.child_refused",
+   "wait": "in_scope_plain",
+   "cleanup": "child_refused"
+  },
+  {
+   "id": "cleanup.in_scope_plain.saga_refused",
+   "wait": "in_scope_plain",
+   "cleanup": "saga_refused"
+  },
+  {
+   "id": "cleanup.in_scope_plain.own_error",
+   "wait": "in_scope_plain",
+   "cleanup": "own_error"
   },
   {
    "id": "cleanup.scopes.activity",
