@@ -532,7 +532,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     tracing_subscriber::fmt().with_env_filter("warn").with_ansi(false).init();
     let client = Client::builder(env::var("DW_SERVER_URL")?).token(env::var("DW_AUTH_TOKEN").ok()).build()?;
-    let mut worker = Worker::new(client, env::var("TASK_QUEUE")?).local_activities(true).poll_timeout(Duration::from_secs(2)).parallel_group_policies([ParallelFailurePolicy::CancelRemaining, ParallelFailurePolicy::Settle]);
+    let mut worker = Worker::new(client, env::var("TASK_QUEUE")?).local_activities(true).poll_timeout(Duration::from_secs(env::var("POLL_SECONDS").map_or(2, |seconds| seconds.parse().unwrap()))).parallel_group_policies([ParallelFailurePolicy::CancelRemaining, ParallelFailurePolicy::Settle]);
     let cache: usize = env::var("CACHE_SIZE")?.parse()?;
     if let Ok(id) = env::var("WORKER_ID") {
         worker = worker.worker_id(id);

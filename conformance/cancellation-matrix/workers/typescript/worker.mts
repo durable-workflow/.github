@@ -689,7 +689,7 @@ const worker = new Worker({
     }),
   ],
   stickyCacheSize: cache,
-  pollTimeoutSeconds: 2,
+  pollTimeoutSeconds: Number(process.env['POLL_SECONDS'] ?? 2),
   ...(process.env['SHUTDOWN'] === 'default' ? {} : { activityShutdownGraceMs: 0 }),
   logger: {
     warn: (message, fields) => console.error('warn', message, JSON.stringify(fields)),

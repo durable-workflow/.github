@@ -498,7 +498,7 @@ async def main():
             # Without the second one, Python refuses a local activity in a scope.
             capabilities=["local_activities", *(["prepared_local_activities"] if os.environ.get("PREPARED") else [])],
             parallel_group_policies=["cancel_remaining", "settle"],
-            poll_timeout=2,
+            poll_timeout=float(os.environ.get("POLL_SECONDS", "2")),
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
             **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": 10}),
         )

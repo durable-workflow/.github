@@ -21,7 +21,7 @@
   "killed": "the worker is killed at that moment"
  },
  "once": "the refund has one attempt",
- "poll": "the worker's polls stay open for so many seconds, where that's a setting. The others have about 30 seconds",
+ "poll": "the worker's polls stay open for so many seconds, as with an SDK's default settings, and not for 2",
  "cases": [
   {
    "id": "refund.run.15",
