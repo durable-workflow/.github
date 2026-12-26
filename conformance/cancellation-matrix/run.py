@@ -1115,6 +1115,8 @@ class ChildrenRun(Run):
 
     workflow = "matrix.children"
 
+    late = ""  # what the Server said to the late result
+
     def children(self) -> list[tuple[str, str]]:
         started = [e["payload"] for e in self.events() if e["event_type"] == "ChildRunStarted" and e["payload"]["child_workflow_type"] == "matrix.sleeper"]
         return [(one["child_workflow_instance_id"], one["child_workflow_run_id"]) for one in started]
@@ -1203,12 +1205,12 @@ class ChildrenRun(Run):
             if case["worker"] == "silent" and time.monotonic() > spoke + 1.5:
                 spoke = time.monotonic()
                 other.heartbeat_activity(activity, expect=refused)
+            if activity and not self.late and self.recorded("ActivityCancellationAcknowledged"):  # and the cleanup still runs
+                status, answer = other.complete_activity(activity, "late", expect=refused)
+                self.late = f"{status} {answer.get('reason')}"
             return self.closed()
 
         self.wait("the run to close", closed, 60)
-        if activity:
-            status, answer = other.complete_activity(activity, "late", expect=refused)
-            self.late = f"{status} {answer.get('reason')}"
         return self.events()
 
     def alone(self, events: list[dict]) -> list[str]:
