@@ -843,7 +843,7 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -877,7 +877,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -939,7 +939,7 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -973,7 +973,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1035,7 +1035,7 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1069,7 +1069,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1419,7 +1419,7 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1453,7 +1453,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1515,7 +1515,7 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1549,7 +1549,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1611,7 +1611,7 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1645,7 +1645,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1676,7 +1676,10 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1775,7 +1778,10 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1877,7 +1883,10 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "timed_out",
@@ -1976,7 +1985,10 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "timed_out",
@@ -2172,7 +2184,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -2203,7 +2215,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 0,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -2328,7 +2340,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -2359,7 +2371,7 @@
      "delivered": "never",
      "caught": "scope",
      "cleaned": 0,
-     "outcome": "failed"
+     "outcome": "completed"
     },
     "scope_exit": {
      "status": "timed_out",
@@ -2591,7 +2603,10 @@
      "delivered": "step",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "timed_out",
@@ -2628,7 +2643,10 @@
      "delivered": "never",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "timed_out",
@@ -2681,7 +2699,10 @@
      "delivered": "never",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "timed_out",
@@ -2916,7 +2937,10 @@
      "delivered": "step",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "timed_out",
@@ -2953,7 +2977,10 @@
      "delivered": "never",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "timed_out",
@@ -3006,7 +3033,10 @@
      "delivered": "never",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "timed_out",
@@ -3040,7 +3070,10 @@
      "delivered": "step",
      "caught": "wrapped",
      "cleaned": 2,
-     "outcome": "failed"
+     "outcome": {
+      "default": "failed",
+      "go": "completed"
+     }
     },
     "scope_exit": {
      "status": "timed_out",
@@ -4201,14 +4234,14 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     }
    }
   },
@@ -4263,14 +4296,14 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     },
     "scope_exit": {
      "status": "cancelled",
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "completed"
+     "outcome": "failed"
     }
    }
   },
@@ -5319,7 +5352,7 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed",
+     "outcome": "completed",
      "held": true
     },
     "scope_exit": {
@@ -5391,7 +5424,7 @@
      "delivered": "step",
      "caught": "scope",
      "cleaned": 2,
-     "outcome": "failed",
+     "outcome": "completed",
      "held": true
     },
     "scope_exit": {

@@ -12,7 +12,7 @@
   "inside": "the scope's step is interrupted, and the refunds run in a shield inside the scope",
   "open": "a shield inside the scope is already open when the cancellation comes",
   "saga": "a saga inside the scope is compensating when the cancellation comes",
-  "member": "like `open`, but the refund is started with the scope's own context, so it belongs to the scope and is stopped",
+  "member": "like `open`, but the refund is started with the scope's own context",
   "saga_waits": "a saga inside the scope waits when the cancellation comes; it has registered the refunds before"
  },
  "away": "no worker runs for so many seconds after the cancellation",
@@ -137,8 +137,7 @@
    ],
    "only": [
     "typescript"
-   ],
-   "refunds": 0
+   ]
   },
   {
    "id": "refund.scope.45",

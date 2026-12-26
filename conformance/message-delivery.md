@@ -1,6 +1,6 @@
 # How messages reach a workflow
 
-This is the contract for signals, updates and message streams between Durable Workflow Server and the SDKs for Go, PHP, Python, Rust and TypeScript. It holds from Server 3.77.0 on.
+This is the contract for signals, updates and message streams between Durable Workflow Server and the SDKs for Go, PHP, Python, Rust and TypeScript.
 
 **A workflow reads each message once.** It reads the messages of a stream in the order of their position, and the signals of one name in the order in which the Server received them. Every replay gives each read the same messages as the first time.
 
@@ -30,23 +30,6 @@ This is the contract for signals, updates and message streams between Durable Wo
 - **Look back only.** No decision may need a row that a later task brings. Otherwise the first run and the replay decide differently.
 
 `MessageCursorAdvanced` with a `stream_key` that starts with `instance:` counts all messages of the run, read or not. It decides nothing.
-
-## Runs that the previous release started
-
-Such a run has older rows first and newer ones after them. The boundary is the first of these rows, which only Server 3.77.0 writes:
-
-- a `SignalApplied` without `value`
-- an `UpdateApplied` that isn't directly followed by its own `UpdateCompleted`
-
-An SDK can also use a row that it writes itself and that its previous release never wrote, or a field that Server 3.76.0 added to a message's row when a worker took it.
-
-Before the boundary, a message is available if the stream's own cursor or the run's cursor has reached it. "Available" means that a read gets it without opening a wait. It doesn't mean that the workflow has read it.
-
-**A later step means that the workflow went on.** Server 3.76.0 could record a signal behind a cancellation that was already requested, and then the workflow's next step. If the wait has ended and a later step is recorded, the workflow has passed that wait. The cancellation goes to the step at which the workflow stands now.
-
-A run without such a row isn't necessarily an older run: a new run has none at first. An SDK treats a row as older only if something recorded says so.
-
-This section goes away in the release after the one for Server 3.77.0.
 
 ## Tests
 

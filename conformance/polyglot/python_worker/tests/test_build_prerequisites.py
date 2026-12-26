@@ -80,7 +80,7 @@ class PythonWorkerBuildTest(unittest.TestCase):
     def test_callers_check_out_the_same_public_source_without_credentials(self) -> None:
         callers = [path for path in sorted(WORKFLOWS.glob("*.yml"))
                    if "conformance/polyglot/scripts/" in path.read_text()]
-        self.assertGreaterEqual(len(callers), 12)
+        self.assertGreaterEqual(len(callers), 11)
         for path in callers:
             source = path.read_text()
             if "name: Check out the accepted central build source" not in source:

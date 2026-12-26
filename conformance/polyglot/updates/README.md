@@ -66,8 +66,6 @@ adds up its updates would otherwise count one twice.
 - **Replay:** the workers are killed and replaced. The answers, the query and the next update still agree.
 - **Validator** (not Go, see above): it refuses an update that expects anything but what the validator
   sees. The one it accepts returns the same view from its handler.
-- **Upgrade:** `scripts/sdk-timers.sh --sdk-application-upgrades` does two updates on the previous Server and a
-  third one on the current Server, for PHP, Python and Rust.
 
 A result error prints the current run, complete history, API diagnostics and registered workers
 before cleanup. These bounded observations retain the original error and help
