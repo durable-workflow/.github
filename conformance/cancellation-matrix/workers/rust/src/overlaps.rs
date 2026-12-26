@@ -13,10 +13,16 @@ async fn refund(ctx: &WorkflowContext, label: &str) -> Result<()> {
 async fn in_inner(outer: &CancellationScope, case: &Value) -> Result<()> {
     let inner = outer.context().open_cancellation_scope(false).await?;
     let at = inner.context();
+    let policy = if case["by"] == "later" { CancellationPolicy::TryCancel } else { CancellationPolicy::WaitCancellationCompleted };
     let options = once()
         .task_queue(case["silent"].as_str().unwrap_or_default())
         .start_to_close_timeout(Duration::from_secs(600))
-        .cancellation_policy(CancellationPolicy::WaitCancellationCompleted);
+        .cancellation_policy(policy);
+    if case["by"] == "later" {
+        let stopped = at.start(at.activity_with_options("matrix.silent", options, json!([])));
+        inner.cancel(Some("stop"))?;
+        return stopped.await.map(|_| ());
+    }
     if case["by"] != "workflow" {
         return at.activity_with_options("matrix.silent", options, json!([])).await.map(|_| ());
     }
@@ -32,11 +38,19 @@ async fn in_inner(outer: &CancellationScope, case: &Value) -> Result<()> {
 
 async fn in_outer(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     let outer = ctx.open_cancellation_scope(false).await?;
+    if case["by"] == "later" {
+        outer.cancel(Some("stop"))?;
+        refund(ctx, "inner").await?;
+        return in_inner(&outer, case).await;
+    }
     if let Err(error) = in_inner(&outer, case).await {
         if !cancelled(&error) {
             return Err(error);
         }
         refund(ctx, "inner").await?;
+        if case["by"] == "signal" {
+            return Err(error);
+        }
     }
     outer.context().sleep(Duration::from_secs(600)).await
 }
@@ -47,7 +61,7 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
             return Err(error);
         }
         refund(&ctx, "outer").await?;
-        if case["by"] == "client" {
+        if case["by"] == "client" || case["by"] == "signal" {
             return Err(error);
         }
     }
@@ -56,6 +70,7 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
 
 pub fn register(worker: &mut Worker) -> Result<()> {
     worker.register_workflow("matrix.overlap", |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
+    worker.declare_workflow_signals("matrix.overlap", &["note"])?;
     worker.register_update("matrix.overlap", "cancel", |ctx, input: Value| async move {
         ctx.request_scope_cancellation(&opened(&ctx, usize::from(input[0] == "inner"))?, Some("stop"))?;
         Ok(json!("asked"))

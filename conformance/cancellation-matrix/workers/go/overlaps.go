@@ -34,6 +34,14 @@ func overlap(ctx workflow.Context, input overlapCase) (string, error) {
 	var cancelled *workflow.CancellationError
 	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, outer *workflow.CancellationScope) error {
 		overlaps.Store(ctx.RunID()+" outer", outer)
+		if input.By == "later" {
+			if err := outer.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"}); err != nil {
+				return err
+			}
+			if err := refunds("inner"); err != nil {
+				return err
+			}
+		}
 		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, inner *workflow.CancellationScope) error {
 			overlaps.Store(ctx.RunID()+" inner", inner)
 			if input.By == "workflow" {
@@ -47,14 +55,21 @@ func overlap(ctx workflow.Context, input overlapCase) (string, error) {
 				}
 				return workflow.Sleep(ctx, 600*time.Second)
 			}
+			policy := workflow.ActivityCancellationWaitForStop
+			if input.By == "later" {
+				policy = workflow.ActivityCancellationTryCancel
+				if err := inner.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"}); err != nil {
+					return err
+				}
+			}
 			_, err := workflow.CallActivityWithOptions(ctx, silent, empty{}, workflow.ActivityOptions{
-				TaskQueue: input.Silent, StartToCloseTimeout: 600 * time.Second, CancellationPolicy: workflow.ActivityCancellationWaitForStop,
+				TaskQueue: input.Silent, StartToCloseTimeout: 600 * time.Second, CancellationPolicy: policy,
 				RetryPolicy: &workflow.ActivityRetryPolicy{MaxAttempts: 1},
 			})
 			return err
 		})
 		if err != nil {
-			if !errors.As(err, &cancelled) {
+			if !errors.As(err, &cancelled) || input.By == "later" {
 				return err
 			}
 			if err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: true}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
@@ -62,6 +77,9 @@ func overlap(ctx workflow.Context, input overlapCase) (string, error) {
 				return err
 			}); err != nil {
 				return err
+			}
+			if input.By == "signal" {
+				return cancelled
 			}
 		}
 		return workflow.Sleep(ctx, 600*time.Second)
@@ -73,7 +91,7 @@ func overlap(ctx workflow.Context, input overlapCase) (string, error) {
 		if failed := refunds("outer"); failed != nil {
 			return "", failed
 		}
-		if input.By == "client" {
+		if input.By == "client" || input.By == "signal" {
 			return "", err
 		}
 	}
@@ -83,6 +101,7 @@ func overlap(ctx workflow.Context, input overlapCase) (string, error) {
 func registerOverlaps(registry *worker.Registry) error {
 	return errors.Join(
 		worker.RegisterWorkflow(registry, overlapping, overlap),
+		worker.RegisterSignal(registry, overlapping, durableworkflow.Signal[labelled]("note"), func(workflow.Context, labelled) error { return nil }),
 		worker.RegisterUpdate(registry, overlapping, stop, func(ctx workflow.Context, which labelled) (string, error) {
 			found, _ := overlaps.Load(ctx.RunID() + " " + which.Label)
 			scope, ok := found.(*workflow.CancellationScope)

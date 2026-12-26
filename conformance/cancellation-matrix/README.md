@@ -292,10 +292,13 @@ workflow hears of it, the outer scope or the run is cancelled, too.
 | `.requested`, `.prepared` | The second cancellation comes when the first is only requested, or when the Server already waits for the activity to stop. |
 | `.takeover` | The worker is killed after both requests, and another one goes on. |
 | `overlap.workflow.*` | The workflow cancels both scopes itself. With `.never`, the activity's worker never says that it stopped. Go has no race in a scope, so its workflow does it without the activity, and without `.never`. |
+| `overlap.signal.*` | The run is cancelled, and right after that a signal cancels the inner scope. Both reach the worker in one workflow task, after a signal that led to no step. Only in TypeScript a signal's handler can cancel a scope, so the others use an update. |
+| `overlap.later*` | The workflow cancels the outer scope and does the first cleanup in a shield. Then it opens the inner scope and cancels it, too, while its activity runs. Go, PHP and Python can't start an activity without waiting for it, so they cancel first and then wait. |
 
 The workflow has to do both cleanups once, the inner one first, and then the run ends. History has a delivery for each
 scope, the inner one first. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
 both.** PHP delivers to each scope, the other four once for both.
+In `overlap.signal.*` and `overlap.later*`, how many deliveries history has is up to the SDK.
 
 ## Values come back as they were sent
 
