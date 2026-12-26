@@ -1305,9 +1305,9 @@ class OverlapRun(Run):
         return [event["payload"] for event in self.events() if event["event_type"] == "CancellationScopeRequested"]
 
     def stopped_by(self) -> str:
-        """The request that stops the activity: the one of the scope that it's in."""
-        inner = [event["payload"]["scope_id"] for event in self.events() if event["event_type"] == "CancellationScopeOpened"][-1]
-        return next(request["request_id"] for request in self.requested() if request["scope_id"] == inner)
+        """The request that stops the activity: the one of the scope that it's in. A shield can have opened a scope since then."""
+        outer = next(event["payload"]["scope_id"] for event in self.events() if event["event_type"] == "CancellationScopeOpened")
+        return next(request["request_id"] for request in self.requested() if request["scope_id"] != outer)
 
     def drive(self) -> list[dict]:
         case, silent = self.case, f"{self.queue}-silent"

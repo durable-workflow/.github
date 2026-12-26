@@ -1,6 +1,6 @@
 {
  "schema": "durable-workflow.cancellation-matrix-known-failures/v1",
- "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart, if the failure has one of the words in `says` and the history ends with one of the rows in `ends`. With `logged`, a worker also has to log that line, and nothing else may be wrong. An entry with `version` goes with the next version of the SDK, and a test fails until it does. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, `cleanups` for cleanups-v1.json, `locals` for locals-v1.json, `refunds` for refunds-v1.json, `children` for children-v1.json, all by SDK or under `server` for all of them.",
+ "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart, if the failure has one of the words in `says` and the history ends with one of the rows in `ends`. With `logged`, a worker also has to log that line, and nothing else may be wrong. An entry with `version` goes with the next version of the SDK, and a test fails until it does. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, `cleanups` for cleanups-v1.json, `locals` for locals-v1.json, `refunds` for refunds-v1.json, `children` for children-v1.json, `handles` for handles-v1.json, all by SDK or under `server` for all of them.",
  "server": [],
  "refused": {
   "typescript": [
@@ -89,5 +89,25 @@
    }
   ]
  },
- "overlaps": {}
+ "overlaps": {},
+ "handles": {
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/243",
+    "what": "no child runs in a race in a cancellation scope: the worker refuses it, and the run waits",
+    "where": {
+     "place": [
+      "scope",
+      "run_in_scope"
+     ],
+     "handle": [
+      "child"
+     ]
+    },
+    "says": [
+     "unsupported_group_member"
+    ]
+   }
+  ]
+ }
 }
