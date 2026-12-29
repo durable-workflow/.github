@@ -3,6 +3,7 @@
 mod children;
 mod handles;
 mod overlaps;
+mod starts;
 mod messages;
 mod values;
 
@@ -526,6 +527,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if let Some(file) = env::var("REPLAY").ok().filter(|file| !file.is_empty()) {
         let mut environment = WorkflowEnvironment::new()?;
         environment.register_workflow("matrix.race", |ctx, input: Value| async move { race(ctx, input[0].clone()).await });
+        environment.register_workflow("matrix.starts", starts::starts);
         let report = environment.replay(&WorkflowHistory::from_export(std::fs::read_to_string(file)?.parse()?)?)?;
         println!("replayed to {:?}\nreplay ok", report.commands);
         return Ok(());
@@ -545,6 +547,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     handles::register(&mut worker)?;
     overlaps::register(&mut worker)?;
     messages::register(&mut worker)?;
+    starts::register(&mut worker);
     values::register(&mut worker)?;
     worker.register_workflow("matrix.refund", |ctx, input: Value| async move { refund(ctx, input[0].clone()).await });
     worker.register_activity("matrix.refund", |_, input| async move {

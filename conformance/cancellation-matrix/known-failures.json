@@ -69,5 +69,26 @@
   ]
  },
  "overlaps": {},
- "handles": {}
+ "handles": {},
+ "starts": {
+  "python": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/issues/785",
+    "where": {
+     "open": [
+      "child"
+     ],
+     "awaits": [
+      false
+     ]
+    },
+    "says": [
+     "the open child goes on that had to be cancelled"
+    ],
+    "ends": [
+     "WorkflowCompleted"
+    ]
+   }
+  ]
+ }
 }
