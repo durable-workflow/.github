@@ -1,7 +1,7 @@
 //! The workflow of ../../../starts-v1.json: a step is still open when the workflow cancels the scope that it was started in.
 use std::{env, future::Future, pin::Pin, time::Duration};
 
-use durable_workflow::{json, ActivityOptions, ChildWorkflowOptions, ConditionWaitOptions, Error, Result, Value, Worker, WorkflowContext};
+use durable_workflow::{json, ActivityOptions, ChildWorkflowOptions, ConditionWaitOptions, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
 
 use crate::{cancelled, this_scope};
 
@@ -17,6 +17,11 @@ fn begin(at: &WorkflowContext, case: &Value) -> Result<Step> {
         }
         "child" => {
             let step = at.start(at.start_child_workflow("matrix.sleeper", options, json!([{ "seconds": 600 }])));
+            Box::pin(async move { step.await.map(|_| ()) })
+        }
+        "race" => {
+            let sleeper = ParallelOperation::child_workflow("matrix.sleeper", options, json!([{ "seconds": 600 }]));
+            let step = at.start(at.select(vec![sleeper, ParallelOperation::timer(Duration::from_secs(600))]));
             Box::pin(async move { step.await.map(|_| ()) })
         }
         "timer" => {
@@ -41,6 +46,11 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         "activity" => {
             let step = ctx.start(ctx.activity("matrix.refund", refund));
             Some(Box::pin(async move { step.await.map(|_| ()) }))
+        }
+        "remote" => {
+            let idle = ActivityOptions::new().task_queue(case["idle"].as_str().unwrap_or_default());
+            ctx.activity_with_options("matrix.step", idle, json!(["remote"])).await?;
+            None
         }
         "local" => {
             ctx.local_activity("matrix.refund", refund).await?;
@@ -79,6 +89,9 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         next.await?;
     }
     ctx.activity("matrix.step", json!(["after"])).await?;
+    if env::var("REPLAY").is_ok_and(|file| !file.is_empty()) {
+        println!("result {ended} {}", case["next"].as_str().unwrap_or_default());
+    }
     Ok(json!([ended, case["next"]]))
 }
 

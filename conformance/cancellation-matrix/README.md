@@ -326,9 +326,12 @@ runs a local activity twice.
 | `.shield.*`, `.no_shield.*` | Whether the workflow waits for a second in a shield after the cancellation. |
 | `.activity.*`, `.local.*`, `.effect.*`, `.timer.*`, `.child.*`, `.scope.*` | The next step: an activity, a local activity, a side effect, a timer, a child, or a new scope with an activity. For `child.shield` also `.condition.*`, a condition that is true already. |
 | `.awaited`, `.left` | Whether the workflow then awaits the open step. |
+| `.open_ends`, `.next_ends` | The open step, or the next one, ends while a worker already has the task that has to deliver the cancellation. `starts.race.*` leaves a whole race open there, which PHP and Python can't. |
+| `.cached` | The worker keeps the workflow in its cache. |
 
 A case passes if the open step stops, every other step runs once, and the run completes and replays from its exported
-history. The worker says how often the local activity ran, because one that lost its result leaves nothing in history.
+history to the same result. If the open activity ends in that moment, the workflow may see its end or its cancellation, but
+the replay has to see the same. The worker says how often the local activity ran, because one that lost its result leaves nothing in history.
 Go doesn't run this suite: it can't start a step without waiting for it, and its scopes hold no race.
 
 ## Another worker goes on
