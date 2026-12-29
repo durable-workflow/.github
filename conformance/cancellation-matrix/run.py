@@ -1777,6 +1777,13 @@ class LoserRun(Run):
         argument = {name: self.case[name] for name in ("members", "cancels", "by")}
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [argument])["run_id"]
         self.start_worker(0)
+        if self.case["by"] == "run":
+            count = sum(len(member.get("group", [0])) for member in self.case["members"] if member["kind"] in ("child", "group"))
+            self.wait("the children", lambda: [e["event_type"] for e in self.events()].count("ChildRunStarted") == count)
+            if "wins" in self.case:
+                self.wait("the race", lambda: any(e["event_type"] == "SelectionResolved" for e in self.events()))
+            time.sleep(1)  # the workflow goes on to the loser
+            self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
         # A run that stands still has no error: the Server refuses the task's commands, and the task is repeated.
         self.wait("the run to close", self.closed, 40)
         return self.events()
@@ -1797,15 +1804,18 @@ class LoserRun(Run):
         if case["by"] == "uncaught":
             if shown.get("status") != "failed" or "cancel" not in str(events[-1]["payload"].get("message")).lower():
                 wrong.append(f"the run is {shown.get('status')} with {events[-1]['payload']}, not failed with the refused call")
+        elif case["by"] == "run":
+            if shown.get("status") != "cancelled":
+                wrong.append(f"the run is {shown.get('status')}, not cancelled")
         elif (shown.get("status"), shown.get("output")) != ("completed", said := f"{case['wins']} {'refused' if stays and case['by'] == 'handle' else 'taken'}"):
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said!r}")
-        if kinds.count("ActivityCompleted") != (case["by"] != "uncaught"):
+        if kinds.count("ActivityCompleted") != (case["by"] not in ("uncaught", "run")):
             wrong.append(f"the activity after the race completed {kinds.count('ActivityCompleted')} times")
         try:
-            if case["by"] == "scope":
+            if case["by"] in ("scope", "scope_awaited", "run"):
                 self.wait("the children to stop", self.children_stopped, 15)
         except Failed:
-            wrong.append("a child goes on although its scope was cancelled")
+            wrong.append("a child goes on although its scope or its parent was cancelled")
         for worker in self.workers:
             worker.stop()
         wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])

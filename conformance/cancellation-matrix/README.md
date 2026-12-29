@@ -348,12 +348,14 @@ Go doesn't run this suite: it can't start a step without waiting for it, and its
 
 ## The members of a race that didn't win
 
-In `losers-v1.json`, a race of two members is decided, and the workflow then cancels one of them. The run itself isn't
-cancelled. An activity and a timer can be cancelled like that. For a child, a group or a signal, the call has to fail
+In `losers-v1.json`, a race of two members is decided, and the workflow then cancels one of them. An activity and a timer can be cancelled like that. For a child, a group or a signal, the call has to fail
 before anything is sent, also if the member has ended, because the Server refuses such a request and the run would stand
 still. The workflow handles the error and goes on (`*.first`, `*.second`, by the order of the members), or it doesn't and
 the run fails with it (`*.uncaught`). In `*.scope`, the workflow starts the race in a scope and cancels the scope, which
 has to stop the children. A Go scope holds no race, so Go doesn't run those.
+
+In `*.run`, the whole run is cancelled while the workflow awaits the loser, and in `*.run_early` while the race is still
+open. The run and its children have to stop.
 
 ## The result of an activity in a cancelled run
 

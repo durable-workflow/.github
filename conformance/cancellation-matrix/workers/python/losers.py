@@ -45,6 +45,8 @@ class Losers:
                 pass
         else:
             ended = yield race()
+            if case["by"] == "run":
+                return (yield ended.handles[case["cancels"]].await_result())
             yield ctx.start_timer(4)
             try:
                 yield ended.handles[case["cancels"]].cancel()
