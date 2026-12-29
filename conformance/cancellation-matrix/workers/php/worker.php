@@ -702,7 +702,7 @@ function sameMessage(string $thrown, string $recorded): bool
 function endsAsRecorded(array $closing, ?array $last, ?Throwable $error, bool $cancelled): bool
 {
     ['type' => $kind, 'payload' => $payload] = $closing;
-    if (in_array('deadline_expired', [$payload['cancellation_cleanup']['outcome'] ?? null, $payload['timeout_cleanup']['outcome'] ?? null], true)) {
+    if (($payload['cancellation_cleanup']['outcome'] ?? null) === 'deadline_expired' || ($payload['timeout_cleanup']['outcome'] ?? null) === 'expired') {
         return true; // the Server closed the run, not the workflow
     }
     $codec = new AvroPayloadCodec();

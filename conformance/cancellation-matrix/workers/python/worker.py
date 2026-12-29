@@ -490,7 +490,7 @@ WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Ove
 def ends_as_recorded(commands, closing, cancelled):
     """The replayer compares the steps, but not the end of the run."""
     kind, payload = closing["type"], closing["payload"]
-    if any((payload.get(key) or {}).get("outcome") == "deadline_expired" for key in ("cancellation_cleanup", "timeout_cleanup")):
+    if any((payload.get(key) or {}).get("outcome") == outcome for key, outcome in (("cancellation_cleanup", "deadline_expired"), ("timeout_cleanup", "expired"))):
         return True  # the Server closed the run, not the workflow
     last = commands[-1].to_server_command("matrix") if commands else {"type": "nothing"}
     if kind == "WorkflowCompleted":
