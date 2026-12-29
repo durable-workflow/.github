@@ -31,7 +31,7 @@ from message_run import OPEN  # noqa: E402
 from rawproto import avro  # noqa: E402
 from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
-from run import Failed, Worker  # noqa: E402
+from run import Failed, Worker, replays_whole  # noqa: E402
 
 # The search attribute of each place, and its type on the Server. Not every SDK declares the type itself.
 ATTRIBUTES = {"string": ("MatrixText", "text"), "keyword": ("MatrixKeyword", "keyword"), "keywords": ("MatrixTags", "keyword_list"), "float": ("MatrixRatio", "double")}
@@ -157,7 +157,10 @@ class Case:
             return
         answer = self.cp.query(self.workflow, "trace", self.input("value", ""), timeout=40)[1]
         said = answer["result"] if isinstance(answer.get("result"), list) else avro.decode_envelope(answer.get("result_envelope") or answer["result"])
-        self.wrong = "" if said == ["replayed"] else f"the query on the closed run answered {json.dumps(said)[:300]}"
+        if said != ["replayed"]:
+            self.wrong = f"the query on the closed run answered {json.dumps(said)[:300]}"
+        else:
+            self.wrong = ", ".join(replays_whole(self.cp, self.options.worker, self.queue, self.workflow, self.run))
 
     def ending(self) -> str:
         """Compares the outcome that the Server recorded for the cleanup. A child of a cancelled run is an ordinary cancelled run."""

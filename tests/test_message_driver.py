@@ -40,11 +40,12 @@ class EndedRun:
 
 
 def judged(server: EndedRun) -> str:
-    batch = message_run.Batch(SimpleNamespace(sdk="python", server="http://127.0.0.1:1", token="", cache=0, wait=1), [PROGRAM], 0)
+    batch = message_run.Batch(SimpleNamespace(sdk="python", server="http://127.0.0.1:1", token="", worker="", cache=0, wait=1), [PROGRAM], 0)
     batch.cp = server
     batch.each(lambda program: batch.send(program, [one | {"gap_ms": 0} for one in program["sends"]]), [PROGRAM])
     assert server.opened == 1
-    return batch.judge(PROGRAM, 0)["wrong"]
+    with mock.patch.object(message_run, "replays_whole", return_value=[]):
+        return batch.judge(PROGRAM, 0)["wrong"]
 
 
 class LateOpen(unittest.TestCase):

@@ -9,6 +9,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { children } from './children.mts';
 import { handles } from './handles.mts';
 import { overlaps } from './overlaps.mts';
+import { awaits } from './awaits.mts';
+import { kept } from './kept.mts';
 import { starts } from './starts.mts';
 import { messages } from './messages.mts';
 import { values } from './values.mts';
@@ -639,23 +641,26 @@ const refundFlow = defineWorkflow(
   { updates: [cancelScope] },
 );
 
+const programs = messages(sdk);
+const valueCases = values(sdk);
+const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), starts(sdk), ...valueCases.workflows];
+
 if (process.env['REPLAY']) {
   const { replay_body: body } = JSON.parse(readFileSync(process.env['REPLAY'], 'utf8'));
-  const { outcome, nondeterminism } = await (process.env['REPLAY_WORKFLOW'] === 'matrix.starts' ? replay(starts(sdk), body) : replay(raceFlow, body));
+  const recorded = workflows.find((one) => one.name === body.workflow.workflow_type);
+  const { outcome, nondeterminism } = await replay(recorded as typeof raceFlow, body);
   console.log(`replayed to ${outcome}`, nondeterminism ?? '');
   if (outcome !== 'nondeterminism') console.log('replay ok');
   process.exit(outcome === 'nondeterminism' ? 1 : 0);
 }
 
 const cache = Number(process.env['CACHE_SIZE'] ?? '0');
-const programs = messages(sdk);
-const valueCases = values(sdk);
 const worker = new Worker({
   endpoint: process.env['DW_SERVER_URL'] as string,
   token: process.env['DW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
   ...(process.env['WORKER_ID'] ? { workerId: process.env['WORKER_ID'] } : {}),
-  workflows: [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), starts(sdk), ...valueCases.workflows],
+  workflows,
   activities: [
     ...programs.activities,
     ...valueCases.activities,

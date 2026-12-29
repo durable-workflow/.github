@@ -6,13 +6,15 @@ import json
 import os
 import signal
 
-from durable_workflow import Client, Worker, activity, workflow
+from durable_workflow import Client, Worker, activity, serializer, workflow
 from durable_workflow.workflow import Replayer
 from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
 
 from children import Children, Sleeper
 from handles import Handle
 from overlaps import Overlap
+from awaits import Await
+from kept import Kept
 from starts import Starts
 from messages import Messages, beating, busy, report
 from values import ValueChild, Values, echo, fail, fail_typed
@@ -480,11 +482,34 @@ def kind_of(error):
     return "wrapped" if isinstance(error.__cause__, WorkflowCancelled) else "replaced"
 
 
+WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Starts, Refusing, Values, ValueChild]
+
+
+def ends_as_recorded(commands, closing):
+    """The replayer compares the steps, but not the end of the run."""
+    kind, payload = closing["type"], closing["payload"]
+    if kind == "WorkflowCancelled" and (payload.get("cancellation_cleanup") or {}).get("outcome") == "deadline_expired":
+        return True  # the Server closed the run, not the workflow
+    last = commands[-1].to_server_command("matrix") if commands else {"type": "nothing"}
+    if kind == "WorkflowCompleted":
+        return last["type"] == "complete_workflow" and serializer.decode_envelope(last["result"]) == serializer.decode_envelope(payload["output"])
+    if kind == "WorkflowFailed":
+        return last["type"] == "fail_workflow" and last["message"].startswith(payload["message"][:1000])  # the Server shortens a long one
+    # A run that was cancelled ends as cancelled, also if its workflow returns.
+    return last["type"] in {"WorkflowCancelled": ("fail_workflow", "complete_workflow"), "WorkflowContinuedAsNew": ("continue_as_new",)}[kind]
+
+
 def replay(file):
     """Replays an exported history offline."""
-    with open(file, encoding="utf-8") as export:
-        outcome = Replayer(workflows=[Exit, Race, Child, Refusing, Starts]).replay(json.load(export))
-    print("replayed to", [type(command).__name__ for command in outcome.commands])
+    with open(file, encoding="utf-8") as opened:
+        export = json.load(opened)
+    commands = Replayer(workflows=WORKFLOWS).replay(export).commands
+    for closing in reversed(export["replay_body"]["history_events"]):
+        if closing["type"] in ("WorkflowCancelled", "WorkflowCompleted", "WorkflowContinuedAsNew", "WorkflowFailed"):
+            break
+    print("replayed to", commands)
+    if not ends_as_recorded(commands, closing):
+        raise SystemExit(f"history ends with {closing['type']}: {closing['payload']}")
     print("replay ok")
 
 
@@ -493,11 +518,11 @@ async def main():
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Starts, Refusing, Values, ValueChild],
+            workflows=WORKFLOWS,
             activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
             # Without the second one, Python refuses a local activity in a scope.
-            capabilities=["local_activities", *(["prepared_local_activities"] if os.environ.get("PREPARED") else [])],
+            capabilities=["local_activities", *(["prepared_local_activities", "prepared_local_activity_groups"] if os.environ.get("PREPARED") else [])],
             parallel_group_policies=["cancel_remaining", "settle"],
             poll_timeout=float(os.environ.get("POLL_SECONDS", "2")),
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),

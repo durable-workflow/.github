@@ -53,7 +53,7 @@ async fn body(ctx: &WorkflowContext, case: &Value, past: &AtomicBool) -> Result<
     }
 }
 
-async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
+pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     let past = AtomicBool::new(false);
     let (input, seen) = (&case, &past);
     let ended = if case["place"] == "run" {

@@ -1,7 +1,5 @@
 """The workflow of ../../starts-v1.json: a step is still open when the workflow cancels the scope that it was started in."""
 
-import os
-
 from durable_workflow import workflow
 from durable_workflow.errors import WorkflowCancelled
 
@@ -13,7 +11,7 @@ class Starts:
             """Starts the step, and leaves the scope while it's open. It's the member of a race that doesn't win."""
             steps = {
                 "activity": lambda: ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"]),
-                "child": lambda: ctx.start_child_workflow("matrix.sleeper", [{"seconds": 600}]),
+                "child": lambda: ctx.start_child_workflow("matrix.sleeper", [{"seconds": 600}], cancellation_policy=case["policy"] or None),
                 "timer": lambda: ctx.start_timer(600),
             }
             # The Server takes no race of timers alone.
@@ -28,7 +26,7 @@ class Starts:
         yield scope.cancel("stop")
         if case["shield"]:
             with ctx.cancellation_shield():
-                yield ctx.start_timer(1)
+                yield ctx.start_timer(4 if case["next"] == "none" else 1)
         if case["next"] == "activity":
             yield ctx.schedule_activity("matrix.refund", ["next", 0])
         elif case["next"] == "remote":
@@ -52,7 +50,6 @@ class Starts:
                 ended = "ended"
             except WorkflowCancelled:
                 ended = "stopped"
-        yield ctx.schedule_activity("matrix.step", ["after"])
-        if os.environ.get("REPLAY"):
-            print("result", ended, case["next"])
+        if case["next"] != "none":
+            yield ctx.schedule_activity("matrix.step", ["after"])
         return [ended, case["next"]]

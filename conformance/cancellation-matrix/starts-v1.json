@@ -16,7 +16,8 @@
   "child": "a child that ends at once",
   "scope": "a new scope with an activity in it",
   "condition": "a condition that is true already",
-  "remote": "an activity that the driver completes"
+  "remote": "an activity that the driver completes",
+  "none": "nothing: the workflow awaits the open step and returns"
  },
  "cases": [
   {
@@ -529,7 +530,54 @@
     "python"
    ],
    "cache": 100
+  },
+  {
+   "id": "starts.child.shield.none.awaited.run_cancelled",
+   "open": "child",
+   "shield": true,
+   "next": "none",
+   "awaits": true,
+   "during": "run",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.none.awaited.run_cancelled.cached",
+   "open": "child",
+   "shield": true,
+   "next": "none",
+   "awaits": true,
+   "during": "run",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.none.awaited.run_cancelled.abandoned",
+   "open": "child",
+   "shield": true,
+   "next": "none",
+   "awaits": true,
+   "during": "run",
+   "policy": "abandon",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.none.awaited.run_cancelled",
+   "open": "activity",
+   "shield": true,
+   "next": "none",
+   "awaits": true,
+   "during": "run",
+   "except": [
+    "go"
+   ]
   }
  ],
- "during": "what ends while a worker already has the task that has to deliver the cancellation: the open step or the next one. The run may then see the end of the open step, or its cancellation, but the replay has to see the same."
+ "during": "what ends while a worker already has the task that has to deliver the cancellation: the open step or the next one. The run may then see the end of the open step, or its cancellation, but the replay has to see the same. With `run`, the run itself is cancelled while the shield waits, and the workflow hears only of the scope's cancellation.",
+ "policy": "the child's cancellation policy. An abandoned one goes on."
 }

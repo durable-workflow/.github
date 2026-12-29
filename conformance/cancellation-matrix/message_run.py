@@ -30,7 +30,7 @@ from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
 from rawproto.worker import Worker as RawWorker  # noqa: E402
 from proxy import Proxy  # noqa: E402
-from run import Failed, Worker  # noqa: E402
+from run import Failed, Worker, replays_whole  # noqa: E402
 
 WORKFLOW = "matrix.messages"
 OPEN = {"pending", "running", "waiting"}
@@ -336,6 +336,7 @@ class Batch:
                 wrong.append(f"the run is {status}")
             if took > program.get("seconds", took):
                 wrong.append(f"the worker took {took:.0f} s, not {program['seconds']}")
+            wrong = wrong or replays_whole(self.cp, self.options.worker, self.queue, workflow, result["run"])
             result["wrong"] = ", ".join(wrong)
         return result
 

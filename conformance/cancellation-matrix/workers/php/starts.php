@@ -28,7 +28,7 @@ final class MatrixStarts
         $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $case, &$step, $loser): void {
             $step = match ($case['open']) {
                 'activity' => $loser($ctx->deferActivity('matrix.step', ['idle'], ['queue' => $case['idle']]), $ctx->deferTimer(1)),
-                'child' => $ctx->startChildWorkflow('matrix.sleeper', [['seconds' => 600]]),
+                'child' => $ctx->startChildWorkflow('matrix.sleeper', [['seconds' => 600]], $case['policy'] === '' ? [] : ['cancellation_policy' => $case['policy']]),
                 // The Server takes no race of timers alone.
                 'timer' => $loser($ctx->deferTimer(600), $ctx->deferActivity('matrix.step', ['quick'])),
             };
@@ -38,7 +38,7 @@ final class MatrixStarts
             $scope->cancel('stop');
         });
         if ($case['shield']) {
-            $ctx->cancellationShield(static fn (): mixed => $ctx->sleep(1));
+            $ctx->cancellationShield(static fn (): mixed => $ctx->sleep($case['next'] === 'none' ? 4 : 1));
         }
         $child = null;
         match ($case['next']) {
@@ -50,6 +50,7 @@ final class MatrixStarts
             'timer' => $ctx->sleep(1),
             'child' => $child = $ctx->startChildWorkflow('matrix.child'),
             'scope' => $ctx->cancellationScope($next),
+            'none' => null,
         };
         $ended = 'left';
         if ($case['awaits']) {
@@ -61,11 +62,10 @@ final class MatrixStarts
             }
         }
         $child?->await();
-        $ctx->activity('matrix.step', ['after']);
-
-        if (getenv('REPLAY')) {
-            echo "result {$ended} {$case['next']}\n";
+        if ($case['next'] !== 'none') {
+            $ctx->activity('matrix.step', ['after']);
         }
+
 
         return [$ended, $case['next']];
     }

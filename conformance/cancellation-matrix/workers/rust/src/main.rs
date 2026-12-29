@@ -3,6 +3,8 @@
 mod children;
 mod handles;
 mod overlaps;
+mod awaits;
+mod kept;
 mod starts;
 mod messages;
 mod values;
@@ -527,7 +529,16 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if let Some(file) = env::var("REPLAY").ok().filter(|file| !file.is_empty()) {
         let mut environment = WorkflowEnvironment::new()?;
         environment.register_workflow("matrix.race", |ctx, input: Value| async move { race(ctx, input[0].clone()).await });
-        environment.register_workflow("matrix.starts", starts::starts);
+        environment.register_workflow("matrix.exit", |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
+        environment.register_workflow("matrix.refund", |ctx, input: Value| async move { refund(ctx, input[0].clone()).await });
+        environment.register_workflow("matrix.children", |ctx, input: Value| async move { children::run(ctx, input[0].clone()).await });
+        environment.register_workflow("matrix.handle", |ctx, input: Value| async move { handles::run(ctx, input[0].clone()).await });
+        environment.register_workflow("matrix.overlap", |ctx, input: Value| async move { overlaps::run(ctx, input[0].clone()).await });
+        environment.register_workflow("matrix.await", |ctx, input: Value| async move { awaits::run(ctx, input[0].clone()).await });
+        environment.register_workflow("matrix.kept", kept::kept);
+        messages::register(environment.worker_mut())?;
+        values::register(environment.worker_mut())?;
+        environment.register_workflow("matrix.starts", |ctx, input: Value| async move { starts::run(ctx, input[0].clone()).await });
         let report = environment.replay(&WorkflowHistory::from_export(std::fs::read_to_string(file)?.parse()?)?)?;
         println!("replayed to {:?}\nreplay ok", report.commands);
         return Ok(());
@@ -547,6 +558,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     handles::register(&mut worker)?;
     overlaps::register(&mut worker)?;
     messages::register(&mut worker)?;
+    awaits::register(&mut worker);
+    kept::register(&mut worker);
     starts::register(&mut worker);
     values::register(&mut worker)?;
     worker.register_workflow("matrix.refund", |ctx, input: Value| async move { refund(ctx, input[0].clone()).await });

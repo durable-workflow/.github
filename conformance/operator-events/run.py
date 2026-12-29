@@ -386,9 +386,9 @@ class Check:
         run["status"], run["output"], run["run_id"] = shown["status"], shown.get("output"), shown["run_id"]
         chain = self.chain(cp, run)
         steps = self.steps_of(identifier)
-        problems = judge(run, chain, steps, LATE[self.options.scenario], self.began, self.lost, self.outages, self.events)
+        children = self.children(cp, chain)
+        problems = judge(run, chain, steps, LATE[self.options.scenario], self.began, self.lost, self.outages, self.events, children)
         if problems:
-            children = self.children(cp, chain)
             case = Case(self.events, LATE[self.options.scenario], run, chain, children, steps)
             for problem, detail in problems:
                 self.judged(problem, identifier, detail, case, run_kind=kind, at=run["started"])

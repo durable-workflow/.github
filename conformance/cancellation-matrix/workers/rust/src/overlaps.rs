@@ -61,7 +61,7 @@ async fn in_outer(ctx: &WorkflowContext, outer: &WorkflowContext, case: &Value) 
     outer.sleep(Duration::from_secs(600)).await
 }
 
-async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
+pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     let (root, input) = (&ctx, &case);
     if let Err(error) = ctx.cancellation_scope(false, |outer| async move { in_outer(root, &outer, input).await }).await {
         if !cancelled(&error) {
