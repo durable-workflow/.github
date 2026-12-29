@@ -66,48 +66,8 @@
      "cancellation_scope_member_not_supported"
     ]
    }
-  ],
-  "typescript": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/243",
-    "what": "no child runs in a group or a race in a cancellation scope: the worker refuses it, and the run waits",
-    "where": {
-     "place": [
-      "scope",
-      "run_in_scope"
-     ],
-     "step": [
-      "group",
-      "race",
-      "mixed"
-     ]
-    },
-    "says": [
-     "a child workflow can't be in a group",
-     "unsupported_group_member"
-    ]
-   }
   ]
  },
  "overlaps": {},
- "handles": {
-  "typescript": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/243",
-    "what": "no child runs in a race in a cancellation scope: the worker refuses it, and the run waits",
-    "where": {
-     "place": [
-      "scope",
-      "run_in_scope"
-     ],
-     "handle": [
-      "child"
-     ]
-    },
-    "says": [
-     "unsupported_group_member"
-    ]
-   }
-  ]
- }
+ "handles": {}
 }

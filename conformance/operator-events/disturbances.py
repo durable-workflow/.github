@@ -69,6 +69,11 @@ def disturbances(chain: list[dict], own: list[dict], events: list[dict], begin: 
                 lost = given and WORKER_EVENTS[name] and wait[1] >= end - 0.5
                 hit[name, event["worker"], start] = (f"{name} of the worker with the refund" if lost else name, FOREVER if lost else max(wait[0], min(start, wait[1])) + TASK_LOST)
                 break
+    # A step of the cleanup that a killed worker had is lost, also while an activity from before the cancellation still works.
+    # Then the run isn't quiet, so there's no wait that shows it.
+    for event in events if not hit else ():
+        if event["event"] == "SIGKILL" and any(step["worker"] == event["worker"] and step["phase"] == "start" and begin <= step["t"] <= event["t"] < min(end, ends.get((step["step"], step["worker"]), FOREVER)) for step in own):
+            hit["SIGKILL", event["worker"], event["t"]] = ("SIGKILL", event["t"] + TASK_LOST)
     return found + list(hit.values())
 
 
