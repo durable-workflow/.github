@@ -8,11 +8,15 @@ type Member = { kind: 'child' | 'timer' | 'condition'; seconds: number } | { kin
 interface Case {
   members: Member[];
   cancels: number;
-  by: 'handle' | 'uncaught' | 'scope' | 'scope_awaited' | 'run';
+  by: 'handle' | 'uncaught' | 'scope' | 'scope_awaited' | 'run' | 'failed_group';
+  open: 'activity' | 'child';
+  leaves: boolean;
+  idle: string;
 }
 
-export function losers({ CancelledError, defineActivity, defineSignal, defineWorkflow }: Sdk) {
+export function losers({ CancelledError, defineActivity, defineSignal, defineWorkflow, withActivityOptions }: Sdk) {
   const step = defineActivity<[label: string], string>('matrix.step');
+  const refuse = withActivityOptions(defineActivity<[label: string], string>('matrix.refuse'), { retryPolicy: { maxAttempts: 1 } });
   const never = defineSignal<[]>('never');
 
   const late = defineWorkflow('matrix.late', async (ctx, input: { seconds: number; fails: boolean }): Promise<string> => {
@@ -42,6 +46,30 @@ export function losers({ CancelledError, defineActivity, defineSignal, defineWor
       }
       return { handle, index, loser: { open: members[`m${input.cancels}`] } };
     };
+    if (input.by === 'failed_group') {
+      try {
+        const left = await ctx.cancellationScope(async (at) => {
+          const child = (seconds: number, fails: boolean) => at.child('matrix.late', { args: [{ seconds, fails }] });
+          try {
+            if (input.open === 'child') await at.all([child(1, true), child(60, false)]);
+            else await at.all([at.activity(refuse, 'member'), at.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle')]);
+          } catch (error) {
+            console.log(`failed ${(error as Error).message}`);
+          }
+          if (!input.leaves) {
+            at.cancel('stop');
+            await at.sleep(1);
+          }
+          return at;
+        });
+        left.cancel('stop');
+      } catch (error) {
+        if (!(error instanceof CancelledError)) throw error;
+      }
+      await ctx.sleep(4);
+      await ctx.activity(step, 'after');
+      return 'stopped';
+    }
     let said = 'taken';
     let index: number;
     if (input.by.startsWith('scope')) {

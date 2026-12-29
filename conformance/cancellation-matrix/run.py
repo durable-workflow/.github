@@ -1774,7 +1774,7 @@ class LoserRun(Run):
     workflow = "matrix.losers"
 
     def drive(self) -> list[dict]:
-        argument = {name: self.case[name] for name in ("members", "cancels", "by")}
+        argument = {name: self.case[name] for name in ("members", "cancels", "by", "open", "leaves") if name in self.case} | {"idle": f"{self.queue}-idle"}
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [argument])["run_id"]
         self.start_worker(0)
         if self.case["by"] == "run":
@@ -1794,16 +1794,25 @@ class LoserRun(Run):
 
     def children_stopped(self) -> bool:
         started = [e["payload"] for e in self.events() if e["event_type"] == "ChildRunStarted"]
-        return all(self.cp.history(child["child_workflow_instance_id"], child["child_workflow_run_id"])[-1]["event_type"] == "WorkflowCancelled" for child in started)
+        ends = [self.cp.history(child["child_workflow_instance_id"], child["child_workflow_run_id"])[-1]["event_type"] for child in started]
+        if self.case["by"] == "failed_group":  # the first member has failed
+            return ends == ["WorkflowFailed", "WorkflowCancelled"] if self.case["open"] == "child" else self.recorded("ActivityCancelled")
+        return all(end == "WorkflowCancelled" for end in ends)
 
     def check(self, events: list[dict]) -> list[str]:
         case, wrong = self.case, []
         self.trace = kinds = [event["event_type"] for event in events]
-        shown, kind = self.cp.describe(self.id), case["members"][case["cancels"]]["kind"]
+        shown, kind = self.cp.describe(self.id), case["members"][case["cancels"]]["kind"] if "members" in case else "group"
         stays = kind in ("child", "group", "signal") or kind == "condition" and self.options.sdk == "go"
         if case["by"] == "uncaught":
             if shown.get("status") != "failed" or "cancel" not in str(events[-1]["payload"].get("message")).lower():
                 wrong.append(f"the run is {shown.get('status')} with {events[-1]['payload']}, not failed with the refused call")
+        elif case["by"] == "failed_group":
+            if (shown.get("status"), shown.get("output")) != ("completed", "stopped"):
+                wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed")
+            after = max((i for i, kind in enumerate(kinds) if kind == "ActivityScheduled"), default=0)
+            if not {"ActivityCancelled", "ChildCancellationRequested"} & set(kinds[:after]):
+                wrong.append("the open member wasn't stopped before the next activity")
         elif case["by"] == "run":
             if shown.get("status") != "cancelled":
                 wrong.append(f"the run is {shown.get('status')}, not cancelled")
@@ -1812,10 +1821,10 @@ class LoserRun(Run):
         if kinds.count("ActivityCompleted") != (case["by"] not in ("uncaught", "run")):
             wrong.append(f"the activity after the race completed {kinds.count('ActivityCompleted')} times")
         try:
-            if case["by"] in ("scope", "scope_awaited", "run"):
+            if case["by"] in ("scope", "scope_awaited", "run", "failed_group"):
                 self.wait("the children to stop", self.children_stopped, 15)
         except Failed:
-            wrong.append("a child goes on although its scope or its parent was cancelled")
+            wrong.append("a member goes on although its scope or its run was cancelled")
         for worker in self.workers:
             worker.stop()
         wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])

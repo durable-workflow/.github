@@ -5,8 +5,9 @@
   "by": {
     "handle": "through the member's handle, or in Go and TypeScript with the call that cancels all losers. An activity and a timer can be cancelled like that. A child, a group and a signal can't: the call fails before anything is sent, and the workflow handles the error. A condition has no wait left to cancel.",
     "uncaught": "in the same way, but the workflow doesn't handle the error, and the run fails with it",
-    "scope": "the workflow starts the race in a scope, leaves it, and cancels the scope. The children have to stop. In Python and Rust it then awaits the loser, and in PHP the children have the cancellation policy `try_cancel`. A Go scope holds no race.",
+    "scope": "the workflow starts the race in a scope, leaves it, and cancels the scope. The children have to stop. In Python and Rust it then awaits the loser. A Go scope holds no race.",
     "scope_awaited": "the same, and TypeScript awaits the loser too",
+    "failed_group": "no race: a group of two, `open`, has failed with its first member, and the second one is still open. The workflow handles the failure and cancels the scope, inside of it or after it has left it (`leaves`). The open member has to stop. Go refuses a group in a scope.",
     "run": "the workflow awaits the loser, and the run is cancelled. Go can't await a loser, and a child that nobody awaits goes on. The run has to end as cancelled, and its children with it. In `run_early` that comes while the race is open."
   },
 "cases": [
@@ -62,6 +63,10 @@
   {"id": "losers.timer.child_open.run_early", "by": "run", "members": [{"kind": "child", "seconds": 60}, {"kind": "timer", "seconds": 60}], "cancels": 0},
   {"id": "losers.timer.group_open.run", "by": "run", "members": [{"kind": "group", "group": [60, 60]}, {"kind": "timer", "seconds": 1}], "cancels": 0, "wins": 1, "except": ["go"]},
   {"id": "losers.timer.group_open.run_early", "by": "run", "members": [{"kind": "group", "group": [60, 60]}, {"kind": "timer", "seconds": 60}], "cancels": 0},
-  {"id": "losers.timer.group_open.scope_awaited", "by": "scope_awaited", "members": [{"kind": "group", "group": [60, 60]}, {"kind": "timer", "seconds": 1}], "cancels": 0, "wins": 1, "only": ["typescript"]}
+  {"id": "losers.timer.group_open.scope_awaited", "by": "scope_awaited", "members": [{"kind": "group", "group": [60, 60]}, {"kind": "timer", "seconds": 1}], "cancels": 0, "wins": 1, "only": ["typescript"]},
+  {"id": "losers.failed_group.activity.inside", "by": "failed_group", "open": "activity", "leaves": false, "except": ["go"]},
+  {"id": "losers.failed_group.activity.left", "by": "failed_group", "open": "activity", "leaves": true, "except": ["go"]},
+  {"id": "losers.failed_group.child.inside", "by": "failed_group", "open": "child", "leaves": false, "except": ["go"]},
+  {"id": "losers.failed_group.child.left", "by": "failed_group", "open": "child", "leaves": true, "except": ["go"]}
 ]
 }

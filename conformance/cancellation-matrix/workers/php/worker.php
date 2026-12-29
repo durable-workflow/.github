@@ -735,8 +735,9 @@ if (getenv('REPLAY')) {
     };
     $error = $last = null;
     try {
-        $commands = (new Replayer(new AvroPayloadCodec()))->replayPortableHistory($workflow->run(...), $export, 'matrix')->commands;
-        $last = $commands === [] ? null : $commands[array_key_last($commands)];
+        $replay = (new Replayer(new AvroPayloadCodec()))->replayPortableHistory($workflow->run(...), $export, 'matrix');
+        $last = $replay->commands === [] ? null : $replay->commands[array_key_last($replay->commands)];
+        $error = $replay->terminalFailure; // a step's failure that the workflow didn't handle
     } catch (NonDeterministicWorkflow $error) {
         exit("replay: {$error->getMessage()}\n");
     } catch (Throwable $error) {
