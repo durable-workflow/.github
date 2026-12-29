@@ -1,5 +1,7 @@
 """The workflow of ../../starts-v1.json: a step is still open when the workflow cancels the scope that it was started in."""
 
+import os
+
 from durable_workflow import workflow
 from durable_workflow.errors import WorkflowCancelled
 
@@ -29,6 +31,8 @@ class Starts:
                 yield ctx.start_timer(1)
         if case["next"] == "activity":
             yield ctx.schedule_activity("matrix.refund", ["next", 0])
+        elif case["next"] == "remote":
+            yield ctx.schedule_activity("matrix.step", ["remote"], queue=case["idle"])
         elif case["next"] == "local":
             yield ctx.local_activity("matrix.refund", ["next", 0])
         elif case["next"] == "effect":
@@ -49,4 +53,6 @@ class Starts:
             except WorkflowCancelled:
                 ended = "stopped"
         yield ctx.schedule_activity("matrix.step", ["after"])
+        if os.environ.get("REPLAY"):
+            print("result", ended, case["next"])
         return [ended, case["next"]]

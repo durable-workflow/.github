@@ -1483,10 +1483,43 @@ class StartRun(OverlapRun):
     def drive(self) -> list[dict]:
         argument = {name: self.case[name] for name in ("open", "shield", "next", "awaits")}
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**argument, "idle": f"{self.queue}-idle"}])["run_id"]
+        during = self.case.get("during")
+        # PHP delivers the cancellation as soon as the shield waits, and the others in the task after it.
+        after = during == "open" and self.options.sdk != "php"
+        task = self.proxy.gate_task(r"/workflow-tasks/poll$") if after else None
+        if task:
+            self.proxy.set(task, False)
+        delivery = self.proxy.gate(DELIVERY) if during and not after else None
         self.start_worker(self.case.get("cache", 0))
+        if during:
+            self.meet(during, task or delivery, after)
         # A run that stands still has no failed task and no error. The open step would last longer than this.
         self.wait("the run to close", self.closed, 60)
         return self.events()
+
+    def meet(self, during: str, gate, after: bool) -> None:
+        """Ends a step while a worker has the task that delivers the cancellation, but before the task has recorded anything of it."""
+        idle = RawWorker(self.cp.t, f"{self.queue}-idle", f"{self.queue}-idle", [], ["matrix.step"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
+        idle.register()
+        step = None
+        if during == "open":
+            step = self.wait("the open activity", lambda: idle.poll_activity())
+            self.wait("the scope's request", lambda: self.recorded("CancellationScopeRequested"))
+            self.proxy.set(gate, True)
+        self.wait("the task to hold", lambda: self.held(gate))
+        if after:  # the worker reads its history first, and what it then sends has to wait
+            sent = self.proxy.gate(r"/workflow-tasks/[^/]+/(complete|cancellation-scopes/\w+|local-activities/\w+)$")
+            self.proxy.set(gate, False)
+            gate = sent
+            self.wait("the task's first request", lambda: self.held(gate))
+        for _ in range(3):
+            step = step or idle.poll_activity()
+        status = idle.complete_activity(step, "done", expect=range(200, 500))[0] if step else None
+        self.notes = {"met": status}
+        self.proxy.set(gate, False)
+        if step is None:  # this SDK schedules it only after the delivery
+            step = self.wait("the driver's activity", lambda: idle.poll_activity())
+            idle.complete_activity(step, "done")
 
     def stopped(self) -> bool:
         kind = {"activity": "ActivityCancelled", "timer": "TimerCancelled"}.get(self.case["open"])
@@ -1500,6 +1533,9 @@ class StartRun(OverlapRun):
         self.trace = kinds = [event["event_type"] for event in events]
         shown = self.cp.describe(self.id)
         said = ["stopped" if case["awaits"] else "left", case["next"]]
+        ends = case.get("during") == "open" and "ActivityCancelled" not in kinds
+        if ends and (shown.get("output") or [""])[0] == "ended":
+            said[0] = "ended"
         if (shown.get("status"), shown.get("output")) != ("completed", said):
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
         # A local activity that lost its result leaves nothing in history, so the worker says what ran.
@@ -1508,22 +1544,23 @@ class StartRun(OverlapRun):
             wrong.append(f"the local activity ran {len(ran)} times")
         # PHP and Python leave a timer open in a race against a quick activity, and the others wait for a second.
         quick = case["open"] == "timer" and self.options.sdk in ("php", "python")
-        done, fired = 1 + (case["next"] in ("activity", "local", "scope")) + quick, 1 + case["shield"] + (case["next"] == "timer") - quick
+        done, fired = 1 + (case["next"] in ("activity", "local", "remote", "scope")) + quick + ends, 1 + case["shield"] + (case["next"] == "timer") - quick
         due = {"ActivityCompleted": done, "TimerFired": fired, "ChildRunCompleted": int(case["next"] == "child"),
                "SideEffectRecorded": int(case["next"] == "effect"), "CancellationScopeRequested": 1, "CancellationScopeOpened": 1 + (case["next"] == "scope")}
         wrong.extend(f"history has {kinds.count(kind)} {kind}, not {count}" for kind, count in due.items() if kinds.count(kind) != count)
         try:
-            self.wait("the open step to stop", self.stopped, 15)
+            if not ends:
+                self.wait("the open step to stop", self.stopped, 15)
         except Failed:
             wrong.append(f"the open {case['open']} goes on that had to be cancelled")
-        wrong.extend(self.replayed())
+        wrong.extend(self.replayed(f"result {' '.join(shown.get('output') or [])}"))
         for worker in self.workers:
             worker.stop()
         wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
         return wrong
 
-    def replayed(self) -> list[str]:
-        """The exported history has to replay offline."""
+    def replayed(self, result: str) -> list[str]:
+        """The exported history has to replay offline, and to the result that the run had."""
         export = self.cp.t.get(f"/workflows/{self.id}/runs/{self.run_id}/history/export?schema=durable-workflow.portable.history-export&schema_version=1")[1]
         with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as file:
             json.dump(export, file, ensure_ascii=False)
@@ -1534,7 +1571,12 @@ class StartRun(OverlapRun):
             except subprocess.TimeoutExpired:
                 return ["the replay of the exported history doesn't end"]
         said = (done.stdout + done.stderr).strip()
-        return [] if done.returncode == 0 and "replay ok" in done.stdout.splitlines() else [f"the exported history can't be replayed: {said[-300:]}"]
+        lines = done.stdout.splitlines()
+        if done.returncode or "replay ok" not in lines:
+            return [f"the exported history can't be replayed: {said[-300:]}"]
+        # A workflow can replay in several passes, and the last one counts.
+        replayed = next((line for line in reversed(lines) if line.startswith("result ")), "no result")
+        return [] if replayed == result else [f"the replay ends with {replayed!r}, the run with {result!r}"]
 
 
 SUITES = {"cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}

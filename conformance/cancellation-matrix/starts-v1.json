@@ -4,7 +4,8 @@
  "open": {
   "activity": "on a queue that no worker polls",
   "child": "it sleeps, and cleans up when it's cancelled",
-  "timer": "600 seconds"
+  "timer": "600 seconds",
+  "race": "a race of a child that sleeps and a timer of 600 seconds, which nobody awaits yet"
  },
  "shield": "whether the workflow waits for a second in a shield after the cancellation",
  "next": {
@@ -14,7 +15,8 @@
   "timer": "one second",
   "child": "a child that ends at once",
   "scope": "a new scope with an activity in it",
-  "condition": "a condition that is true already"
+  "condition": "a condition that is true already",
+  "remote": "an activity that the driver completes"
  },
  "cases": [
   {
@@ -429,6 +431,105 @@
    "except": [
     "go"
    ]
+  },
+  {
+   "id": "starts.activity.shield.activity.awaited.open_ends",
+   "open": "activity",
+   "shield": true,
+   "next": "activity",
+   "awaits": true,
+   "during": "open",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.local.awaited.open_ends",
+   "open": "activity",
+   "shield": true,
+   "next": "local",
+   "awaits": true,
+   "during": "open",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.remote.awaited.next_ends",
+   "open": "child",
+   "shield": false,
+   "next": "remote",
+   "awaits": true,
+   "during": "next",
+   "except": [
+    "go",
+    "python"
+   ]
+  },
+  {
+   "id": "starts.race.no_shield.remote.awaited.next_ends",
+   "open": "race",
+   "shield": false,
+   "next": "remote",
+   "awaits": true,
+   "during": "next",
+   "except": [
+    "go",
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.activity.awaited.open_ends.cached",
+   "open": "activity",
+   "shield": true,
+   "next": "activity",
+   "awaits": true,
+   "during": "open",
+   "except": [
+    "go"
+   ],
+   "cache": 100
+  },
+  {
+   "id": "starts.activity.shield.local.awaited.open_ends.cached",
+   "open": "activity",
+   "shield": true,
+   "next": "local",
+   "awaits": true,
+   "during": "open",
+   "except": [
+    "go"
+   ],
+   "cache": 100
+  },
+  {
+   "id": "starts.child.no_shield.remote.awaited.next_ends.cached",
+   "open": "child",
+   "shield": false,
+   "next": "remote",
+   "awaits": true,
+   "during": "next",
+   "except": [
+    "go",
+    "python"
+   ],
+   "cache": 100
+  },
+  {
+   "id": "starts.race.no_shield.remote.awaited.next_ends.cached",
+   "open": "race",
+   "shield": false,
+   "next": "remote",
+   "awaits": true,
+   "during": "next",
+   "except": [
+    "go",
+    "php",
+    "python"
+   ],
+   "cache": 100
   }
- ]
+ ],
+ "during": "what ends while a worker already has the task that has to deliver the cancellation: the open step or the next one. The run may then see the end of the open step, or its cancellation, but the replay has to see the same."
 }

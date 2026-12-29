@@ -3,9 +3,9 @@
 type Sdk = typeof import('@durable-workflow/sdk');
 
 interface Case {
-  open: 'activity' | 'child' | 'timer';
+  open: 'activity' | 'child' | 'race' | 'timer';
   shield: boolean;
-  next: 'activity' | 'local' | 'effect' | 'condition' | 'timer' | 'child' | 'scope';
+  next: 'activity' | 'remote' | 'local' | 'effect' | 'condition' | 'timer' | 'child' | 'scope';
   awaits: boolean;
   idle: string;
 }
@@ -18,6 +18,7 @@ export function starts({ CancelledError, defineActivity, defineWorkflow, withAct
     const steps = {
       activity: (at: typeof ctx) => at.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle'),
       child: (at: typeof ctx) => at.child('matrix.sleeper', { args: [{ seconds: 600 }] }),
+      race: (at: typeof ctx) => at.race({ child: at.child('matrix.sleeper', { args: [{ seconds: 600 }] }), timer: at.sleep(600) }),
       timer: (at: typeof ctx) => at.sleep(600),
     };
     // In an object, so that leaving the scope doesn't wait for the step.
@@ -27,6 +28,7 @@ export function starts({ CancelledError, defineActivity, defineWorkflow, withAct
     if (input.shield) await ctx.cancellationShield(async () => ctx.sleep(1));
     let next: Promise<unknown> = Promise.resolve();
     if (input.next === 'activity') next = ctx.activity(refund, 'next', 0);
+    if (input.next === 'remote') await ctx.activity(withActivityOptions(step, { taskQueue: input.idle }), 'remote');
     if (input.next === 'local') await ctx.localActivity(refund, 'next', 0);
     if (input.next === 'effect') await ctx.sideEffect(() => 'effect');
     if (input.next === 'condition') await ctx.condition('already', () => true);
@@ -45,6 +47,7 @@ export function starts({ CancelledError, defineActivity, defineWorkflow, withAct
     }
     await next;
     await ctx.activity(step, 'after');
+    if (process.env['REPLAY']) console.log(`result ${ended} ${input.next}`);
     return [ended, input.next];
   });
 }

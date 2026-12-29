@@ -43,6 +43,7 @@ final class MatrixStarts
         $child = null;
         match ($case['next']) {
             'activity' => $next(),
+            'remote' => $ctx->activity('matrix.step', ['remote'], ['queue' => $case['idle']]),
             'local' => $ctx->localActivity('matrix.refund.local', ['next', 0]),
             'effect' => $ctx->sideEffect(static fn (): string => 'effect'),
             'condition' => $ctx->waitCondition(static fn (): bool => true, 'already'),
@@ -61,6 +62,10 @@ final class MatrixStarts
         }
         $child?->await();
         $ctx->activity('matrix.step', ['after']);
+
+        if (getenv('REPLAY')) {
+            echo "result {$ended} {$case['next']}\n";
+        }
 
         return [$ended, $case['next']];
     }
