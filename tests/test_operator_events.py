@@ -207,15 +207,16 @@ class Interrupted(unittest.TestCase):
 class KilledTwice(unittest.TestCase):
     """An ordinary activity whose worker is killed comes back after 300 seconds, each time."""
 
-    def problems(self, *events: dict, second: float = 704.5) -> list[str]:
+    def problems(self, *events: dict, second: float = 704.5, child: bool = False) -> list[str]:
         started = [event(101, "ActivityScheduled", activity_execution_id="a"), event(103, "ActivityStarted", activity_execution_id="a"),
                    event(403, "ActivityRetryScheduled", activity_execution_id="a"), event(404, "ActivityStarted", activity_execution_id="a"),
                    event(second, "ActivityRetryScheduled", activity_execution_id="a"), event(second + 1, "ActivityStarted", activity_execution_id="a"),
                    event(second + 3, "ActivityCompleted", activity_execution_id="a"), event(second + 3, "WorkflowCompleted")]
         run = {"id": "r", "status": "completed", "started": 100}
-        own = [step(103, "start", "w1"), step(404, "start", "w3"), step(second + 1, "start", "w4"), step(second + 3, "end", "w4")]
+        steps = [{**one, "id": "r-1" if child else "r"} for one in (step(103, "start", "w1"), step(404, "start", "w3"), step(second + 1, "start", "w4"), step(second + 3, "end", "w4"))]
         right = judge.Expected("completed", None, [], 5, {})
-        return [kind for kind, _ in judge.lateness(run, started, right, 420 + judge.allowed_too(run, started, own, list(events)), 100)]
+        chain, children = (started[-1:], {"r-1": started, "r-2": started[:1]}) if child else (started, {})
+        return [kind for kind, _ in judge.lateness(run, chain, right, 420 + judge.allowed_too(run, chain, steps, list(events), children), 100)]
 
     def test_each_kill_costs_a_lease(self):
         both = [operator(105, "SIGKILL", "w1"), operator(406, "SIGKILL", "w3")]
@@ -224,6 +225,14 @@ class KilledTwice(unittest.TestCase):
         self.assertEqual(self.problems(both[0]), ["late"])
         self.assertEqual(self.problems(both[0], operator(406, "SIGKILL", "w2")), ["late"])  # another worker
         self.assertEqual(self.problems(both[0], operator(406, "SIGTERM", "w3")), ["late"])
+
+    def test_a_run_waits_for_the_leases_of_its_child(self):
+        """As in a run of 2026-12-29: the parent has no activity of its own."""
+        both = [operator(105, "SIGKILL", "w1"), operator(406, "SIGKILL", "w3")]
+        self.assertEqual(self.problems(*both, child=True), [])
+        self.assertEqual(self.problems(*both, second=804, child=True), ["late"])
+        self.assertEqual(self.problems(both[0], child=True), ["late"])
+        self.assertEqual(self.problems(both[0], operator(406, "SIGKILL", "w2"), child=True), ["late"])
 
 
 class Night(unittest.TestCase):

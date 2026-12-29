@@ -5,8 +5,9 @@ type Sdk = typeof import('@durable-workflow/sdk');
 interface Case {
   open: 'activity' | 'child' | 'race' | 'timer';
   shield: boolean;
-  next: 'activity' | 'remote' | 'local' | 'effect' | 'condition' | 'timer' | 'child' | 'scope';
+  next: 'activity' | 'remote' | 'local' | 'effect' | 'condition' | 'timer' | 'child' | 'scope' | 'none';
   awaits: boolean;
+  policy: '' | 'abandon';
   idle: string;
 }
 
@@ -17,7 +18,7 @@ export function starts({ CancelledError, defineActivity, defineWorkflow, withAct
   return defineWorkflow('matrix.starts', async (ctx, input: Case): Promise<string[]> => {
     const steps = {
       activity: (at: typeof ctx) => at.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle'),
-      child: (at: typeof ctx) => at.child('matrix.sleeper', { args: [{ seconds: 600 }] }),
+      child: (at: typeof ctx) => at.child('matrix.sleeper', { args: [{ seconds: 600 }], ...(input.policy ? { cancellationPolicy: input.policy } : {}) }),
       race: (at: typeof ctx) => at.race({ child: at.child('matrix.sleeper', { args: [{ seconds: 600 }] }), timer: at.sleep(600) }),
       timer: (at: typeof ctx) => at.sleep(600),
     };
@@ -25,7 +26,7 @@ export function starts({ CancelledError, defineActivity, defineWorkflow, withAct
     const { scope, open } = await ctx.cancellationScope(async (at) => ({ scope: at, open: { step: steps[input.open](at) as Promise<unknown> } }));
     await ctx.sleep(1);
     scope.cancel('stop');
-    if (input.shield) await ctx.cancellationShield(async () => ctx.sleep(1));
+    if (input.shield) await ctx.cancellationShield(async () => ctx.sleep(input.next === 'none' ? 4 : 1));
     let next: Promise<unknown> = Promise.resolve();
     if (input.next === 'activity') next = ctx.activity(refund, 'next', 0);
     if (input.next === 'remote') await ctx.activity(withActivityOptions(step, { taskQueue: input.idle }), 'remote');
@@ -46,7 +47,7 @@ export function starts({ CancelledError, defineActivity, defineWorkflow, withAct
       }
     }
     await next;
-    await ctx.activity(step, 'after');
+    if (input.next !== 'none') await ctx.activity(step, 'after');
     if (process.env['REPLAY']) console.log(`result ${ended} ${input.next}`);
     return [ended, input.next];
   });

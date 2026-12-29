@@ -386,6 +386,25 @@ class Run:
             worker.stop(5)
         self.proxy.close()
 
+    def replays_to(self, result: str) -> list[str]:
+        """The exported history has to replay offline, and to the result that the run had."""
+        export = self.cp.t.get(f"/workflows/{self.id}/runs/{self.run_id}/history/export?schema=durable-workflow.portable.history-export&schema_version=1")[1]
+        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as file:
+            json.dump(export, file, ensure_ascii=False)
+            file.flush()
+            environment = {**os.environ, "REPLAY": file.name, "REPLAY_WORKFLOW": self.workflow, "TASK_QUEUE": self.queue}
+            try:
+                done = subprocess.run(self.options.worker, env=environment, capture_output=True, text=True, timeout=60, check=False)
+            except subprocess.TimeoutExpired:
+                return ["the replay of the exported history doesn't end"]
+        said = (done.stdout + done.stderr).strip()
+        lines = done.stdout.splitlines()
+        if done.returncode or "replay ok" not in lines:
+            return [f"the exported history can't be replayed: {said[-300:]}"]
+        # A workflow can replay in several passes, and the last one counts.
+        replayed = next((line for line in reversed(lines) if line.startswith("result ")), "no result")
+        return [] if replayed == result else [f"the replay ends with {replayed!r}, the run with {result!r}"]
+
 
 class ExitRun(Run):
     """A case of exits.py: a cancellation that leaves a scope."""
@@ -1481,7 +1500,7 @@ class StartRun(OverlapRun):
     workflow = "matrix.starts"
 
     def drive(self) -> list[dict]:
-        argument = {name: self.case[name] for name in ("open", "shield", "next", "awaits")}
+        argument = {name: self.case[name] for name in ("open", "shield", "next", "awaits")} | {"policy": self.case.get("policy", "")}
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**argument, "idle": f"{self.queue}-idle"}])["run_id"]
         during = self.case.get("during")
         # PHP delivers the cancellation as soon as the shield waits, and the others in the task after it.
@@ -1489,9 +1508,12 @@ class StartRun(OverlapRun):
         task = self.proxy.gate_task(r"/workflow-tasks/poll$") if after else None
         if task:
             self.proxy.set(task, False)
-        delivery = self.proxy.gate(DELIVERY) if during and not after else None
+        delivery = self.proxy.gate(DELIVERY) if during in ("open", "next") and not after else None
         self.start_worker(self.case.get("cache", 0))
-        if during:
+        if during == "run":
+            self.wait("the scope's request", lambda: self.recorded("CancellationScopeRequested"))
+            self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
+        elif during:
             self.meet(during, task or delivery, after)
         # A run that stands still has no failed task and no error. The open step would last longer than this.
         self.wait("the run to close", self.closed, 60)
@@ -1544,42 +1566,166 @@ class StartRun(OverlapRun):
             wrong.append(f"the local activity ran {len(ran)} times")
         # PHP and Python leave a timer open in a race against a quick activity, and the others wait for a second.
         quick = case["open"] == "timer" and self.options.sdk in ("php", "python")
-        done, fired = 1 + (case["next"] in ("activity", "local", "remote", "scope")) + quick + ends, 1 + case["shield"] + (case["next"] == "timer") - quick
+        done, fired = (case["next"] != "none") + (case["next"] in ("activity", "local", "remote", "scope")) + quick + ends, 1 + case["shield"] + (case["next"] == "timer") - quick
         due = {"ActivityCompleted": done, "TimerFired": fired, "ChildRunCompleted": int(case["next"] == "child"),
                "SideEffectRecorded": int(case["next"] == "effect"), "CancellationScopeRequested": 1, "CancellationScopeOpened": 1 + (case["next"] == "scope")}
         wrong.extend(f"history has {kinds.count(kind)} {kind}, not {count}" for kind, count in due.items() if kinds.count(kind) != count)
         try:
-            if not ends:
+            if not ends and not case.get("policy"):
                 self.wait("the open step to stop", self.stopped, 15)
         except Failed:
             wrong.append(f"the open {case['open']} goes on that had to be cancelled")
-        wrong.extend(self.replayed(f"result {' '.join(shown.get('output') or [])}"))
+        wrong.extend(self.replays_to(f"result {' '.join(shown.get('output') or [])}"))
         for worker in self.workers:
             worker.stop()
         wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
         return wrong
 
-    def replayed(self, result: str) -> list[str]:
-        """The exported history has to replay offline, and to the result that the run had."""
-        export = self.cp.t.get(f"/workflows/{self.id}/runs/{self.run_id}/history/export?schema=durable-workflow.portable.history-export&schema_version=1")[1]
-        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as file:
-            json.dump(export, file, ensure_ascii=False)
-            file.flush()
-            environment = {**os.environ, "REPLAY": file.name, "REPLAY_WORKFLOW": self.workflow, "TASK_QUEUE": self.queue}
-            try:
-                done = subprocess.run(self.options.worker, env=environment, capture_output=True, text=True, timeout=60, check=False)
-            except subprocess.TimeoutExpired:
-                return ["the replay of the exported history doesn't end"]
-        said = (done.stdout + done.stderr).strip()
-        lines = done.stdout.splitlines()
-        if done.returncode or "replay ok" not in lines:
-            return [f"the exported history can't be replayed: {said[-300:]}"]
-        # A workflow can replay in several passes, and the last one counts.
-        replayed = next((line for line in reversed(lines) if line.startswith("result ")), "no result")
-        return [] if replayed == result else [f"the replay ends with {replayed!r}, the run with {result!r}"]
+
+class KeptRun(LocalRun):
+    """A case of kept-v1.json: the run is cancelled while an activity runs, which then ends normally."""
+
+    workflow = "matrix.kept"
+    CLEANUP = 9
+
+    def finished_once(self) -> bool:
+        return any(event["event_type"] == "ActivityCompleted" and self.activity(event) == "matrix.held" for event in self.events())
+
+    def drive(self) -> list[dict]:
+        abandon = self.case["first"] == "abandon"
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"first": self.case["first"], "between": self.case.get("between", ""), "then": self.case.get("then", "")}])["run_id"]
+        release = self.run_worker()
+        if abandon:
+            self.wait("the workflow's timer", lambda: self.recorded("TimerScheduled"))
+            self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=self.CLEANUP)
+        self.wait("the activity", self.ran)
+        if abandon:
+            if self.case.get("killed"):
+                os.killpg(self.workers[0].process.pid, signal.SIGKILL)
+                self.workers[0].stopped = True
+                self.free(self.run_worker(), "kept")
+                self.wait("the run to close", self.closed, 30)
+                self.wait("the second attempt's result", self.finished_once, self.LEASE + 30)
+                return self.events()
+            if "late" in self.case:
+                asked = next(event["payload"] for event in self.events() if event["event_type"] == "CooperativeCancellationRequested")
+                ends = datetime.fromisoformat(asked["cleanup_deadline_at"].replace("Z", "+00:00")).timestamp() + self.case["late"] / 1000
+                time.sleep(max(0.0, ends - time.time()))
+            else:
+                time.sleep(2 * self.CLEANUP)
+            self.free(release, "kept")
+            # A second attempt would find the release and end at once, but say that it ran.
+            time.sleep(self.LEASE / 2)
+        elif self.case.get("calm"):
+            release.touch()
+            self.wait("the workflow's timer", lambda: self.recorded("TimerScheduled"))
+            self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
+        else:
+            self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
+            time.sleep(1)
+            self.free(release, "kept")
+        self.wait("the run to close", self.closed, 90)
+        return self.events()
+
+    def check(self, events: list[dict]) -> list[str]:
+        self.trace = [event["event_type"] for event in events]
+        kinds = [event["event_type"] for event in events if self.activity(event) == "matrix.held"]
+        between, inside = {"again": ["local again"], "fails": ["local fails"]}.get(self.case.get("between"), []), ["local inside"] * (self.case.get("then") == "inside")
+        expected = ["local kept"] * (2 if self.case.get("killed") else 1) + between + inside
+        wrong = [] if self.ran() == expected else [f"these activities ran: {self.ran()}, not {expected}"]
+        failed = between.count("local fails")
+        if (kinds.count("ActivityCompleted"), kinds.count("ActivityFailed")) != (1 + len(between + inside) - failed, failed):
+            wrong.append(f"history doesn't have one result of each activity: {kinds}")
+        status = self.cp.describe(self.id).get("status")
+        if status != "cancelled":
+            wrong.append(f"the run is {status}, not cancelled")
+        # The Server closes a run whose cleanup time is over, so the workflow never got past the `abandon` activity.
+        # Go replays up to there, and the others on to the activity's result.
+        replayed = self.replays_to("result cancelled")
+        if self.case["first"] != "abandon" or replayed and self.replays_to("no result"):
+            wrong.extend(replayed)
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return wrong
 
 
-SUITES = {"cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
+class AwaitRun(OverlapRun):
+    """A case of awaits-v1.json: a step of a scope is awaited outside of it, and the scope and the run are cancelled."""
+
+    workflow = "matrix.await"
+    stopped = {"child": "ChildCancellationRequested", "activity": "ActivityCancelled", "timer": "TimerCancelled"}
+
+    def drive(self) -> list[dict]:
+        case = self.case
+        prepare = self.proxy.gate(r"/workflow-tasks/[^/]+/cancellation-scopes/prepare$", closed=case["order"] == "prepare")
+        # The run can only be cancelled between the two requests, and a worker only be killed there, if the second one waits.
+        deliver = self.proxy.gate(r"/workflow-tasks/[^/]+/cancellation-scopes/deliver$", closed=case["order"] == "prepared" or bool(case.get("takeover")))
+        # After the delivery, the worker is killed before it can schedule the first cleanup.
+        complete = self.proxy.gate(r"/workflow-tasks/[^/]+/complete$", closed=False)
+        # Another worker gets a killed worker's task after 60 seconds.
+        time_left = {"cleanup_timeout_seconds": 300} if case.get("takeover") else {}
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"step": case["step"], "order": case["order"], "idle": f"{self.queue}-idle"}])["run_id"]
+        worker = self.start_worker(0, group=True)
+        # The step is still open: it's the loser of a race that is over, or a child that has started. Python can only start a step in a race.
+        raced = case["step"] != "child" or self.options.sdk == "python"
+        self.wait("the step", lambda: self.recorded("SelectionResolved" if raced else "ChildRunStarted"))
+        if case["order"] == "run_first":
+            self.wait("the shield", lambda: any(event["event_type"] == "TimerScheduled" and event["payload"].get("delay_seconds") == 4 for event in self.events()))
+            self.cp.cancel(self.id, REASON, **time_left)
+        self.cancel("scope")
+        prepared = lambda: self.recorded("CancellationScopeDeliveryPrepared")  # noqa: E731
+        if case["order"] == "prepare":
+            self.before_its_end("the worker's request to prepare", lambda: self.held(prepare))
+            self.cp.cancel(self.id, REASON, **time_left)
+            self.proxy.set(prepare, False)
+        elif case["order"] == "prepared":
+            self.before_its_end("the prepared delivery", prepared)
+            self.cp.cancel(self.id, REASON, **time_left)
+        elif case["order"] == "delivered":
+            if case.get("takeover"):
+                self.before_its_end("the worker's request to deliver", lambda: self.held(deliver))
+                self.proxy.set(complete, True)
+            self.proxy.set(deliver, False)
+            self.before_its_end("the scope's delivery", lambda: self.recorded("CancellationScopeDelivered"))
+            self.cp.cancel(self.id, REASON, **time_left)
+        if case.get("takeover"):
+            self.before_its_end("the prepared delivery", prepared)
+            RefundRun.kill(worker)
+        self.proxy.set(complete, False)
+        self.proxy.set(deliver, False)
+        if case.get("takeover"):
+            self.start_worker(0, group=True)
+        self.wait("the scope's delivery", lambda: self.recorded("CancellationScopeDelivered") or self.closed(), 90)
+        self.wait("the run to close", self.closed, 150)
+        return self.events()
+
+    def check(self, events: list[dict]) -> list[str]:
+        wrong, kinds = [], [event["event_type"] for event in events]
+        self.trace = kinds
+        first = self.case["order"] == "run_first"
+        deliveries = [kind for kind in kinds if kind in ("CancellationScopeDelivered", "CooperativeCancellationDelivered")]
+        expected = ["CancellationScopeDelivered", "CooperativeCancellationDelivered"]
+        # After `run_first`, the workflow ends at once, and the run's own cancellation may come too late for it.
+        if deliveries != expected and not (first and deliveries == expected[:1]):
+            wrong.append(f"history has the deliveries {deliveries}, not {expected}")
+        if self.stopped[self.case["step"]] not in kinds:
+            wrong.append("the step was never stopped")
+        order = [avro.decode_envelope(e["payload"]["activity"]["arguments"])[0] for e in events
+                 if e["event_type"] == "ActivityCompleted" and e["payload"].get("activity_type") == "matrix.refund"]
+        cleanups = ["step"] if first else ["step", "run"]
+        if order != cleanups:
+            wrong.append(f"these cleanups ran: {order}, not {cleanups}")
+        status, ended = self.cp.describe(self.id).get("status"), "completed" if deliveries == expected[:1] else "cancelled"
+        if status != ended:
+            wrong.append(f"the run is {status}, not {ended}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return wrong
+
+
+SUITES = {"awaits": AwaitRun, "cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:

@@ -35,6 +35,8 @@ require (getenv('SDK_AUTOLOAD') ?: __DIR__.'/vendor/autoload.php');
 require __DIR__ . '/children.php';
 require __DIR__ . '/handles.php';
 require __DIR__ . '/overlaps.php';
+require __DIR__ . '/awaits.php';
+require __DIR__ . '/kept.php';
 require __DIR__ . '/starts.php';
 require __DIR__ . '/messages.php';
 require __DIR__ . '/values.php';
@@ -687,7 +689,11 @@ final class MatrixRefund
 
 if (getenv('REPLAY')) {
     try {
-        (new Replayer(new AvroPayloadCodec()))->replayPortableHistory((getenv('REPLAY_WORKFLOW') === 'matrix.starts' ? new MatrixStarts() : new MatrixRace())->run(...), (string) file_get_contents((string) getenv('REPLAY')), 'matrix');
+        (new Replayer(new AvroPayloadCodec()))->replayPortableHistory((match (getenv('REPLAY_WORKFLOW')) {
+            'matrix.kept' => new MatrixKept(),
+            'matrix.starts' => new MatrixStarts(),
+            default => new MatrixRace(),
+        })->run(...), (string) file_get_contents((string) getenv('REPLAY')), 'matrix');
         echo "replayed to its last step\n";
     } catch (WorkflowCancelled) {
         // The workflow ended as the recorded one did.
@@ -740,6 +746,8 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixChildren => new MatrixChildren()));
         $worker->register(new WorkflowFactory(static fn (): MatrixHandle => new MatrixHandle()));
         $worker->register(new WorkflowFactory(static fn (): MatrixOverlap => new MatrixOverlap()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixKept => new MatrixKept()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixAwait => new MatrixAwait()));
         $worker->register(new WorkflowFactory(static fn (): MatrixStarts => new MatrixStarts()));
         $worker->register(new WorkflowFactory(static fn (): MatrixSleeper => new MatrixSleeper()));
         $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));

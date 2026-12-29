@@ -9,6 +9,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { children } from './children.mts';
 import { handles } from './handles.mts';
 import { overlaps } from './overlaps.mts';
+import { awaits } from './awaits.mts';
+import { kept } from './kept.mts';
 import { starts } from './starts.mts';
 import { messages } from './messages.mts';
 import { values } from './values.mts';
@@ -641,7 +643,11 @@ const refundFlow = defineWorkflow(
 
 if (process.env['REPLAY']) {
   const { replay_body: body } = JSON.parse(readFileSync(process.env['REPLAY'], 'utf8'));
-  const { outcome, nondeterminism } = await (process.env['REPLAY_WORKFLOW'] === 'matrix.starts' ? replay(starts(sdk), body) : replay(raceFlow, body));
+  const { outcome, nondeterminism } = await (process.env['REPLAY_WORKFLOW'] === 'matrix.starts'
+    ? replay(starts(sdk), body)
+    : process.env['REPLAY_WORKFLOW'] === 'matrix.kept'
+      ? replay(kept(sdk), body)
+      : replay(raceFlow, body));
   console.log(`replayed to ${outcome}`, nondeterminism ?? '');
   if (outcome !== 'nondeterminism') console.log('replay ok');
   process.exit(outcome === 'nondeterminism' ? 1 : 0);
@@ -655,7 +661,7 @@ const worker = new Worker({
   token: process.env['DW_AUTH_TOKEN'] as string,
   taskQueue: process.env['TASK_QUEUE'] as string,
   ...(process.env['WORKER_ID'] ? { workerId: process.env['WORKER_ID'] } : {}),
-  workflows: [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), starts(sdk), ...valueCases.workflows],
+  workflows: [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), starts(sdk), ...valueCases.workflows],
   activities: [
     ...programs.activities,
     ...valueCases.activities,

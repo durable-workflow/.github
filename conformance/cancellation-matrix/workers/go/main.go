@@ -690,6 +690,7 @@ func main() {
 	must(worker.RegisterWorkflow(&registry, exit, run))
 	must(worker.RegisterWorkflow(&registry, child, func(workflow.Context, empty) (string, error) { return "child", nil }))
 	must(worker.RegisterWorkflow(&registry, raced, race))
+	must(worker.RegisterWorkflow(&registry, kept, keep))
 	must(worker.RegisterSignal(&registry, raced, open, func(ctx workflow.Context, _ empty) error {
 		*ctx.Value(wentKey{}).(*bool) = true
 		return nil

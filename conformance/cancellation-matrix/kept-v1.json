@@ -1,0 +1,214 @@
+{
+ "schema": "durable-workflow.kept-results/v1",
+ "description": "The run is cancelled from outside while an activity runs, which then ends normally. History has to have its result, it must not run again, and the history has to replay to the end that the run had.",
+ "first": {
+  "nothing": "a local activity alone",
+  "timer": "a timer that nobody awaits, and then the local activity in the same task",
+  "child": "the same with a child",
+  "children": "the same with two children",
+  "group": "the same with a group of two children",
+  "condition": "the same with a condition that never holds",
+  "loser": "a race of a child against one second, and then the local activity while the child is still open",
+  "decided": "a race of a child against a condition that holds already, and then the local activity in the same task",
+  "abandon": "no local activity: a cleanup with an activity whose policy is `abandon`, and which goes on after the cleanup time is over"
+ },
+ "between": {
+  "again": "a second local activity",
+  "fails": "a second local activity, which fails, and the workflow handles that",
+  "value": "a side effect",
+  "marker": "a version marker"
+ },
+ "then": "what the workflow does next: a new scope with an activity in it, a child, a scope with such a scope in it (`nested`), or the same with a local activity before the inner scope (`inside`). Without it, it sleeps.",
+ "calm": "the run is cancelled only when all of that has ended",
+ "late": "the activity ends so many milliseconds after the end of the cleanup time, about when the Server closes the run",
+ "killed": "the worker is killed while the activity runs, and another one is there until the run has closed. The activity may run once more then, and its result counts.",
+ "cases": [
+  {
+   "id": "kept.local.nothing",
+   "first": "nothing"
+  },
+  {
+   "id": "kept.local.timer",
+   "first": "timer",
+   "except": [
+    "go",
+    "python"
+   ]
+  },
+  {
+   "id": "kept.local.child",
+   "first": "child",
+   "except": [
+    "go",
+    "python"
+   ]
+  },
+  {
+   "id": "kept.local.children",
+   "first": "children",
+   "except": [
+    "go",
+    "python"
+   ]
+  },
+  {
+   "id": "kept.local.group",
+   "first": "group",
+   "except": [
+    "go",
+    "python",
+    "php"
+   ]
+  },
+  {
+   "id": "kept.local.condition",
+   "first": "condition",
+   "except": [
+    "go",
+    "python",
+    "php"
+   ]
+  },
+  {
+   "id": "kept.local.loser",
+   "first": "loser"
+  },
+  {
+   "id": "kept.local.decided",
+   "first": "decided"
+  },
+  {
+   "id": "kept.local.nothing.scope",
+   "first": "nothing",
+   "then": "scope"
+  },
+  {
+   "id": "kept.local.child.scope",
+   "first": "child",
+   "then": "scope",
+   "except": [
+    "go",
+    "python"
+   ]
+  },
+  {
+   "id": "kept.local.loser.scope",
+   "first": "loser",
+   "then": "scope"
+  },
+  {
+   "id": "kept.local.child.child",
+   "first": "child",
+   "then": "child",
+   "except": [
+    "go",
+    "python"
+   ]
+  },
+  {
+   "id": "kept.local.loser.child",
+   "first": "loser",
+   "then": "child"
+  },
+  {
+   "id": "kept.calm.nothing.scope",
+   "first": "nothing",
+   "then": "scope",
+   "calm": true
+  },
+  {
+   "id": "kept.calm.again.scope",
+   "first": "nothing",
+   "between": "again",
+   "then": "scope",
+   "calm": true
+  },
+  {
+   "id": "kept.calm.fails.scope",
+   "first": "nothing",
+   "between": "fails",
+   "then": "scope",
+   "calm": true
+  },
+  {
+   "id": "kept.calm.value.scope",
+   "first": "nothing",
+   "between": "value",
+   "then": "scope",
+   "calm": true
+  },
+  {
+   "id": "kept.calm.marker.scope",
+   "first": "nothing",
+   "between": "marker",
+   "then": "scope",
+   "calm": true
+  },
+  {
+   "id": "kept.calm.nothing.nested",
+   "first": "nothing",
+   "then": "nested",
+   "calm": true
+  },
+  {
+   "id": "kept.calm.nothing.inside",
+   "first": "nothing",
+   "then": "inside",
+   "calm": true,
+   "only": [
+    "go"
+   ]
+  },
+  {
+   "id": "kept.calm.fails.nested",
+   "first": "nothing",
+   "between": "fails",
+   "then": "nested",
+   "calm": true
+  },
+  {
+   "id": "kept.calm.fails.inside",
+   "first": "nothing",
+   "between": "fails",
+   "then": "inside",
+   "calm": true,
+   "only": [
+    "go"
+   ]
+  },
+  {
+   "id": "kept.abandon",
+   "first": "abandon"
+  },
+  {
+   "id": "kept.abandon.late_0",
+   "first": "abandon",
+   "late": 0
+  },
+  {
+   "id": "kept.abandon.late_40",
+   "first": "abandon",
+   "late": 40
+  },
+  {
+   "id": "kept.abandon.late_80",
+   "first": "abandon",
+   "late": 80
+  },
+  {
+   "id": "kept.abandon.late_120",
+   "first": "abandon",
+   "late": 120
+  },
+  {
+   "id": "kept.abandon.late_160",
+   "first": "abandon",
+   "late": 160
+  },
+  {
+   "id": "kept.abandon.killed",
+   "first": "abandon",
+   "killed": true
+  }
+ ]
+}

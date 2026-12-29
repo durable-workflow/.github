@@ -13,6 +13,8 @@ from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, 
 from children import Children, Sleeper
 from handles import Handle
 from overlaps import Overlap
+from awaits import Await
+from kept import Kept
 from starts import Starts
 from messages import Messages, beating, busy, report
 from values import ValueChild, Values, echo, fail, fail_typed
@@ -483,7 +485,7 @@ def kind_of(error):
 def replay(file):
     """Replays an exported history offline."""
     with open(file, encoding="utf-8") as export:
-        outcome = Replayer(workflows=[Exit, Race, Child, Refusing, Starts]).replay(json.load(export))
+        outcome = Replayer(workflows=[Exit, Race, Child, Refusing, Sleeper, Kept, Starts]).replay(json.load(export))
     print("replayed to", [type(command).__name__ for command in outcome.commands])
     print("replay ok")
 
@@ -493,7 +495,7 @@ async def main():
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Starts, Refusing, Values, ValueChild],
+            workflows=[Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Starts, Refusing, Values, ValueChild],
             activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
             # Without the second one, Python refuses a local activity in a scope.
