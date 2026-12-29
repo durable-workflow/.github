@@ -70,9 +70,7 @@ def cases() -> list[dict]:
 
 # A fault of a published SDK that a release will fix: the case, what it says then, and the issue. A case that passes, or
 # fails in another way, isn't excused.
-KNOWN = {
-    "python": {"workflow_error.long": ("query: TimeoutError", "https://github.com/durable-workflow/sdk-python/issues/746")},
-}
+KNOWN = {}
 
 # An SDK may refuse a value with a clear error before it sends anything. The workflow gets that error.
 REFUSES = {"rust": {"string.empty", "string.spaces", "keyword.empty", "keyword.spaces"}}
