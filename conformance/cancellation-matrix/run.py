@@ -1831,7 +1831,69 @@ class LoserRun(Run):
         return wrong
 
 
-SUITES = {"awaits": AwaitRun, "cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "locals": LocalRun, "losers": LoserRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
+class NestedRun(StartRun):
+    """A case of nested-v1.json: a step of a scope is awaited in a scope inside it, and the outer one is cancelled."""
+
+    workflow = "matrix.nested"
+
+    def drive(self) -> list[dict]:
+        ends = self.case["ends"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"cancels": ends != "run", "idle": f"{self.queue}-idle"}])["run_id"]
+        task = self.proxy.gate_task(r"/workflow-tasks/poll$")
+        self.proxy.set(task, False)
+        self.start_worker(self.case["cache"])
+        if ends == "run":
+            self.wait("the inner scope", lambda: [event["event_type"] for event in self.events()].count("CancellationScopeOpened") == 2)
+            time.sleep(1)  # the workflow goes on to the activity
+            self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
+        elif ends != "never":
+            self.end_the_step(task)
+        # A run that stands still has no error. With a client's cancellation, the Server would end it after its cleanup time.
+        self.wait("the run to close", self.closed, 20)
+        return self.events()
+
+    def end_the_step(self, task) -> None:
+        idle = RawWorker(self.cp.t, f"{self.queue}-idle", f"{self.queue}-idle", [], ["matrix.step"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
+        idle.register()
+        step = self.wait("the open activity", lambda: idle.poll_activity())
+        self.proxy.set(task, True)
+        self.wait("the task that cancels", lambda: self.held(task))
+        self.proxy.set(task, False)
+        while self.held(task):
+            time.sleep(0.0005)
+        self.proxy.set(task, True)
+        self.wait("the scope's request", lambda: self.recorded("CancellationScopeRequested"))
+        self.wait("the next task", lambda: self.held(task))
+        gate = task
+        if self.case["ends"] == "after":
+            gate = self.proxy.gate(r"/workflow-tasks/[^/]+/(complete|fail|cancellation-scopes/\w+|local-activities/\w+)$")
+            self.proxy.set(task, False)
+            self.wait("the task's first request", lambda: self.held(gate))
+        idle.complete_activity(step, "done")
+        self.proxy.set(gate, False)
+
+    def check(self, events: list[dict]) -> list[str]:
+        ends, wrong = self.case["ends"], []
+        self.trace = kinds = [event["event_type"] for event in events]
+        shown = self.cp.describe(self.id)
+        if ends == "run":
+            if shown.get("status") != "cancelled" or "CooperativeCancellationDelivered" not in kinds:
+                wrong.append(f"the run is {shown.get('status')}, and its cancellation was delivered {kinds.count('CooperativeCancellationDelivered')} times")
+        else:
+            stopped = ["stopped", "cancelled"]
+            said = [stopped] if ends == "never" else [stopped, ["ended", "left"]]  # the inner scope can hear of the cancellation first
+            if shown.get("status") != "completed" or shown.get("output") not in said:
+                wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
+        done = 1 + (ends in ("before", "after"))
+        if kinds.count("ActivityCompleted") != done or kinds.count("ActivityCancelled") != 2 - done:
+            wrong.append(f"{kinds.count('ActivityCompleted')} activities completed and {kinds.count('ActivityCancelled')} were cancelled, not {done} and {2 - done}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return wrong
+
+
+SUITES = {"awaits": AwaitRun, "cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:

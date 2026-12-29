@@ -1,0 +1,20 @@
+{
+  "schema": "durable-workflow.step-awaited-in-an-inner-scope/v1",
+  "description": "In a scope, an activity is open: in PHP and Python the loser of a race, and in Rust and TypeScript one that the workflow started and didn't await. The workflow cancels that same scope inside its body, opens an inner scope and awaits the activity there. The scope's cancellation has to stop the activity, or the activity has ended before. The run has to go on after the scope with another activity, complete and replay. Go can't start a step without waiting for it.",
+  "ends": {
+    "never": "no worker takes the activity",
+    "before": "it ends after the task that cancels the scope, and before a worker has the next task",
+    "after": "it ends when a worker has read that task's history, and before the task has recorded anything",
+    "run": "it doesn't end, and the workflow doesn't cancel the scope: a client cancels the run while the workflow waits in the inner scope"
+  },
+"cases": [
+  {"id": "nested.never.uncached", "ends": "never", "cache": 0, "except": ["go"]},
+  {"id": "nested.never.cached", "ends": "never", "cache": 100, "except": ["go"]},
+  {"id": "nested.before.uncached", "ends": "before", "cache": 0, "except": ["go"]},
+  {"id": "nested.before.cached", "ends": "before", "cache": 100, "except": ["go"]},
+  {"id": "nested.after.uncached", "ends": "after", "cache": 0, "except": ["go"]},
+  {"id": "nested.after.cached", "ends": "after", "cache": 100, "except": ["go"]},
+  {"id": "nested.run.uncached", "ends": "run", "cache": 0, "except": ["go"]},
+  {"id": "nested.run.cached", "ends": "run", "cache": 100, "except": ["go"]}
+]
+}

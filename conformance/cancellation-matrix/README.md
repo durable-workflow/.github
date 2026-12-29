@@ -20,6 +20,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `kept-v1.json` | An eleventh suite: the result of an activity that ends while the run is cancelled. See below. |
 | `awaits-v1.json` | A twelfth suite: a step of a scope is awaited outside of it, and the scope and the run are cancelled. See below. |
 | `losers-v1.json` | A thirteenth suite: the workflow cancels a member of a race that has been decided. See below. |
+| `nested-v1.json` | A fourteenth suite: a step of a scope is awaited in a scope inside it. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -28,7 +29,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all thirteen. The other SDKs run the last eleven (Go has no handles and leaves no step open in a scope, so it skips the ninth, tenth and twelfth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all fourteen. The other SDKs run the last twelve (Go has no handles and leaves no step open in a scope, so it skips the ninth, tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -42,7 +43,8 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 - `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth, `--suite locals`
   the fifth, `--suite refunds` the sixth, `--suite children` the seventh, `--suite overlaps`
   the eighth, `--suite handles` the ninth, `--suite starts` the tenth, `--suite kept`
-  the eleventh, `--suite awaits` the twelfth, `--suite losers` the thirteenth.
+  the eleventh, `--suite awaits` the twelfth, `--suite losers` the thirteenth, `--suite nested`
+  the fourteenth.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -360,6 +362,13 @@ open. The run and its children have to stop.
 `losers.failed_group.*` has no race. A group has failed with its first member, and the workflow cancels the scope while the
 second one is open, inside the scope's body or after it. The open member has to stop before the next activity. Go refuses
 a group in a scope.
+
+## A step awaited in an inner scope
+
+In `nested-v1.json`, a race in a scope leaves an activity open. The workflow cancels that scope inside its body, opens a
+scope in it and awaits the activity there. The cancellation has to stop the activity (`never`), unless it ends in that
+moment (`before`, `after`), and the run goes on after the scope. In `run`, a client cancels the run instead. Go doesn't
+run this suite: it can't start a step without waiting for it.
 
 ## The result of an activity in a cancelled run
 
