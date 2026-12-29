@@ -54,6 +54,9 @@ final class MatrixLosers
             $scope->cancel('stop');
         } else {
             $ended = $race();
+            if ($case['by'] === 'run') {
+                return json_encode($ended->handles[$case['cancels']]->await());
+            }
             $ctx->sleep(4);
             try {
                 $ended->handles[$case['cancels']]->cancel();

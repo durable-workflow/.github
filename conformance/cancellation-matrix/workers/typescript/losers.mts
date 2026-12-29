@@ -8,7 +8,7 @@ type Member = { kind: 'child' | 'timer' | 'condition'; seconds: number } | { kin
 interface Case {
   members: Member[];
   cancels: number;
-  by: 'handle' | 'uncaught' | 'scope';
+  by: 'handle' | 'uncaught' | 'scope' | 'scope_awaited' | 'run';
 }
 
 export function losers({ CancelledError, defineActivity, defineSignal, defineWorkflow }: Sdk) {
@@ -44,18 +44,19 @@ export function losers({ CancelledError, defineActivity, defineSignal, defineWor
     };
     let said = 'taken';
     let index: number;
-    if (input.by === 'scope') {
+    if (input.by.startsWith('scope')) {
       const ended = await ctx.cancellationScope(async (at) => ({ scope: at, ...(await race(at)) }));
       await ctx.sleep(4);
       ended.scope.cancel('stop');
       try {
-        await ended.loser.open;
+        if (input.by === 'scope_awaited') await ended.loser.open;
       } catch (error) {
         if (!(error instanceof CancelledError)) throw error;
       }
       index = ended.index;
     } else {
       const ended = await race(ctx);
+      if (input.by === 'run') return JSON.stringify(await ended.loser.open);
       index = ended.index;
       await ctx.sleep(4);
       try {
