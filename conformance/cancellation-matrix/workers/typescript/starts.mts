@@ -5,7 +5,7 @@ type Sdk = typeof import('@durable-workflow/sdk');
 interface Case {
   open: 'activity' | 'child' | 'timer';
   shield: boolean;
-  next: 'activity' | 'local' | 'effect' | 'timer' | 'child' | 'scope';
+  next: 'activity' | 'local' | 'effect' | 'condition' | 'timer' | 'child' | 'scope';
   awaits: boolean;
   idle: string;
 }
@@ -29,6 +29,7 @@ export function starts({ CancelledError, defineActivity, defineWorkflow, withAct
     if (input.next === 'activity') next = ctx.activity(refund, 'next', 0);
     if (input.next === 'local') await ctx.localActivity(refund, 'next', 0);
     if (input.next === 'effect') await ctx.sideEffect(() => 'effect');
+    if (input.next === 'condition') await ctx.condition('already', () => true);
     if (input.next === 'timer') next = ctx.sleep(1);
     if (input.next === 'child') next = ctx.child('matrix.child');
     if (input.next === 'scope') await ctx.cancellationScope(async (at) => at.activity(refund, 'next', 0));

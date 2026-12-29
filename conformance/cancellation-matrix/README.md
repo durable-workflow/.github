@@ -324,7 +324,7 @@ runs a local activity twice.
 | --- | --- |
 | `starts.child.*`, `starts.activity.*`, `starts.timer.*` | The open step. In PHP, an open activity or timer is the member of a race that didn't win, and in Python every open step is. |
 | `.shield.*`, `.no_shield.*` | Whether the workflow waits for a second in a shield after the cancellation. |
-| `.activity.*`, `.local.*`, `.effect.*`, `.timer.*`, `.child.*`, `.scope.*` | The next step: an activity, a local activity, a side effect, a timer, a child, or a new scope with an activity. |
+| `.activity.*`, `.local.*`, `.effect.*`, `.timer.*`, `.child.*`, `.scope.*` | The next step: an activity, a local activity, a side effect, a timer, a child, or a new scope with an activity. For `child.shield` also `.condition.*`, a condition that is true already. |
 | `.awaited`, `.left` | Whether the workflow then awaits the open step. |
 
 A case passes if the open step stops, every other step runs once, and the run completes and replays from its exported

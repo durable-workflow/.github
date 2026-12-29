@@ -33,6 +33,8 @@ class Starts:
             yield ctx.local_activity("matrix.refund", ["next", 0])
         elif case["next"] == "effect":
             yield ctx.side_effect(lambda: "effect")
+        elif case["next"] == "condition":
+            yield ctx.wait_condition(lambda: True, key="already")
         elif case["next"] == "timer":
             yield ctx.start_timer(1)
         elif case["next"] == "child":

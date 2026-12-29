@@ -1,7 +1,7 @@
 //! The workflow of ../../../starts-v1.json: a step is still open when the workflow cancels the scope that it was started in.
 use std::{env, future::Future, pin::Pin, time::Duration};
 
-use durable_workflow::{json, ActivityOptions, ChildWorkflowOptions, Error, Result, Value, Worker, WorkflowContext};
+use durable_workflow::{json, ActivityOptions, ChildWorkflowOptions, ConditionWaitOptions, Error, Result, Value, Worker, WorkflowContext};
 
 use crate::{cancelled, this_scope};
 
@@ -48,6 +48,10 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         }
         "effect" => {
             ctx.side_effect(|| json!("effect"))?;
+            None
+        }
+        "condition" => {
+            ctx.wait_condition(ConditionWaitOptions::new("already", "v1"), || Ok(true)).await?;
             None
         }
         "timer" => Some(Box::pin(ctx.start(ctx.sleep(Duration::from_secs(1))))),

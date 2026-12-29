@@ -45,6 +45,7 @@ final class MatrixStarts
             'activity' => $next(),
             'local' => $ctx->localActivity('matrix.refund.local', ['next', 0]),
             'effect' => $ctx->sideEffect(static fn (): string => 'effect'),
+            'condition' => $ctx->waitCondition(static fn (): bool => true, 'already'),
             'timer' => $ctx->sleep(1),
             'child' => $child = $ctx->startChildWorkflow('matrix.child'),
             'scope' => $ctx->cancellationScope($next),
