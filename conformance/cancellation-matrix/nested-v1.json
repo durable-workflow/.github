@@ -1,0 +1,64 @@
+{
+  "schema": "durable-workflow.step-awaited-in-an-inner-scope/v1",
+  "description": "A step is open in PHP and Python as the loser of a race, and in Rust and TypeScript because the workflow started it and didn't await it. The workflow awaits it in a scope inside the one that it was started in, and a cancellation comes. Go can't start a step without waiting for it.",
+  "start": {
+    "outer": "in a scope. The workflow cancels that same scope inside its body, except with `run`, opens an inner scope and awaits the step there. The scope's cancellation has to stop the step, or the step has ended before. The run goes on after the scope with another activity, completes and replays.",
+    "root": "before the scope. The workflow awaits it in the scope."
+  },
+  "open": {
+    "activity": "an activity that no worker takes",
+    "running": "an activity that a worker has taken and doesn't answer",
+    "child": "a child that sleeps"
+  },
+  "then": {
+    "inner": "the workflow catches how the step ended and awaits another activity in the inner scope. With `shield`, that scope is shielded from the outer one, and the activity has to run",
+    "behind": "the workflow doesn't await the open step. The shielded inner scope awaits an activity of its own, and after it the outer scope starts one more, which the cancellation has to reach"
+  },
+  "ends": {
+    "never": "no worker takes the activity",
+    "before": "it ends after the task that cancels the scope, and before a worker has the next task",
+    "after": "it ends when a worker has read that task's history, and before the task has recorded anything",
+    "run": "it doesn't end, and the workflow cancels no scope: a client cancels the run while the workflow waits. The run's cancellation has to arrive at once, and the cleanup after the scope has to run",
+    "behind": "a worker has the inner activity. It ends just before the worker prepares the delivery of the outer scope's cancellation, if the worker does that before the activity ends",
+    "asked": "like `behind`, but the workflow doesn't cancel the outer scope. An update does, once a worker has the inner activity",
+    "scope": "only with `root`: an update cancels the scope, and the step ends ten seconds later. The step belongs to the workflow, so it goes on, and the run completes with it"
+  },
+"cases": [
+  {"id": "nested.never.uncached", "start": "outer", "open": "activity", "ends": "never", "cache": 0, "except": ["go"]},
+  {"id": "nested.never.cached", "start": "outer", "open": "activity", "ends": "never", "cache": 100, "except": ["go"]},
+  {"id": "nested.before.uncached", "start": "outer", "open": "activity", "ends": "before", "cache": 0, "except": ["go"]},
+  {"id": "nested.before.cached", "start": "outer", "open": "activity", "ends": "before", "cache": 100, "except": ["go"]},
+  {"id": "nested.after.uncached", "start": "outer", "open": "activity", "ends": "after", "cache": 0, "except": ["go"]},
+  {"id": "nested.after.cached", "start": "outer", "open": "activity", "ends": "after", "cache": 100, "except": ["go"]},
+  {"id": "nested.run.uncached", "start": "outer", "open": "activity", "ends": "run", "cache": 0, "except": ["go"]},
+  {"id": "nested.run.cached", "start": "outer", "open": "activity", "ends": "run", "cache": 100, "except": ["go"]},
+  {"id": "nested.root.activity.run.uncached", "start": "root", "open": "activity", "ends": "run", "cache": 0, "except": ["go"]},
+  {"id": "nested.root.activity.run.cached", "start": "root", "open": "activity", "ends": "run", "cache": 100, "except": ["go"]},
+  {"id": "nested.root.activity.scope.uncached", "start": "root", "open": "activity", "ends": "scope", "cache": 0, "except": ["go"]},
+  {"id": "nested.root.activity.scope.cached", "start": "root", "open": "activity", "ends": "scope", "cache": 100, "except": ["go"]},
+  {"id": "nested.root.running.run.uncached", "start": "root", "open": "running", "ends": "run", "cache": 0, "except": ["go"]},
+  {"id": "nested.root.running.run.cached", "start": "root", "open": "running", "ends": "run", "cache": 100, "except": ["go"]},
+  {"id": "nested.root.running.scope.uncached", "start": "root", "open": "running", "ends": "scope", "cache": 0, "except": ["go"]},
+  {"id": "nested.root.running.scope.cached", "start": "root", "open": "running", "ends": "scope", "cache": 100, "except": ["go"]},
+  {"id": "nested.root.child.run.uncached", "start": "root", "open": "child", "ends": "run", "cache": 0, "except": ["go"]},
+  {"id": "nested.root.child.run.cached", "start": "root", "open": "child", "ends": "run", "cache": 100, "except": ["go"]},
+  {"id": "nested.root.child.scope.uncached", "start": "root", "open": "child", "ends": "scope", "cache": 0, "except": ["go"]},
+  {"id": "nested.root.child.scope.cached", "start": "root", "open": "child", "ends": "scope", "cache": 100, "except": ["go"]},
+  {"id": "nested.running.run.uncached", "start": "outer", "open": "running", "ends": "run", "cache": 0, "except": ["go"]},
+  {"id": "nested.running.run.cached", "start": "outer", "open": "running", "ends": "run", "cache": 100, "except": ["go"]},
+  {"id": "nested.child.run.uncached", "start": "outer", "open": "child", "ends": "run", "cache": 0, "except": ["go"]},
+  {"id": "nested.child.run.cached", "start": "outer", "open": "child", "ends": "run", "cache": 100, "except": ["go"]},
+  {"id": "nested.second.before.uncached", "start": "outer", "open": "activity", "ends": "before", "then": "inner", "shield": false, "cache": 0, "except": ["go"]},
+  {"id": "nested.second.before.cached", "start": "outer", "open": "activity", "ends": "before", "then": "inner", "shield": false, "cache": 100, "except": ["go"]},
+  {"id": "nested.second.shielded.before.uncached", "start": "outer", "open": "activity", "ends": "before", "then": "inner", "shield": true, "cache": 0, "except": ["go"]},
+  {"id": "nested.second.shielded.before.cached", "start": "outer", "open": "activity", "ends": "before", "then": "inner", "shield": true, "cache": 100, "except": ["go"]},
+  {"id": "nested.second.after.uncached", "start": "outer", "open": "activity", "ends": "after", "then": "inner", "shield": false, "cache": 0, "except": ["go"]},
+  {"id": "nested.second.after.cached", "start": "outer", "open": "activity", "ends": "after", "then": "inner", "shield": false, "cache": 100, "except": ["go"]},
+  {"id": "nested.second.shielded.after.uncached", "start": "outer", "open": "activity", "ends": "after", "then": "inner", "shield": true, "cache": 0, "except": ["go"]},
+  {"id": "nested.second.shielded.after.cached", "start": "outer", "open": "activity", "ends": "after", "then": "inner", "shield": true, "cache": 100, "except": ["go"]},
+  {"id": "nested.behind.uncached", "start": "outer", "open": "activity", "ends": "behind", "then": "behind", "shield": true, "cache": 0, "except": ["go"]},
+  {"id": "nested.behind.cached", "start": "outer", "open": "activity", "ends": "behind", "then": "behind", "shield": true, "cache": 100, "except": ["go"]},
+  {"id": "nested.behind.asked.uncached", "start": "outer", "open": "activity", "ends": "asked", "then": "behind", "shield": true, "cache": 0, "except": ["go"]},
+  {"id": "nested.behind.asked.cached", "start": "outer", "open": "activity", "ends": "asked", "then": "behind", "shield": true, "cache": 100, "except": ["go"]}
+]
+}

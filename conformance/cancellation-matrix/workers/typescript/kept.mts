@@ -24,7 +24,7 @@ export function kept({ ActivityFailure, CancelledError, defineActivity, defineSi
       if (first.startsWith('shield_')) {
         const { step: later } = await ctx.cancellationShield(async () => {
           await ctx.sleep(3);
-          const started = { step: (first === 'shield_timer' ? ctx.sleep(600) : first === 'shield_child' ? child() : Promise.all([child(), child()])) as Promise<unknown> };
+          const started = { step: (first === 'shield_timer' ? ctx.sleep(600) : first === 'shield_child' ? child() : ctx.all([child(), child()])) as Promise<unknown> };
           await ctx.localActivity(held, 'kept');
           return started;
         });

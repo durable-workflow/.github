@@ -7,6 +7,7 @@ mod awaits;
 mod kept;
 mod starts;
 mod losers;
+mod nested;
 mod messages;
 mod values;
 
@@ -540,6 +541,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         environment.register_workflow("matrix.kept", kept::kept);
         messages::register(environment.worker_mut())?;
         values::register(environment.worker_mut())?;
+        environment.register_workflow("matrix.nested", |ctx, input: Value| async move { nested::run(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.losers", |ctx, input: Value| async move { losers::run(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.starts", |ctx, input: Value| async move { starts::run(ctx, input[0].clone()).await });
         let report = environment.replay(&WorkflowHistory::from_export(std::fs::read_to_string(file)?.parse()?)?)?;
@@ -564,6 +566,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     awaits::register(&mut worker);
     kept::register(&mut worker);
     losers::register(&mut worker)?;
+    nested::register(&mut worker)?;
     starts::register(&mut worker);
     values::register(&mut worker)?;
     worker.register_workflow("matrix.refund", |ctx, input: Value| async move { refund(ctx, input[0].clone()).await });

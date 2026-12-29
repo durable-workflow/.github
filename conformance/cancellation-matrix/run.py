@@ -1831,7 +1831,111 @@ class LoserRun(Run):
         return wrong
 
 
-SUITES = {"awaits": AwaitRun, "cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "locals": LocalRun, "losers": LoserRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
+class NestedRun(StartRun):
+    """A case of nested-v1.json: a step is awaited in a scope inside the one that it was started in, and a cancellation comes."""
+
+    workflow = "matrix.nested"
+
+    def drive(self) -> list[dict]:
+        case, ends = self.case, self.case["ends"]
+        argument = {"start": case["start"], "open": "child" if case["open"] == "child" else "activity", "cancels": ends not in ("run", "scope", "asked"),
+                    "seconds": 13 if ends == "scope" else 600, "idle": f"{self.queue}-idle", "then": case.get("then", ""), "shield": case.get("shield", False)}
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [argument])["run_id"]
+        task = self.proxy.gate_task(r"/workflow-tasks/poll$")
+        self.proxy.set(task, False)
+        self.start_worker(self.case["cache"])
+        if ends in ("run", "scope"):
+            idle, step = self.idle(), None
+            self.wait("the scope around the wait", lambda: [event["event_type"] for event in self.events()].count("CancellationScopeOpened") == (2 if case["start"] == "outer" else 1))
+            if case["open"] == "running":
+                step = self.wait("the open activity", lambda: idle.poll_activity())
+            time.sleep(1)  # the workflow goes on to the step
+            if ends == "run":
+                self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
+            else:
+                self.cp.update(self.id, "cancel", [self.dialect.get("update", "outer")], wait_for="accepted")
+                if case["open"] != "child":
+                    time.sleep(10)
+                    self.finish(idle, step)
+        elif ends in ("behind", "asked"):
+            self.end_the_inner_step()
+        elif ends != "never":
+            self.end_the_step(task)
+        # A run that stands still has no error. With a client's cancellation, the Server would end it after its cleanup time.
+        self.wait("the run to close", self.closed, 20)
+        return self.events()
+
+    def idle(self) -> RawWorker:
+        idle = RawWorker(self.cp.t, f"{self.queue}-idle", f"{self.queue}-idle", [], ["matrix.step"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
+        idle.register()
+        return idle
+
+    def finish(self, idle: RawWorker, step: dict | None) -> None:
+        idle.complete_activity(step or self.wait("the open activity", lambda: idle.poll_activity()), "done")
+
+    def end_the_inner_step(self) -> None:
+        asked, idle = self.case["ends"] == "asked", self.idle()
+        prepare = self.proxy.gate(ROUTES["prepare"])
+        step = self.wait("the inner activity or the delivery", lambda: idle.poll_activity() or self.held(prepare))
+        early = step is True  # the worker prepares the delivery before it starts the activity
+        if early:
+            self.proxy.set(prepare, False)
+            step = self.wait("the inner activity", lambda: idle.poll_activity())
+        if asked:
+            self.cp.update(self.id, "cancel", [self.dialect.get("update", "outer")], wait_for="accepted")
+        deadline = time.monotonic() + 3
+        while not early and time.monotonic() < deadline and not self.held(prepare):
+            time.sleep(0.02)
+        self.finish(idle, step)
+        self.proxy.set(prepare, False)
+
+    def end_the_step(self, task) -> None:
+        idle = self.idle()
+        step = self.wait("the open activity", lambda: idle.poll_activity())
+        self.proxy.set(task, True)
+        self.wait("the task that cancels", lambda: self.held(task))
+        self.proxy.set(task, False)
+        while self.held(task):
+            time.sleep(0.0005)
+        self.proxy.set(task, True)
+        self.wait("the scope's request", lambda: self.recorded("CancellationScopeRequested"))
+        self.wait("the next task", lambda: self.held(task))
+        gate = task
+        if self.case["ends"] == "after":
+            gate = self.proxy.gate(r"/workflow-tasks/[^/]+/(complete|fail|cancellation-scopes/\w+|local-activities/\w+)$")
+            self.proxy.set(task, False)
+            self.wait("the task's first request", lambda: self.held(gate))
+        idle.complete_activity(step, "done")
+        self.proxy.set(gate, False)
+
+    def check(self, events: list[dict]) -> list[str]:
+        ends, wrong = self.case["ends"], []
+        self.trace = kinds = [event["event_type"] for event in events]
+        shown = self.cp.describe(self.id)
+        if ends == "run":
+            if shown.get("status") != "cancelled" or "CooperativeCancellationDelivered" not in kinds:
+                wrong.append(f"the run is {shown.get('status')}, and its cancellation was delivered {kinds.count('CooperativeCancellationDelivered')} times")
+        else:
+            stopped, then = [["stopped", "cancelled"]], self.case.get("then")
+            if ends in ("before", "after"):
+                stopped.append(["ended", "left"])  # the step's own end can come first
+            if then == "inner":  # the workflow catches both outcomes and awaits another activity
+                said = [[how, f"inner {'done' if self.case['shield'] else 'cancelled'}", "left"] for how, _ in stopped]
+            else:
+                said = [["inner done", "behind cancelled", "left"]] if then else [["ended", "left"]] if ends == "scope" else stopped
+            if shown.get("status") != "completed" or shown.get("output") not in said:
+                wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with one of {said}")
+        done = 1 + (ends in ("before", "after"))
+        stops = kinds.count("ActivityCancelled") + ("ChildCancellationRequested" in kinds)
+        if ends != "scope" and not self.case.get("then") and (kinds.count("ActivityCompleted") != done or stops != 2 - done):
+            wrong.append(f"{kinds.count('ActivityCompleted')} activities completed and {stops} steps were cancelled, not {done} and {2 - done}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return wrong
+
+
+SUITES = {"awaits": AwaitRun, "cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
