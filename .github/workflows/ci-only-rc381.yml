@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: durable-workflow/server
-          ref: 8e727d06393a0d26cfe7ee2eb13e16e7f9621aa7
+          ref: 7638763a4fb6b8b565f11551bc44434149e354d5
           path: build/server/source
           persist-credentials: false
 
