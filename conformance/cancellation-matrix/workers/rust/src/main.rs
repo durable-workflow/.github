@@ -566,7 +566,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     awaits::register(&mut worker);
     kept::register(&mut worker);
     losers::register(&mut worker)?;
-    nested::register(&mut worker);
+    nested::register(&mut worker)?;
     starts::register(&mut worker);
     values::register(&mut worker)?;
     worker.register_workflow("matrix.refund", |ctx, input: Value| async move { refund(ctx, input[0].clone()).await });

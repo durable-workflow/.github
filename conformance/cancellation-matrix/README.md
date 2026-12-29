@@ -20,7 +20,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `kept-v1.json` | An eleventh suite: the result of an activity that ends while the run is cancelled. See below. |
 | `awaits-v1.json` | A twelfth suite: a step of a scope is awaited outside of it, and the scope and the run are cancelled. See below. |
 | `losers-v1.json` | A thirteenth suite: the workflow cancels a member of a race that has been decided. See below. |
-| `nested-v1.json` | A fourteenth suite: a step of a scope is awaited in a scope inside it. See below. |
+| `nested-v1.json` | A fourteenth suite: a step is awaited in a scope inside the one that it was started in. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -365,10 +365,16 @@ a group in a scope.
 
 ## A step awaited in an inner scope
 
-In `nested-v1.json`, a race in a scope leaves an activity open. The workflow cancels that scope inside its body, opens a
-scope in it and awaits the activity there. The cancellation has to stop the activity (`never`), unless it ends in that
-moment (`before`, `after`), and the run goes on after the scope. In `run`, a client cancels the run instead. Go doesn't
+In `nested-v1.json`, a step is open, and the workflow awaits it in a scope inside the one that it was started in. Go doesn't
 run this suite: it can't start a step without waiting for it.
+
+| Cases | What happens |
+|-------|--------------|
+| `nested.never.*`, `.before.*`, `.after.*` | The step belongs to a scope, which the workflow cancels inside its body before it opens the inner one. The step has to stop, unless it ends in that moment (`before`, `after`). The run goes on after the scope. |
+| `nested*.run.*` | A client cancels the run. The cancellation has to arrive at once, and the cleanup has to run. In `.root`, the step was started before the scope. In `.running`, a worker has it, in `.child`, it's a child workflow, and else no worker takes it. |
+| `nested.root.*.scope.*` | Only the scope is cancelled. The step was started outside, so it goes on, and the workflow gets its result. |
+| `nested.second.*` | The step ends in the moment of the cancellation, and the workflow awaits another activity in the inner scope. It mustn't start there, but it has to run if the inner scope is shielded. |
+| `nested.behind.*` | A shielded inner scope has an activity of its own, which ends just before the outer scope's cancellation is delivered. After it, the outer scope starts one more, which mustn't run. In `.asked`, an update cancels the outer scope. |
 
 ## The result of an activity in a cancelled run
 
