@@ -138,6 +138,14 @@ class CutOff(unittest.TestCase):
         self.assertIn("cleanup cut off", self.outcome([operator(107.7, "SIGKILL", "w7")], 30, 14, history, (begun, again))[0])  # it had nothing of this run
         self.assertIn("cleanup cut off", self.outcome(killed, 60, 14, history, (begun, again))[0])  # there was time for another try
 
+    def test_the_refund_is_lost_while_a_cancelled_activity_still_works(self):
+        """The activity from before the cancellation goes on for a while, so the run is never quiet for long."""
+        steps = (step(100.1, "start", "w9", "refund"), step(114, "end", name="ship"), step(118.1, "start", "w8", "refund"))
+        killed = [operator(103.5, "SIGKILL", "w9")]
+        self.assertEqual(self.outcome(killed, 30, 19, (), steps), ([], "the cleanup was cut off: SIGKILL, and too little time was left"))
+        self.assertIn("cleanup cut off", self.outcome([operator(103.5, "SIGKILL", "w7")], 30, 19, (), steps)[0])  # it had nothing of this run
+        self.assertIn("cleanup cut off", self.outcome(killed, 60, 19, (), steps)[0])  # there was time for another try
+
     def test_a_frozen_worker_ends_its_step_much_later(self):
         steps = (step(100.1, "start", "w1", "refund"), step(123.4, "start", "w3", "refund"), step(189, "end", "w1", "refund"))
         self.assertEqual(self.outcome([operator(111.2, "SIGSTOP", "w1"), operator(188, "SIGCONT", "w1")], 30, 14, steps=steps)[0], [])
