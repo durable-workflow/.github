@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: durable-workflow/server
-          ref: 6a8932d71954a1886e2281aabb40e6e55c56556e
+          ref: 2e5ee2ff499c2e3fe13571ae86b93865574ea7cc
           path: build/server/source
           persist-credentials: false
 
@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sdk: [php]
+        sdk: [go, php, python, typescript]
         part: [suites, messages]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
