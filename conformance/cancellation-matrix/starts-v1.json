@@ -13,7 +13,8 @@
   "effect": "a side effect",
   "timer": "one second",
   "child": "a child that ends at once",
-  "scope": "a new scope with an activity in it"
+  "scope": "a new scope with an activity in it",
+  "condition": "a condition that is true already"
  },
  "cases": [
   {
@@ -131,6 +132,26 @@
    "open": "child",
    "shield": true,
    "next": "scope",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.condition.awaited",
+   "open": "child",
+   "shield": true,
+   "next": "condition",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.condition.left",
+   "open": "child",
+   "shield": true,
+   "next": "condition",
    "awaits": false,
    "except": [
     "go"
