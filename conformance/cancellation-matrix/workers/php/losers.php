@@ -58,9 +58,7 @@ final class MatrixLosers
 
             return 'stopped';
         }
-        // A child that nobody awaits stops with its scope only with this policy.
-        $options = $case['by'] === 'scope' ? ['cancellation_policy' => 'try_cancel'] : [];
-        $late = static fn (int $seconds): array => ['matrix.late', [['seconds' => abs($seconds), 'fails' => $seconds < 0]], $options];
+        $late = static fn (int $seconds): array => ['matrix.late', [['seconds' => abs($seconds), 'fails' => $seconds < 0]]];
         $member = static fn (array $form): mixed => match ($form['kind']) {
             'group' => static fn (): array => $ctx->all(array_map(static fn (int $seconds): Closure => static fn (): mixed => $ctx->childWorkflow(...$late($seconds)), $form['group'])),
             'child' => $ctx->deferChildWorkflow(...$late($form['seconds'])),
