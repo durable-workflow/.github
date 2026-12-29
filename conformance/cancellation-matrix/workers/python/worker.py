@@ -16,6 +16,7 @@ from overlaps import Overlap
 from awaits import Await
 from kept import Kept
 from starts import Starts
+from losers import Late, Losers
 from messages import Messages, beating, busy, report
 from values import ValueChild, Values, echo, fail, fail_typed
 
@@ -482,33 +483,36 @@ def kind_of(error):
     return "wrapped" if isinstance(error.__cause__, WorkflowCancelled) else "replaced"
 
 
-WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Starts, Refusing, Values, ValueChild]
+WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Late, Losers, Starts, Refusing, Values, ValueChild]
 
 
-def ends_as_recorded(commands, closing):
+def ends_as_recorded(commands, closing, cancelled):
     """The replayer compares the steps, but not the end of the run."""
     kind, payload = closing["type"], closing["payload"]
-    if kind == "WorkflowCancelled" and (payload.get("cancellation_cleanup") or {}).get("outcome") == "deadline_expired":
+    if any((payload.get(key) or {}).get("outcome") == "deadline_expired" for key in ("cancellation_cleanup", "timeout_cleanup")):
         return True  # the Server closed the run, not the workflow
     last = commands[-1].to_server_command("matrix") if commands else {"type": "nothing"}
     if kind == "WorkflowCompleted":
         return last["type"] == "complete_workflow" and serializer.decode_envelope(last["result"]) == serializer.decode_envelope(payload["output"])
     if kind == "WorkflowFailed":
         return last["type"] == "fail_workflow" and last["message"].startswith(payload["message"][:1000])  # the Server shortens a long one
-    # A run that was cancelled ends as cancelled, also if its workflow returns.
-    return last["type"] in {"WorkflowCancelled": ("fail_workflow", "complete_workflow"), "WorkflowContinuedAsNew": ("continue_as_new",)}[kind]
+    # A run that was cancelled before, or whose time is over, ends as that, also if its workflow returns or continues as new.
+    ended = ("fail_workflow", "complete_workflow", "continue_as_new") if cancelled else ()
+    return last["type"] in {"WorkflowCancelled": ended, "WorkflowTimedOut": ended, "WorkflowContinuedAsNew": ("continue_as_new",)}[kind]
 
 
 def replay(file):
     """Replays an exported history offline."""
     with open(file, encoding="utf-8") as opened:
         export = json.load(opened)
-    commands = Replayer(workflows=WORKFLOWS).replay(export).commands
-    for closing in reversed(export["replay_body"]["history_events"]):
-        if closing["type"] in ("WorkflowCancelled", "WorkflowCompleted", "WorkflowContinuedAsNew", "WorkflowFailed"):
+    commands = Replayer(workflows=WORKFLOWS).replay(export, parallel_group_policies=("cancel_remaining", "settle")).commands
+    events = export["replay_body"]["history_events"]
+    for closing in reversed(events):
+        if closing["type"] in ("WorkflowCancelled", "WorkflowCompleted", "WorkflowContinuedAsNew", "WorkflowFailed", "WorkflowTimedOut"):
             break
     print("replayed to", commands)
-    if not ends_as_recorded(commands, closing):
+    cancelled = "CooperativeCancellationRequested" in [event["type"] for event in events[:events.index(closing)]]
+    if not ends_as_recorded(commands, closing, cancelled):
         raise SystemExit(f"history ends with {closing['type']}: {closing['payload']}")
     print("replay ok")
 

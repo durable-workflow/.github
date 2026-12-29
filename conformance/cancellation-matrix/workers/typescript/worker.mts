@@ -11,6 +11,7 @@ import { handles } from './handles.mts';
 import { overlaps } from './overlaps.mts';
 import { awaits } from './awaits.mts';
 import { kept } from './kept.mts';
+import { losers } from './losers.mts';
 import { starts } from './starts.mts';
 import { messages } from './messages.mts';
 import { values } from './values.mts';
@@ -643,7 +644,7 @@ const refundFlow = defineWorkflow(
 
 const programs = messages(sdk);
 const valueCases = values(sdk);
-const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), starts(sdk), ...valueCases.workflows];
+const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), ...losers(sdk), starts(sdk), ...valueCases.workflows];
 
 if (process.env['REPLAY']) {
   const { replay_body: body } = JSON.parse(readFileSync(process.env['REPLAY'], 'utf8'));

@@ -38,6 +38,7 @@ require __DIR__ . '/handles.php';
 require __DIR__ . '/overlaps.php';
 require __DIR__ . '/awaits.php';
 require __DIR__ . '/kept.php';
+require __DIR__ . '/losers.php';
 require __DIR__ . '/starts.php';
 require __DIR__ . '/messages.php';
 require __DIR__ . '/values.php';
@@ -697,10 +698,10 @@ function sameMessage(string $thrown, string $recorded): bool
     return $thrown === '' || str_starts_with($thrown, mb_substr(trim(str_replace("\0", '', $recorded)), 0, 1000));
 }
 
-function endsAsRecorded(array $closing, ?array $last, ?Throwable $error): bool
+function endsAsRecorded(array $closing, ?array $last, ?Throwable $error, bool $cancelled): bool
 {
     ['type' => $kind, 'payload' => $payload] = $closing;
-    if ($kind === 'WorkflowCancelled' && ($payload['cancellation_cleanup']['outcome'] ?? null) === 'deadline_expired') {
+    if (in_array('deadline_expired', [$payload['cancellation_cleanup']['outcome'] ?? null, $payload['timeout_cleanup']['outcome'] ?? null], true)) {
         return true; // the Server closed the run, not the workflow
     }
     $codec = new AvroPayloadCodec();
@@ -709,8 +710,8 @@ function endsAsRecorded(array $closing, ?array $last, ?Throwable $error): bool
         'WorkflowCompleted' => ($last['type'] ?? '') === 'complete_workflow' && $codec->decodeEnvelope($last['result']) == $codec->decodeEnvelope($payload['output']),
         'WorkflowContinuedAsNew' => ($last['type'] ?? '') === 'continue_as_new',
         'WorkflowFailed' => $error !== null && sameMessage($error->getMessage(), $payload['message']),
-        // A run that was cancelled ends as cancelled, also if its workflow returns.
-        'WorkflowCancelled' => $error !== null || ($last['type'] ?? '') === 'complete_workflow',
+        // A run that was cancelled before, or whose time is over, ends as that, also if its workflow returns or continues as new.
+        'WorkflowCancelled', 'WorkflowTimedOut' => $cancelled && ($error !== null || in_array($last['type'] ?? '', ['complete_workflow', 'continue_as_new'], true)),
     };
 }
 
@@ -727,6 +728,7 @@ if (getenv('REPLAY')) {
         'matrix.overlap' => new MatrixOverlap(),
         'matrix.await' => new MatrixAwait(),
         'matrix.kept' => new MatrixKept(),
+        'matrix.losers' => new MatrixLosers(),
         'matrix.starts' => new MatrixStarts(),
         'matrix.messages' => new MatrixMessages(),
         'matrix.values' => new MatrixValues(),
@@ -739,10 +741,11 @@ if (getenv('REPLAY')) {
         exit("replay: {$error->getMessage()}\n");
     } catch (Throwable $error) {
     }
-    $ends = array_filter($body['history_events'], static fn (array $event): bool => in_array($event['type'], ['WorkflowCancelled', 'WorkflowCompleted', 'WorkflowContinuedAsNew', 'WorkflowFailed'], true));
+    $ends = array_filter($body['history_events'], static fn (array $event): bool => in_array($event['type'], ['WorkflowCancelled', 'WorkflowCompleted', 'WorkflowContinuedAsNew', 'WorkflowFailed', 'WorkflowTimedOut'], true));
     $closing = $ends[array_key_last($ends)];
+    $cancelled = in_array('CooperativeCancellationRequested', array_column(array_slice($body['history_events'], 0, array_key_last($ends)), 'type'), true);
     echo 'replayed to ', $error === null ? json_encode($last) : $error::class . ': ' . $error->getMessage(), "\n";
-    if (!endsAsRecorded($closing, $last, $error)) {
+    if (!endsAsRecorded($closing, $last, $error, $cancelled)) {
         exit("history ends with {$closing['type']}: " . json_encode($closing['payload']) . "\n");
     }
     exit("replay ok\n");
@@ -786,6 +789,8 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixOverlap => new MatrixOverlap()));
         $worker->register(new WorkflowFactory(static fn (): MatrixKept => new MatrixKept()));
         $worker->register(new WorkflowFactory(static fn (): MatrixAwait => new MatrixAwait()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixLosers => new MatrixLosers()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixLate => new MatrixLate()));
         $worker->register(new WorkflowFactory(static fn (): MatrixStarts => new MatrixStarts()));
         $worker->register(new WorkflowFactory(static fn (): MatrixSleeper => new MatrixSleeper()));
         $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));

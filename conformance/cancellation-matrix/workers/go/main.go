@@ -703,6 +703,7 @@ func main() {
 	must(worker.RegisterActivity(&registry, cleanup, echo))
 	must(registerMessages(&registry))
 	must(registerChildren(&registry))
+	must(registerLosers(&registry))
 	must(registerOverlaps(&registry))
 	must(registerValues(&registry))
 	must(worker.RegisterWorkflow(&registry, refunded, refundFlow))

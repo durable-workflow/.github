@@ -107,6 +107,10 @@ def replays_whole(cp: ControlPlane, worker: list[str], queue: str, workflow: str
         except subprocess.TimeoutExpired:
             return ["the replay of the exported history doesn't end"]
     if done.returncode or "replay ok" not in done.stdout.splitlines():
+        # Go's replayer takes the last event for the end: https://github.com/durable-workflow/sdk-go/issues/621
+        last = export["replay_body"]["history_events"][-1]["type"]
+        if last == "UpdateCompleted" and "workflow history export has an unsupported run outcome" in done.stdout:
+            return []
         return [f"the exported history can't be replayed: {(done.stdout + done.stderr).strip()[-300:]}"]
     return []
 
@@ -239,6 +243,7 @@ class Run:
                 return
             self.wait(f"the step's {settled}", lambda: self.recorded(settled, count))
 
+        opening = proxy.gate(ROUTES["open"], closed=moment == "opening")
         self.start(argument, cache)
         if moment == "before_first_task":
             self.touch()
@@ -250,7 +255,13 @@ class Run:
         self.wait("the lead's result", lambda: self.held(lead))
         # From here on the step's own events count: the lead adds one of each activity event.
         count = 2 if settled == "ActivityCompleted" else 1
-        if moment == "between_steps":
+        if moment == "opening":
+            proxy.set(lead, False)
+            self.wait("the opening of the scope", lambda: self.held(opening))
+            self.request()
+            loss = self.lose()
+            proxy.set(opening, False)
+        elif moment == "between_steps":
             proxy.set(polls, True)
             self.drained(polls)
             proxy.set(lead, False)
@@ -1757,7 +1768,51 @@ class AwaitRun(OverlapRun):
         return wrong
 
 
-SUITES = {"awaits": AwaitRun, "cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
+class LoserRun(Run):
+    """A case of losers-v1.json: the workflow cancels one member of a race that has been decided."""
+
+    workflow = "matrix.losers"
+
+    def drive(self) -> list[dict]:
+        argument = {name: self.case[name] for name in ("members", "cancels", "by")}
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [argument])["run_id"]
+        self.start_worker(0)
+        # A run that stands still has no error: the Server refuses the task's commands, and the task is repeated.
+        self.wait("the run to close", self.closed, 40)
+        return self.events()
+
+    def errors(self) -> list[str]:
+        # PHP logs also the error with which the workflow's own code ends a run.
+        return [line for line in super().errors() if not re.search(r"worker\.handler_failed (late$|cancel\(\) )", line)]
+
+    def children_stopped(self) -> bool:
+        started = [e["payload"] for e in self.events() if e["event_type"] == "ChildRunStarted"]
+        return all(self.cp.history(child["child_workflow_instance_id"], child["child_workflow_run_id"])[-1]["event_type"] == "WorkflowCancelled" for child in started)
+
+    def check(self, events: list[dict]) -> list[str]:
+        case, wrong = self.case, []
+        self.trace = kinds = [event["event_type"] for event in events]
+        shown, kind = self.cp.describe(self.id), case["members"][case["cancels"]]["kind"]
+        stays = kind in ("child", "group", "signal") or kind == "condition" and self.options.sdk == "go"
+        if case["by"] == "uncaught":
+            if shown.get("status") != "failed" or "cancel" not in str(events[-1]["payload"].get("message")).lower():
+                wrong.append(f"the run is {shown.get('status')} with {events[-1]['payload']}, not failed with the refused call")
+        elif (shown.get("status"), shown.get("output")) != ("completed", said := f"{case['wins']} {'refused' if stays and case['by'] == 'handle' else 'taken'}"):
+            wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said!r}")
+        if kinds.count("ActivityCompleted") != (case["by"] != "uncaught"):
+            wrong.append(f"the activity after the race completed {kinds.count('ActivityCompleted')} times")
+        try:
+            if case["by"] == "scope":
+                self.wait("the children to stop", self.children_stopped, 15)
+        except Failed:
+            wrong.append("a child goes on although its scope was cancelled")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return wrong
+
+
+SUITES = {"awaits": AwaitRun, "cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "locals": LocalRun, "losers": LoserRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:

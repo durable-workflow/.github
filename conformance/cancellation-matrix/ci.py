@@ -3,7 +3,8 @@
 python3 -I conformance/cancellation-matrix/ci.py
 
 TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json, locals-v1.json,
-refunds-v1.json, children-v1.json, overlaps-v1.json kept-v1.json and (not Go) handles-v1.json, starts-v1.json and awaits-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
+refunds-v1.json, children-v1.json, overlaps-v1.json, kept-v1.json, losers-v1.json and (not Go) handles-v1.json, starts-v1.json and awaits-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
+All run the cases of exits-v1.json for a run that is cancelled while a scope opens.
 
 MATRIX_PART   `messages` runs values.py, its errors also on PostgreSQL and MySQL, and then the programs of messages.py
               instead: always the named ones and 120 random ones,
@@ -42,7 +43,7 @@ DATABASES = {
               ["mysqladmin", "-h127.0.0.1", "-udw", "-pdw", "ping"], ["-e", "DB_CONNECTION=mysql", "-e", "DB_PORT=3306"]),
 }
 # What every SDK runs.
-SUITES = ("races", "cleanups", "locals", "refunds", "children", "overlaps", "handles", "starts", "kept", "awaits")
+SUITES = ("races", "cleanups", "locals", "refunds", "children", "overlaps", "handles", "starts", "kept", "awaits", "losers")
 # The Server lives only as long as this run and listens on the loopback address; the token protects nothing.
 TOKEN = "matrix-token"
 

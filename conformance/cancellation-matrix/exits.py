@@ -212,13 +212,24 @@ def shields() -> list[dict]:
     return cases
 
 
+def openings() -> list[dict]:
+    """The run is cancelled while a worker opens the scope. The worker took the task before, so it knows only from the scope."""
+    cases = []
+    for place, cleans, worker in itertools.product(["scope", "inner"], ["plain", "shield"], ["uncached", "cached"]):
+        case = {"place": place, "origin": "run", "by": "client", "leaves": "same", "catches": "any", "records": False, "step": "timer",
+                "cleans": cleans, "ends": "same", "moment": "opening", "worker": worker, "lost": None}
+        no_shield = {"except": NO_SHIELD} if cleans == "shield" else {}
+        cases.append({"id": ".".join(["exit", place, "opening", cleans, worker]), **case, **no_shield, "expected": expected(case)})
+    return cases
+
+
 def document() -> dict:
     return {
         "schema": "durable-workflow.cancellation-matrix-exits/v1",
         "tracking_issue": "https://github.com/durable-workflow/.github/issues/904",
         "fields": FIELDS,
         "no_shield": NO_SHIELD,
-        "cases": [*generate(), *shields()],
+        "cases": [*generate(), *shields(), *openings()],
     }
 
 

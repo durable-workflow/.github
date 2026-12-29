@@ -19,6 +19,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `starts-v1.json` | A tenth suite: a step is still open when the workflow cancels its scope. See below. |
 | `kept-v1.json` | An eleventh suite: the result of an activity that ends while the run is cancelled. See below. |
 | `awaits-v1.json` | A twelfth suite: a step of a scope is awaited outside of it, and the scope and the run are cancelled. See below. |
+| `losers-v1.json` | A thirteenth suite: the workflow cancels a member of a race that has been decided. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -27,7 +28,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all twelve. The other SDKs run the last ten (Go has no handles and leaves no step open in a scope, so it skips the ninth, tenth and twelfth), and those with a shield the cases for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all thirteen. The other SDKs run the last eleven (Go has no handles and leaves no step open in a scope, so it skips the ninth, tenth and twelfth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -41,7 +42,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 - `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth, `--suite locals`
   the fifth, `--suite refunds` the sixth, `--suite children` the seventh, `--suite overlaps`
   the eighth, `--suite handles` the ninth, `--suite starts` the tenth, `--suite kept`
-  the eleventh, `--suite awaits` the twelfth.
+  the eleventh, `--suite awaits` the twelfth, `--suite losers` the thirteenth.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -115,6 +116,10 @@ check that at each kind of wait. `held` says whether the code inside went on aft
 | `shield_in_scope`: a shield inside a scope | `run` or `scope` | yes |
 
 The two `scope_in_shield` rows are what a cleanup needs.
+
+**Opening.** In 8 cases, `exit.*.opening.*`, the run is cancelled while a worker opens the scope. The worker took its task
+before the cancellation, so it learns of it only from the scope. The run's cancellation still has to arrive where the
+error leaves the scope.
 
 **Differences between SDKs that the cases state:**
 - With nested scopes, the error names the innermost scope in PHP, Python and Rust. In Go and TypeScript
@@ -340,6 +345,15 @@ runs a local activity twice.
 A case passes if the open step stops, every other step runs once, and the run completes. If the open activity ends in that moment, the workflow may see its end or
 its cancellation. The worker says how often the local activity ran, because one that lost its result leaves nothing in history.
 Go doesn't run this suite: it can't start a step without waiting for it, and its scopes hold no race.
+
+## The members of a race that didn't win
+
+In `losers-v1.json`, a race of two members is decided, and the workflow then cancels one of them. The run itself isn't
+cancelled. An activity and a timer can be cancelled like that. For a child, a group or a signal, the call has to fail
+before anything is sent, also if the member has ended, because the Server refuses such a request and the run would stand
+still. The workflow handles the error and goes on (`*.first`, `*.second`, by the order of the members), or it doesn't and
+the run fails with it (`*.uncaught`). In `*.scope`, the workflow starts the race in a scope and cancels the scope, which
+has to stop the children. A Go scope holds no race, so Go doesn't run those.
 
 ## The result of an activity in a cancelled run
 
