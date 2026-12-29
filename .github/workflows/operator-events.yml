@@ -80,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sdk: [php, typescript]
+        sdk: [go, typescript]
         part: >-
           ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"name": "nothing disturbed", "id": "quiet", "scenarios": "quiet"}]'
@@ -88,7 +88,7 @@ jobs:
           {"name": "Server and database away", "id": "away", "scenarios": "server database"},
           {"name": "frozen or killed worker", "id": "frozen", "scenarios": "frozen frozen-long killed"}]') }}
         include:
-          - { sdk: php, name: PHP }
+          - { sdk: go, name: Go }
           - { sdk: typescript, name: TypeScript }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
