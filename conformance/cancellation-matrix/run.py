@@ -1354,7 +1354,74 @@ class OverlapRun(Run):
         return [*wrong, f"the run ended with {self.ended()}"] if wrong else []
 
 
-SUITES = {"cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun}
+class AwaitRun(OverlapRun):
+    """A case of awaits-v1.json: a step of a scope is awaited outside of it, and the scope and the run are cancelled."""
+
+    workflow = "matrix.await"
+    stopped = {"child": "ChildCancellationRequested", "activity": "ActivityCancelled", "timer": "TimerCancelled"}
+
+    def drive(self) -> list[dict]:
+        case = self.case
+        prepare = self.proxy.gate(r"/workflow-tasks/[^/]+/cancellation-scopes/prepare$", closed=case["order"] == "prepare")
+        # The run can only be cancelled between the two requests, and a worker only be killed there, if the second one waits.
+        deliver = self.proxy.gate(r"/workflow-tasks/[^/]+/cancellation-scopes/deliver$", closed=case["order"] == "prepared" or bool(case.get("takeover")) and case["order"] != "delivered")
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"step": case["step"], "order": case["order"], "idle": f"{self.queue}-idle"}])["run_id"]
+        worker = self.start_worker(0, group=True)
+        timers = (case["step"] != "child") + (case["order"] == "run_first")
+        # The step is still open: it's a child that has started, or the loser of a race that is over.
+        self.wait("the step", lambda: self.recorded("ChildRunStarted" if case["step"] == "child" else "SelectionResolved"))
+        if case["order"] == "run_first":
+            self.wait("the shield", lambda: self.recorded("TimerScheduled", timers))
+            self.cp.cancel(self.id, REASON)
+        self.cancel("scope")
+        prepared = lambda: self.recorded("CancellationScopeDeliveryPrepared")  # noqa: E731
+        if case["order"] == "prepare":
+            self.before_its_end("the worker's request to prepare", lambda: self.held(prepare))
+            self.cp.cancel(self.id, REASON)
+            self.proxy.set(prepare, False)
+        elif case["order"] == "prepared":
+            self.before_its_end("the prepared delivery", prepared)
+            self.cp.cancel(self.id, REASON)
+        elif case["order"] == "delivered":
+            self.proxy.set(deliver, False)
+            self.before_its_end("the scope's delivery", lambda: self.recorded("CancellationScopeDelivered"))
+            self.cp.cancel(self.id, REASON)
+        if case.get("takeover"):
+            self.before_its_end("the prepared delivery", prepared)
+            RefundRun.kill(worker)
+        self.proxy.set(deliver, False)
+        if case.get("takeover"):
+            self.start_worker(0, group=True)
+        self.before_its_end("the scope's delivery", lambda: self.recorded("CancellationScopeDelivered"))
+        self.wait("the run to close", self.closed, 90)
+        return self.events()
+
+    def check(self, events: list[dict]) -> list[str]:
+        wrong, kinds = [], [event["event_type"] for event in events]
+        self.trace = kinds
+        first = self.case["order"] == "run_first"
+        deliveries = [kind for kind in kinds if kind in ("CancellationScopeDelivered", "CooperativeCancellationDelivered")]
+        expected = ["CancellationScopeDelivered", "CooperativeCancellationDelivered"]
+        # After `run_first`, the workflow ends at once, and the run's own cancellation may come too late for it.
+        if deliveries != expected and not (first and deliveries == expected[:1]):
+            wrong.append(f"history has the deliveries {deliveries}, not {expected}")
+        if self.stopped[self.case["step"]] not in kinds:
+            wrong.append("the step was never stopped")
+        order = [avro.decode_envelope(e["payload"]["activity"]["arguments"])[0] for e in events
+                 if e["event_type"] == "ActivityCompleted" and e["payload"].get("activity_type") == "matrix.refund"]
+        cleanups = ["step"] if first else ["step", "run"]
+        if order != cleanups:
+            wrong.append(f"these cleanups ran: {order}, not {cleanups}")
+        status, ended = self.cp.describe(self.id).get("status"), "completed" if deliveries == expected[:1] else "cancelled"
+        if status != ended:
+            wrong.append(f"the run is {status}, not {ended}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return wrong
+
+
+SUITES = {"awaits": AwaitRun, "cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:

@@ -15,6 +15,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `refunds-v1.json` | A sixth suite: a cleanup that takes longer than a few seconds. See below. |
 | `children-v1.json` | A seventh suite: what a cancellation does to a child workflow. See below. |
 | `overlaps-v1.json` | An eighth suite: a scope and the scope around it are cancelled at once. See below. |
+| `awaits-v1.json` | A ninth suite: a step of a scope is awaited outside of the scope, and the scope and the run are cancelled. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -36,7 +37,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 - `--small` runs the cases that cover each pair of target, step and moment.
 - `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth, `--suite locals`
   the fifth, `--suite refunds` the sixth, `--suite children` the seventh, `--suite overlaps`
-  the eighth.
+  the eighth, `--suite awaits` the ninth.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -300,6 +301,25 @@ The workflow has to do both cleanups once, the inner one first, and then the run
 scope, the inner one first. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
 both.** PHP delivers to each scope, the other four once for both.
 In `overlap.signal.*` and `overlap.later*`, how many deliveries history has is up to the SDK.
+
+## A step of a scope that is awaited outside of it
+
+`awaits-v1.json` has a workflow that starts a step in a scope, leaves the scope and then waits for the step. The scope is
+cancelled through an update, and a client cancels the run. The proxy holds the worker's `prepare` or `deliver` request
+until the run's cancellation is in the history, so the order is the same every time.
+
+| Cases | When the run is cancelled |
+| --- | --- |
+| `late.*.prepare` | The worker has the task and is about to prepare the scope's delivery. |
+| `late.*.prepared` | Between the preparation and the delivery. |
+| `late.*.delivered` | Right after the delivery. |
+| `late.*.run_first` | Before the scope, while a shield holds both back. |
+| `.takeover` | The worker is killed before the delivery, or after it in `delivered`, and another one goes on. |
+
+The step is a child, or the loser of a race: an activity or a timer. Go has no race in a scope and runs only the cases with
+a child. The scope's cancellation has to arrive at the wait and stop the step, and its cleanup runs once. Then the run's
+cancellation arrives, with its own cleanup. In `run_first` the workflow ends after the first cleanup, so the run's
+cancellation may come too late.
 
 ## Another worker goes on
 

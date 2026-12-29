@@ -1,0 +1,198 @@
+{
+  "schema": "durable-workflow.late-awaits/v1",
+  "description": "A workflow starts a step in a scope, leaves the scope, and then waits for the step outside of it. The scope and the run are both cancelled. The scope's cancellation arrives at that wait, and stops the step.",
+  "step": {
+    "child": "a child that is started and not awaited",
+    "activity": "the loser of a race in the scope that a timer wins: an activity that no worker takes",
+    "timer": "the loser of a race in the scope that an activity wins: a timer"
+  },
+  "order": {
+    "prepare": "the scope is cancelled. The run is cancelled when the worker already has the task and asks the Server to prepare the delivery",
+    "prepared": "the same, but the run is cancelled between the preparation and the delivery",
+    "run_first": "the run is cancelled, then the scope, while a shield holds both back. The workflow ends right after the scope's cancellation",
+    "delivered": "the same, but the run is cancelled right after the delivery, during the first cleanup"
+  },
+  "takeover": "the worker is killed between the preparation and the delivery (with `delivered`, after the run's cancellation), and another one goes on",
+  "cases": [
+    {
+      "id": "late.child.prepare",
+      "step": "child",
+      "order": "prepare"
+    },
+    {
+      "id": "late.child.prepare.takeover",
+      "step": "child",
+      "order": "prepare",
+      "takeover": true
+    },
+    {
+      "id": "late.child.prepared",
+      "step": "child",
+      "order": "prepared"
+    },
+    {
+      "id": "late.child.prepared.takeover",
+      "step": "child",
+      "order": "prepared",
+      "takeover": true
+    },
+    {
+      "id": "late.child.delivered",
+      "step": "child",
+      "order": "delivered"
+    },
+    {
+      "id": "late.child.delivered.takeover",
+      "step": "child",
+      "order": "delivered",
+      "takeover": true
+    },
+    {
+      "id": "late.child.run_first",
+      "step": "child",
+      "order": "run_first"
+    },
+    {
+      "id": "late.child.run_first.takeover",
+      "step": "child",
+      "order": "run_first",
+      "takeover": true
+    },
+    {
+      "id": "late.activity.prepare",
+      "step": "activity",
+      "order": "prepare",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.prepare.takeover",
+      "step": "activity",
+      "order": "prepare",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.prepared",
+      "step": "activity",
+      "order": "prepared",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.prepared.takeover",
+      "step": "activity",
+      "order": "prepared",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.delivered",
+      "step": "activity",
+      "order": "delivered",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.delivered.takeover",
+      "step": "activity",
+      "order": "delivered",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.run_first",
+      "step": "activity",
+      "order": "run_first",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.run_first.takeover",
+      "step": "activity",
+      "order": "run_first",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepare",
+      "step": "timer",
+      "order": "prepare",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepare.takeover",
+      "step": "timer",
+      "order": "prepare",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepared",
+      "step": "timer",
+      "order": "prepared",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepared.takeover",
+      "step": "timer",
+      "order": "prepared",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.delivered",
+      "step": "timer",
+      "order": "delivered",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.delivered.takeover",
+      "step": "timer",
+      "order": "delivered",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.run_first",
+      "step": "timer",
+      "order": "run_first",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.run_first.takeover",
+      "step": "timer",
+      "order": "run_first",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    }
+  ]
+}
