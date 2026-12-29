@@ -9,6 +9,7 @@ use DurableWorkflow\Attribute\Workflow;
 use DurableWorkflow\Exception\ActivityFailed;
 use DurableWorkflow\Exception\ChildWorkflowFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
+use DurableWorkflow\Worker\CancellationScope;
 use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\WorkflowContext;
 
@@ -20,39 +21,62 @@ final class MatrixAwait
     {
         $refund = static fn (string $label): mixed => $ctx->cancellationShield(static fn (): mixed => $ctx->activity('matrix.refund', [$label, 1]));
         $step = null;
-        $ctx->cancellationScope(static function () use ($ctx, $case, &$step): void {
+        $within = $case['within'];
+        $shielded = str_ends_with($within, 'shield');
+        $begin = static function (CancellationScope $scope) use ($ctx, $case, $shielded, &$step): void {
             // The Server only takes a race of different kinds of steps.
+            $child = static fn (): mixed => $ctx->startChildWorkflow('matrix.sleeper', [['seconds' => $case['seconds']]], ['cancellation_policy' => 'try_cancel']);
             $step = match ($case['step']) {
-                'child' => $ctx->startChildWorkflow('matrix.sleeper', [['seconds' => 600]], ['cancellation_policy' => 'try_cancel']),
+                'child' => $case['within'] === 'own_shield' ? $ctx->cancellationShield($child) : $child(),
                 'activity' => $ctx->select(['first' => $ctx->deferTimer(1), 'step' => $ctx->deferActivity('matrix.step', ['idle'], ['queue' => $case['idle']])])->handles['step'],
                 'timer' => $ctx->select(['first' => $ctx->deferActivity('matrix.step', ['first']), 'step' => $ctx->deferTimer(600)])->handles['step'],
             };
-        });
-        if ($case['order'] === 'run_first') {
-            $ctx->cancellationShield(static fn (): mixed => $ctx->sleep(4));
-        }
-        try {
-            $step->await();
-        } catch (WorkflowCancelled | ActivityFailed | ChildWorkflowFailed) { // see durable-workflow/sdk-php#940
-            $refund('step');
-        }
-        if ($case['order'] === 'run_first') {
-            return 'done';
-        }
-        try {
-            $ctx->sleep(600);
-        } catch (WorkflowCancelled $cancelled) {
-            $refund('run');
-            throw $cancelled;
-        }
+            if ($shielded && $case['within'] !== 'run_shield') {
+                $ctx->cancellationShield(static fn (): mixed => $ctx->sleep(4));
+                $scope->cancel('stop');
+            }
+            if ($case['within'] === 'in_shield') {
+                $ctx->cancellationShield(static fn (): mixed => $step->await());
+            }
+        };
+        $finish = static function () use ($ctx, $case, $within, $shielded, $refund, &$step): string {
+            try {
+                if ($within === 'run_shield') {
+                    $ctx->cancellationShield(static fn (): array => [$ctx->sleep(4), $step->await()]);
+                } else {
+                    $shielded ? $ctx->cancellationShield(static fn (): mixed => $step->await()) : $step->await();
+                }
+            } catch (WorkflowCancelled | ActivityFailed | ChildWorkflowFailed) { // see durable-workflow/sdk-php#940
+                $refund('step');
+            }
+            if ($case['order'] === 'alone' || $case['order'] === 'run_first' && $within === '') {
+                return 'done';
+            }
+            try {
+                $ctx->sleep(600);
+            } catch (WorkflowCancelled $cancelled) {
+                $refund('run');
+                throw $cancelled;
+            }
 
-        return 'never cancelled';
+            return 'never cancelled';
+        };
+        $body = static function () use ($ctx, $case, $within, $shielded, $begin, $finish): string {
+            $ctx->cancellationScope($begin);
+            if ($case['order'] === 'run_first' && ! $shielded) {
+                $ctx->cancellationShield(static fn (): mixed => $ctx->sleep(4));
+            }
+
+            return $within === 'beside' ? $ctx->cancellationScope($finish) : $finish();
+        };
+
+        return str_starts_with($within, 'outer') ? $ctx->cancellationScope($body) : $body();
     }
 
     #[Update('cancel')]
     public function cancel(QueryContext $context, string $which): string
     {
-        $context->requestScopeCancellation($context->events('CancellationScopeOpened')[0]['payload']['scope_id'], 'stop');
+        $context->requestScopeCancellation($context->events('CancellationScopeOpened')[$which === 'second' ? 1 : 0]['payload']['scope_id'], 'stop');
 
         return 'asked';
     }

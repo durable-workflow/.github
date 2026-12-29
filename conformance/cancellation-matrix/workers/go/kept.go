@@ -2,8 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
-	"os"
 	"time"
 
 	"go.durable-workflow.com/sdk/workflow"
@@ -37,7 +35,14 @@ func keep(ctx workflow.Context, input keptCase) (string, error) {
 		}
 		_, err = workflow.Select(ctx, open, quick)
 	}
-	if err == nil && input.First != "abandon" {
+	if input.First == "beside" {
+		_, err = workflow.Parallel(ctx,
+			func(ctx workflow.Context) (string, error) {
+				_, err := workflow.CallLocalActivity(ctx, local, labelled{"kept"})
+				return "", err
+			},
+			func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, time.Second) })
+	} else if err == nil && input.First != "abandon" {
 		_, err = workflow.CallLocalActivity(ctx, local, labelled{"kept"})
 	}
 	if err == nil {
@@ -92,9 +97,6 @@ func keep(ctx workflow.Context, input keptCase) (string, error) {
 		}
 	} else if _, failed := workflow.CallActivity(ctx, step, labelled{"tidy"}); failed != nil {
 		return "", failed
-	}
-	if os.Getenv("REPLAY") != "" {
-		fmt.Println("result cancelled")
 	}
 	return "", err
 }

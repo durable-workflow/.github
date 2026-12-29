@@ -1,7 +1,5 @@
 """The workflow of ../../starts-v1.json: a step is still open when the workflow cancels the scope that it was started in."""
 
-import os
-
 from durable_workflow import workflow
 from durable_workflow.errors import WorkflowCancelled
 
@@ -54,6 +52,4 @@ class Starts:
                 ended = "stopped"
         if case["next"] != "none":
             yield ctx.schedule_activity("matrix.step", ["after"])
-        if os.environ.get("REPLAY"):
-            print("result", ended, case["next"])
         return [ended, case["next"]]

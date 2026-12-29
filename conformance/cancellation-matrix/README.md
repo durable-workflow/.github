@@ -47,6 +47,10 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
   after its cleanup, or raise another error.
 - `--report FILE` writes each case with its events, the worker's log and the last requests.
 
+After each case that passed, a new process replays the exported history of the run, with its closing event. It has to come to
+the same end: the same result, the same failure, or a cancellation. Python and PHP compare only the steps, so their workers
+here compare the end.
+
 The exit code is 0 if every case passes, fails as listed or is refused as listed. A full
 run also fails if a listed Server issue no longer makes any case fail, so that the list
 can't grow stale.
@@ -333,9 +337,8 @@ runs a local activity twice.
 | `.cached` | The worker keeps the workflow in its cache. |
 | `.run_cancelled` | The run is cancelled too, right after the scope, while the workflow waits in its shield. |
 
-A case passes if the open step stops, every other step runs once, and the run completes and replays from its exported
-history to the same result. If the open activity ends in that moment, the workflow may see its end or its cancellation, but
-the replay has to see the same. The worker says how often the local activity ran, because one that lost its result leaves nothing in history.
+A case passes if the open step stops, every other step runs once, and the run completes. If the open activity ends in that moment, the workflow may see its end or
+its cancellation. The worker says how often the local activity ran, because one that lost its result leaves nothing in history.
 Go doesn't run this suite: it can't start a step without waiting for it, and its scopes hold no race.
 
 ## The result of an activity in a cancelled run
@@ -345,16 +348,18 @@ and it must not run again.
 
 | Cases | What happens |
 | --- | --- |
-| `kept.local.*` | A local activity. The name says what the workflow left open before it in the same task: nothing, a timer, a child, two children, a group, a condition, or the losing child of a race that is over (`loser`) or was decided at once (`decided`). |
+| `kept.local.*` | A local activity. The name says what the workflow left open before it in the same task: nothing, a timer, a child, two children, a group, a condition, or the losing child of a race that is over (`loser`) or was decided at once (`decided`). In `started` and `left`, the workflow starts the local activity without waiting for it. |
+| `kept.shield.*` | The run is cancelled in a shield, which then starts a timer, a child or a group and runs the local activity. The workflow awaits what it started outside of the shield. |
+| `kept.side.*` | A local activity and a condition that holds already, side by side in `Promise.all` (only TypeScript). In `signal`, the run isn't cancelled: a signal arrives while the local activity runs, and the next step depends on which of the two ended first. |
 | `.scope`, `.child` | What comes right after the local activity: a new scope with an activity in it, or a child. |
 | `kept.calm.*` | The run is cancelled only later. Between the local activity and the scope is nothing, a second local activity, one that fails, a side effect or a version marker. In `.nested`, the scope has a scope in it, and in `.inside` a local activity before that one. |
 | `kept.abandon` | The cleanup has an activity with the policy `abandon`, which ends long after the cleanup time. |
 | `kept.abandon.late_*` | It ends so many milliseconds after the cleanup time, about when the Server closes the run. |
 | `kept.abandon.killed` | Its worker is killed. Another one gets it although the run has closed, and that result counts. |
 
-A case passes if each activity ran once (twice in `killed`), history has one result of each, and the exported history replays
-to the end that the run had. In the cases with `abandon`, the Server closes the run before the workflow goes on, so a replay
-may also end there. In Go and Python only a race can leave a step open, Only Go takes a local activity in a scope, and PHP can't leave a group or a condition open.
+A case passes if each activity ran once (twice in `killed`, and never in `side.late`) and history has one result of each. In
+Go and Python only a race can leave a step open. Only Go takes a local activity in a scope, and PHP can't leave a group or a
+condition open.
 
 ## A step of a scope that is awaited outside of it
 
@@ -368,10 +373,14 @@ until the run's cancellation is in the history, so the order is the same every t
 | `late.*.prepared` | Between the preparation and the delivery. |
 | `late.*.delivered` | Right after the delivery. |
 | `late.*.run_first` | Before the scope, while a shield holds both back. |
+| `.outer`, `.beside` | As above, but the workflow waits for the step in an outer scope, or in a second one. |
+| `.shield`, `.outer_shield` | While the scope's body is in a shield. Then the body cancels its scope, and the workflow waits for the step in a shield after it. |
+| `.own_shield` | As `.shield`. The scope's body started the step in a shield, but that shield has ended. |
+| `.in_shield`, `.run_shield` | The step runs to its end, because a shield around the wait holds the cancellation back: that of the scope while the workflow is still in it, or that of the run. |
 | `.takeover` | The worker is killed before the delivery, or right after it in `delivered`, and another one goes on. |
 
 The step is a child, or the loser of a race: an activity or a timer. The scope's cancellation has to arrive at the wait and
-stop the step, and its cleanup runs once. Then the run's cancellation arrives, with its own cleanup. In `run_first` the
+stop the step, and its cleanup runs once. Then the run's cancellation arrives, with its own cleanup. In plain `run_first` the
 workflow ends after the first cleanup, so the run's cancellation may come too late. Go doesn't run this suite: it can't leave
 a step open in a scope.
 

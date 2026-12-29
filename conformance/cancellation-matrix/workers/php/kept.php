@@ -25,7 +25,15 @@ final class MatrixKept
                 'decided' => $ctx->select([$ctx->deferChildWorkflow('matrix.sleeper', [['seconds' => 600]]), $ctx->deferCondition(static fn (): bool => true, 'already')]),
                 default => null,
             };
-            if ($case['first'] !== 'abandon') {
+            if ($case['first'] === 'shield_child') {
+                $ctx->cancellationShield(static function () use ($ctx, $child): mixed {
+                    $ctx->sleep(3);
+                    $started = $child();
+                    $ctx->localActivity('matrix.held', ['kept']);
+
+                    return $started;
+                })->await();
+            } elseif ($case['first'] !== 'abandon') {
                 $ctx->localActivity('matrix.held', ['kept']);
                 match ($case['between']) {
                     'again' => $ctx->localActivity('matrix.held', ['again']),
@@ -47,9 +55,6 @@ final class MatrixKept
                 $ctx->activity('matrix.held', ['kept'], ['cancellation_policy' => 'abandon', 'schedule_to_close_timeout' => 300]);
             } else {
                 $ctx->activity('matrix.step', ['tidy']);
-            }
-            if (getenv('REPLAY')) {
-                echo "result cancelled\n";
             }
             throw $cancelled;
         }

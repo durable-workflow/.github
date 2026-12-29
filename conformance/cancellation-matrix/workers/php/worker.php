@@ -28,6 +28,7 @@ use DurableWorkflow\Worker\WorkflowFactory;
 use DurableWorkflow\Exception\ActivityFailed;
 use DurableWorkflow\Exception\ActivityFailure;
 use DurableWorkflow\Exception\ChildWorkflowFailed;
+use DurableWorkflow\Exception\NonDeterministicWorkflow;
 use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 
@@ -687,27 +688,64 @@ final class MatrixRefund
     }
 }
 
-if (getenv('REPLAY')) {
-    try {
-        (new Replayer(new AvroPayloadCodec()))->replayPortableHistory((match (getenv('REPLAY_WORKFLOW')) {
-            'matrix.kept' => new MatrixKept(),
-            'matrix.starts' => new MatrixStarts(),
-            default => new MatrixRace(),
-        })->run(...), (string) file_get_contents((string) getenv('REPLAY')), 'matrix');
-        echo "replayed to its last step\n";
-    } catch (WorkflowCancelled) {
-        // The workflow ended as the recorded one did.
-    } catch (Throwable $error) {
-        for ($cause = $error; $cause !== null; $cause = $cause->getPrevious()) {
-            if (str_contains($cause->getMessage(), 'the card is closed')) {
-                exit("replay ok\n"); // its cleanup failed as the recorded one did
-            }
-        }
-        echo 'replay: ', $error::class, ': ', $error->getMessage(), "\n";
-        exit(1);
+/** The replayer compares the steps, but not the end of the run. */
+/** The worker sends another text for an empty message, and none of the zero bytes. The Server shortens a long one. */
+function sameMessage(string $thrown, string $recorded): bool
+{
+    $thrown = trim(str_replace("\0", '', $thrown));
+
+    return $thrown === '' || str_starts_with($thrown, mb_substr(trim(str_replace("\0", '', $recorded)), 0, 1000));
+}
+
+function endsAsRecorded(array $closing, ?array $last, ?Throwable $error): bool
+{
+    ['type' => $kind, 'payload' => $payload] = $closing;
+    if ($kind === 'WorkflowCancelled' && ($payload['cancellation_cleanup']['outcome'] ?? null) === 'deadline_expired') {
+        return true; // the Server closed the run, not the workflow
     }
-    echo "replay ok\n";
-    exit(0);
+    $codec = new AvroPayloadCodec();
+
+    return match ($kind) {
+        'WorkflowCompleted' => ($last['type'] ?? '') === 'complete_workflow' && $codec->decodeEnvelope($last['result']) == $codec->decodeEnvelope($payload['output']),
+        'WorkflowContinuedAsNew' => ($last['type'] ?? '') === 'continue_as_new',
+        'WorkflowFailed' => $error !== null && sameMessage($error->getMessage(), $payload['message']),
+        // A run that was cancelled ends as cancelled, also if its workflow returns.
+        'WorkflowCancelled' => $error !== null || ($last['type'] ?? '') === 'complete_workflow',
+    };
+}
+
+if (getenv('REPLAY')) {
+    $export = (string) file_get_contents((string) getenv('REPLAY'));
+    $body = json_decode($export, true, 512, JSON_THROW_ON_ERROR)['replay_body'];
+    $workflow = match ($body['workflow']['workflow_type']) {
+        'matrix.case' => new MatrixCase(),
+        'matrix.exit' => new MatrixExit(),
+        'matrix.refund' => new MatrixRefund(),
+        'matrix.race' => new MatrixRace(),
+        'matrix.children' => new MatrixChildren(),
+        'matrix.handle' => new MatrixHandle(),
+        'matrix.overlap' => new MatrixOverlap(),
+        'matrix.await' => new MatrixAwait(),
+        'matrix.kept' => new MatrixKept(),
+        'matrix.starts' => new MatrixStarts(),
+        'matrix.messages' => new MatrixMessages(),
+        'matrix.values' => new MatrixValues(),
+    };
+    $error = $last = null;
+    try {
+        $commands = (new Replayer(new AvroPayloadCodec()))->replayPortableHistory($workflow->run(...), $export, 'matrix')->commands;
+        $last = $commands === [] ? null : $commands[array_key_last($commands)];
+    } catch (NonDeterministicWorkflow $error) {
+        exit("replay: {$error->getMessage()}\n");
+    } catch (Throwable $error) {
+    }
+    $ends = array_filter($body['history_events'], static fn (array $event): bool => in_array($event['type'], ['WorkflowCancelled', 'WorkflowCompleted', 'WorkflowContinuedAsNew', 'WorkflowFailed'], true));
+    $closing = $ends[array_key_last($ends)];
+    echo 'replayed to ', $error === null ? json_encode($last) : $error::class . ': ' . $error->getMessage(), "\n";
+    if (!endsAsRecorded($closing, $last, $error)) {
+        exit("history ends with {$closing['type']}: " . json_encode($closing['payload']) . "\n");
+    }
+    exit("replay ok\n");
 }
 
 $serve = static function (bool $workflows, int $process): never {

@@ -1,7 +1,5 @@
 """The workflow of ../../kept-v1.json: the run is cancelled while an activity runs, and the activity then ends normally."""
 
-import os
-
 from durable_workflow import workflow
 from durable_workflow.errors import ActivityFailed, WorkflowCancelled
 
@@ -22,7 +20,8 @@ class Kept:
                 if case["first"] in ("loser", "decided"):
                     child = ctx.start_child_workflow("matrix.sleeper", [{"seconds": 600}])
                     yield ctx.select([child, ctx.start_timer(1) if case["first"] == "loser" else ctx.wait_condition(lambda: True, key="already")])
-                yield ctx.local_activity("matrix.held", ["kept"])
+                held = ctx.local_activity("matrix.held", ["kept"])
+                yield [held, ctx.start_timer(1)] if case["first"] == "beside" else held
                 if case["between"] == "again":
                     yield ctx.local_activity("matrix.held", ["again"])
                 elif case["between"] == "fails":
@@ -44,6 +43,4 @@ class Kept:
                 yield ctx.schedule_activity("matrix.held", ["kept"], cancellation_policy="abandon", schedule_to_close_timeout=300)
             else:
                 yield ctx.schedule_activity("matrix.step", ["tidy"])
-            if os.environ.get("REPLAY"):
-                print("result cancelled")
             raise

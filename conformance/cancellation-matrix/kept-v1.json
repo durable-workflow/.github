@@ -10,6 +10,15 @@
   "condition": "the same with a condition that never holds",
   "loser": "a race of a child against one second, and then the local activity while the child is still open",
   "decided": "a race of a child against a condition that holds already, and then the local activity in the same task",
+  "started": "the local activity is started, then a condition that holds already is awaited, and then the local activity",
+  "left": "the local activity and then a child with the parent close policy `abandon` are started, nobody awaits either, and the workflow returns",
+  "shield_timer": "the run is cancelled in a shield, which then starts a timer and runs the local activity. The timer is awaited outside of the shield",
+  "shield_child": "the same with a child",
+  "shield_group": "the same with a group of two children",
+  "beside": "the local activity in a group with a timer of one second. Such a worker lets the Server record each attempt when it starts, and the cancellation ends the attempt",
+  "side": "the local activity and a condition that holds already, side by side in `Promise.all`",
+  "side_late": "the same, but the run is cancelled before, in a shield",
+  "side_signal": "the same as `side` without a cancellation, but a signal arrives while the local activity runs, and the next step depends on which of the two ended first",
   "abandon": "no local activity: a cleanup with an activity whose policy is `abandon`, and which goes on after the cleanup time is over"
  },
  "between": {
@@ -109,6 +118,79 @@
    "id": "kept.local.loser.child",
    "first": "loser",
    "then": "child"
+  },
+  {
+   "id": "kept.local.started",
+   "first": "started",
+   "except": [
+    "go",
+    "python",
+    "php"
+   ]
+  },
+  {
+   "id": "kept.local.left",
+   "first": "left",
+   "except": [
+    "go",
+    "python",
+    "php"
+   ]
+  },
+  {
+   "id": "kept.shield.timer",
+   "first": "shield_timer",
+   "except": [
+    "go",
+    "python",
+    "php"
+   ]
+  },
+  {
+   "id": "kept.shield.child",
+   "first": "shield_child",
+   "except": [
+    "go",
+    "python"
+   ]
+  },
+  {
+   "id": "kept.shield.group",
+   "first": "shield_group",
+   "except": [
+    "go",
+    "python",
+    "php"
+   ]
+  },
+  {
+   "id": "kept.beside.timer",
+   "first": "beside",
+   "only": [
+    "go",
+    "python"
+   ]
+  },
+  {
+   "id": "kept.side.cancelled",
+   "first": "side",
+   "only": [
+    "typescript"
+   ]
+  },
+  {
+   "id": "kept.side.late",
+   "first": "side_late",
+   "only": [
+    "typescript"
+   ]
+  },
+  {
+   "id": "kept.side.signal",
+   "first": "side_signal",
+   "only": [
+    "typescript"
+   ]
   },
   {
    "id": "kept.calm.nothing.scope",

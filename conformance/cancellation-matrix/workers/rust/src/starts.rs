@@ -33,7 +33,7 @@ fn begin(at: &WorkflowContext, case: &Value) -> Result<Step> {
     })
 }
 
-async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
+pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     let input = &case;
     let (scope, open) = ctx.cancellation_scope(false, |at| async move { Ok((this_scope(&at), begin(&at, input)?)) }).await?;
     ctx.sleep(Duration::from_secs(1)).await?;
@@ -93,17 +93,9 @@ async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     if case["next"] != "none" {
         ctx.activity("matrix.step", json!(["after"])).await?;
     }
-    if env::var("REPLAY").is_ok_and(|file| !file.is_empty()) {
-        println!("result {ended} {}", case["next"].as_str().unwrap_or_default());
-    }
     Ok(json!([ended, case["next"]]))
 }
 
-/// The workflow, for the worker and for a replay.
-pub async fn starts(ctx: WorkflowContext, input: Value) -> Result<Value> {
-    run(ctx, input[0].clone()).await
-}
-
 pub fn register(worker: &mut Worker) {
-    worker.register_workflow("matrix.starts", starts);
+    worker.register_workflow("matrix.starts", |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
 }

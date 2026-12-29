@@ -48,7 +48,6 @@ export function starts({ CancelledError, defineActivity, defineWorkflow, withAct
     }
     await next;
     if (input.next !== 'none') await ctx.activity(step, 'after');
-    if (process.env['REPLAY']) console.log(`result ${ended} ${input.next}`);
     return [ended, input.next];
   });
 }

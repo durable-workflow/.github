@@ -98,7 +98,7 @@ async fn ended_scope(ctx: &WorkflowContext, case: &Value) -> Result<()> {
     ctx.sleep(Duration::from_secs(10)).await
 }
 
-async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
+pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     let place = case["place"].as_str().unwrap_or_default();
     let _child = if case["step"] == "started_before" {
         let (options, input) = asked(&case);

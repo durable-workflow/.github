@@ -66,9 +66,6 @@ final class MatrixStarts
             $ctx->activity('matrix.step', ['after']);
         }
 
-        if (getenv('REPLAY')) {
-            echo "result {$ended} {$case['next']}\n";
-        }
 
         return [$ended, $case['next']];
     }
