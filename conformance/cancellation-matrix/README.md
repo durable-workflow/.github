@@ -357,6 +357,10 @@ has to stop the children. A Go scope holds no race, so Go doesn't run those.
 In `*.run`, the whole run is cancelled while the workflow awaits the loser, and in `*.run_early` while the race is still
 open. The run and its children have to stop.
 
+`losers.failed_group.*` has no race. A group has failed with its first member, and the workflow cancels the scope while the
+second one is open, inside the scope's body or after it. The open member has to stop before the next activity. Go refuses
+a group in a scope.
+
 ## The result of an activity in a cancelled run
 
 In `kept-v1.json`, a client cancels the run while an activity runs, which then ends normally. History has to have its result,

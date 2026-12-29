@@ -1,7 +1,7 @@
 """The workflow of ../../losers-v1.json: it cancels one member of a race that has been decided."""
 
 from durable_workflow import workflow
-from durable_workflow.errors import WorkflowCancelled
+from durable_workflow.errors import CancellationScopeCancelled, WorkflowCancelled
 
 
 @workflow.defn(name="matrix.late")
@@ -34,6 +34,27 @@ class Losers:
         def race():
             return ctx.select([member(form) for form in case["members"]])
 
+        def group(scope):
+            idle = ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"])
+            refused = ctx.schedule_activity("matrix.refuse", ["member"], retry_policy={"max_attempts": 1})
+            try:
+                yield [refused, idle] if case["open"] == "activity" else [child(-1), child(60)]
+            except Exception as error:
+                print(f"failed {error}", flush=True)
+            if not case["leaves"]:
+                yield scope.cancel("stop")
+                yield ctx.start_timer(1)
+            return scope
+
+        if case["by"] == "failed_group":
+            try:
+                scope = yield from ctx.cancellation_scope(group)
+                yield scope.cancel("stop")
+            except CancellationScopeCancelled:
+                pass
+            yield ctx.start_timer(4)
+            yield ctx.schedule_activity("matrix.step", ["after"])
+            return "stopped"
         said = "taken"
         if case["by"] == "scope":
             scope, ended = yield from ctx.cancellation_scope(in_scope)

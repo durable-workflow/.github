@@ -5,6 +5,7 @@ declare(strict_types=1);
 // The workflows of ../../losers-v1.json: one cancels a member of a race that has been decided, and the other is the child in it.
 
 use DurableWorkflow\Attribute\Workflow;
+use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Worker\WorkflowContext;
 
 final class MatrixLate
@@ -30,6 +31,33 @@ final class MatrixLosers
     #[Workflow('matrix.losers')]
     public function run(WorkflowContext $ctx, array $case): string
     {
+        if ($case['by'] === 'failed_group') {
+            $child = static fn (int $seconds, bool $fails): mixed => $ctx->deferChildWorkflow('matrix.late', [['seconds' => $seconds, 'fails' => $fails]]);
+            $scope = null;
+            try {
+                $ctx->cancellationScope(static function (mixed $at) use ($ctx, $case, $child, &$scope): void {
+                    $scope = $at;
+                    try {
+                        $ctx->all($case['open'] === 'child' ? [$child(1, true), $child(60, false)] : [
+                            $ctx->deferActivity('matrix.refuse', ['member'], ['retry_policy' => ['max_attempts' => 1]]),
+                            $ctx->deferActivity('matrix.step', ['idle'], ['queue' => $case['idle']]),
+                        ]);
+                    } catch (RuntimeException $error) {
+                        echo 'failed ', $error->getMessage(), "\n";
+                    }
+                    if (! $case['leaves']) {
+                        $at->cancel('stop');
+                        $ctx->sleep(1);
+                    }
+                });
+                $scope->cancel('stop');
+            } catch (WorkflowCancelled) {
+            }
+            $ctx->sleep(4);
+            $ctx->activity('matrix.step', ['after']);
+
+            return 'stopped';
+        }
         // A child that nobody awaits stops with its scope only with this policy.
         $options = $case['by'] === 'scope' ? ['cancellation_policy' => 'try_cancel'] : [];
         $late = static fn (int $seconds): array => ['matrix.late', [['seconds' => abs($seconds), 'fails' => $seconds < 0]], $options];

@@ -1,9 +1,9 @@
 //! The workflow of ../../../losers-v1.json: it cancels one member of a race that has been decided.
 use std::{env, time::Duration};
 
-use durable_workflow::{json, ChildWorkflowOptions, ConditionWaitOptions, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
+use durable_workflow::{json, ActivityOptions, ChildWorkflowOptions, ConditionWaitOptions, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
 
-use crate::{cancelled, this_scope};
+use crate::{cancelled, once, this_scope};
 
 fn child(seconds: &Value) -> ParallelOperation {
     let seconds = seconds.as_i64().unwrap_or_default();
@@ -25,7 +25,41 @@ fn member(form: &Value) -> ParallelOperation {
     }
 }
 
+/// A group whose first member has failed, in a scope that the workflow then cancels.
+async fn failed_group(ctx: WorkflowContext, case: &Value) -> Result<Value> {
+    let idle = ActivityOptions::new().task_queue(case["idle"].as_str().unwrap_or_default());
+    let members = if case["open"] == "child" {
+        vec![child(&json!(-1)), child(&json!(60))]
+    } else {
+        vec![ParallelOperation::activity_with_options("matrix.refuse", once(), json!(["member"])), ParallelOperation::activity_with_options("matrix.step", idle, json!(["idle"]))]
+    };
+    let left = ctx
+        .cancellation_scope(false, |at| async move {
+            let scope = this_scope(&at).ok_or_else(|| Error::WorkerLoop("the code isn't in a scope".into()))?;
+            if let Err(error) = at.parallel(members).await {
+                println!("failed {error}");
+            }
+            if case["leaves"] == false {
+                scope.cancel(Some("stop"))?;
+                at.sleep(Duration::from_secs(1)).await?;
+            }
+            Ok(scope)
+        })
+        .await;
+    match left {
+        Ok(scope) => scope.cancel(Some("stop"))?,
+        Err(error) if cancelled(&error) => {}
+        Err(error) => return Err(error),
+    }
+    ctx.sleep(Duration::from_secs(4)).await?;
+    ctx.activity("matrix.step", json!(["after"])).await?;
+    Ok(json!("stopped"))
+}
+
 pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
+    if case["by"] == "failed_group" {
+        return failed_group(ctx, &case).await;
+    }
     let members = || case["members"].as_array().into_iter().flatten().map(member).collect();
     let which = case["cancels"].as_u64().unwrap_or_default() as usize;
     let mut said = "taken";

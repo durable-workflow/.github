@@ -90,5 +90,45 @@
     ]
    }
   ]
+ },
+ "losers": {
+  "python": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/issues/785",
+    "where": {
+     "by": [
+      "failed_group"
+     ],
+     "leaves": [
+      true
+     ]
+    },
+    "says": [
+     "the open member wasn't stopped before the next activity"
+    ],
+    "ends": [
+     "WorkflowCompleted"
+    ]
+   }
+  ],
+  "rust": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-rust/issues/783",
+    "where": {
+     "by": [
+      "failed_group"
+     ],
+     "leaves": [
+      true
+     ]
+    },
+    "says": [
+     "the open member wasn't stopped before the next activity"
+    ],
+    "ends": [
+     "WorkflowCompleted"
+    ]
+   }
+  ]
  }
 }
