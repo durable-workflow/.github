@@ -1475,7 +1475,69 @@ class HandleRun(OverlapRun):
         return [*wrong, f"the run ended with {self.ended()}"] if wrong else []
 
 
-SUITES = {"cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun}
+class StartRun(OverlapRun):
+    """A case of starts-v1.json: a step is still open when the workflow cancels the scope that it was started in."""
+
+    workflow = "matrix.starts"
+
+    def drive(self) -> list[dict]:
+        argument = {name: self.case[name] for name in ("open", "shield", "next", "awaits")}
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**argument, "idle": f"{self.queue}-idle"}])["run_id"]
+        self.start_worker(self.case.get("cache", 0))
+        # A run that stands still has no failed task and no error. The open step would last longer than this.
+        self.wait("the run to close", self.closed, 60)
+        return self.events()
+
+    def stopped(self) -> bool:
+        kind = {"activity": "ActivityCancelled", "timer": "TimerCancelled"}.get(self.case["open"])
+        if kind:
+            return self.recorded(kind)
+        found = [e["payload"] for e in self.events() if e["event_type"] == "ChildRunStarted" and e["payload"]["child_workflow_type"] == "matrix.sleeper"]
+        return len(found) == 1 and self.cp.history(found[0]["child_workflow_instance_id"], found[0]["child_workflow_run_id"])[-1]["event_type"] == "WorkflowCancelled"
+
+    def check(self, events: list[dict]) -> list[str]:
+        case, wrong = self.case, []
+        self.trace = kinds = [event["event_type"] for event in events]
+        shown = self.cp.describe(self.id)
+        said = ["stopped" if case["awaits"] else "left", case["next"]]
+        if (shown.get("status"), shown.get("output")) != ("completed", said):
+            wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
+        # A local activity that lost its result leaves nothing in history, so the worker says what ran.
+        ran = [line for worker in self.workers for line in worker.output if line == "refund next"]
+        if case["next"] == "local" and len(ran) != 1:
+            wrong.append(f"the local activity ran {len(ran)} times")
+        # PHP and Python leave a timer open in a race against a quick activity, and the others wait for a second.
+        quick = case["open"] == "timer" and self.options.sdk in ("php", "python")
+        done, fired = 1 + (case["next"] in ("activity", "local", "scope")) + quick, 1 + case["shield"] + (case["next"] == "timer") - quick
+        due = {"ActivityCompleted": done, "TimerFired": fired, "ChildRunCompleted": int(case["next"] == "child"),
+               "SideEffectRecorded": int(case["next"] == "effect"), "CancellationScopeRequested": 1, "CancellationScopeOpened": 1 + (case["next"] == "scope")}
+        wrong.extend(f"history has {kinds.count(kind)} {kind}, not {count}" for kind, count in due.items() if kinds.count(kind) != count)
+        try:
+            self.wait("the open step to stop", self.stopped, 15)
+        except Failed:
+            wrong.append(f"the open {case['open']} goes on that had to be cancelled")
+        wrong.extend(self.replayed())
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        return wrong
+
+    def replayed(self) -> list[str]:
+        """The exported history has to replay offline."""
+        export = self.cp.t.get(f"/workflows/{self.id}/runs/{self.run_id}/history/export?schema=durable-workflow.portable.history-export&schema_version=1")[1]
+        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as file:
+            json.dump(export, file, ensure_ascii=False)
+            file.flush()
+            environment = {**os.environ, "REPLAY": file.name, "REPLAY_WORKFLOW": self.workflow, "TASK_QUEUE": self.queue}
+            try:
+                done = subprocess.run(self.options.worker, env=environment, capture_output=True, text=True, timeout=60, check=False)
+            except subprocess.TimeoutExpired:
+                return ["the replay of the exported history doesn't end"]
+        said = (done.stdout + done.stderr).strip()
+        return [] if done.returncode == 0 and "replay ok" in done.stdout.splitlines() else [f"the exported history can't be replayed: {said[-300:]}"]
+
+
+SUITES = {"cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "locals": LocalRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:

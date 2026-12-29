@@ -16,6 +16,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `children-v1.json` | A seventh suite: what a cancellation does to a child workflow. See below. |
 | `overlaps-v1.json` | An eighth suite: a scope and the scope around it are cancelled at once. See below. |
 | `handles-v1.json` | A ninth suite: a cancellation right after the workflow got the result of a handle. See below. |
+| `starts-v1.json` | A tenth suite: a step is still open when the workflow cancels its scope. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -37,7 +38,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
 - `--small` runs the cases that cover each pair of target, step and moment.
 - `--suite exits` runs the second suite, `--suite races` the third, `--suite cleanups` the fourth, `--suite locals`
   the fifth, `--suite refunds` the sixth, `--suite children` the seventh, `--suite overlaps`
-  the eighth, `--suite handles` the ninth.
+  the eighth, `--suite handles` the ninth, `--suite starts` the tenth.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -310,6 +311,25 @@ for the wait that had ended before. Then the run stands still, or its code goes 
 
 The cancellation has to arrive at the next step. The label of the cleanup's activities says where the workflow was. Go has
 no handles that a workflow can wait for after a race, so it has no cases here.
+
+## A step that is open when its scope is cancelled
+
+In `starts-v1.json`, the workflow starts a step in a scope, leaves the scope while the step is open, and cancels the scope
+itself. Then it does another step, and awaits the open one or never does. The task in between has written something when
+the cancellation has to be delivered at a step that history already has. An SDK that sends both in the wrong order is
+refused for ever, one that ends the task without the delivery is never woken, and one that drops what it has written
+runs a local activity twice.
+
+| Cases | What happens |
+| --- | --- |
+| `starts.child.*`, `starts.activity.*`, `starts.timer.*` | The open step. In PHP, an open activity or timer is the member of a race that didn't win, and in Python every open step is. |
+| `.shield.*`, `.no_shield.*` | Whether the workflow waits for a second in a shield after the cancellation. |
+| `.activity.*`, `.local.*`, `.effect.*`, `.timer.*`, `.child.*`, `.scope.*` | The next step: an activity, a local activity, a side effect, a timer, a child, or a new scope with an activity. |
+| `.awaited`, `.left` | Whether the workflow then awaits the open step. |
+
+A case passes if the open step stops, every other step runs once, and the run completes and replays from its exported
+history. The worker says how often the local activity ran, because one that lost its result leaves nothing in history.
+Go doesn't run this suite: it can't start a step without waiting for it, and its scopes hold no race.
 
 ## Another worker goes on
 
