@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 use DurableWorkflow\Attribute\Update;
 use DurableWorkflow\Attribute\Workflow;
+use DurableWorkflow\Exception\ActivityFailed;
+use DurableWorkflow\Exception\ChildWorkflowFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\WorkflowContext;
@@ -31,7 +33,7 @@ final class MatrixAwait
         }
         try {
             $step->await();
-        } catch (WorkflowCancelled) {
+        } catch (WorkflowCancelled|ActivityFailed|ChildWorkflowFailed) { // a scope whose body has ended only stops the step, which then fails
             $refund('step');
         }
         if ($case['order'] === 'run_first') {

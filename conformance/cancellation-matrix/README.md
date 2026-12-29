@@ -317,7 +317,8 @@ until the run's cancellation is in the history, so the order is the same every t
 | `.takeover` | The worker is killed before the delivery, or after it in `delivered`, and another one goes on. |
 
 The step is a child, or the loser of a race: an activity or a timer. Go has no race in a scope and runs only the cases with
-a child. The scope's cancellation has to arrive at the wait and stop the step, and its cleanup runs once. Then the run's
+a child. The scope's cancellation has to stop the step and end the wait, with a cancellation or with the step's own failure (as
+PHP documents it for a scope whose body has ended), and the cleanup runs once. Then the run's
 cancellation arrives, with its own cleanup. In `run_first` the workflow ends after the first cleanup, so the run's
 cancellation may come too late.
 
