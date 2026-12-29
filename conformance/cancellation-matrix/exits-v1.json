@@ -4020,6 +4020,194 @@
     "outcome": null,
     "held": true
    }
+  },
+  {
+   "id": "exit.scope.opening.plain.uncached",
+   "place": "scope",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "plain",
+   "ends": "same",
+   "moment": "opening",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "status": "cancelled",
+    "delivered": "exit",
+    "caught": "scope",
+    "cleaned": 2,
+    "outcome": "completed"
+   }
+  },
+  {
+   "id": "exit.scope.opening.plain.cached",
+   "place": "scope",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "plain",
+   "ends": "same",
+   "moment": "opening",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "status": "cancelled",
+    "delivered": "exit",
+    "caught": "scope",
+    "cleaned": 2,
+    "outcome": "completed"
+   }
+  },
+  {
+   "id": "exit.scope.opening.shield.uncached",
+   "place": "scope",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "shield",
+   "ends": "same",
+   "moment": "opening",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "status": "cancelled",
+    "delivered": "exit",
+    "caught": "scope",
+    "cleaned": 2,
+    "outcome": "completed"
+   }
+  },
+  {
+   "id": "exit.scope.opening.shield.cached",
+   "place": "scope",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "shield",
+   "ends": "same",
+   "moment": "opening",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "status": "cancelled",
+    "delivered": "exit",
+    "caught": "scope",
+    "cleaned": 2,
+    "outcome": "completed"
+   }
+  },
+  {
+   "id": "exit.inner.opening.plain.uncached",
+   "place": "inner",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "plain",
+   "ends": "same",
+   "moment": "opening",
+   "worker": "uncached",
+   "lost": null,
+   "expected": {
+    "status": "cancelled",
+    "delivered": "exit",
+    "caught": "scope",
+    "cleaned": 2,
+    "outcome": "completed"
+   }
+  },
+  {
+   "id": "exit.inner.opening.plain.cached",
+   "place": "inner",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "plain",
+   "ends": "same",
+   "moment": "opening",
+   "worker": "cached",
+   "lost": null,
+   "expected": {
+    "status": "cancelled",
+    "delivered": "exit",
+    "caught": "scope",
+    "cleaned": 2,
+    "outcome": "completed"
+   }
+  },
+  {
+   "id": "exit.inner.opening.shield.uncached",
+   "place": "inner",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "shield",
+   "ends": "same",
+   "moment": "opening",
+   "worker": "uncached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "status": "cancelled",
+    "delivered": "exit",
+    "caught": "scope",
+    "cleaned": 2,
+    "outcome": "completed"
+   }
+  },
+  {
+   "id": "exit.inner.opening.shield.cached",
+   "place": "inner",
+   "origin": "run",
+   "by": "client",
+   "leaves": "same",
+   "catches": "any",
+   "records": false,
+   "step": "timer",
+   "cleans": "shield",
+   "ends": "same",
+   "moment": "opening",
+   "worker": "cached",
+   "lost": null,
+   "except": [
+    "go"
+   ],
+   "expected": {
+    "status": "cancelled",
+    "delivered": "exit",
+    "caught": "scope",
+    "cleaned": 2,
+    "outcome": "completed"
+   }
   }
  ]
 }

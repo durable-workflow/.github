@@ -6,6 +6,7 @@ mod overlaps;
 mod awaits;
 mod kept;
 mod starts;
+mod losers;
 mod messages;
 mod values;
 
@@ -527,7 +528,8 @@ fn refusal() -> Error {
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if let Some(file) = env::var("REPLAY").ok().filter(|file| !file.is_empty()) {
-        let mut environment = WorkflowEnvironment::new()?;
+        let worker = Worker::new(Client::new("http://127.0.0.1:1")?, "matrix").parallel_group_policies([ParallelFailurePolicy::CancelRemaining, ParallelFailurePolicy::Settle]);
+        let mut environment = WorkflowEnvironment::from_worker(worker);
         environment.register_workflow("matrix.race", |ctx, input: Value| async move { race(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.exit", |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.refund", |ctx, input: Value| async move { refund(ctx, input[0].clone()).await });
@@ -538,6 +540,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         environment.register_workflow("matrix.kept", kept::kept);
         messages::register(environment.worker_mut())?;
         values::register(environment.worker_mut())?;
+        environment.register_workflow("matrix.losers", |ctx, input: Value| async move { losers::run(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.starts", |ctx, input: Value| async move { starts::run(ctx, input[0].clone()).await });
         let report = environment.replay(&WorkflowHistory::from_export(std::fs::read_to_string(file)?.parse()?)?)?;
         println!("replayed to {:?}\nreplay ok", report.commands);
@@ -560,6 +563,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     messages::register(&mut worker)?;
     awaits::register(&mut worker);
     kept::register(&mut worker);
+    losers::register(&mut worker)?;
     starts::register(&mut worker);
     values::register(&mut worker)?;
     worker.register_workflow("matrix.refund", |ctx, input: Value| async move { refund(ctx, input[0].clone()).await });
