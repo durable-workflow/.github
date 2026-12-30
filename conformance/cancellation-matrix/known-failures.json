@@ -44,6 +44,45 @@
  "races": {},
  "cleanups": {},
  "locals": {
+  "go": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1052",
+    "where": {
+     "how": [
+      "failing"
+     ]
+    },
+    "says": [
+     "the worker reported 0 failed tasks"
+    ]
+   }
+  ],
+  "python": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1052",
+    "where": {
+     "how": [
+      "failing"
+     ]
+    },
+    "says": [
+     "the failing task ended the run"
+    ]
+   }
+  ],
+  "rust": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1052",
+    "where": {
+     "how": [
+      "failing"
+     ]
+    },
+    "says": [
+     "the worker reported 0 failed tasks"
+    ]
+   }
+  ],
   "typescript": [
    {
     "issue": "https://github.com/durable-workflow/.github/issues/1052",
