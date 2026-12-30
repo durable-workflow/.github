@@ -729,7 +729,8 @@ class LocalRun(RaceRun):
             self.settings = {"FAULT": self.case["fault"]}
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how in ("three", "stopped_next", "failing") else "local", "third": how == "three", "cleanup": "nothing"}])["run_id"]
         first = self.run_worker(after=REFUSED_NAME if how == "refused" else None)
-        self.wait("the local activity", self.ran)
+        if self.case.get("fault") != "unwritable_before":
+            self.wait("the local activity", self.ran)
         if how in ("refused", "failing"):
             self.correct(first)
         elif how == "long":
@@ -769,6 +770,8 @@ class LocalRun(RaceRun):
             failed = sum(bool(re.search("workflow-tasks/[^/]+/fail 200$", line)) for line in self.proxy.log)
             if failed < 2:
                 raise Failed(f"the worker reported {failed} failed tasks, not at least two")
+            if self.case["fault"] == "unwritable_before" and self.ran():
+                raise Failed(f"these local activities ran, although a step before them can't be sent: {self.ran()}")
         elif not self.proxy.refusals or not all(re.search("(?i)activity[_ ]type", said) for said in self.proxy.refusals):
             raise Failed(f"the Server didn't refuse the activity's name: {self.proxy.refusals[:1]}")
         self.early = self.recorded("ActivityCompleted")

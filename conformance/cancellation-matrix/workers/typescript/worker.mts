@@ -565,9 +565,11 @@ const raceFlow = defineWorkflow(
       },
     };
     const interrupted = async (): Promise<string> => {
+      const fault = process.env['FAULT'] as keyof typeof faults | 'unwritable_before' | undefined;
+      const before = fault === 'unwritable_before' ? faults.unwritable() : undefined;
       await (input.wait === undefined ? races[input.race]() : waits[input.wait]());
-      const fault = process.env['FAULT'] as keyof typeof faults | undefined;
-      if (fault) return faults[fault]();
+      if (before) return before;
+      if (fault) return faults[fault as keyof typeof faults]();
       await ctx.activity(afterwards, 'after');
       return 'returned';
     };

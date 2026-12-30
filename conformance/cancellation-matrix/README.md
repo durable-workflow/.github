@@ -209,6 +209,7 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | `local.three` | Three of 30 seconds each, one after the other in one task | once each |
 | `local.refused` | The step after it has a name that is too long, so the Server refuses the task's answer. 20 seconds later, a worker with the right name takes over | once, and history has its outcome while the step is still refused |
 | `local.failing.*` | The task fails after two activities because of a mistake in the workflow's code. 20 seconds later, a worker with corrected code takes over | once each, however often the task fails |
+| `local.failing.unwritable_before` | The same, but the mistake is in a step that the workflow calls before the activities | not at all while the task fails, then once each |
 | `local.killed` | The worker is killed, and another one gets the task when the lease is over | twice |
 | `local.stopped_in_time` | A deployment: the worker gets `SIGTERM`, and a new one starts. The activity ends 3 seconds later | once, in the old worker |
 | `local.stopped_next` | The same, and then the workflow runs a second activity in the same task | once each, in the old worker |
@@ -221,7 +222,8 @@ A worker that fails a workflow task has to record the local activities that have
 that came before them. The variable `FAULT` names the mistake that the worker's `matrix.race` makes instead of its last
 activity: it waits for a signal that the worker doesn't declare (`undeclared`), ends without awaiting a timer
 (`unawaited`), passes an argument that no payload can hold (`unwritable`), or leaves an error behind that nothing handles
-(`left`). An SDK runs the cases whose `only` names it. Leave out a mistake that can't be made in its language.
+(`left`). With `unwritable_before` it calls that step first and runs the local activities before it awaits it. Their
+outcome couldn't be recorded behind such a step, so the worker has to find the mistake before it starts them. An SDK runs the cases whose `only` names it. Leave out a mistake that can't be made in its language.
 
 The run completes, history has each outcome once and nothing that was cancelled or failed, and a new worker can replay
 it. In the cases with `SIGTERM`, the worker gets `SHUTDOWN=default` and has to stop as its SDK does by default: Go waits
