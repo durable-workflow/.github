@@ -22,7 +22,7 @@ import threading
 import time
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parent / "raw-protocol")]
+sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol"), str(HERE.parent / "cancellation-matrix")]
 from judge import CLOSED, at, judge  # noqa: E402
 from known import Case, explain, listed  # noqa: E402
 from rawproto.client import ControlPlane  # noqa: E402

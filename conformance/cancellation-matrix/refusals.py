@@ -44,6 +44,36 @@ def logged(lines: list[str]) -> list[str]:
     for line in lines:
         if "/HTTP/Status/409" in line or not (found := LOGGED.search(line)):
             continue
-        cause = re.search(r"refused_reason\W+([a-z_]+)", line)
-        refusals.append(f"log: {cause[1] if cause else 'heartbeat' if HEARTBEAT.search(line) else found['reason'] or line[:300]}")
+        why = found["reason"] or line[:300]
+        if cause := re.search(r"refused_reason\W+([a-z_]+)", line):
+            why = cause[1]
+        elif HEARTBEAT.search(line):
+            why = "heartbeat"
+        refusals.append(f"log: {why}")
     return refusals
+
+
+class Crossings:
+    """Drops the refusal of a heartbeat that crossed the accepted end of the same attempt.
+
+    A worker beats beside its work, and PHP does it in a process of its own that is told to stop once the result is
+    accepted. The last beat can therefore begin a few milliseconds later. One that begins after that time still counts.
+    """
+
+    LATE = 0.5
+
+    def __init__(self, conflicts: list[str]) -> None:
+        self.conflicts = conflicts
+        self.ends: dict[tuple, float] = {}
+        self.beats: list[tuple[tuple, float, str]] = []
+
+    def ended(self, claim: tuple, began: float, now: float) -> None:
+        self.ends[claim] = now
+        for beat in [beat for beat in self.beats if beat[0] == claim and beat[1] >= began]:
+            self.beats.remove(beat)
+            self.conflicts.remove(beat[2])
+
+    def refused(self, claim: tuple, began: float, now: float, refusal: str) -> None:
+        if claim not in self.ends or began > self.ends[claim] + self.LATE:
+            self.beats.append((claim, now, refusal))
+            self.conflicts.append(refusal)

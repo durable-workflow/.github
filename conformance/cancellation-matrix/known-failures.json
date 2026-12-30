@@ -44,25 +44,7 @@
  "races": {},
  "cleanups": {},
  "locals": {},
- "refunds": {
-  "php": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-php/issues/942",
-    "what": "the run completes, but the offline replay of its history refuses a local activity in the cleanup",
-    "where": {
-     "id": [
-      "refund.scope.inside.local"
-     ]
-    },
-    "says": [
-     "the exported history can't be replayed: replay: Authored operation cancellation scope changed."
-    ],
-    "ends": [
-     "WorkflowCompleted"
-    ]
-   }
-  ]
- },
+ "refunds": {},
  "children": {
   "go": [
    {
