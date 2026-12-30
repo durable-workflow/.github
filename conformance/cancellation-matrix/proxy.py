@@ -25,7 +25,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
-from refusals import reason
+from refusals import Crossings, reason
 
 # Without accept-encoding the Server answers in plain JSON, which the proxy reads.
 HOP = {"accept-encoding", "connection", "keep-alive", "transfer-encoding", "content-length", "host"}
@@ -70,6 +70,7 @@ class Proxy:
         self.refusals: list[str] = []
         # Every request of the worker that the Server refused with 409.
         self.conflicts: list[str] = []
+        self.crossings = Crossings(self.conflicts)
         # The claims of workflow tasks whose last request the Server refused. That can end the claim.
         self.refused: set[tuple] = set()
         # What the worker said when it failed a workflow task.
@@ -194,7 +195,7 @@ class Proxy:
             self.log.append(f"lost request {path}")
             handler.close_connection = True
             return
-        connection = http.client.HTTPConnection(self.host, self.port, timeout=90)
+        connection, began = http.client.HTTPConnection(self.host, self.port, timeout=90), time.monotonic()
         try:
             headers = {key: value for key, value in handler.headers.items() if key.lower() not in HOP}
             connection.request(handler.command, path, body=body or None, headers=headers)
@@ -240,13 +241,19 @@ class Proxy:
                 # A worker says this when the workflow waits and the task has nothing new for it.
                 if failure.get("type") != "WorkflowTaskWaitingForHistory":
                     self.failures.append(str(failure)[:400])
+            if answer.status < 300 and path.endswith(("/complete", "/fail")):
+                with self.lock:
+                    self.crossings.ended(claim, began, time.monotonic())
             if 400 <= answer.status < 500:
                 plain = (gzip.decompress(data) if answer.getheader("Content-Encoding") == "gzip" else data).decode(errors="replace")
                 if "/workflow-tasks/" in path and path.endswith("/complete"):
                     self.refusals.append(plain)
                 refusal = self.conflict(path, plain)
                 ended = path.endswith("/fail") and claim in self.refused and refusal.endswith((": lease_owner_mismatch", ": task_not_leased", ": workflow_claim_mismatch", ": workflow_task_attempt_mismatch"))
-                if answer.status == 409 and not ended:
+                if answer.status == 409 and path.endswith(("/heartbeat", "/renew-lease")):
+                    with self.lock:
+                        self.crossings.refused(claim, began, time.monotonic(), refusal)
+                elif answer.status == 409 and not ended:
                     self.conflicts.append(refusal)
                 self.refused.add(claim)
             elif not path.endswith("/heartbeat"):
