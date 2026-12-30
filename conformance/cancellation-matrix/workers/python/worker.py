@@ -510,7 +510,7 @@ def replay(file):
     """Replays an exported history offline."""
     with open(file, encoding="utf-8") as opened:
         export = json.load(opened)
-    commands = Replayer(workflows=WORKFLOWS).replay(export, parallel_group_policies=("cancel_remaining", "settle")).commands
+    commands = Replayer(workflows=WORKFLOWS).replay(export).commands
     events = export["replay_body"]["history_events"]
     for closing in reversed(events):
         if closing["type"] in ("WorkflowCancelled", "WorkflowCompleted", "WorkflowContinuedAsNew", "WorkflowFailed", "WorkflowTimedOut"):
@@ -532,7 +532,6 @@ async def main():
             worker_id=os.environ.get("WORKER_ID"),
             # Without the second one, Python refuses a local activity in a scope.
             capabilities=["local_activities", *(["prepared_local_activities", "prepared_local_activity_groups"] if os.environ.get("PREPARED") else [])],
-            parallel_group_policies=["cancel_remaining", "settle"],
             poll_timeout=float(os.environ.get("POLL_SECONDS", "2")),
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
             **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": 10}),
