@@ -16,7 +16,7 @@ mod messages;
 mod values;
 
 use durable_workflow::{
-    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, CancellationScope, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelFailurePolicy, ParallelOperation, QueryContext, Result,
+    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, CancellationScope, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelOperation, QueryContext, Result,
     StickyCacheOptions, Value, Worker, WorkflowContext,
 };
 use durable_workflow::testing::{WorkflowEnvironment, WorkflowHistory};
@@ -533,7 +533,7 @@ fn refusal() -> Error {
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if let Some(file) = env::var("REPLAY").ok().filter(|file| !file.is_empty()) {
-        let worker = Worker::new(Client::new("http://127.0.0.1:1")?, "matrix").parallel_group_policies([ParallelFailurePolicy::CancelRemaining, ParallelFailurePolicy::Settle]);
+        let worker = Worker::new(Client::new("http://127.0.0.1:1")?, "matrix");
         let mut environment = WorkflowEnvironment::from_worker(worker);
         environment.register_workflow("matrix.race", |ctx, input: Value| async move { race(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.exit", |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
@@ -558,7 +558,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     tracing_subscriber::fmt().with_env_filter("warn").with_ansi(false).init();
     let client = Client::builder(env::var("DW_SERVER_URL")?).token(env::var("DW_AUTH_TOKEN").ok()).build()?;
-    let mut worker = Worker::new(client, env::var("TASK_QUEUE")?).local_activities(true).poll_timeout(Duration::from_secs(env::var("POLL_SECONDS").map_or(2, |seconds| seconds.parse().unwrap()))).parallel_group_policies([ParallelFailurePolicy::CancelRemaining, ParallelFailurePolicy::Settle]);
+    let mut worker = Worker::new(client, env::var("TASK_QUEUE")?).poll_timeout(Duration::from_secs(env::var("POLL_SECONDS").map_or(2, |seconds| seconds.parse().unwrap())));
     let cache: usize = env::var("CACHE_SIZE")?.parse()?;
     if let Ok(id) = env::var("WORKER_ID") {
         worker = worker.worker_id(id);
