@@ -5,7 +5,7 @@ import collections
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from disturbances import cut_off, interrupted
+from disturbances import ACTIVITY_LOST, cut_off, interrupted, leases_lost
 
 CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out"}
 UNWANTED = ("ActivityFailed", "ActivityTimedOut", "ActivityCancelled", "ChildRunFailed", "ChildRunCancelled", "ChildRunTerminated", "TimerCancelled")
@@ -142,6 +142,22 @@ def lateness(run: dict, chain: list[dict], right: Expected, limit: float, began:
     return [("late", f"{run['late']} seconds; longest waits: " + "; ".join(f"{wait:.0f} s from {one} to {two} at {start:.0f}" for wait, one, two, start in waits))]
 
 
+def allowed_too(run: dict, chain: list[dict], steps: list[dict], events: list[dict], children: dict[str, list[dict]] | None = None) -> int:
+    """The limit has the lease of one killed worker's activity in it. A run that lost more of them may take that much longer.
+
+    Nobody else gets an activity before the lease of its killed worker is over, so each kill costs the whole lease. The
+    kill and the attempts in history have to fit, see `leases_lost`. A run also waits for what its children lost. They
+    run side by side, so only the one that lost the most counts.
+    """
+    def lost_by(identifier: str, history: list[dict]) -> int:
+        return leases_lost(history, [step for step in steps if step["id"] == identifier], events)
+
+    if (lost := lost_by(run["id"], chain) + max((lost_by(*child) for child in (children or {}).items()), default=0)) < 2:
+        return 0
+    run["note"] = f"{lost} killed workers had one of its activities, one after the other"
+    return (lost - 1) * ACTIVITY_LOST
+
+
 def cleanup_problems(run: dict, chain: list[dict], own: list[dict], right: Expected, events: list[dict], problems: list[Problem]) -> list[Problem]:
     """A cleanup that the Server cut off is a problem, unless the operator took the time for it. Then the run gets a note."""
     ended = chain[-1] if chain and chain[-1]["event_type"] == "WorkflowCancelled" else next((event for event in chain if event["event_type"] == "WorkflowCancelled"), None)
@@ -169,8 +185,8 @@ def interrupted_problems(run: dict, chain: list[dict], own: list[dict], right: E
     return [problem for problem in problems if problem != failed and problem != ("refund missing", "refund")]
 
 
-def judge(run: dict, chain: list[dict], steps: list[dict], limit: float, began: float, lost: dict[str, float], outages: list[list[float]], events: list[dict] | None = None) -> list[Problem]:
-    """`chain` has the events of all runs of the workflow ID, `steps` what its activities wrote, those of its children too, and `events` is what the operator did."""
+def judge(run: dict, chain: list[dict], steps: list[dict], limit: float, began: float, lost: dict[str, float], outages: list[list[float]], events: list[dict] | None = None, children: dict[str, list[dict]] | None = None) -> list[Problem]:
+    """`chain` has the events of all runs of the workflow ID, `children` those of each child, `steps` what its activities wrote, those of its children too, and `events` is what the operator did."""
     right = expected(run)
     if late := came_too_late(run, chain):
         right, run["note"] = late, "the cancellation came too late"
@@ -188,5 +204,5 @@ def judge(run: dict, chain: list[dict], steps: list[dict], limit: float, began: 
     problems += [("recorded without a reason", f"{counts[name]} {name}") for name in UNWANTED if counts[name] > right.allowed.get(name, 0)]
     if run["status"] in CLOSED:
         problems += unsettled(chain)
-    problems = interrupted_problems(run, chain, own, right, events or [], problems + lateness(run, chain, right, limit, began))
+    problems = interrupted_problems(run, chain, own, right, events or [], problems + lateness(run, chain, right, limit + allowed_too(run, chain, steps, events or [], children), began))
     return cleanup_problems(run, chain, own, right, events or [], problems)

@@ -22,11 +22,12 @@ import threading
 import time
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol")]
+sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol"), str(HERE.parent / "cancellation-matrix")]
 from judge import CLOSED, at, judge  # noqa: E402
 from known import Case, explain, listed  # noqa: E402
 from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
+from refusals import logged, unexplained  # noqa: E402
 
 # The Server lives only as long as this run and listens on the loopback address; the token protects nothing.
 TOKEN = "operator-token"
@@ -386,9 +387,9 @@ class Check:
         run["status"], run["output"], run["run_id"] = shown["status"], shown.get("output"), shown["run_id"]
         chain = self.chain(cp, run)
         steps = self.steps_of(identifier)
-        problems = judge(run, chain, steps, LATE[self.options.scenario], self.began, self.lost, self.outages, self.events)
+        children = self.children(cp, chain)
+        problems = judge(run, chain, steps, LATE[self.options.scenario], self.began, self.lost, self.outages, self.events, children)
         if problems:
-            children = self.children(cp, chain)
             case = Case(self.events, LATE[self.options.scenario], run, chain, children, steps)
             for problem, detail in problems:
                 self.judged(problem, identifier, detail, case, run_kind=kind, at=run["started"])
@@ -509,6 +510,9 @@ class Check:
         return self.report()
 
     def report(self) -> int:
+        for log in sorted(self.logs.glob("*.log")):
+            for refusal, times in collections.Counter(unexplained(logged(log.read_text(errors="replace").splitlines()), True)).items():
+                self.finding("request refused", log.stem, f"{refusal} ({times} times)")
         kinds = collections.Counter(finding["kind"] for finding in self.findings)
         late = sorted(run["late"] for run in self.results if "late" in run)
         repeated = collections.Counter(text for run in self.results for text in run.get("repeated", []))

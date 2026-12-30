@@ -25,6 +25,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+from refusals import Crossings, reason
+
 # Without accept-encoding the Server answers in plain JSON, which the proxy reads.
 HOP = {"accept-encoding", "connection", "keep-alive", "transfer-encoding", "content-length", "host"}
 
@@ -66,6 +68,13 @@ class Proxy:
         self.log: list[str] = []
         # What the Server says when it refuses a workflow task's answer. Not every SDK repeats it.
         self.refusals: list[str] = []
+        # Every request of the worker that the Server refused with 409.
+        self.conflicts: list[str] = []
+        self.crossings = Crossings(self.conflicts)
+        # The claims of workflow tasks whose last request the Server refused. That can end the claim.
+        self.refused: set[tuple] = set()
+        # What the worker said when it failed a workflow task.
+        self.failures: list[str] = []
         self.stopped = False
         self.held_tasks = 0
         # The workflow tasks that the Server has taken the answer of.
@@ -134,8 +143,12 @@ class Proxy:
                 gate.closed = False
             self.lock.notify_all()
 
-    def lose(self, path: str, what: str, times: int = 1) -> dict:
-        loss = {"path": re.compile(path), "what": what, "left": times, "seen": 0}
+    def lose(self, path: str, what: str, times: int = 1, holding: bytes = b"", after: re.Pattern | None = None) -> dict:
+        """Lose a request to this path, or its answer: one whose body holds these bytes.
+
+        With `after`, that request comes first and is answered, and the next one to this path is lost.
+        """
+        loss = {"path": re.compile(path), "what": what, "left": times, "seen": 0, "holding": holding, "after": after}
         with self.lock:
             self.losses.append(loss)
         return loss
@@ -174,7 +187,7 @@ class Proxy:
                 self.closed(f"{path}, held until the worker gave up or the run ended")
                 handler.close_connection = True
                 return
-            loss = next((entry for entry in self.losses if entry["left"] > 0 and entry["path"].search(path)), None)
+            loss = next((entry for entry in self.losses if entry["left"] > 0 and entry["after"] is None and entry["path"].search(path) and entry["holding"] in body), None)
             if loss is not None:
                 loss["left"] -= 1
                 loss["seen"] += 1
@@ -182,7 +195,7 @@ class Proxy:
             self.log.append(f"lost request {path}")
             handler.close_connection = True
             return
-        connection = http.client.HTTPConnection(self.host, self.port, timeout=90)
+        connection, began = http.client.HTTPConnection(self.host, self.port, timeout=90), time.monotonic()
         try:
             headers = {key: value for key, value in handler.headers.items() if key.lower() not in HOP}
             connection.request(handler.command, path, body=body or None, headers=headers)
@@ -202,6 +215,11 @@ class Proxy:
             return
         finally:
             connection.close()
+        if answer.status < 300:
+            with self.lock:
+                for entry in self.losses:
+                    if entry["after"] is not None and entry["after"].search(path) and entry["holding"] in body:
+                        entry["after"], entry["holding"] = None, b""
         if "/workflow-tasks/" in path and path.endswith("/complete") and answer.status < 300:
             with self.lock:
                 self.done += 1
@@ -217,9 +235,29 @@ class Proxy:
                 return
         elif "/worker/" in path:
             self.log.append(f"{time.monotonic():.3f} {path.split('/worker/')[1]} {answer.status}")
-            if "/workflow-tasks/" in path and path.endswith("/complete") and 400 <= answer.status < 500:
-                plain = gzip.decompress(data) if answer.getheader("Content-Encoding") == "gzip" else data
-                self.refusals.append(plain.decode(errors="replace"))
+            claim = (path.split("-tasks/")[-1].split("/")[0], json.loads(body or b"{}").get("workflow_task_attempt") if "/workflow-tasks/" in path else None)
+            if answer.status == 200 and "/workflow-tasks/" in path and path.endswith("/fail"):
+                failure = json.loads(body).get("failure") or {}
+                # A worker says this when the workflow waits and the task has nothing new for it.
+                if failure.get("type") != "WorkflowTaskWaitingForHistory":
+                    self.failures.append(str(failure)[:400])
+            if answer.status < 300 and path.endswith(("/complete", "/fail")):
+                with self.lock:
+                    self.crossings.ended(claim, began, time.monotonic())
+            if 400 <= answer.status < 500:
+                plain = (gzip.decompress(data) if answer.getheader("Content-Encoding") == "gzip" else data).decode(errors="replace")
+                if "/workflow-tasks/" in path and path.endswith("/complete"):
+                    self.refusals.append(plain)
+                refusal = self.conflict(path, plain)
+                ended = path.endswith("/fail") and claim in self.refused and refusal.endswith((": lease_owner_mismatch", ": task_not_leased", ": workflow_claim_mismatch", ": workflow_task_attempt_mismatch"))
+                if answer.status == 409 and path.endswith(("/heartbeat", "/renew-lease")):
+                    with self.lock:
+                        self.crossings.refused(claim, began, time.monotonic(), refusal)
+                elif answer.status == 409 and not ended:
+                    self.conflicts.append(refusal)
+                self.refused.add(claim)
+            elif not path.endswith("/heartbeat"):
+                self.refused.discard(claim)
         if loss is not None:
             self.log.append(f"lost answer {answer.status} {path}")
             handler.close_connection = True
@@ -231,6 +269,15 @@ class Proxy:
         handler.send_header("Content-Length", str(len(data)))
         handler.end_headers()
         handler.wfile.write(data)
+
+    @staticmethod
+    def conflict(path: str, answer: str) -> str:
+        """The route and the reason of a refusal, without IDs."""
+        try:
+            why = reason(json.loads(answer))
+        except (ValueError, AttributeError):
+            why = answer[:200]
+        return f"{re.sub(r'-tasks/[^/]+/', '-tasks/*/', path.split('/worker/')[1])}: {why}"
 
     def held_back(self, path: str, worker: socket.socket) -> bool:
         """Waits while the answer is held; true if the worker has given up the poll meanwhile."""

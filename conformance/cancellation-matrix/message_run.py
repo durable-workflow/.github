@@ -30,7 +30,8 @@ from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
 from rawproto.worker import Worker as RawWorker  # noqa: E402
 from proxy import Proxy  # noqa: E402
-from run import Failed, Worker  # noqa: E402
+from refusals import logged, unexplained  # noqa: E402
+from run import Failed, Worker, replays_whole  # noqa: E402
 
 WORKFLOW = "matrix.messages"
 OPEN = {"pending", "running", "waiting"}
@@ -278,6 +279,14 @@ class Batch:
             reasons = [str(event["payload"].get("failure_reason")) for event in result.get("history", [])]
             if result["id"].startswith("stopping."):
                 reasons += result["events"]
+            # A line that names no program counts for all of them.
+            others = [name for other, its in zip(self.programs, results) if other is not program for name in (self.id(other), its["run"]) if name]
+            refused = unexplained(logged([line for line in worker.output if not any(re.search(rf"\b{re.escape(other)}\b", line) for other in others)]), "held" in program or "stopping" in program)
+            if "CooperativeCancellationRequested" in result["events"]:
+                # Go's log leaves out that the run was cancelled while the worker had the task.
+                refused = [refusal for refusal in refused if refusal != "log: task_not_leased"]
+            if refused and not result["wrong"]:
+                result["wrong"] = f"the Server refused {', '.join(refused[:3])}"
             if not result["wrong"]:
                 result.pop("history", None)
             else:
@@ -336,6 +345,7 @@ class Batch:
                 wrong.append(f"the run is {status}")
             if took > program.get("seconds", took):
                 wrong.append(f"the worker took {took:.0f} s, not {program['seconds']}")
+            wrong = wrong or replays_whole(self.cp, self.options.worker, self.queue, workflow, result["run"])
             result["wrong"] = ", ".join(wrong)
         return result
 

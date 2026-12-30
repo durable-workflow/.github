@@ -31,7 +31,10 @@ class Children:
         policy = {"cancellation_policy": case["policy"]} if case["policy"] else {}
 
         def child():
-            return ctx.start_child_workflow("matrix.sleeper", [{"seconds": case["seconds"]}], **policy)
+            return ctx.start_child_workflow("matrix.sleeper", [{"seconds": case["seconds"]}], **policy, **({"task_queue": case["idle"]} if case["alone"] else {}))
+
+        def held():
+            return ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"], heartbeat_timeout=5, **policy)
 
         def refused():
             return ctx.schedule_activity("matrix.refuse", ["member"], retry_policy={"max_attempts": 1})
@@ -40,10 +43,12 @@ class Children:
             self.scope = scope and scope.scope_id
             if case["step"] == "child":
                 yield child()
+            elif case["step"] == "held":
+                yield held()
             elif case["step"] == "group":
                 yield [child(), child()]
             elif case["step"] == "mixed":
-                kinds = {"child": child, "timer": lambda: ctx.start_timer(600), "activity": lambda: ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"])}
+                kinds = {"child": child, "held": held, "timer": lambda: ctx.start_timer(600), "activity": lambda: ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"])}
                 yield [kinds[member]() for member in case["members"]]
             elif case["step"] == "settled":
                 yield ctx.parallel([refused(), ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"])], on_failure="settle")
@@ -67,7 +72,7 @@ class Children:
             else:
                 yield from ctx.cancellation_scope(body, shield_parent=case["place"] == "shielded")
         except WorkflowCancelled:
-            if case["step"] in ("mixed", "settled", "any"):
+            if case["step"] in ("mixed", "settled", "any") or case["alone"]:
                 yield ctx.schedule_activity("matrix.step", ["cleanup"])
                 yield ctx.start_timer(1)
                 yield ctx.schedule_activity("matrix.step", ["cleanup"])

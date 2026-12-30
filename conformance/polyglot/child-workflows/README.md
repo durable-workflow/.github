@@ -82,19 +82,20 @@ These cases are not applicable to TypeScript:
 
 All nine PHP/Python/Rust directions also use cooperative cancellation with
 `WAIT_CANCELLATION_COMPLETED` and `RequestCancellation`. Each request gets one
-30-second cleanup budget. The child records its cancellation context and starts
+90-second cleanup budget, so that the parent waits up to 30 seconds for its
+child. The child records its cancellation context and starts
 a shielded cleanup timer. All workers are killed during that timer. Duplicate
 requests while workers are absent must return the original identity and
 deadline. Replacement workers must replay the original delivery and timer,
 finish child and parent cleanup, and close both original runs as Cancelled
-before that deadline. The published CLI and Server API must explain the same
+within 30 seconds of the request. The published CLI and Server API must explain the same
 complete cascade with its original lineage and completed cleanup.
 
 The verifier allows up to 30 seconds to observe each original parent and child
 pair, including its history requests. It may observe a pair after its cleanup
 deadline because inspecting earlier directions takes time. Both durable
 `WorkflowCancelled` timestamps and cleanup completion timestamps must still
-precede the original deadline. Missing or late completion fails the experiment.
+come within 30 seconds of the request. Missing or late completion fails the experiment.
 
 Original and duplicate requests from the published Python SDK pass through an
 isolated attribution gateway. It preserves the real token and protocol headers

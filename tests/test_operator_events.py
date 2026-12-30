@@ -138,6 +138,14 @@ class CutOff(unittest.TestCase):
         self.assertIn("cleanup cut off", self.outcome([operator(107.7, "SIGKILL", "w7")], 30, 14, history, (begun, again))[0])  # it had nothing of this run
         self.assertIn("cleanup cut off", self.outcome(killed, 60, 14, history, (begun, again))[0])  # there was time for another try
 
+    def test_the_refund_is_lost_while_a_cancelled_activity_still_works(self):
+        """The activity from before the cancellation goes on for a while, so the run is never quiet for long."""
+        steps = (step(100.1, "start", "w9", "refund"), step(114, "end", name="ship"), step(118.1, "start", "w8", "refund"))
+        killed = [operator(103.5, "SIGKILL", "w9")]
+        self.assertEqual(self.outcome(killed, 30, 19, (), steps), ([], "the cleanup was cut off: SIGKILL, and too little time was left"))
+        self.assertIn("cleanup cut off", self.outcome([operator(103.5, "SIGKILL", "w7")], 30, 19, (), steps)[0])  # it had nothing of this run
+        self.assertIn("cleanup cut off", self.outcome(killed, 60, 19, (), steps)[0])  # there was time for another try
+
     def test_a_frozen_worker_ends_its_step_much_later(self):
         steps = (step(100.1, "start", "w1", "refund"), step(123.4, "start", "w3", "refund"), step(189, "end", "w1", "refund"))
         self.assertEqual(self.outcome([operator(111.2, "SIGSTOP", "w1"), operator(188, "SIGCONT", "w1")], 30, 14, steps=steps)[0], [])
@@ -158,10 +166,10 @@ class CutOff(unittest.TestCase):
 class Interrupted(unittest.TestCase):
     """Go tries a local activity once. If its worker is lost, the activity failed, and with it the cleanup."""
 
-    def problems(self, events: list[dict], attempts: int = 1, reason: str = "interrupted", mode: str = "local", failed: float = 160.3) -> list[str]:
+    def problems(self, events: list[dict], attempts: int = 1, reason: str = "interrupted", mode: str = "local", failed: float = 160.3, repairs: tuple = ()) -> list[str]:
         activity = {"retry_policy": {"max_attempts": attempts}, "attempt_count": 1}
         chain = [event(90, "WorkflowStarted"), event(97, "CooperativeCancellationRequested"), event(97, "ActivityCancelled"), event(97, "ActivityStarted", activity_execution_id="a"),
-                 event(failed, "ActivityFailed", activity_execution_id="a", execution_mode=mode, exception_type=reason, activity=activity),
+                 *(event(repair, "RepairRequested") for repair in repairs), event(failed, "ActivityFailed", activity_execution_id="a", execution_mode=mode, exception_type=reason, activity=activity),
                  event(failed, "WorkflowCancelled", cancellation_cleanup={"outcome": "failed"})]
         run = {"id": "r", "kind": "tidied", "sdk": "go", "status": "cancelled", "output": None, "started": 90, "asked": 97, "seconds": [15, 14, 1], "timer": 0, "cleanup": 600}
         return [kind for kind, _ in judge.judge(run, chain, [step(91, "start", name="ship"), step(97, "start", "w2", "refund")], 90, 0, {}, [], events)]
@@ -180,6 +188,51 @@ class Interrupted(unittest.TestCase):
         self.assertEqual(self.problems(killed, attempts=2), red)
         self.assertEqual(self.problems(killed, reason="shop.closed"), red)
         self.assertEqual(self.problems(killed, mode="remote"), red)
+
+
+    def test_the_next_worker_is_killed_too(self):
+        """As in a run of 2026-12-26: killed after 16 s, and the next one 58 s later, while it waited for the lease."""
+        def problems(*events: dict, repairs: tuple = (129.8, 184.5), failed: float = 184.5) -> list[str]:
+            return self.problems([operator(100, "SIGKILL", "w2"), *events], failed=failed, repairs=repairs)
+
+        red = ["refund missing", "recorded without a reason"]
+        self.assertEqual(problems(operator(157.8, "SIGKILL", "w4")), [])
+        self.assertEqual(problems(), red)
+        self.assertEqual(problems(operator(157.8, "SIGKILL", "w4"), repairs=(129.8,)), red)  # it wasn't lost for this run
+        self.assertEqual(problems(operator(120, "SIGKILL", "w4")), red)  # before anybody waited
+        self.assertEqual(problems(operator(170, "SIGKILL", "w4")), red)  # after the lease
+        self.assertEqual(problems(operator(157.8, "SIGKILL", "w4"), repairs=(129.8, 225), failed=225), [*red, "late"])  # too late for it
+
+
+class KilledTwice(unittest.TestCase):
+    """An ordinary activity whose worker is killed comes back after 300 seconds, each time."""
+
+    def problems(self, *events: dict, second: float = 704.5, child: bool = False) -> list[str]:
+        started = [event(101, "ActivityScheduled", activity_execution_id="a"), event(103, "ActivityStarted", activity_execution_id="a"),
+                   event(403, "ActivityRetryScheduled", activity_execution_id="a"), event(404, "ActivityStarted", activity_execution_id="a"),
+                   event(second, "ActivityRetryScheduled", activity_execution_id="a"), event(second + 1, "ActivityStarted", activity_execution_id="a"),
+                   event(second + 3, "ActivityCompleted", activity_execution_id="a"), event(second + 3, "WorkflowCompleted")]
+        run = {"id": "r", "status": "completed", "started": 100}
+        steps = [{**one, "id": "r-1" if child else "r"} for one in (step(103, "start", "w1"), step(404, "start", "w3"), step(second + 1, "start", "w4"), step(second + 3, "end", "w4"))]
+        right = judge.Expected("completed", None, [], 5, {})
+        chain, children = (started[-1:], {"r-1": started, "r-2": started[:1]}) if child else (started, {})
+        return [kind for kind, _ in judge.lateness(run, chain, right, 420 + judge.allowed_too(run, chain, steps, list(events), children), 100)]
+
+    def test_each_kill_costs_a_lease(self):
+        both = [operator(105, "SIGKILL", "w1"), operator(406, "SIGKILL", "w3")]
+        self.assertEqual(self.problems(*both), [])
+        self.assertEqual(self.problems(*both, second=804), ["late"])  # not the lease
+        self.assertEqual(self.problems(both[0]), ["late"])
+        self.assertEqual(self.problems(both[0], operator(406, "SIGKILL", "w2")), ["late"])  # another worker
+        self.assertEqual(self.problems(both[0], operator(406, "SIGTERM", "w3")), ["late"])
+
+    def test_a_run_waits_for_the_leases_of_its_child(self):
+        """As in a run of 2026-12-29: the parent has no activity of its own."""
+        both = [operator(105, "SIGKILL", "w1"), operator(406, "SIGKILL", "w3")]
+        self.assertEqual(self.problems(*both, child=True), [])
+        self.assertEqual(self.problems(*both, second=804, child=True), ["late"])
+        self.assertEqual(self.problems(both[0], child=True), ["late"])
+        self.assertEqual(self.problems(both[0], operator(406, "SIGKILL", "w2"), child=True), ["late"])
 
 
 class Night(unittest.TestCase):

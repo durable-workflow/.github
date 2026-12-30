@@ -1,0 +1,432 @@
+{
+  "schema": "durable-workflow.late-awaits/v1",
+  "description": "A workflow starts a step in a scope, leaves the scope, and then waits for the step outside of it. The scope and the run are both cancelled. The scope's cancellation arrives at that wait, and stops the step.",
+  "step": {
+    "child": "a child that is started and not awaited",
+    "activity": "the loser of a race in the scope that a timer wins: an activity that no worker takes",
+    "timer": "the loser of a race in the scope that an activity wins: a timer"
+  },
+  "order": {
+    "prepare": "the scope is cancelled. The run is cancelled when the worker already has the task and asks the Server to prepare the delivery",
+    "prepared": "the same, but the run is cancelled between the preparation and the delivery",
+    "run_first": "the run is cancelled, then the scope, while a shield holds both back. The workflow ends right after the scope's cancellation",
+    "delivered": "the same, but the run is cancelled right after the delivery, during the first cleanup",
+    "alone": "the run isn't cancelled"
+  },
+  "takeover": "the worker is killed between the preparation and the delivery (with `delivered`, after the run's cancellation), and another one goes on",
+  "within": {
+    "outer": "the scope lies in another one, and the workflow waits for the step in that one",
+    "beside": "the workflow waits for the step in a second scope",
+    "shield": "the run is cancelled while the scope's body is in a shield. Then the body cancels its scope, and the workflow waits for the step in a shield after it",
+    "outer_shield": "the same in another scope",
+    "own_shield": "the step is started in a shield in the scope. That shield has ended, so it doesn't matter any more: as in `shield`",
+    "run_shield": "nobody cancels the scope. The workflow waits for the step in a shield, which holds the run's cancellation back until the step has ended",
+    "in_shield": "the body cancels its scope and waits for the step in a shield, still in the scope. The shield holds the cancellation back, so the step runs to its end"
+  },
+  "cases": [
+    {
+      "id": "late.child.prepare",
+      "step": "child",
+      "order": "prepare",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.prepare.takeover",
+      "step": "child",
+      "order": "prepare",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.prepared",
+      "step": "child",
+      "order": "prepared",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.prepared.takeover",
+      "step": "child",
+      "order": "prepared",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.delivered",
+      "step": "child",
+      "order": "delivered",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.delivered.takeover",
+      "step": "child",
+      "order": "delivered",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.run_first",
+      "step": "child",
+      "order": "run_first",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.run_first.takeover",
+      "step": "child",
+      "order": "run_first",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.prepare",
+      "step": "activity",
+      "order": "prepare",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.prepare.takeover",
+      "step": "activity",
+      "order": "prepare",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.prepared",
+      "step": "activity",
+      "order": "prepared",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.prepared.takeover",
+      "step": "activity",
+      "order": "prepared",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.delivered",
+      "step": "activity",
+      "order": "delivered",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.delivered.takeover",
+      "step": "activity",
+      "order": "delivered",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.run_first",
+      "step": "activity",
+      "order": "run_first",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.run_first.takeover",
+      "step": "activity",
+      "order": "run_first",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepare",
+      "step": "timer",
+      "order": "prepare",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepare.takeover",
+      "step": "timer",
+      "order": "prepare",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepared",
+      "step": "timer",
+      "order": "prepared",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepared.takeover",
+      "step": "timer",
+      "order": "prepared",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.delivered",
+      "step": "timer",
+      "order": "delivered",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.delivered.takeover",
+      "step": "timer",
+      "order": "delivered",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.run_first",
+      "step": "timer",
+      "order": "run_first",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.run_first.takeover",
+      "step": "timer",
+      "order": "run_first",
+      "takeover": true,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.prepare.outer",
+      "step": "child",
+      "order": "prepare",
+      "within": "outer",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.prepared.outer",
+      "step": "child",
+      "order": "prepared",
+      "within": "outer",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.run_first.outer",
+      "step": "child",
+      "order": "run_first",
+      "within": "outer",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.prepare.outer",
+      "step": "activity",
+      "order": "prepare",
+      "within": "outer",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.prepared.outer",
+      "step": "activity",
+      "order": "prepared",
+      "within": "outer",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.run_first.outer",
+      "step": "activity",
+      "order": "run_first",
+      "within": "outer",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepare.outer",
+      "step": "timer",
+      "order": "prepare",
+      "within": "outer",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepared.outer",
+      "step": "timer",
+      "order": "prepared",
+      "within": "outer",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.run_first.outer",
+      "step": "timer",
+      "order": "run_first",
+      "within": "outer",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.prepare.beside",
+      "step": "activity",
+      "order": "prepare",
+      "within": "beside",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.prepared.beside",
+      "step": "activity",
+      "order": "prepared",
+      "within": "beside",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.activity.run_first.beside",
+      "step": "activity",
+      "order": "run_first",
+      "within": "beside",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepare.beside",
+      "step": "timer",
+      "order": "prepare",
+      "within": "beside",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.prepared.beside",
+      "step": "timer",
+      "order": "prepared",
+      "within": "beside",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.run_first.beside",
+      "step": "timer",
+      "order": "run_first",
+      "within": "beside",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.alone.shield",
+      "step": "child",
+      "order": "alone",
+      "within": "shield",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.run_first.shield",
+      "step": "child",
+      "order": "run_first",
+      "within": "shield",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.run_first.outer_shield",
+      "step": "child",
+      "order": "run_first",
+      "within": "outer_shield",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.alone.own_shield",
+      "step": "child",
+      "order": "alone",
+      "within": "own_shield",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.run_first.own_shield",
+      "step": "child",
+      "order": "run_first",
+      "within": "own_shield",
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.run_first.run_shield",
+      "step": "child",
+      "order": "run_first",
+      "within": "run_shield",
+      "seconds": 8,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.alone.in_shield",
+      "step": "child",
+      "order": "alone",
+      "within": "in_shield",
+      "seconds": 8,
+      "except": [
+        "go"
+      ]
+    }
+  ]
+}

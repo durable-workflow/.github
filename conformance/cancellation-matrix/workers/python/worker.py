@@ -6,12 +6,21 @@ import json
 import os
 import signal
 
-from durable_workflow import Client, Worker, activity, workflow
+from durable_workflow import Client, Worker, activity, serializer, workflow
 from durable_workflow.workflow import Replayer
 from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
 
 from children import Children, Sleeper
+from checkpoints import Checkpoints
+from conflicts import Conflicts
+from layers import Layers
+from handles import Handle
 from overlaps import Overlap
+from awaits import Await
+from kept import Kept
+from starts import Starts
+from losers import Late, Losers
+from nested import Nested
 from messages import Messages, beating, busy, report
 from values import ValueChild, Values, echo, fail, fail_typed
 
@@ -254,6 +263,12 @@ class Race:
         def in_scope(_scope):
             yield ctx.start_timer(600)
 
+        def handled_in_scope(_scope):
+            try:
+                yield ctx.start_timer(600)
+            except CancellationScopeCancelled:
+                pass  # the run's own cancellation arrives at the next step outside
+
         waits = {
             "timer": lambda: ctx.start_timer(600),
             "activity": lambda: ctx.schedule_activity("matrix.step", ["held"]),
@@ -271,10 +286,7 @@ class Race:
 
         def interrupted(_saga=None):
             if case.get("wait") in ("scope", "scopes"):
-                try:
-                    yield from ctx.cancellation_scope(in_scope)
-                except CancellationScopeCancelled:
-                    pass  # the run's own cancellation arrives at the next step
+                yield from ctx.cancellation_scope(handled_in_scope)
                 if case["wait"] == "scopes":
                     yield from self.give_up(ctx, late=True)
             elif case.get("wait") in ("in_scope", "in_scope_plain"):
@@ -381,16 +393,16 @@ class Race:
 
     def give_up(self, ctx, late=False):
         def slow(scope):
-            if late:
-                yield ctx.wait_condition(lambda: True, key="late")
-            yield scope.cancel("too slow")
-            yield ctx.start_timer(600)
+            try:
+                if late:
+                    yield ctx.wait_condition(lambda: True, key="late")
+                yield scope.cancel("too slow")
+                yield ctx.start_timer(600)
+            except CancellationScopeCancelled:
+                return
+            raise RuntimeError("the wait in a cancelled scope wasn't interrupted")
 
-        try:
-            yield from ctx.cancellation_scope(slow)
-        except CancellationScopeCancelled:
-            return
-        raise RuntimeError("the wait in a cancelled scope wasn't interrupted")
+        yield from ctx.cancellation_scope(slow)
 
 
 @workflow.defn(name="matrix.refund")
@@ -412,8 +424,9 @@ class Refund:
             with ctx.cancellation_shield():
                 if case["timer"]:
                     yield ctx.start_timer(case["timer"])
+                once = {"retry_policy": {"max_attempts": 1}} if case["once"] else {}
                 for number, seconds in enumerate(case["seconds"]):
-                    refund = (ctx.local_activity if case["local"] else ctx.schedule_activity)("matrix.refund", [str(number), seconds])
+                    refund = (ctx.local_activity if case["local"] else ctx.schedule_activity)("matrix.refund", [str(number), seconds], **once)
                     yield [refund, ctx.start_timer(case["beside"])] if case["beside"] else refund
 
         def refused(_saga):
@@ -474,11 +487,37 @@ def kind_of(error):
     return "wrapped" if isinstance(error.__cause__, WorkflowCancelled) else "replaced"
 
 
+WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Checkpoints, Conflicts, Layers, Late, Losers, Nested, Starts, Refusing, Values, ValueChild]
+
+
+def ends_as_recorded(commands, closing, cancelled):
+    """The replayer compares the steps, but not the end of the run."""
+    kind, payload = closing["type"], closing["payload"]
+    if any((payload.get(key) or {}).get("outcome") == outcome for key, outcome in (("cancellation_cleanup", "deadline_expired"), ("timeout_cleanup", "expired"))):
+        return True  # the Server closed the run, not the workflow
+    last = commands[-1].to_server_command("matrix") if commands else {"type": "nothing"}
+    if kind == "WorkflowCompleted":
+        return last["type"] == "complete_workflow" and serializer.decode_envelope(last["result"]) == serializer.decode_envelope(payload["output"])
+    if kind == "WorkflowFailed":
+        return last["type"] == "fail_workflow" and last["message"].startswith(payload["message"][:1000])  # the Server shortens a long one
+    # A run that was cancelled before, or whose time is over, ends as that, also if its workflow returns or continues as new.
+    ended = ("fail_workflow", "complete_workflow", "continue_as_new") if cancelled else ()
+    return last["type"] in {"WorkflowCancelled": ended, "WorkflowTimedOut": ended, "WorkflowContinuedAsNew": ("continue_as_new",)}[kind]
+
+
 def replay(file):
     """Replays an exported history offline."""
-    with open(file, encoding="utf-8") as export:
-        outcome = Replayer(workflows=[Exit, Race, Child, Refusing]).replay(json.load(export))
-    print("replayed to", [type(command).__name__ for command in outcome.commands])
+    with open(file, encoding="utf-8") as opened:
+        export = json.load(opened)
+    commands = Replayer(workflows=WORKFLOWS).replay(export, parallel_group_policies=("cancel_remaining", "settle")).commands
+    events = export["replay_body"]["history_events"]
+    for closing in reversed(events):
+        if closing["type"] in ("WorkflowCancelled", "WorkflowCompleted", "WorkflowContinuedAsNew", "WorkflowFailed", "WorkflowTimedOut"):
+            break
+    print("replayed to", commands)
+    cancelled = "CooperativeCancellationRequested" in [event["type"] for event in events[:events.index(closing)]]
+    if not ends_as_recorded(commands, closing, cancelled):
+        raise SystemExit(f"history ends with {closing['type']}: {closing['payload']}")
     print("replay ok")
 
 
@@ -487,13 +526,13 @@ async def main():
         worker = Worker(
             client,
             task_queue=os.environ["TASK_QUEUE"],
-            workflows=[Exit, Race, Refund, Messages, Child, Children, Sleeper, Overlap, Refusing, Values, ValueChild],
+            workflows=WORKFLOWS,
             activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
             # Without the second one, Python refuses a local activity in a scope.
-            capabilities=["local_activities", *(["prepared_local_activities"] if os.environ.get("PREPARED") else [])],
+            capabilities=["local_activities", *(["prepared_local_activities", "prepared_local_activity_groups"] if os.environ.get("PREPARED") else [])],
             parallel_group_policies=["cancel_remaining", "settle"],
-            poll_timeout=2,
+            poll_timeout=float(os.environ.get("POLL_SECONDS", "2")),
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
             **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": 10}),
         )

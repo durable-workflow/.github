@@ -1,0 +1,583 @@
+{
+ "schema": "durable-workflow.open-step-of-a-cancelled-scope/v1",
+ "description": "The workflow starts a step in a scope, leaves the scope while the step is open, and cancels the scope itself. It goes on with another step, and then awaits the open one (`awaits`) or never does. The open step has to stop, every other step has to run once, and the run has to complete and replay. In PHP and Python, the open activity or timer is the member of a race that didn't win. A Go scope holds no race, and Go can't start a step without waiting for it.",
+ "open": {
+  "activity": "on a queue that no worker polls",
+  "child": "it sleeps, and cleans up when it's cancelled",
+  "timer": "600 seconds",
+  "race": "a race of a child that sleeps and a timer of 600 seconds, which nobody awaits yet"
+ },
+ "shield": "whether the workflow waits for a second in a shield after the cancellation",
+ "next": {
+  "activity": "an ordinary activity",
+  "local": "a local activity",
+  "effect": "a side effect",
+  "timer": "one second",
+  "child": "a child that ends at once",
+  "scope": "a new scope with an activity in it",
+  "condition": "a condition that is true already",
+  "remote": "an activity that the driver completes",
+  "none": "nothing: the workflow awaits the open step and returns"
+ },
+ "cases": [
+  {
+   "id": "starts.child.shield.activity.awaited",
+   "open": "child",
+   "shield": true,
+   "next": "activity",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.activity.left",
+   "open": "child",
+   "shield": true,
+   "next": "activity",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.local.awaited",
+   "open": "child",
+   "shield": true,
+   "next": "local",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.local.left",
+   "open": "child",
+   "shield": true,
+   "next": "local",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.effect.awaited",
+   "open": "child",
+   "shield": true,
+   "next": "effect",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.effect.left",
+   "open": "child",
+   "shield": true,
+   "next": "effect",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.timer.awaited",
+   "open": "child",
+   "shield": true,
+   "next": "timer",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.timer.left",
+   "open": "child",
+   "shield": true,
+   "next": "timer",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.child.awaited",
+   "open": "child",
+   "shield": true,
+   "next": "child",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.child.left",
+   "open": "child",
+   "shield": true,
+   "next": "child",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.scope.awaited",
+   "open": "child",
+   "shield": true,
+   "next": "scope",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.scope.left",
+   "open": "child",
+   "shield": true,
+   "next": "scope",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.condition.awaited",
+   "open": "child",
+   "shield": true,
+   "next": "condition",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.condition.left",
+   "open": "child",
+   "shield": true,
+   "next": "condition",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.activity.awaited",
+   "open": "child",
+   "shield": false,
+   "next": "activity",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.activity.left",
+   "open": "child",
+   "shield": false,
+   "next": "activity",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.local.awaited",
+   "open": "child",
+   "shield": false,
+   "next": "local",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.local.left",
+   "open": "child",
+   "shield": false,
+   "next": "local",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.effect.awaited",
+   "open": "child",
+   "shield": false,
+   "next": "effect",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.effect.left",
+   "open": "child",
+   "shield": false,
+   "next": "effect",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.timer.awaited",
+   "open": "child",
+   "shield": false,
+   "next": "timer",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.timer.left",
+   "open": "child",
+   "shield": false,
+   "next": "timer",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.child.awaited",
+   "open": "child",
+   "shield": false,
+   "next": "child",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.child.left",
+   "open": "child",
+   "shield": false,
+   "next": "child",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.scope.awaited",
+   "open": "child",
+   "shield": false,
+   "next": "scope",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.scope.left",
+   "open": "child",
+   "shield": false,
+   "next": "scope",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.activity.awaited",
+   "open": "activity",
+   "shield": true,
+   "next": "activity",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.activity.left",
+   "open": "activity",
+   "shield": true,
+   "next": "activity",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.local.awaited",
+   "open": "activity",
+   "shield": true,
+   "next": "local",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.local.left",
+   "open": "activity",
+   "shield": true,
+   "next": "local",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.effect.awaited",
+   "open": "activity",
+   "shield": true,
+   "next": "effect",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.effect.left",
+   "open": "activity",
+   "shield": true,
+   "next": "effect",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.timer.shield.activity.awaited",
+   "open": "timer",
+   "shield": true,
+   "next": "activity",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.timer.shield.activity.left",
+   "open": "timer",
+   "shield": true,
+   "next": "activity",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.timer.shield.local.awaited",
+   "open": "timer",
+   "shield": true,
+   "next": "local",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.timer.shield.local.left",
+   "open": "timer",
+   "shield": true,
+   "next": "local",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.timer.shield.effect.awaited",
+   "open": "timer",
+   "shield": true,
+   "next": "effect",
+   "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.timer.shield.effect.left",
+   "open": "timer",
+   "shield": true,
+   "next": "effect",
+   "awaits": false,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.activity.awaited.cached",
+   "open": "child",
+   "shield": true,
+   "next": "activity",
+   "awaits": true,
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.local.awaited.cached",
+   "open": "child",
+   "shield": true,
+   "next": "local",
+   "awaits": true,
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.effect.awaited.cached",
+   "open": "child",
+   "shield": true,
+   "next": "effect",
+   "awaits": true,
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.activity.awaited.open_ends",
+   "open": "activity",
+   "shield": true,
+   "next": "activity",
+   "awaits": true,
+   "during": "open",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.local.awaited.open_ends",
+   "open": "activity",
+   "shield": true,
+   "next": "local",
+   "awaits": true,
+   "during": "open",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.remote.awaited.next_ends",
+   "open": "child",
+   "shield": false,
+   "next": "remote",
+   "awaits": true,
+   "during": "next",
+   "except": [
+    "go",
+    "python"
+   ]
+  },
+  {
+   "id": "starts.race.no_shield.remote.awaited.next_ends",
+   "open": "race",
+   "shield": false,
+   "next": "remote",
+   "awaits": true,
+   "during": "next",
+   "except": [
+    "go",
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.activity.awaited.open_ends.cached",
+   "open": "activity",
+   "shield": true,
+   "next": "activity",
+   "awaits": true,
+   "during": "open",
+   "except": [
+    "go"
+   ],
+   "cache": 100
+  },
+  {
+   "id": "starts.activity.shield.local.awaited.open_ends.cached",
+   "open": "activity",
+   "shield": true,
+   "next": "local",
+   "awaits": true,
+   "during": "open",
+   "except": [
+    "go"
+   ],
+   "cache": 100
+  },
+  {
+   "id": "starts.child.no_shield.remote.awaited.next_ends.cached",
+   "open": "child",
+   "shield": false,
+   "next": "remote",
+   "awaits": true,
+   "during": "next",
+   "except": [
+    "go",
+    "python"
+   ],
+   "cache": 100
+  },
+  {
+   "id": "starts.race.no_shield.remote.awaited.next_ends.cached",
+   "open": "race",
+   "shield": false,
+   "next": "remote",
+   "awaits": true,
+   "during": "next",
+   "except": [
+    "go",
+    "php",
+    "python"
+   ],
+   "cache": 100
+  },
+  {
+   "id": "starts.child.shield.none.awaited.run_cancelled",
+   "open": "child",
+   "shield": true,
+   "next": "none",
+   "awaits": true,
+   "during": "run",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.none.awaited.run_cancelled.cached",
+   "open": "child",
+   "shield": true,
+   "next": "none",
+   "awaits": true,
+   "during": "run",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.shield.none.awaited.run_cancelled.abandoned",
+   "open": "child",
+   "shield": true,
+   "next": "none",
+   "awaits": true,
+   "during": "run",
+   "policy": "abandon",
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.activity.shield.none.awaited.run_cancelled",
+   "open": "activity",
+   "shield": true,
+   "next": "none",
+   "awaits": true,
+   "during": "run",
+   "except": [
+    "go"
+   ]
+  }
+ ],
+ "during": "what ends while a worker already has the task that has to deliver the cancellation: the open step or the next one. The run may then see the end of the open step, or its cancellation, but the replay has to see the same. With `run`, the run itself is cancelled while the shield waits, and the workflow hears only of the scope's cancellation.",
+ "policy": "the child's cancellation policy. An abandoned one goes on."
+}

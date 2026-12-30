@@ -28,12 +28,22 @@ use DurableWorkflow\Worker\WorkflowFactory;
 use DurableWorkflow\Exception\ActivityFailed;
 use DurableWorkflow\Exception\ActivityFailure;
 use DurableWorkflow\Exception\ChildWorkflowFailed;
+use DurableWorkflow\Exception\NonDeterministicWorkflow;
 use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 
 require (getenv('SDK_AUTOLOAD') ?: __DIR__.'/vendor/autoload.php');
 require __DIR__ . '/children.php';
+require __DIR__ . '/handles.php';
 require __DIR__ . '/overlaps.php';
+require __DIR__ . '/awaits.php';
+require __DIR__ . '/kept.php';
+require __DIR__ . '/layers.php';
+require __DIR__ . '/losers.php';
+require __DIR__ . '/checkpoints.php';
+require __DIR__ . '/conflicts.php';
+require __DIR__ . '/nested.php';
+require __DIR__ . '/starts.php';
 require __DIR__ . '/messages.php';
 require __DIR__ . '/values.php';
 
@@ -420,14 +430,13 @@ final class MatrixRace
         $open = static fn (string $key): mixed => $ctx->deferCondition(static fn (): bool => $ctx->signals('go') !== [], $key);
         $child = static fn (): mixed => $ctx->deferChildWorkflow('matrix.child');
         $inScope = static function () use ($ctx): void {
-            try {
-                $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600));
-            } catch (WorkflowCancelled $cancelled) {
-                if (! $cancelled->context instanceof ScopedCancellationContext) {
-                    throw $cancelled;
+            $ctx->cancellationScope(static function () use ($ctx): void {
+                try {
+                    $ctx->sleep(600);
+                } catch (WorkflowCancelled) {
+                    // The run's own cancellation arrives at the next step outside.
                 }
-                // The run's own cancellation arrives at the next step.
-            }
+            });
         };
         $waits = [
             'timer' => static fn (): mixed => $ctx->sleep(600),
@@ -552,19 +561,19 @@ final class MatrixRace
 
     private function giveUp(WorkflowContext $ctx, bool $late = false): bool
     {
-        try {
-            $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $late): void {
+        return $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $late): bool {
+            try {
                 if ($late) {
                     $ctx->waitCondition(static fn (): bool => true, 'late');
                 }
                 $scope->cancel('too slow');
                 $ctx->sleep(600);
-            });
-        } catch (WorkflowCancelled $cancelled) {
-            return $cancelled->context instanceof ScopedCancellationContext ? true : throw $cancelled;
-        }
+            } catch (WorkflowCancelled) {
+                return true;
+            }
 
-        throw new RuntimeException("the wait in a cancelled scope wasn't interrupted");
+            throw new RuntimeException("the wait in a cancelled scope wasn't interrupted");
+        });
     }
 
     private function localFirst(WorkflowContext $ctx, bool $fails): bool
@@ -619,7 +628,7 @@ final class MatrixRefund
                     $ctx->all([$ctx->deferActivity('matrix.refund', $refund), $ctx->deferTimer($case['beside'])]);
                     continue;
                 }
-                $case['local'] ? $ctx->localActivity('matrix.refund.local', $refund) : $ctx->activity('matrix.refund', $refund);
+                $case['local'] ? $ctx->localActivity('matrix.refund.local', $refund) : $ctx->activity('matrix.refund', $refund, $case['once'] ? ['retry_policy' => ['max_attempts' => 1]] : []);
             }
         });
         try {
@@ -684,23 +693,71 @@ final class MatrixRefund
     }
 }
 
-if (getenv('REPLAY')) {
-    try {
-        (new Replayer(new AvroPayloadCodec()))->replayPortableHistory((new MatrixRace())->run(...), (string) file_get_contents((string) getenv('REPLAY')), 'matrix');
-        echo "replayed to its last step\n";
-    } catch (WorkflowCancelled) {
-        // The workflow ended as the recorded one did.
-    } catch (Throwable $error) {
-        for ($cause = $error; $cause !== null; $cause = $cause->getPrevious()) {
-            if (str_contains($cause->getMessage(), 'the card is closed')) {
-                exit("replay ok\n"); // its cleanup failed as the recorded one did
-            }
-        }
-        echo 'replay: ', $error::class, ': ', $error->getMessage(), "\n";
-        exit(1);
+/** The replayer compares the steps, but not the end of the run. */
+/** The worker sends another text for an empty message, and none of the zero bytes. The Server shortens a long one. */
+function sameMessage(string $thrown, string $recorded): bool
+{
+    $thrown = trim(str_replace("\0", '', $thrown));
+
+    return $thrown === '' || str_starts_with($thrown, mb_substr(trim(str_replace("\0", '', $recorded)), 0, 1000));
+}
+
+function endsAsRecorded(array $closing, ?array $last, ?Throwable $error, bool $cancelled): bool
+{
+    ['type' => $kind, 'payload' => $payload] = $closing;
+    if (($payload['cancellation_cleanup']['outcome'] ?? null) === 'deadline_expired' || ($payload['timeout_cleanup']['outcome'] ?? null) === 'expired') {
+        return true; // the Server closed the run, not the workflow
     }
-    echo "replay ok\n";
-    exit(0);
+    $codec = new AvroPayloadCodec();
+
+    return match ($kind) {
+        'WorkflowCompleted' => ($last['type'] ?? '') === 'complete_workflow' && $codec->decodeEnvelope($last['result']) == $codec->decodeEnvelope($payload['output']),
+        'WorkflowContinuedAsNew' => ($last['type'] ?? '') === 'continue_as_new',
+        'WorkflowFailed' => $error !== null && sameMessage($error->getMessage(), $payload['message']),
+        // A run that was cancelled before, or whose time is over, ends as that, also if its workflow returns or continues as new.
+        'WorkflowCancelled', 'WorkflowTimedOut' => $cancelled && ($error !== null || in_array($last['type'] ?? '', ['complete_workflow', 'continue_as_new'], true)),
+    };
+}
+
+if (getenv('REPLAY')) {
+    $export = (string) file_get_contents((string) getenv('REPLAY'));
+    $body = json_decode($export, true, 512, JSON_THROW_ON_ERROR)['replay_body'];
+    $workflow = match ($body['workflow']['workflow_type']) {
+        'matrix.case' => new MatrixCase(),
+        'matrix.exit' => new MatrixExit(),
+        'matrix.refund' => new MatrixRefund(),
+        'matrix.race' => new MatrixRace(),
+        'matrix.children' => new MatrixChildren(),
+        'matrix.handle' => new MatrixHandle(),
+        'matrix.overlap' => new MatrixOverlap(),
+        'matrix.await' => new MatrixAwait(),
+        'matrix.kept' => new MatrixKept(),
+        'matrix.losers' => new MatrixLosers(),
+        'matrix.checkpoints' => new MatrixCheckpoints(),
+        'matrix.conflicts' => new MatrixConflicts(),
+        'matrix.layers' => new MatrixLayers(),
+        'matrix.nested' => new MatrixNested(),
+        'matrix.starts' => new MatrixStarts(),
+        'matrix.messages' => new MatrixMessages(),
+        'matrix.values' => new MatrixValues(),
+    };
+    $error = $last = null;
+    try {
+        $replay = (new Replayer(new AvroPayloadCodec()))->replayPortableHistory($workflow->run(...), $export, 'matrix');
+        $last = $replay->commands === [] ? null : $replay->commands[array_key_last($replay->commands)];
+        $error = $replay->terminalFailure; // a step's failure that the workflow didn't handle
+    } catch (NonDeterministicWorkflow $error) {
+        exit("replay: {$error->getMessage()}\n");
+    } catch (Throwable $error) {
+    }
+    $ends = array_filter($body['history_events'], static fn (array $event): bool => in_array($event['type'], ['WorkflowCancelled', 'WorkflowCompleted', 'WorkflowContinuedAsNew', 'WorkflowFailed', 'WorkflowTimedOut'], true));
+    $closing = $ends[array_key_last($ends)];
+    $cancelled = in_array('CooperativeCancellationRequested', array_column(array_slice($body['history_events'], 0, array_key_last($ends)), 'type'), true);
+    echo 'replayed to ', $error === null ? json_encode($last) : $error::class . ': ' . $error->getMessage(), "\n";
+    if (!endsAsRecorded($closing, $last, $error, $cancelled)) {
+        exit("history ends with {$closing['type']}: " . json_encode($closing['payload']) . "\n");
+    }
+    exit("replay ok\n");
 }
 
 $serve = static function (bool $workflows, int $process): never {
@@ -737,7 +794,17 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixRefund => new MatrixRefund()));
         $worker->register(new WorkflowFactory(static fn (): MatrixRace => new MatrixRace()));
         $worker->register(new WorkflowFactory(static fn (): MatrixChildren => new MatrixChildren()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixHandle => new MatrixHandle()));
         $worker->register(new WorkflowFactory(static fn (): MatrixOverlap => new MatrixOverlap()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixKept => new MatrixKept()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixAwait => new MatrixAwait()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixLosers => new MatrixLosers()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixCheckpoints => new MatrixCheckpoints()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixConflicts => new MatrixConflicts()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixLayers => new MatrixLayers()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixNested => new MatrixNested()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixLate => new MatrixLate()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixStarts => new MatrixStarts()));
         $worker->register(new WorkflowFactory(static fn (): MatrixSleeper => new MatrixSleeper()));
         $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));
         $worker->register(new WorkflowFactory(static fn (): MatrixValues => new MatrixValues()));
@@ -789,7 +856,7 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->registerActivity('matrix.failing', static fn (ActivityContext $ctx, string $label): string => throw new RuntimeException('it fails'));
     }
     try {
-        $worker->run(2);
+        $worker->run((int) (getenv('POLL_SECONDS') ?: 2));
         exit(0);
     } catch (Throwable $error) {
         echo 'error the worker stopped: ', $error->getMessage(), "\n";

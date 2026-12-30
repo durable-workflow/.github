@@ -116,9 +116,13 @@ impl Program {
             }
             "stream" => self.take(ctx, name, step["max"].as_u64().unwrap_or(1) as usize).await?,
             "given_up" | "given_up_stream" => {
-                let scope = ctx.open_cancellation_scope(false).await?;
-                scope.cancel_with_cleanup_timeout(Some("given up"), Duration::from_secs(600))?;
-                let read = if op == "given_up" { self.wait(scope.context(), name).await } else { self.take(scope.context(), name, 1).await };
+                let read = ctx.cancellation_scope(false, |at| async move {
+                    if let Some(scope) = at.current_cancellation_scope() {
+                        scope.cancel_with_cleanup_timeout(Some("given up"), Duration::from_secs(600))?;
+                    }
+                    if op == "given_up" { self.wait(&at, name).await } else { self.take(&at, name, 1).await }
+                });
+                let read = read.await;
                 if !matches!(read, Err(Error::CancellationScopeRequested(_))) {
                     read?;
                 }
@@ -149,8 +153,7 @@ impl Program {
             "group_update" => self.until(ctx, "updates", count, Some(seconds)).await?,
             "group_activity" | "group_timer" => drop(ctx.parallel(vec![activity(), timer(seconds)]).await?),
             "scope" => {
-                let scope = ctx.open_cancellation_scope(false).await?;
-                self.follow(scope.context(), step["steps"].as_array().unwrap()).await?;
+                ctx.cancellation_scope(false, |at| async move { self.follow(&at, step["steps"].as_array().unwrap()).await }).await?;
             }
             "shield" => {
                 let _shield = ctx.cancellation_shield()?;

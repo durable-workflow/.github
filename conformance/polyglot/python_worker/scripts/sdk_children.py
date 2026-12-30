@@ -394,16 +394,23 @@ async def cancellation_denied(client):
          durable_cancellation_events=0)
 
 
+# The Server lets the parent go on without a child that is still open after a third
+# of this budget. The child has to end before that, with all workers replaced.
+CLEANUP_SECONDS = 90
+# Both runs have to be closed this soon after the request.
+CLOSED_SECONDS = 30
+
+
 async def cancellation_request(client):
     pending = records()
     responses = caller_responses(pending, "request") if os.environ.get("DURABLE_WORKFLOW_CANCELLATION_RESPONSES") else None
     for record in pending:
         handle = client.get_workflow_handle(record["parent_workflow_id"], run_id=record["parent_run_id"])
         response = (responses[(record["parent_workflow_id"], record["parent_run_id"])]["response"] if responses else
-                    await handle.cancel(reason="SDK child cancellation conformance", cleanup_timeout_seconds=30))
+                    await handle.cancel(reason="SDK child cancellation conformance", cleanup_timeout_seconds=CLEANUP_SECONDS))
         root = response["cancellation_request"]
-        if response.get("duplicate") or not root.get("request_id") or (instant(root["cleanup_deadline_at"]) - instant(root["requested_at"])).total_seconds() != 30:
-            raise RuntimeError("Cancellation did not accept one original 30-second cleanup budget.")
+        if response.get("duplicate") or not root.get("request_id") or (instant(root["cleanup_deadline_at"]) - instant(root["requested_at"])).total_seconds() != CLEANUP_SECONDS:
+            raise RuntimeError("Cancellation did not accept its original cleanup budget.")
         record["root_request"] = root
         if responses:
             record["cancellation_client"] = record["parent"]
@@ -500,7 +507,7 @@ def verify_cancelled(parent, child, record):
             raise RuntimeError("Cleanup changed its committed requester or internal event classification.")
         values = markers(history, role, runtime)
         if (len(values) != 2 or any(value["context"] != context for value in values)
-                or not 0 < values[1]["remaining"] < values[0]["remaining"] <= 30
+                or not 0 < values[1]["remaining"] < values[0]["remaining"] <= CLEANUP_SECONDS
                 or (role == "child" and values[0] != record["child_cleanup_entry"])):
             raise RuntimeError("Cleanup did not replay its context and decreasing original budget.")
         scheduled, fired = one(history, "TimerScheduled"), one(history, "TimerFired")
@@ -512,7 +519,7 @@ def verify_cancelled(parent, child, record):
                 or cleanup.get("delivery_sequence") != delivery["payload"]["sequence"]
                 or not cleanup.get("delivery_history_event_id")
                 or instant(cleanup["finished_at"]) >= instant(context["cleanup_deadline_at"])
-                or instant(terminal[0]["timestamp"]) >= instant(context["cleanup_deadline_at"])):
+                or (instant(terminal[0]["timestamp"]) - instant(record["root_request"]["requested_at"])).total_seconds() >= CLOSED_SECONDS):
             raise RuntimeError("Cleanup did not complete under its original delivery and deadline.")
     if instant(one(parent, "CooperativeCancellationDelivered")["timestamp"]) < instant(one(child, "WorkflowCancelled")["timestamp"]):
         raise RuntimeError("Parent resumed before its WAIT_CANCELLATION_COMPLETED child settled.")

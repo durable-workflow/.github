@@ -22,6 +22,8 @@ type (
 		// Of a mixed group, and the queue of its activities.
 		Members []string `json:"members"`
 		Idle    string   `json:"idle"`
+		// Its child runs on that queue, too, and nobody says when it has stopped.
+		Alone bool `json:"alone"`
 	}
 	sleeping struct {
 		Seconds int `json:"seconds"`
@@ -56,6 +58,14 @@ func sleep(ctx workflow.Context, input sleeping) (string, error) {
 
 func waitForChild(ctx workflow.Context, input childrenCase) (string, error) {
 	options := workflow.ChildWorkflowOptions{CancellationPolicy: workflow.ChildCancellationPolicy(input.Policy)}
+	if input.Alone {
+		options.TaskQueue = input.Idle
+	}
+	held := func(ctx workflow.Context) (string, error) {
+		return workflow.CallActivityWithOptions(ctx, step, labelled{"idle"}, workflow.ActivityOptions{
+			TaskQueue: input.Idle, HeartbeatTimeout: 5 * time.Second, CancellationPolicy: workflow.ActivityCancellationPolicy(input.Policy),
+		})
+	}
 	call := func(ctx workflow.Context) (string, error) {
 		return workflow.CallChildWorkflowWithOptions(ctx, sleeper, sleeping{input.Seconds}, options)
 	}
@@ -66,6 +76,9 @@ func waitForChild(ctx workflow.Context, input childrenCase) (string, error) {
 		switch input.Step {
 		case "child":
 			_, err := call(ctx)
+			return err
+		case "held":
+			_, err := held(ctx)
 			return err
 		case "group":
 			_, err := workflow.Parallel(ctx, call, call)
@@ -121,7 +134,7 @@ func waitForChild(ctx workflow.Context, input childrenCase) (string, error) {
 		if !errors.As(err, &cancelled) {
 			return "", err
 		}
-		if input.Step == "mixed" || input.Step == "settled" {
+		if input.Step == "mixed" || input.Step == "settled" || input.Alone {
 			if _, failed := workflow.CallActivity(ctx, step, labelled{"cleanup"}); failed != nil {
 				return "", failed
 			}

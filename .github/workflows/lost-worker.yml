@@ -96,7 +96,7 @@ jobs:
           - { name: cleanups, suites: cleanups }
           - { name: cases, suites: 'cases,exits' }
           - { name: children, suites: children }
-          - { name: others, suites: 'races,locals,refunds,overlaps' }
+          - { name: others, suites: 'races,locals,refunds,overlaps,handles,starts,kept,awaits,losers,nested,checkpoints,layers,conflicts' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,7 +131,7 @@ jobs:
           MATRIX_SOURCE: build/sdk
           MATRIX_SUITES: ${{ matrix.part.suites }}
           # An SDK's main can need a newer Server than the qualified one.
-          MATRIX_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image || 'ghcr.io/durable-workflow/server:3.80.0@sha256:8155f760d486f924efc438c82548c57f69966dcf3ae0ce2cbcb2f8450e869a37' }}
+          MATRIX_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image || 'ghcr.io/durable-workflow/server:3.81.0@sha256:8d511947118bd8a56787bfd7f912c5831d2d435c2d4fe42f3089b5c50277cf19' }}
           MATRIX_POINTS: ${{ inputs.points }}
           MATRIX_CASES: ${{ inputs.cases }}
           MATRIX_STOP: ${{ inputs.stop }}
