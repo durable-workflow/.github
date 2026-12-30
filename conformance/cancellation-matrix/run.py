@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parent / "raw-protocol")]
+sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol")]
 
 from cases import STEPS, STOPPING  # noqa: E402
 from proxy import Proxy  # noqa: E402

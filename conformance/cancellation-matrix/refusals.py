@@ -44,6 +44,10 @@ def logged(lines: list[str]) -> list[str]:
     for line in lines:
         if "/HTTP/Status/409" in line or not (found := LOGGED.search(line)):
             continue
-        cause = re.search(r"refused_reason\W+([a-z_]+)", line)
-        refusals.append(f"log: {cause[1] if cause else 'heartbeat' if HEARTBEAT.search(line) else found['reason'] or line[:300]}")
+        why = found["reason"] or line[:300]
+        if cause := re.search(r"refused_reason\W+([a-z_]+)", line):
+            why = cause[1]
+        elif HEARTBEAT.search(line):
+            why = "heartbeat"
+        refusals.append(f"log: {why}")
     return refusals

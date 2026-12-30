@@ -1,9 +1,9 @@
-"""Which refusals of the Server count as a mistake of the worker (conformance/refusals.py)."""
+"""Which refusals of the Server count as a mistake of the worker (conformance/cancellation-matrix/refusals.py)."""
 import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conformance"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conformance" / "cancellation-matrix"))
 from refusals import logged, reason, unexplained  # noqa: E402
 
 
