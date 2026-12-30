@@ -309,12 +309,13 @@ func messagesFlow(ctx workflow.Context, input programInput) (string, error) {
 }
 
 func registerMessages(registry *worker.Registry) error {
-	unused := func(workflow.Context, number) error { return nil }
 	return errors.Join(
 		worker.RegisterWorkflow(registry, declared, messagesFlow),
-		worker.RegisterSignal(registry, declared, durableworkflow.Signal[number]("a"), unused),
-		worker.RegisterSignal(registry, declared, durableworkflow.Signal[number]("b"), unused),
+		worker.RegisterSignal(registry, declared, durableworkflow.Signal[number]("a"), nil),
+		worker.RegisterSignal(registry, declared, durableworkflow.Signal[number]("b"), nil),
 		worker.RegisterWorkflow(registry, messages, messagesFlow),
+		worker.RegisterSignal(registry, messages, durableworkflow.Signal[number]("a"), nil),
+		worker.RegisterSignal(registry, messages, durableworkflow.Signal[number]("b"), nil),
 		worker.RegisterSignal(registry, messages, opens, func(ctx workflow.Context, _ number) error {
 			ctx.Value(programKey{}).(*program).Opens++
 			return nil
