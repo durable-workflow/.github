@@ -2097,6 +2097,8 @@ class CheckpointRun(StartRun):
         updates = {"own": 1, "update": 2, "signal": 1, "group": 1, "killed": 1, "refused": 0, "undeclared": 0, "asked": 2, "both": 1, "each": 2, "corrected": 2}[by]
         met = (by in ("signal", "group", "killed")) + (self.case["step"] == "condition")
         counts = {"UpdateCompleted": updates, "ConditionWaitSatisfied": met}
+        if by == "undeclared":  # in PHP, the workflow waits for a signal with a condition
+            del counts["ConditionWaitSatisfied"]
         if by not in ("asked", "both", "each", "corrected"):  # there, the languages deliver it differently
             counts["CancellationScopeDelivered"] = by not in ("killed", "refused", "undeclared")
         for kind, count in counts.items():
