@@ -43,6 +43,12 @@ async def quick(label):
     return label
 
 
+@activity.defn(name="matrix.odd")
+def odd(label):
+    print("local", label, flush=True)
+    return 2**70  # no payload can hold it
+
+
 @activity.defn(name="matrix.held")
 async def local(label):
     print("local", label, flush=True)
@@ -300,6 +306,13 @@ class Race:
             elif case["race"] in ("local", "locals"):
                 for label in ("1", "2", "3")[: 1 if case["race"] == "local" else 3 if case.get("third") else 2]:
                     yield ctx.local_activity("matrix.held", [label])
+            elif case["race"] == "local_odd":
+                try:
+                    yield ctx.local_activity("matrix.odd", ["odd"], retry_policy={"max_attempts": case["attempts"]})
+                except ActivityFailed as failed:
+                    print("failure", failed, flush=True)
+                else:
+                    raise ValueError("the workflow got a result that no payload can hold")
             elif case["race"] in ("local_condition", "local_failing"):
                 try:
                     yield ctx.local_activity("matrix.held", ["fails" if case["race"] == "local_failing" else "1"])
@@ -542,7 +555,7 @@ async def main():
             client,
             task_queue=os.environ["TASK_QUEUE"],
             workflows=WORKFLOWS,
-            activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
+            activities=[step, cleanup, local, odd, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
             # Without the second one, Python refuses a local activity in a scope.
             capabilities=["local_activities", *(["prepared_local_activities", "prepared_local_activity_groups"] if os.environ.get("PREPARED") else [])],

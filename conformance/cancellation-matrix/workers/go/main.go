@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"os/signal"
 	"strconv"
@@ -221,6 +222,8 @@ type raceCase struct {
 	Ends   string `json:"ends"`
 	// Third asks for a third local activity.
 	Third bool `json:"third"`
+	// Attempts limits the activity whose result no payload can hold.
+	Attempts int `json:"attempts"`
 	// Label is what the activity of the race "work" prints.
 	Label string `json:"label"`
 	// Reads says that it reads a message before and after the race, or only the last one.
@@ -232,6 +235,7 @@ var (
 	arrive = durableworkflow.Signal[empty]("arrive")
 	other  = durableworkflow.Signal[empty]("other")
 	local  = durableworkflow.Activity[labelled, string]("matrix.held")
+	odd    = durableworkflow.Activity[labelled, uint64]("matrix.odd")
 	work   = durableworkflow.Activity[labelled, string]("matrix.work")
 	quick  = durableworkflow.Activity[labelled, string]("matrix.local")
 	refuse = durableworkflow.Activity[labelled, string]("matrix.refuse")
@@ -465,6 +469,16 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 		}
 		if err == nil && input.Third {
 			_, err = workflow.CallLocalActivity(ctx, local, labelled{"3"})
+		}
+	case "local_odd":
+		policy := &workflow.ActivityRetryPolicy{MaxAttempts: input.Attempts}
+		_, err = workflow.CallLocalActivityWithOptions(ctx, odd, labelled{"odd"}, workflow.LocalActivityOptions{RetryPolicy: policy})
+		var failed *durableworkflow.ActivityError
+		if err == nil {
+			err = errors.New("the workflow got a result that no payload can hold")
+		} else if errors.As(err, &failed) {
+			fmt.Println("failure", failed)
+			err = nil
 		}
 	case "local_condition", "local_failing":
 		label := "1"
@@ -751,6 +765,10 @@ func main() {
 		fmt.Println("work", input.Label)
 		time.Sleep(5 * time.Second)
 		return input.Label, nil
+	}))
+	must(worker.RegisterActivity(&registry, odd, func(_ context.Context, input labelled) (uint64, error) {
+		fmt.Println("local", input.Label)
+		return math.MaxUint64, nil // no payload can hold it
 	}))
 	must(worker.RegisterActivity(&registry, local, func(ctx context.Context, input labelled) (string, error) {
 		fmt.Println("local", input.Label)

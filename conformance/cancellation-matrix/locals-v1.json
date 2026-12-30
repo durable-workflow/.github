@@ -86,6 +86,19 @@
    ]
   },
   {
+   "id": "local.failing.unwritable_result",
+   "how": "failing",
+   "fault": "unread",
+   "race": "local_odd",
+   "attempts": 1,
+   "only": [
+    "go",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
    "id": "local.killed",
    "how": "killed"
   },

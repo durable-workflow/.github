@@ -15,7 +15,7 @@ mod messages;
 mod values;
 
 use durable_workflow::{
-    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, CancellationScope, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelFailurePolicy, ParallelOperation, QueryContext, Result,
+    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, CancellationScope, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, LocalActivityOptions, ParallelFailurePolicy, ParallelOperation, QueryContext, Result,
     StickyCacheOptions, Value, Worker, WorkflowContext,
 };
 use durable_workflow::testing::{WorkflowEnvironment, WorkflowHistory};
@@ -374,6 +374,18 @@ async fn interrupted(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
             },
             Err(error) => Err(error),
         },
+        "local_odd" => {
+            let once = ActivityRetryPolicy::new(case["attempts"].as_u64().unwrap_or(1) as u32);
+            let options = LocalActivityOptions::new().retry_policy(once);
+            match ctx.local_activity_with_options("matrix.odd", options, json!(["odd"])).await {
+                Ok(_) => return Err(Error::WorkerLoop("the workflow got a result that no payload can hold".into())),
+                Err(error @ Error::ActivityFailed(_)) => {
+                    println!("failure {error}");
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            }
+        }
         name @ ("local_condition" | "local_failing") => {
             let label = if name == "local_failing" { "fails" } else { "1" };
             match ctx.local_activity("matrix.held", json!([label])).await {
@@ -613,6 +625,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         println!("work {}", input[0].as_str().unwrap_or_default());
         tokio::time::sleep(Duration::from_secs(5)).await;
         Ok(input[0].clone())
+    });
+    worker.register_activity("matrix.odd", |_, input| async move {
+        println!("local {}", input[0].as_str().unwrap_or_default());
+        Ok(json!(u64::MAX)) // no payload can hold it
     });
     worker.register_activity("matrix.held", |ctx, input| async move {
         println!("local {}", input[0].as_str().unwrap_or_default());

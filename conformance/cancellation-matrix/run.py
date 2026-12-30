@@ -727,7 +727,7 @@ class LocalRun(RaceRun):
             self.settings = {"SHUTDOWN": "default"} | ({"BEATS": "1"} if how == "stopped_beating" else {})
         if how == "failing":
             self.settings = {"FAULT": self.case["fault"]}
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how in ("three", "stopped_next", "failing") else "local", "third": how == "three", "cleanup": "nothing"} | ({"reads": "both"} if self.unread else {})])["run_id"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": self.case.get("race") or ("locals" if how in ("three", "stopped_next", "failing") else "local"), "third": how == "three", "cleanup": "nothing"} | ({"attempts": self.case["attempts"]} if self.odd else {}) | ({"reads": "both"} if self.unread else {})])["run_id"]
         for text in ("one", "two") if self.unread else ():
             self.cp.t.post(f"/workflows/{self.id}/message-streams/inbox/messages", {"message_id": text, "input": avro.envelope([{"label": text}])})
         first = self.run_worker(after=REFUSED_NAME if how == "refused" else None)
@@ -765,6 +765,11 @@ class LocalRun(RaceRun):
     @property
     def unread(self) -> bool:
         return self.case.get("fault") == "unread"
+
+    @property
+    def odd(self) -> bool:
+        """The local activity returns a value that no payload can hold."""
+        return self.case.get("race") == "local_odd"
 
     def correct(self, release: Path) -> None:
         """The task fails after the local activities, in the worker or at the Server, until a corrected worker takes over."""
@@ -805,6 +810,8 @@ class LocalRun(RaceRun):
         labels = {"long": ["1"], "refused": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"], "stopped_in_time": ["1"], "stopped_next": ["1", "2"], "stopped_beating": ["1"], "stopped_late": ["1", "1"], "failing": ["1", "2"]}[how]
         if how == "given_away":
             labels += ["1", "2"]  # the next run
+        if self.odd:
+            labels = ["odd"]
         ran = self.ran()
         if how == "refused" and not self.early and len(ran) > 1 and set(ran) == {"local 1"}:
             wrong.append(f"with the activity's name, the Server refused the outcome of the local activity before it, which ran {len(ran)} times")
@@ -813,7 +820,7 @@ class LocalRun(RaceRun):
         elif sorted(ran) != sorted(f"local {label}" for label in labels):
             wrong.append(f"these local activities ran: {ran}")
         kept = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.held" for e in events)
-        expected = {"three": 3, "stopped_next": 2, "failing": 2}.get(how, 1)
+        expected = 0 if self.odd else {"three": 3, "stopped_next": 2, "failing": 2}.get(how, 1)
         if kept != expected:
             wrong.append(f"history has the outcome of {kept} local activities, not {expected}")
         if self.unread:
@@ -822,6 +829,12 @@ class LocalRun(RaceRun):
             if result != "two":
                 wrong.append(f"the new run read the message {result!r}, not 'two'")
         ended = [e["event_type"] for e in events if re.search("Cancel|Fail|TimedOut", e["event_type"])]
+        if self.odd:
+            why = [e["payload"].get("message") for e in events if e["event_type"] == "ActivityFailed" and self.activity(e) == "matrix.odd"]
+            if len(why) != 1 or not why[0]:
+                wrong.append(f"history has the failure of the local activity {len(why)} times, with the messages {why}")
+            self.notes = {"why": why}
+            ended = [kind for kind in ended if kind != "ActivityFailed"]
         if ended:
             wrong.append(f"history has {ended}")
         self.replays(wrong)
