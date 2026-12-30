@@ -1458,14 +1458,16 @@ class OverlapRun(Run):
 
 
 class HandleRun(OverlapRun):
-    """A case of handles-v1.json: the workflow is cancelled one step after it got the result of a handle."""
+    """A case of handles-v1.json: the workflow is cancelled one step after a call that leaves no place in history."""
 
     workflow = "matrix.handle"
-    ended_by = {"child": "ChildRunCompleted", "started_child": "ChildRunCompleted", "timer": "TimerFired", "winner": "SelectionResolved"}
-    opened_by = {"activity": "ActivityScheduled", "handle": "SelectionResolved"}
+    ended_by = {"child": "ChildRunCompleted", "started_child": "ChildRunCompleted", "timer": "TimerFired", "winner": "SelectionResolved",
+                "cancelled": "SelectionOperationCancelled", "version": "VersionMarkerRecorded"}
+    opened_by = {"activity": "ActivityScheduled", "handle": "SelectionResolved", "group": "ActivityScheduled", "condition": "ConditionWaitOpened",
+                 "child": "ChildWorkflowScheduled", "started_child": "ChildWorkflowScheduled"}
 
     def at_the_next_step(self) -> bool:
-        """The handle's step has ended, the next one is open, and nothing has happened for two seconds."""
+        """The call has ended, the next step is open, and nothing has happened for two seconds."""
         before = self.events()
         types = [event["event_type"] for event in before]
         ended = self.ended_by.get(self.case["handle"], "ActivityCompleted")
@@ -1478,7 +1480,13 @@ class HandleRun(OverlapRun):
         case = self.case
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{**{name: case[name] for name in ("place", "handle", "next")}, "idle": f"{self.queue}-idle"}])["run_id"]
         self.start_worker(0)
-        self.before_its_end("the next step", self.at_the_next_step)
+        if case["handle"] == "open_shield":
+            self.before_its_end("the activity in the shield", lambda: self.recorded("ActivityStarted"))
+            time.sleep(2)  # the race is over, and the shield waits for the activity
+            if self.recorded("ActivityCompleted"):
+                raise Failed("the activity had ended before the cancellation")
+        else:
+            self.before_its_end("the next step", self.at_the_next_step)
         if case["place"] == "scope":
             self.cancel("scope")
             self.before_its_end("the scope's request", self.requested)
@@ -1491,7 +1499,7 @@ class HandleRun(OverlapRun):
         self.trace, scope, wrong = [event["event_type"] for event in events], self.case["place"] == "scope", []
         ran = [avro.decode_envelope(e["payload"]["activity"]["arguments"])[0] for e in events
                if e["event_type"] == "ActivityCompleted" and e["payload"].get("activity_type") == "matrix.step"]
-        ran = [label for label in ran if label != "quick"]
+        ran = [label for label in (item["label"] if isinstance(item, dict) else item for item in ran) if label != "quick"]  # Go sends an object
         if ran != ["cleanup next"] * 2 + ["after"] * scope:
             wrong.append(f"these steps ran after the cancellation: {ran}")
         delivered = self.trace.count("CancellationScopeDelivered" if scope else "CooperativeCancellationDelivered")
