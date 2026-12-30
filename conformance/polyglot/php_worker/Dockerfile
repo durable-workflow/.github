@@ -61,6 +61,7 @@ CMD ["php", "/app/worker.php"]
 FROM worker AS contracts
 USER root
 RUN composer require --dev --no-interaction --prefer-dist "phpunit/phpunit:^12.0"
+COPY --from=polyglot qualified-artifact-tuple.json /polyglot/
 COPY --from=polyglot python_workflow/replay_fixtures /polyglot/python_workflow/replay_fixtures
 COPY --from=polyglot rust_worker/replay_fixtures /polyglot/rust_worker/replay_fixtures
 COPY tests ./tests
