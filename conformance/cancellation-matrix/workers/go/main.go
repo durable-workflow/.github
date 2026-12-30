@@ -703,6 +703,7 @@ func main() {
 	must(worker.RegisterActivity(&registry, cleanup, echo))
 	must(registerMessages(&registry))
 	must(registerChildren(&registry))
+	must(registerHandles(&registry))
 	must(registerLosers(&registry))
 	must(registerCheckpoints(&registry))
 	must(registerConflicts(&registry))

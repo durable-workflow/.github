@@ -1,6 +1,6 @@
 {
  "schema": "durable-workflow.cancelled-after-a-handle/v1",
- "description": "The workflow waits for the handle of a step that it started earlier, gets the result and goes on. It is cancelled at the next step. Waiting for a handle leaves nothing in history, so a replay must not take the cancellation for the wait that had ended before. Go has no such handles.",
+ "description": "The workflow makes a call that leaves no place of its own in history, and goes on. Mostly it waits for the handle of a step that it started earlier, and gets the result. It is cancelled at the next step. A replay must not take the cancellation for the call that had ended before. In Go, such calls are CancelLosers() and a second GetVersion().",
  "place": {
   "run": "a client cancels the run, whose code is in no scope",
   "run_in_scope": "a client cancels the run, whose code is in a scope",
@@ -12,13 +12,21 @@
   "timer": "the same with a timer",
   "winner": "the member that won",
   "started_child": "a child that the workflow started without waiting (PHP, Rust and TypeScript)",
-  "started_activity": "the same with an activity (Rust and TypeScript)"
+  "started_activity": "the same with an activity (Rust and TypeScript)",
+  "cancelled": "the workflow cancels the member that lost a race, an open activity",
+  "version": "no handle: the workflow asks a second time for the version of the same change",
+  "shield": "the handle of a race's member that lost, in a shield. Go has no handles, so its shield has an activity in it",
+  "open_shield": "the same, but the cancellation arrives while the shield is still open"
  },
  "next": {
   "timer": "a timer",
   "activity": "an activity that no worker takes",
   "race": "a race of the two",
-  "handle": "the handle of a race's member that is still open"
+  "handle": "the handle of a race's member that is still open",
+  "child": "a child that sleeps",
+  "group": "a group of an activity that no worker takes and a timer",
+  "condition": "a condition that never comes true",
+  "started_child": "a child that the workflow starts and then waits for (PHP; in the others that is the same as `child`)"
  },
  "small_set": [
   "handles.run.activity.timer",
@@ -576,6 +584,1101 @@
    "only": [
     "rust",
     "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.activity.child",
+   "place": "run",
+   "handle": "activity",
+   "next": "child",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.activity.group",
+   "place": "run",
+   "handle": "activity",
+   "next": "group",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.activity.condition",
+   "place": "run",
+   "handle": "activity",
+   "next": "condition",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.child.child",
+   "place": "run",
+   "handle": "child",
+   "next": "child",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.child.group",
+   "place": "run",
+   "handle": "child",
+   "next": "group",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.child.condition",
+   "place": "run",
+   "handle": "child",
+   "next": "condition",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.started_child.child",
+   "place": "run",
+   "handle": "started_child",
+   "next": "child",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.started_child.group",
+   "place": "run",
+   "handle": "started_child",
+   "next": "group",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.started_child.condition",
+   "place": "run",
+   "handle": "started_child",
+   "next": "condition",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.child.activity",
+   "place": "run",
+   "handle": "child",
+   "next": "activity",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.cancelled.timer",
+   "place": "run",
+   "handle": "cancelled",
+   "next": "timer",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.cancelled.activity",
+   "place": "run",
+   "handle": "cancelled",
+   "next": "activity",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.cancelled.child",
+   "place": "run",
+   "handle": "cancelled",
+   "next": "child",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.cancelled.group",
+   "place": "run",
+   "handle": "cancelled",
+   "next": "group",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.cancelled.condition",
+   "place": "run",
+   "handle": "cancelled",
+   "next": "condition",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.version.timer",
+   "place": "run",
+   "handle": "version",
+   "next": "timer",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.version.activity",
+   "place": "run",
+   "handle": "version",
+   "next": "activity",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.version.child",
+   "place": "run",
+   "handle": "version",
+   "next": "child",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.version.group",
+   "place": "run",
+   "handle": "version",
+   "next": "group",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.version.condition",
+   "place": "run",
+   "handle": "version",
+   "next": "condition",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.shield.timer",
+   "place": "run",
+   "handle": "shield",
+   "next": "timer",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.shield.activity",
+   "place": "run",
+   "handle": "shield",
+   "next": "activity",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.shield.child",
+   "place": "run",
+   "handle": "shield",
+   "next": "child",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.shield.condition",
+   "place": "run",
+   "handle": "shield",
+   "next": "condition",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.shield.started_child",
+   "place": "run",
+   "handle": "shield",
+   "next": "started_child",
+   "only": [
+    "php"
+   ]
+  },
+  {
+   "id": "handles.run.open_shield.timer",
+   "place": "run",
+   "handle": "open_shield",
+   "next": "timer",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.open_shield.activity",
+   "place": "run",
+   "handle": "open_shield",
+   "next": "activity",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.open_shield.child",
+   "place": "run",
+   "handle": "open_shield",
+   "next": "child",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.open_shield.condition",
+   "place": "run",
+   "handle": "open_shield",
+   "next": "condition",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run.open_shield.started_child",
+   "place": "run",
+   "handle": "open_shield",
+   "next": "started_child",
+   "only": [
+    "php"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.activity.child",
+   "place": "run_in_scope",
+   "handle": "activity",
+   "next": "child",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.activity.group",
+   "place": "run_in_scope",
+   "handle": "activity",
+   "next": "group",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.activity.condition",
+   "place": "run_in_scope",
+   "handle": "activity",
+   "next": "condition",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.child.child",
+   "place": "run_in_scope",
+   "handle": "child",
+   "next": "child",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.child.group",
+   "place": "run_in_scope",
+   "handle": "child",
+   "next": "group",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.child.condition",
+   "place": "run_in_scope",
+   "handle": "child",
+   "next": "condition",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.started_child.child",
+   "place": "run_in_scope",
+   "handle": "started_child",
+   "next": "child",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.started_child.group",
+   "place": "run_in_scope",
+   "handle": "started_child",
+   "next": "group",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.started_child.condition",
+   "place": "run_in_scope",
+   "handle": "started_child",
+   "next": "condition",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.child.activity",
+   "place": "run_in_scope",
+   "handle": "child",
+   "next": "activity",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.cancelled.timer",
+   "place": "run_in_scope",
+   "handle": "cancelled",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.cancelled.activity",
+   "place": "run_in_scope",
+   "handle": "cancelled",
+   "next": "activity",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.cancelled.child",
+   "place": "run_in_scope",
+   "handle": "cancelled",
+   "next": "child",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.cancelled.group",
+   "place": "run_in_scope",
+   "handle": "cancelled",
+   "next": "group",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.cancelled.condition",
+   "place": "run_in_scope",
+   "handle": "cancelled",
+   "next": "condition",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.version.timer",
+   "place": "run_in_scope",
+   "handle": "version",
+   "next": "timer",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.version.activity",
+   "place": "run_in_scope",
+   "handle": "version",
+   "next": "activity",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.version.child",
+   "place": "run_in_scope",
+   "handle": "version",
+   "next": "child",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.version.group",
+   "place": "run_in_scope",
+   "handle": "version",
+   "next": "group",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.version.condition",
+   "place": "run_in_scope",
+   "handle": "version",
+   "next": "condition",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.shield.timer",
+   "place": "run_in_scope",
+   "handle": "shield",
+   "next": "timer",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.shield.activity",
+   "place": "run_in_scope",
+   "handle": "shield",
+   "next": "activity",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.shield.child",
+   "place": "run_in_scope",
+   "handle": "shield",
+   "next": "child",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.shield.condition",
+   "place": "run_in_scope",
+   "handle": "shield",
+   "next": "condition",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.shield.started_child",
+   "place": "run_in_scope",
+   "handle": "shield",
+   "next": "started_child",
+   "only": [
+    "php"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.open_shield.timer",
+   "place": "run_in_scope",
+   "handle": "open_shield",
+   "next": "timer",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.open_shield.activity",
+   "place": "run_in_scope",
+   "handle": "open_shield",
+   "next": "activity",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.open_shield.child",
+   "place": "run_in_scope",
+   "handle": "open_shield",
+   "next": "child",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.open_shield.condition",
+   "place": "run_in_scope",
+   "handle": "open_shield",
+   "next": "condition",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.run_in_scope.open_shield.started_child",
+   "place": "run_in_scope",
+   "handle": "open_shield",
+   "next": "started_child",
+   "only": [
+    "php"
+   ]
+  },
+  {
+   "id": "handles.scope.activity.child",
+   "place": "scope",
+   "handle": "activity",
+   "next": "child",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.activity.group",
+   "place": "scope",
+   "handle": "activity",
+   "next": "group",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.activity.condition",
+   "place": "scope",
+   "handle": "activity",
+   "next": "condition",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.child.child",
+   "place": "scope",
+   "handle": "child",
+   "next": "child",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.child.group",
+   "place": "scope",
+   "handle": "child",
+   "next": "group",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.child.condition",
+   "place": "scope",
+   "handle": "child",
+   "next": "condition",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.started_child.child",
+   "place": "scope",
+   "handle": "started_child",
+   "next": "child",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.started_child.group",
+   "place": "scope",
+   "handle": "started_child",
+   "next": "group",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.started_child.condition",
+   "place": "scope",
+   "handle": "started_child",
+   "next": "condition",
+   "only": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.child.activity",
+   "place": "scope",
+   "handle": "child",
+   "next": "activity",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.cancelled.timer",
+   "place": "scope",
+   "handle": "cancelled",
+   "next": "timer",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.cancelled.activity",
+   "place": "scope",
+   "handle": "cancelled",
+   "next": "activity",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.cancelled.child",
+   "place": "scope",
+   "handle": "cancelled",
+   "next": "child",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.cancelled.group",
+   "place": "scope",
+   "handle": "cancelled",
+   "next": "group",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.cancelled.condition",
+   "place": "scope",
+   "handle": "cancelled",
+   "next": "condition",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.version.timer",
+   "place": "scope",
+   "handle": "version",
+   "next": "timer",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.version.activity",
+   "place": "scope",
+   "handle": "version",
+   "next": "activity",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.version.child",
+   "place": "scope",
+   "handle": "version",
+   "next": "child",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.version.group",
+   "place": "scope",
+   "handle": "version",
+   "next": "group",
+   "only": [
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.version.condition",
+   "place": "scope",
+   "handle": "version",
+   "next": "condition",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.shield.timer",
+   "place": "scope",
+   "handle": "shield",
+   "next": "timer",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.shield.activity",
+   "place": "scope",
+   "handle": "shield",
+   "next": "activity",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.shield.child",
+   "place": "scope",
+   "handle": "shield",
+   "next": "child",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.shield.condition",
+   "place": "scope",
+   "handle": "shield",
+   "next": "condition",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.shield.started_child",
+   "place": "scope",
+   "handle": "shield",
+   "next": "started_child",
+   "only": [
+    "php"
+   ]
+  },
+  {
+   "id": "handles.scope.open_shield.timer",
+   "place": "scope",
+   "handle": "open_shield",
+   "next": "timer",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.open_shield.activity",
+   "place": "scope",
+   "handle": "open_shield",
+   "next": "activity",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.open_shield.child",
+   "place": "scope",
+   "handle": "open_shield",
+   "next": "child",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.open_shield.condition",
+   "place": "scope",
+   "handle": "open_shield",
+   "next": "condition",
+   "only": [
+    "go",
+    "php",
+    "python",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "handles.scope.open_shield.started_child",
+   "place": "scope",
+   "handle": "open_shield",
+   "next": "started_child",
+   "only": [
+    "php"
    ]
   }
  ]

@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use durable_workflow::{json, ActivityOptions, ChildWorkflowOptions, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
+use durable_workflow::{json, ActivityOptions, ChildWorkflowOptions, ConditionWaitOptions, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
 
 use crate::{cancelled, opened};
 
@@ -19,11 +19,13 @@ async fn loser(ctx: &WorkflowContext, member: ParallelOperation, seconds: u64) -
 }
 
 async fn body(ctx: &WorkflowContext, case: &Value, past: &AtomicBool) -> Result<()> {
-    let options = ChildWorkflowOptions::new(env::var("TASK_QUEUE").unwrap_or_default());
+    let options = || ChildWorkflowOptions::new(env::var("TASK_QUEUE").unwrap_or_default());
     let quick = || ParallelOperation::activity("matrix.step", json!(["quick"]));
+    let queue = || ActivityOptions::new().task_queue(case["idle"].as_str().unwrap_or_default());
+    let idle = || ParallelOperation::activity_with_options("matrix.step", queue(), json!(["idle"]));
     match case["handle"].as_str().unwrap_or_default() {
         "started_child" => {
-            let child = ctx.start(ctx.start_child_workflow("matrix.sleeper", options, json!([{ "seconds": 3 }])));
+            let child = ctx.start(ctx.start_child_workflow("matrix.sleeper", options(), json!([{ "seconds": 3 }])));
             ctx.sleep(Duration::from_secs(1)).await?;
             child.await?;
         }
@@ -33,21 +35,42 @@ async fn body(ctx: &WorkflowContext, case: &Value, past: &AtomicBool) -> Result<
             activity.await?;
         }
         "activity" => loser(ctx, ParallelOperation::activity("matrix.refund", json!(["1", 3])), 1).await?,
-        "child" => loser(ctx, ParallelOperation::child_workflow("matrix.sleeper", options, json!([{ "seconds": 3 }])), 1).await?,
+        "child" => loser(ctx, ParallelOperation::child_workflow("matrix.sleeper", options(), json!([{ "seconds": 3 }])), 1).await?,
         "timer" => loser(ctx, quick(), 3).await?,
         "winner" => {
             let ended = ctx.select(vec![quick(), ParallelOperation::timer(Duration::from_secs(600))]).await?;
             ended.winner.await_result().await?;
         }
+        "cancelled" => {
+            let ended = ctx.select(vec![idle(), ParallelOperation::timer(Duration::from_secs(1))]).await?;
+            for handle in ended.remaining() {
+                handle.cancel().await?;
+            }
+        }
+        "version" => {
+            ctx.get_version("again", 1, 1)?;
+            ctx.sleep(Duration::from_secs(1)).await?;
+            ctx.get_version("again", 1, 1)?;
+        }
+        form @ ("shield" | "open_shield") => {
+            let seconds = if form == "shield" { 3 } else { 6 };
+            let refund = ParallelOperation::activity("matrix.refund", json!(["1", seconds]));
+            let ended = ctx.select(vec![refund, ParallelOperation::timer(Duration::from_secs(1))]).await?;
+            let _shield = ctx.cancellation_shield()?;
+            for handle in ended.remaining() {
+                handle.await_result().await?;
+            }
+        }
         other => return Err(Error::WorkerLoop(format!("no such handle: {other}"))),
     }
     past.store(true, Ordering::Relaxed);
-    let queue = || ActivityOptions::new().task_queue(case["idle"].as_str().unwrap_or_default());
-    let idle = || ParallelOperation::activity_with_options("matrix.step", queue(), json!(["idle"]));
     match case["next"].as_str().unwrap_or_default() {
         "timer" => ctx.sleep(Duration::from_secs(600)).await,
         "activity" => ctx.activity_with_options("matrix.step", queue(), json!(["idle"])).await.map(|_| ()),
         "race" => ctx.select(vec![idle(), ParallelOperation::timer(Duration::from_secs(600))]).await.map(|_| ()),
+        "child" => ctx.start_child_workflow("matrix.sleeper", options(), json!([{ "seconds": 600 }])).await.map(|_| ()),
+        "group" => ctx.parallel(vec![idle(), ParallelOperation::timer(Duration::from_secs(600))]).await.map(|_| ()),
+        "condition" => ctx.wait_condition(ConditionWaitOptions::new("never", "v1"), || Ok(false)).await.map(|_| ()),
         "handle" => loser(ctx, idle(), 1).await,
         other => Err(Error::WorkerLoop(format!("no such step: {other}"))),
     }

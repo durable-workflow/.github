@@ -15,7 +15,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `refunds-v1.json` | A sixth suite: a cleanup that takes longer than a few seconds. See below. |
 | `children-v1.json` | A seventh suite: what a cancellation does to a child workflow. See below. |
 | `overlaps-v1.json` | An eighth suite: a scope and the scope around it are cancelled at once. See below. |
-| `handles-v1.json` | A ninth suite: a cancellation right after the workflow got the result of a handle. See below. |
+| `handles-v1.json` | A ninth suite: a cancellation right after a call that leaves no place in history, such as waiting for a handle. See below. |
 | `starts-v1.json` | A tenth suite: a step is still open when the workflow cancels its scope. See below. |
 | `kept-v1.json` | An eleventh suite: the result of an activity that ends while the run is cancelled. See below. |
 | `awaits-v1.json` | A twelfth suite: a step of a scope is awaited outside of it, and the scope and the run are cancelled. See below. |
@@ -33,7 +33,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all eighteen. The other SDKs run the last sixteen (Go has no handles and leaves no step open in a scope, so it skips the ninth, tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all eighteen. The other SDKs run the last sixteen (Go leaves no step open in a scope, so it skips the tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -316,9 +316,10 @@ In `overlap.signal.*` and `overlap.later*`, how many deliveries history has is u
 
 ## A cancellation after a handle
 
-In `handles-v1.json`, the workflow starts something, waits for it later through its handle, gets the result and goes on.
-It is cancelled at the next step. Waiting for a handle leaves nothing in history, so a replay could take the cancellation
-for the wait that had ended before. Then the run stands still, or its code goes another way than the first time.
+In `handles-v1.json`, the workflow makes a call that leaves no place of its own in history, and goes on. Mostly it started
+something earlier and now waits for it through its handle. It is cancelled at the next step. A replay could take the
+cancellation for the call that had ended before. Then the run stands still, or its code goes another way than the first
+time. The worker keeps nothing in memory, so every task replays the workflow from its start.
 
 | Cases | What happens |
 | --- | --- |
@@ -326,10 +327,14 @@ for the wait that had ended before. Then the run stands still, or its code goes 
 | `.activity.*`, `.child.*`, `.timer.*` | The handle of a race's member that didn't win. |
 | `.winner.*` | The handle of the member that won. |
 | `.started_child.*`, `.started_activity.*` | A step that the workflow started without waiting for it. Only PHP, Rust and TypeScript can start a child like that, and only Rust and TypeScript an activity. |
-| The last part | The next step: a timer, an activity, a race, or the handle of a member that is still open. |
+| `.cancelled.*` | The workflow cancels the member that lost a race. |
+| `.version.*` | It asks a second time for the version of the same change. |
+| `.shield.*`, `.open_shield.*` | It waits for the handle of a race's loser in a shield. In `open_shield`, the cancellation arrives while the shield is open. |
+| The last part | The next step: a timer, an activity, a child, a group, a condition, a race, or the handle of a member that is still open. In `started_child`, PHP starts a child and then waits for it. |
 
 The cancellation has to arrive at the next step. The label of the cleanup's activities says where the workflow was. Go has
-no handles that a workflow can wait for after a race, so it has no cases here.
+no handles that a workflow can wait for after a race, so it has only the cases without one, and an activity in the shield.
+A Go scope holds no group and no race.
 
 ## A step that is open when its scope is cancelled
 

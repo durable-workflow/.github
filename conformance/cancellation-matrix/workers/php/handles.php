@@ -31,19 +31,45 @@ final class MatrixHandle
             $ctx->sleep(1);
             $child->await();
         };
-        $body = static function () use ($ctx, $case, &$at, $sleeper, $quick, $idle, $loser, $started): void {
+        $cancelled = static function () use ($ctx, $idle): void {
+            foreach ($ctx->select([$ctx->deferActivity(...$idle), $ctx->deferTimer(1)])->remaining() as $handle) {
+                $handle->cancel();
+            }
+        };
+        $version = static function () use ($ctx): void {
+            $ctx->getVersion('again', 1, 1);
+            $ctx->sleep(1);
+            $ctx->getVersion('again', 1, 1);
+        };
+        $shield = static function (int $seconds) use ($ctx): void {
+            $left = $ctx->select([$ctx->deferActivity('matrix.refund', ['1', $seconds]), $ctx->deferTimer(1)])->remaining();
+            $ctx->cancellationShield(static function () use ($left): void {
+                foreach ($left as $handle) {
+                    $handle->await();
+                }
+            });
+        };
+        $body = static function () use ($ctx, $case, &$at, $sleeper, $quick, $idle, $loser, $started, $cancelled, $version, $shield): void {
             match ($case['handle']) {
                 'started_child' => $started(),
                 'activity' => $loser($ctx->deferActivity('matrix.refund', ['1', 3]), 1),
                 'child' => $loser($ctx->deferChildWorkflow(...$sleeper), 1),
                 'timer' => $loser($quick(), 3),
                 'winner' => $ctx->select([$quick(), $ctx->deferTimer(600)])->winner->await(),
+                'cancelled' => $cancelled(),
+                'version' => $version(),
+                'shield' => $shield(3),
+                'open_shield' => $shield(6),
             };
             $at = 'next';
             match ($case['next']) {
                 'timer' => $ctx->sleep(600),
                 'activity' => $ctx->activity(...$idle),
                 'race' => $ctx->select([$ctx->deferActivity(...$idle), $ctx->deferTimer(600)]),
+                'child' => $ctx->childWorkflow('matrix.sleeper', [['seconds' => 600]]),
+                'started_child' => $ctx->startChildWorkflow('matrix.sleeper', [['seconds' => 600]])->await(),
+                'group' => $ctx->all([$ctx->deferActivity(...$idle), $ctx->deferTimer(600)]),
+                'condition' => $ctx->waitCondition(static fn (): bool => false, 'never'),
                 'handle' => $loser($ctx->deferActivity(...$idle), 1),
             };
         };
