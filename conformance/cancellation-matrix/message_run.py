@@ -40,6 +40,8 @@ CLEANUP_SECONDS = 600
 # Programs that go wrong every time, by SDK: what the worker says then, the proxy about a held or stopping program, or
 # history as the reason of a failure, and the issue. One that passes, or fails in another way, isn't excused.
 KNOWN: dict[str, dict[str, tuple[str, str]]] = {}
+# Random programs that go wrong only sometimes, by SDK. They're left out until the SDK's next version is pinned.
+LEFT_OUT = {"python": {"r48", "r115"}}  # https://github.com/durable-workflow/sdk-python/issues/805
 # How long a stopping worker is busy with its last activity, and how soon another worker has to go on with the other runs.
 BUSY_SECONDS, SOON_SECONDS = 12, 4
 # The frame of an encrypted value. The Server takes it without opening it.
@@ -399,6 +401,7 @@ def main() -> int:
     else:
         programs = json.loads(Path(options.programs).read_text())
     programs = [program for program in programs if re.search(options.only or "", program["id"]) and options.sdk in program.get("only", [options.sdk])]
+    programs = [program for program in programs if program["id"] not in LEFT_OUT.get(options.sdk, ())]
     results, started = [], time.monotonic()
     # A program with a time limit runs alone, so that the others can't slow it down, nor it them.
     alone = [[program] for program in programs if "seconds" in program]

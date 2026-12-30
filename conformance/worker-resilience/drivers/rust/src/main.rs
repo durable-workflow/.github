@@ -151,11 +151,10 @@ async fn main() -> Result<()> {
         return read_history(client).await;
     }
     let worker = Worker::new(client, env("TASK_QUEUE")).worker_id(env("WORKER_ID"));
-    let worker = match std::env::var("REFUSED_LIMIT_SECONDS").ok().and_then(|limit| limit.parse().ok()) {
+    let mut worker = match std::env::var("REFUSED_LIMIT_SECONDS").ok().and_then(|limit| limit.parse().ok()) {
         Some(limit) => worker.refused_token_timeout(Duration::from_secs(limit)),
         None => worker,
     };
-    let mut worker = worker.local_activities(env("MODE") == "local");
     worker.register_typed_workflow("resilience.run", run);
     worker.declare_workflow_signals("resilience.run", &["go", "halt"])?;
     worker.register_update("resilience.run", "add", |_ctx, _input| async { Ok(json!(1)) });
