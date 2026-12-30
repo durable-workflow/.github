@@ -285,6 +285,10 @@ class Race:
             return "the child finished"
 
         def interrupted(_saga=None):
+            if case.get("reads"):
+                label = yield from read()
+                if case["reads"] == "last":
+                    return label
             if case.get("wait") in ("scope", "scopes"):
                 yield from ctx.cancellation_scope(handled_in_scope)
                 if case["wait"] == "scopes":
@@ -305,7 +309,18 @@ class Race:
                 yield is_open("held")
             else:
                 yield races[case["race"]]()
+            # Mistakes in the code of a workflow for locals-v1.json. The worker fails the task because of them.
+            if fault := os.environ.get("FAULT"):
+                if fault == "unread":
+                    yield from read()
+                yield ctx.schedule_activity("matrix.step", [object()])
+            if case.get("reads"):
+                return ctx.continue_as_new({**case, "reads": "last"})
             yield ctx.schedule_activity(os.environ.get("AFTER") or "matrix.step", ["after"])
+            return "returned"
+
+        def read():
+            return (yield from ctx.message_stream("inbox").receive())[0].arguments[0]["label"]
 
         kind = os.environ.get("REPLAY_CLEANUP") or case["cleanup"]
         if kind == "uncaught":
@@ -319,7 +334,7 @@ class Race:
                 saga.add_compensation("matrix.refuse", ["tidy"], retry_policy={"max_attempts": 1})
             return (yield from saga.run(interrupted))
         try:
-            yield from interrupted()
+            return (yield from interrupted())
         except WorkflowCancelled as cancelled:
             if kind == "continue":
                 yield ctx.continue_as_new(case)

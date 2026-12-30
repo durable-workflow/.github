@@ -344,6 +344,16 @@ async fn wait_for(ctx: &WorkflowContext, wait: &str) -> Result<()> {
 
 /// Waits as the case says, and takes one more step if nothing interrupts it.
 async fn interrupted(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
+    let read = || async {
+        let message = ctx.message_stream("inbox")?.receive_one().await?;
+        Ok::<_, Error>(values::serde_value(&message.arguments[0])["label"].clone())
+    };
+    if !case["reads"].is_null() {
+        let label = read().await?;
+        if case["reads"] == "last" {
+            return Ok(label);
+        }
+    }
     let is_open = |key: &str| {
         let state = ctx.clone();
         ParallelOperation::condition(ConditionWaitOptions::new(key, "v1"), move || Ok(!state.signals("go")?.is_empty()))
@@ -377,6 +387,18 @@ async fn interrupted(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
         _ => ctx.parallel(vec![child(), child()]).await.map(|_| ()),
     };
     raced?;
+    // Mistakes in the code of a workflow for locals-v1.json. The worker fails the task because of them.
+    if let Some(fault) = env::var("FAULT").ok().filter(|fault| !fault.is_empty()) {
+        if fault == "unread" {
+            read().await?;
+        }
+        return ctx.wait_signal("undeclared").await.map(|_| json!("returned"));
+    }
+    if !case["reads"].is_null() {
+        let mut next = case.clone();
+        next["reads"] = json!("last");
+        return ctx.continue_as_new(json!([next]));
+    }
     ctx.activity(env::var("AFTER").as_deref().unwrap_or("matrix.step"), json!(["after"])).await
 }
 

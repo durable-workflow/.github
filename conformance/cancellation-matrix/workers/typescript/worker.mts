@@ -458,7 +458,7 @@ const steps = (ctx: WorkflowContext) => ({
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'in_scope' | 'in_scope_plain' | 'scope' | 'scopes'; race: 'work' | 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined; ends?: 'returns' | 'own_error'; third?: boolean; label?: string }): Promise<string> => {
+  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'in_scope' | 'in_scope_plain' | 'scope' | 'scopes'; race: 'work' | 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined; ends?: 'returns' | 'own_error'; third?: boolean; label?: string; reads?: 'both' | 'last' }): Promise<string> => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -563,13 +563,23 @@ const raceFlow = defineWorkflow(
         await ctx.sleep(600);
         return 'returned';
       },
+      unread: async () => {
+        await read();
+        return faults.undeclared();
+      },
     };
+    const read = async () => ((await ctx.messageStream('inbox').receive(1))[0]!.args[0] as { label: string }).label;
     const interrupted = async (): Promise<string> => {
       const fault = process.env['FAULT'] as keyof typeof faults | 'unwritable_before' | undefined;
       const before = fault === 'unwritable_before' ? faults.unwritable() : undefined;
+      if (input.reads) {
+        const label = await read();
+        if (input.reads === 'last') return label;
+      }
       await (input.wait === undefined ? races[input.race]() : waits[input.wait]());
       if (before) return before;
       if (fault) return faults[fault as keyof typeof faults]();
+      if (input.reads) return ctx.continueAsNew([{ ...input, reads: 'last' }]);
       await ctx.activity(afterwards, 'after');
       return 'returned';
     };

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"os/signal"
 	"strconv"
@@ -223,6 +224,8 @@ type raceCase struct {
 	Third bool `json:"third"`
 	// Label is what the activity of the race "work" prints.
 	Label string `json:"label"`
+	// Reads says that it reads a message before and after the race, or only the last one.
+	Reads string `json:"reads"`
 }
 
 var (
@@ -369,6 +372,18 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 		return workflow.CallActivityWithOptions(ctx, step, labelled{"held"}, workflow.ActivityOptions{StartToCloseTimeout: 5 * time.Minute})
 	}
 	long := func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, 600*time.Second) }
+	read := func() (string, error) {
+		messages, err := workflow.ReceiveMessages(ctx, durableworkflow.MessageStream[labelled]("inbox"), 1)
+		if err != nil {
+			return "", err
+		}
+		return messages[0].Input.Label, nil
+	}
+	if input.Reads != "" {
+		if label, err := read(); err != nil || input.Reads == "last" {
+			return label, err
+		}
+	}
 	var err error
 	switch input.Race + input.Wait {
 	case "timer":
@@ -465,6 +480,22 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 		}
 	default:
 		return "", errors.New("no race " + input.Race)
+	}
+	// Mistakes in the code of a workflow for locals-v1.json. The worker fails the task because of them.
+	if fault := os.Getenv("FAULT"); err == nil && fault != "" {
+		if fault == "unread" {
+			_, err = read()
+		}
+		if fault == "unwritable" {
+			_, err = workflow.CallActivity(ctx, durableworkflow.Activity[float64, string]("matrix.step"), math.NaN())
+		} else if err == nil {
+			_, err = workflow.AwaitSignal(ctx, durableworkflow.Signal[empty]("undeclared"))
+		}
+		return "returned", err
+	}
+	if err == nil && input.Reads != "" {
+		input.Reads = "last"
+		return "", workflow.ContinueAsNew(ctx, input)
 	}
 	if err == nil {
 		_, err = workflow.CallActivity(ctx, durableworkflow.Activity[labelled, string](cmp.Or(os.Getenv("AFTER"), "matrix.step")), labelled{"after"})

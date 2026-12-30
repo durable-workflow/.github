@@ -32,6 +32,8 @@
    "how": "failing",
    "fault": "undeclared",
    "only": [
+    "go",
+    "rust",
     "typescript"
    ]
   },
@@ -48,6 +50,8 @@
    "how": "failing",
    "fault": "unwritable",
    "only": [
+    "go",
+    "python",
     "typescript"
    ]
   },
@@ -64,6 +68,17 @@
    "how": "failing",
    "fault": "left",
    "only": [
+    "typescript"
+   ]
+  },
+  {
+   "id": "local.failing.unread",
+   "how": "failing",
+   "fault": "unread",
+   "only": [
+    "go",
+    "python",
+    "rust",
     "typescript"
    ]
   },

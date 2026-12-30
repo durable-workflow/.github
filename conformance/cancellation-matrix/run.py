@@ -727,7 +727,9 @@ class LocalRun(RaceRun):
             self.settings = {"SHUTDOWN": "default"} | ({"BEATS": "1"} if how == "stopped_beating" else {})
         if how == "failing":
             self.settings = {"FAULT": self.case["fault"]}
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how in ("three", "stopped_next", "failing") else "local", "third": how == "three", "cleanup": "nothing"}])["run_id"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how in ("three", "stopped_next", "failing") else "local", "third": how == "three", "cleanup": "nothing"} | ({"reads": "both"} if self.unread else {})])["run_id"]
+        for text in ("one", "two") if self.unread else ():
+            self.cp.t.post(f"/workflows/{self.id}/message-streams/inbox/messages", {"message_id": text, "input": avro.envelope([{"label": text}])})
         first = self.run_worker(after=REFUSED_NAME if how == "refused" else None)
         if self.case.get("fault") != "unwritable_before":
             self.wait("the local activity", self.ran)
@@ -759,6 +761,10 @@ class LocalRun(RaceRun):
         if how == "given_away":
             self.serves_again(first)
         return self.events()
+
+    @property
+    def unread(self) -> bool:
+        return self.case.get("fault") == "unread"
 
     def correct(self, release: Path) -> None:
         """The task fails after the local activities, in the worker or at the Server, until a corrected worker takes over."""
@@ -810,6 +816,10 @@ class LocalRun(RaceRun):
         expected = {"three": 3, "stopped_next": 2, "failing": 2}.get(how, 1)
         if kept != expected:
             wrong.append(f"history has the outcome of {kept} local activities, not {expected}")
+        if self.unread:
+            result = avro.decode_envelope(self.cp.describe(self.id)["output_envelope"])
+            if result != "two":
+                wrong.append(f"the new run read the message {result!r}, not 'two'")
         ended = [e["event_type"] for e in events if re.search("Cancel|Fail|TimedOut", e["event_type"])]
         if ended:
             wrong.append(f"history has {ended}")
