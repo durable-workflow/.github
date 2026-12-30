@@ -1955,7 +1955,8 @@ class CheckpointRun(StartRun):
     def drive(self) -> list[dict]:
         self.release.touch()  # the local activity ends at once
         complete = self.proxy.gate(r"/workflow-tasks/[^/]+/complete$", closed=False)
-        checkpoint, outcome = r"/cancellation-scopes/checkpoint$", b"record_local_activity"
+        # A worker records the local activity with a checkpoint, or reports it alone if the Server admitted it.
+        checkpoint, outcome = r"/(cancellation-scopes/checkpoint|local-activities/[^/]+/outcome)$", b'"outcome"'
         self.loss = None
         if lost := self.case.get("lost"):
             what, route = lost.split(":")
