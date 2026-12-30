@@ -16,13 +16,15 @@ REPLACED = {
     "lease_expired", "lease_owner_mismatch", "poll_cached_task_expired", "stale_activity_attempt", "stale_activity_delivery",
     "stale_attempt", "task_not_leased", "workflow_claim_expired", "workflow_claim_mismatch", "workflow_task_attempt_mismatch",
 }
+# The answer to a worker that asks too early: a cancelled scope waits until the cancelled child has ended.
+WAITS = {"workflow-tasks/*/cancellation-scopes/deliver: cancellation_scope_child_completion_not_established"}
 LOGGED = re.compile(r"""\b409\b(?! ?ms).*?(?:\(|\breason[\\"']*[:=] ?[\\"']*)(?P<reason>[a-z]+_[a-z_]+)|\b409\b(?! ?ms)""")
 
 
 def unexplained(refusals: list[str], disturbed: bool) -> list[str]:
     """Those of these refusals (`route: reason`) that say something about the worker. `disturbed`: something was lost."""
     fine = OVER | REPLACED if disturbed else OVER
-    return [refusal for refusal in refusals if refusal.rpartition(": ")[2] not in fine]
+    return [refusal for refusal in refusals if refusal not in WAITS and refusal.rpartition(": ")[2] not in fine]
 
 
 def logged(lines: list[str]) -> list[str]:
