@@ -280,8 +280,11 @@ class Batch:
             if result["id"].startswith("stopping."):
                 reasons += result["events"]
             # A line that names no program counts for all of them.
-            others = [self.id(other) for other in self.programs if other is not program]
+            others = [name for other, its in zip(self.programs, results) if other is not program for name in (self.id(other), its["run"]) if name]
             refused = unexplained(logged([line for line in worker.output if not any(re.search(rf"\b{re.escape(other)}\b", line) for other in others)]), "held" in program or "stopping" in program)
+            if "CooperativeCancellationRequested" in result["events"]:
+                # Go's log leaves out that the run was cancelled while the worker had the task.
+                refused = [refusal for refusal in refused if refusal != "log: task_not_leased"]
             if refused and not result["wrong"]:
                 result["wrong"] = f"the Server refused {', '.join(refused[:3])}"
             if not result["wrong"]:
