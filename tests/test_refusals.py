@@ -26,6 +26,12 @@ class RefusalsTest(unittest.TestCase):
         self.assertEqual(unexplained([lost, over, wrong], False), [lost, wrong])
         self.assertEqual(unexplained(["log: HTTP 409"], True), ["log: HTTP 409"])
 
+    def test_a_scope_that_waits_for_its_child_is_no_mistake(self) -> None:
+        waits = "workflow-tasks/*/cancellation-scopes/deliver: cancellation_scope_child_completion_not_established"
+        elsewhere = waits.replace("deliver", "checkpoint")
+        other = waits.replace("child_completion_not_established", "mismatch")
+        self.assertEqual(unexplained([waits, elsewhere, other], False), [elsewhere, other])
+
 
 if __name__ == "__main__":
     unittest.main()
