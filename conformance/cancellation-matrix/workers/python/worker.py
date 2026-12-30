@@ -11,6 +11,9 @@ from durable_workflow.workflow import Replayer
 from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, NexusOperationFailed, WorkflowCancelled
 
 from children import Children, Sleeper
+from checkpoints import Checkpoints
+from conflicts import Conflicts
+from layers import Layers
 from handles import Handle
 from overlaps import Overlap
 from awaits import Await
@@ -484,13 +487,13 @@ def kind_of(error):
     return "wrapped" if isinstance(error.__cause__, WorkflowCancelled) else "replaced"
 
 
-WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Late, Losers, Nested, Starts, Refusing, Values, ValueChild]
+WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Checkpoints, Conflicts, Layers, Late, Losers, Nested, Starts, Refusing, Values, ValueChild]
 
 
 def ends_as_recorded(commands, closing, cancelled):
     """The replayer compares the steps, but not the end of the run."""
     kind, payload = closing["type"], closing["payload"]
-    if any((payload.get(key) or {}).get("outcome") == "deadline_expired" for key in ("cancellation_cleanup", "timeout_cleanup")):
+    if any((payload.get(key) or {}).get("outcome") == outcome for key, outcome in (("cancellation_cleanup", "deadline_expired"), ("timeout_cleanup", "expired"))):
         return True  # the Server closed the run, not the workflow
     last = commands[-1].to_server_command("matrix") if commands else {"type": "nothing"}
     if kind == "WorkflowCompleted":

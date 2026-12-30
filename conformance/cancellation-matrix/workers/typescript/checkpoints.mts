@@ -1,0 +1,62 @@
+// The workflow of ../../checkpoints-v1.json: one task records twice from the same step.
+
+type Sdk = typeof import('@durable-workflow/sdk');
+
+interface Case {
+  by: 'ended' | 'group' | 'killed' | 'own' | 'refused' | 'signal' | 'update';
+  step: 'effect' | 'condition' | 'local' | 'none';
+  then: 'scope' | 'shield';
+  idle: string;
+}
+
+export function checkpoints({ CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow, withActivityOptions }: Sdk) {
+  const step = defineActivity<[label: string], string>('matrix.step');
+  const held = defineActivity<[label: string], string>('matrix.held');
+  const note = defineUpdate<[text: string], string>('note');
+  const cancel = defineUpdate<[which: string], string>('cancel');
+  const go = defineSignal<[]>('go');
+
+  return defineWorkflow(
+    'matrix.checkpoints',
+    async (ctx, input: Case): Promise<string[]> => {
+      const said: string[] = [];
+      let arrived = false;
+      ctx.setUpdateHandler(note, () => 'noted');
+      ctx.setSignalHandler(go, () => {
+        arrived = true;
+      });
+      if (input.by === 'own') await ctx.sleep(1);
+      try {
+        if (input.by === 'killed') await ctx.condition('go', () => arrived);
+        else if (input.by !== 'refused') await ctx.cancellationScope(async (scope) => {
+          ctx.setUpdateHandler(cancel, () => {
+            scope.cancel('stop');
+            return 'asked';
+          });
+          if (input.by === 'own') scope.cancel('stop');
+          if (input.by === 'signal' || input.by === 'ended') {
+            const open = scope.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle');
+            open.ignore();
+            await scope.cancellationScope(async (shield) => shield.condition('go', () => arrived), { shieldParent: true });
+            said.push('met');
+            await open;
+            if (input.by === 'ended') return;
+          }
+          if (input.by === 'group') await scope.all([scope.condition('go', () => arrived), scope.sleep(600)]);
+          await scope.sleep(600);
+        });
+      } catch (error) {
+        if (!(error instanceof CancelledError)) throw error;
+        said.push('cancelled');
+      }
+      if (input.step === 'effect') await ctx.sideEffect(() => 'effect');
+      else if (input.step === 'condition') await ctx.condition('already', () => true);
+      else if (input.step === 'local') await ctx.localActivity(held, 'once');
+      if (input.by === 'refused') ctx.upsertSearchAttributes({ MatrixCount: process.env['AFTER'] ? 'many' : 3 });
+      said.push(input.step);
+      await ctx.cancellationScope(async (scope) => said.push(await scope.activity(step, 'inner')), { shieldParent: input.then === 'shield' });
+      return said;
+    },
+    { signals: [go], updates: [cancel, note] },
+  );
+}

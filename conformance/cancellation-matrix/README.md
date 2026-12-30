@@ -21,6 +21,9 @@ the proxy are shared. Each SDK adds only a small worker.
 | `awaits-v1.json` | A twelfth suite: a step of a scope is awaited outside of it, and the scope and the run are cancelled. See below. |
 | `losers-v1.json` | A thirteenth suite: the workflow cancels a member of a race that has been decided. See below. |
 | `nested-v1.json` | A fourteenth suite: a step is awaited in a scope inside the one that it was started in. See below. |
+| `checkpoints-v1.json` | A fifteenth suite: one task records its steps twice before a scope. See below. |
+| `layers-v1.json` | A sixteenth suite: a cancelled scope cleans up, and what is around it is cancelled too. See below. |
+| `conflicts-v1.json` | A seventeenth suite: the workflow saw something first that the Server decides otherwise. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -29,7 +32,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all fourteen. The other SDKs run the last twelve (Go has no handles and leaves no step open in a scope, so it skips the ninth, tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all seventeen. The other SDKs run the last fifteen (Go has no handles and leaves no step open in a scope, so it skips the ninth, tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -44,7 +47,8 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
   the fifth, `--suite refunds` the sixth, `--suite children` the seventh, `--suite overlaps`
   the eighth, `--suite handles` the ninth, `--suite starts` the tenth, `--suite kept`
   the eleventh, `--suite awaits` the twelfth, `--suite losers` the thirteenth, `--suite nested`
-  the fourteenth.
+  the fourteenth, `--suite checkpoints` the fifteenth, `--suite layers` the sixteenth, `--suite conflicts` the
+  seventeenth.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -375,6 +379,35 @@ run this suite: it can't start a step without waiting for it.
 | `nested.root.*.scope.*` | Only the scope is cancelled. The step was started outside, so it goes on, and the workflow gets its result. |
 | `nested.second.*` | The step ends in the moment of the cancellation, and the workflow awaits another activity in the inner scope. It mustn't start there, but it has to run if the inner scope is shielded. |
 | `nested.behind.*` | A shielded inner scope has an activity of its own, which ends just before the outer scope's cancellation is delivered. After it, the outer scope starts one more, which mustn't run. In `.asked`, an update cancels the outer scope. |
+
+## Two checkpoints of one task
+
+Before a task opens a scope or delivers its cancellation, the worker records the steps so far in a checkpoint. In
+`checkpoints-v1.json`, one task does that twice from the same step, because the answer to an update takes no step.
+
+| Cases | What happens |
+| --- | --- |
+| `checkpoints.own.*`, `.update.*`, `.signal.*`, `.group.*` | How the first checkpoint comes about. The second one has a side effect, a condition that is already true or a local activity. |
+| `checkpoints.killed.*` | The worker is killed between the first checkpoint and the scope, and an update arrives before another worker gets the task. |
+| `checkpoints.lost.*` | The answer to the checkpoint with the local activity's outcome is lost, or the next request, or its answer. |
+| `checkpoints.refused` | The Server refuses the checkpoint until a worker with corrected code comes, after four attempts with growing pauses. The local activity before it has ended and mustn't run again. |
+
+A case passes if the local activity ran once, history has each answer and each condition's end once, and no task failed.
+In `lost` and `refused`, a task may fail.
+
+## A cancellation around a cancelled scope
+
+In `layers-v1.json`, a scope cancels itself and cleans up in a shield. Then the workflow (`*.workflow.*`) or a client
+(`*.client.*`) cancels what is around it. In `layers.alone.*`, a client cancels the run while that cleanup still runs, and
+in `layers.plain.*` while a shield runs in which nothing is cancelled. `.guard` is the shield that is no scope of its own.
+Every step in the shield has to run to its end, once.
+
+## Seen first, but not decided first
+
+In `conflicts-v1.json`, a condition comes true in the workflow, but the Server has recorded another end: the other member
+of its race (`late_race`, `late_behind`), or the end of its time limit (`late_limit`). The local activity after it mustn't run twice. In `late_behind`, it runs
+before the condition. In `answered`, an update is answered while an activity acknowledges that it stops. In
+`lost_wait`, two waits for the same signal race in a scope, and the second signal goes to the one that lost.
 
 ## The result of an activity in a cancelled run
 

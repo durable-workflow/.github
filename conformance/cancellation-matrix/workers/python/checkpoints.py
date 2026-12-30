@@ -1,0 +1,70 @@
+"""The workflow of ../../checkpoints-v1.json: one task records twice from the same step."""
+
+import os
+
+from durable_workflow import workflow
+from durable_workflow.errors import WorkflowCancelled
+
+
+@workflow.defn(name="matrix.checkpoints")
+class Checkpoints:
+    def __init__(self):
+        self.open = False
+
+    @workflow.update("note")
+    def note(self, _text):
+        return "noted"
+
+    @workflow.update("cancel")
+    def cancel(self, _which):
+        self.ctx.request_scope_cancellation(self.scope, "stop")
+        return "asked"
+
+    @workflow.signal("go")
+    def go(self):
+        self.open = True
+
+    def run(self, ctx, case):
+        self.ctx, said = ctx, []
+
+        def first(scope):
+            self.scope = scope.scope_id
+            if case["by"] == "own":
+                yield scope.cancel("stop")
+            if case["by"] in ("signal", "ended"):
+                race = yield ctx.select({"open": ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"]), "quick": ctx.start_timer(1)})
+                yield from ctx.cancellation_scope(shielded, shield_parent=True)
+                said.append("met")
+                yield race.handles["open"].await_result()
+                if case["by"] == "ended":
+                    return
+            if case["by"] == "group":
+                yield [ctx.wait_condition(lambda: self.open, key="go"), ctx.start_timer(600)]
+            yield ctx.start_timer(600)
+
+        def shielded(_scope):
+            yield ctx.wait_condition(lambda: self.open, key="go")
+
+        def second(_scope):
+            said.append((yield ctx.schedule_activity("matrix.step", ["inner"])))
+
+        if case["by"] == "own":
+            yield ctx.start_timer(1)
+        try:
+            if case["by"] == "killed":
+                yield from shielded(None)
+            elif case["by"] != "refused":
+                yield from ctx.cancellation_scope(first)
+        except WorkflowCancelled:
+            said.append("cancelled")
+        if case["step"] == "effect":
+            yield ctx.side_effect(lambda: "effect")
+        elif case["step"] == "condition":
+            yield ctx.wait_condition(lambda: True, key="already")
+        elif case["step"] == "local":
+            yield ctx.local_activity("matrix.held", ["once"])
+        if case["by"] == "refused":
+            yield ctx.upsert_search_attributes({"MatrixCount": "many" if os.environ.get("AFTER") else 3})
+        said.append(case["step"])
+        yield from ctx.cancellation_scope(second, shield_parent=case["then"] == "shield")
+        return said

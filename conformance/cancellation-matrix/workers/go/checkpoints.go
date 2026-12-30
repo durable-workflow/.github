@@ -1,0 +1,126 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"time"
+
+	"go.durable-workflow.com/sdk/worker"
+	"go.durable-workflow.com/sdk/workflow"
+
+	durableworkflow "go.durable-workflow.com/sdk"
+)
+
+// The workflow of ../../checkpoints-v1.json: one task records twice from the same step.
+
+type checkpointCase struct {
+	By   string `json:"by"`
+	Step string `json:"step"`
+	Then string `json:"then"`
+}
+
+type checkpointState struct {
+	arrived bool
+	scope   *workflow.CancellationScope
+}
+
+type checkpointKey struct{}
+
+var (
+	checkpointed = durableworkflow.Workflow[checkpointCase, []string]("matrix.checkpoints")
+	noted        = durableworkflow.Update[labelled, string]("note")
+)
+
+func checkpoints(ctx workflow.Context, input checkpointCase) ([]string, error) {
+	said := []string{}
+	state := &checkpointState{}
+	ctx = workflow.WithValue(ctx, checkpointKey{}, state)
+	if input.By == "own" {
+		if err := workflow.Sleep(ctx, time.Second); err != nil {
+			return nil, err
+		}
+	}
+	arrived := func(ctx workflow.Context) (bool, error) {
+		return workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "go", Revision: "v1"}, func() bool { return state.arrived })
+	}
+	if input.By == "killed" {
+		if _, err := arrived(ctx); err != nil {
+			return nil, err
+		}
+		return then(ctx, input, append(said, input.Step))
+	}
+	if input.By == "refused" {
+		count := workflow.SearchAttributeInt("MatrixCount", 3)
+		if os.Getenv("AFTER") != "" {
+			count = workflow.SearchAttributeKeyword("MatrixCount", "many")
+		}
+		_, err := workflow.CallLocalActivity(ctx, local, labelled{"once"})
+		if err := errors.Join(err, workflow.UpsertSearchAttributes(ctx, count)); err != nil {
+			return nil, err
+		}
+		return then(ctx, input, append(said, input.Step))
+	}
+	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+		state.scope = scope
+		if input.By == "own" {
+			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"}); err != nil {
+				return err
+			}
+		}
+		if input.By == "signal" {
+			if err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: true}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
+				_, err := arrived(ctx)
+				return err
+			}); err != nil {
+				return err
+			}
+			said = append(said, "met")
+		}
+		if input.By == "group" {
+			if _, err := workflow.Parallel(ctx, arrived, func(ctx workflow.Context) (bool, error) { return false, workflow.Sleep(ctx, 600*time.Second) }); err != nil {
+				return err
+			}
+		}
+		return workflow.Sleep(ctx, 600*time.Second)
+	})
+	var cancelled *workflow.CancellationError
+	if !errors.As(err, &cancelled) {
+		return nil, errors.Join(errors.New("the scope wasn't cancelled"), err)
+	}
+	said = append(said, "cancelled")
+	switch input.Step {
+	case "effect":
+		_, err = workflow.SideEffect(ctx, func() (string, error) { return "effect", nil })
+	case "condition":
+		_, err = workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "already", Revision: "v1"}, func() bool { return true })
+	default:
+		_, err = workflow.CallLocalActivity(ctx, local, labelled{"once"})
+	}
+	if err != nil {
+		return nil, err
+	}
+	return then(ctx, input, append(said, input.Step))
+}
+
+// then opens another scope with an activity in it.
+func then(ctx workflow.Context, input checkpointCase, said []string) ([]string, error) {
+	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: input.Then == "shield"}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
+		_, err := workflow.CallActivity(ctx, step, labelled{"inner"})
+		return err
+	})
+	return append(said, "inner"), err
+}
+
+func registerCheckpoints(registry *worker.Registry) error {
+	return errors.Join(
+		worker.RegisterWorkflow(registry, checkpointed, checkpoints),
+		worker.RegisterSignal(registry, checkpointed, durableworkflow.Signal[labelled]("go"), func(ctx workflow.Context, _ labelled) error {
+			ctx.Value(checkpointKey{}).(*checkpointState).arrived = true
+			return nil
+		}),
+		worker.RegisterUpdate(registry, checkpointed, noted, func(workflow.Context, labelled) (string, error) { return "noted", nil }),
+		worker.RegisterUpdate(registry, checkpointed, stop, func(ctx workflow.Context, _ labelled) (string, error) {
+			return "asked", ctx.Value(checkpointKey{}).(*checkpointState).scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"})
+		}),
+	)
+}

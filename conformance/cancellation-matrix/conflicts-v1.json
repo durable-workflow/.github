@@ -1,0 +1,23 @@
+{
+  "schema": "durable-workflow.conflicting-requests/v1",
+  "description": "Something changes in history between a worker's reading of it and its answer, or a step ends that the worker doesn't count on. The Server must not refuse a request, and no step may run twice.",
+  "how": {
+    "late_race": "a condition wins its race against a child of four seconds, and the workflow goes on with a local activity in the same task. Meanwhile the child ends",
+    "late_behind": "the workflow runs a local activity while a race of a condition and a child is open, and then makes the condition true. The child ends during the activity and wins. Only Rust and TypeScript can write that",
+    "late_limit": "a condition with a limit of four seconds becomes true, and the workflow goes on with a local activity in the same task, which takes longer than that limit",
+    "answered": "an update cancels a scope, whose activity has to stop first (`wait_cancellation_completed`). Another update arrives meanwhile. It has to get its answer, and the run goes on once the activity has stopped, without waiting for a lease",
+    "lost_wait": "two waits for the same signal race in a scope. The first signal decides the race, and the second one goes to the wait that lost. The workflow cancels the scope and runs its cleanup in a shield. Go, PHP and Python can't write that"
+  },
+  "cases": [
+    {"id": "conflicts.late_race.uncached", "how": "late_race", "cache": 0},
+    {"id": "conflicts.late_race.cached", "how": "late_race", "cache": 100},
+    {"id": "conflicts.late_behind.uncached", "how": "late_behind", "cache": 0, "only": ["rust", "typescript"]},
+    {"id": "conflicts.late_behind.cached", "how": "late_behind", "cache": 100, "only": ["rust", "typescript"]},
+    {"id": "conflicts.late_limit.uncached", "how": "late_limit", "cache": 0},
+    {"id": "conflicts.late_limit.cached", "how": "late_limit", "cache": 100},
+    {"id": "conflicts.answered.uncached", "how": "answered", "cache": 0},
+    {"id": "conflicts.answered.cached", "how": "answered", "cache": 100},
+    {"id": "conflicts.lost_wait.uncached", "how": "lost_wait", "cache": 0, "only": ["rust", "typescript"]},
+    {"id": "conflicts.lost_wait.cached", "how": "lost_wait", "cache": 100, "only": ["rust", "typescript"]}
+  ]
+}

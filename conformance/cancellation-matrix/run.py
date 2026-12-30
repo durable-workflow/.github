@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol")]
+sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parent / "raw-protocol")]
 
 from cases import STEPS, STOPPING  # noqa: E402
 from proxy import Proxy  # noqa: E402
@@ -27,6 +27,7 @@ from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.harness import WAITING_TYPE  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
 from rawproto.worker import Worker as RawWorker  # noqa: E402
+from refusals import unexplained  # noqa: E402
 
 CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out", "continued"}
 POLL = r"/workflow-tasks/poll$"
@@ -1935,7 +1936,212 @@ class NestedRun(StartRun):
         return wrong
 
 
-SUITES = {"awaits": AwaitRun, "cases": Run, "children": ChildrenRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
+def failed_tasks(run: Run) -> list[str]:
+    """No task fails in these cases. A run can go on after one, but it waits for that, and the worker logs an error."""
+    return [f"the worker failed a workflow task: {failure}" for failure in run.proxy.failures]
+
+
+class CheckpointRun(StartRun):
+    """A case of checkpoints-v1.json: one task records twice from the same step."""
+
+    workflow = "matrix.checkpoints"
+
+    def drive(self) -> list[dict]:
+        self.release.touch()  # the local activity ends at once
+        complete = self.proxy.gate(r"/workflow-tasks/[^/]+/complete$", closed=False)
+        checkpoint, outcome = r"/cancellation-scopes/checkpoint$", b"record_local_activity"
+        self.loss = None
+        if lost := self.case.get("lost"):
+            what, route = lost.split(":")
+            self.loss = self.proxy.lose(checkpoint, what, holding=outcome) if route == "checkpoint" else self.proxy.lose({"history": r"/history$", "open": ROUTES["open"]}[route], what, holding=outcome, after=re.compile(checkpoint))
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: self.case[key] for key in ("by", "step", "then")} | {"idle": f"{self.queue}-idle"}])["run_id"]
+        if self.case["by"] == "refused":
+            return self.correct_the_code()
+        self.start_worker(self.case["cache"], group=True)
+        value, by = self.dialect.get("update", "hello"), self.case["by"]
+        # The Server takes no update before the workflow's first task.
+        self.wait("the workflow's first wait", lambda: self.recorded({"own": "TimerScheduled", "update": "TimerScheduled", "signal": "ConditionWaitOpened", "group": "ConditionWaitOpened", "killed": "ConditionWaitOpened"}[by]))
+        if by == "killed":
+            return self.kill_after_checkpoint(value)
+        self.proxy.set(complete, True)
+        if by != "own":
+            self.cp.update(self.id, "cancel", [value], wait_for="accepted")
+        self.wait("the task that cancels the scope", lambda: self.held(complete))
+        if by in ("own", "update"):
+            self.cp.update(self.id, "note", [value], wait_for="accepted")
+        else:
+            self.cp.signal(self.id, "go", self.dialect.get("input", []))
+        self.proxy.set(complete, False)
+        # After a lost request, a task can wait for the end of its lease of 60 seconds.
+        self.wait("the run to close", self.closed, 120 if self.loss else 20)
+        return self.events()
+
+    def correct_the_code(self) -> list[dict]:
+        try:
+            self.cp.t.post("/search-attributes", {"name": "MatrixCount", "type": "int"})
+        except ProtocolError as error:
+            if "exists" not in str(error):
+                raise
+        self.start_worker(0, group=True, after=REFUSED_NAME)
+        self.wait("the Server's fourth refusal", lambda: len(self.refused_at()) >= 4, 60)
+        RefundRun.kill(self.workers[0])
+        self.start_worker(0, group=True)
+        self.wait("the run to close", self.closed, 120)
+        return self.events()
+
+    def refused_at(self) -> list[float]:
+        return [float(line.split()[0]) for line in self.proxy.log if re.search(r"/checkpoint 4\d\d$", line)]
+
+    def kill_after_checkpoint(self, value: object) -> list[dict]:
+        opening = self.proxy.gate(ROUTES["open"])
+        self.cp.signal(self.id, "go", self.dialect.get("input", []))
+        self.wait("the request to open the scope", lambda: self.held(opening))
+        RefundRun.kill(self.workers[0])
+        self.proxy.set(opening, False)
+        self.cp.update(self.id, "note", [value], wait_for="accepted")
+        self.start_worker(0, group=True)
+        # The next worker gets the task when the lease of 60 seconds is over.
+        self.wait("the run to close", self.closed, 120)
+        return self.events()
+
+    def check(self, events: list[dict]) -> list[str]:
+        self.trace = kinds = [event["event_type"] for event in events]
+        shown, wrong, by = self.cp.describe(self.id), [], self.case["by"]
+        said = [*(["met"] if by == "signal" else []), *(["cancelled"] if by not in ("killed", "refused") else []), self.case["step"], "inner"]
+        if shown.get("status") != "completed" or shown.get("output") != said:
+            wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
+        ran = [line for worker in self.workers for line in worker.output if line.startswith("local ")]
+        if ran != ["local once"] * (self.case["step"] == "local"):
+            wrong.append(f"these local activities ran: {ran}")
+        updates = {"own": 1, "update": 2, "signal": 1, "group": 1, "killed": 1, "refused": 0}[by]
+        met = (by in ("signal", "group", "killed")) + (self.case["step"] == "condition")
+        for kind, count in {"UpdateCompleted": updates, "ConditionWaitSatisfied": met, "CancellationScopeDelivered": by not in ("killed", "refused")}.items():
+            # Whether the group's own condition is recorded before the scope's cancellation ends the group differs between the languages.
+            if kinds.count(kind) not in ((count - 1, count) if by == "group" and kind == "ConditionWaitSatisfied" else (count,)):
+                wrong.append(f"history has {kinds.count(kind)} of {kind}, not {int(count)}")
+        for worker in self.workers:
+            worker.stop()
+        if by == "refused":
+            times = self.refused_at()[:4]
+            pauses = [round(after - before, 1) for before, after in zip(times, times[1:])]
+            # Nothing changes until somebody corrects the code, so the Server mustn't ask at the same pace forever.
+            return wrong + [f"the pauses between the attempts don't grow: {pauses}"] * (not all(after > before for before, after in zip(pauses, pauses[1:])))
+        if self.loss:
+            return wrong + ["nothing was lost"] * (not self.loss["seen"])
+        wrong.extend(failed_tasks(self))
+        return wrong + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
+
+
+class LayerRun(StartRun):
+    """A case of layers-v1.json: a cancelled scope cleans up, and then the scope around it is cancelled."""
+
+    workflow = "matrix.layers"
+
+    def drive(self) -> list[dict]:
+        case, still = self.case, self.case["cleanup"] == "open" or "shape" in self.case
+        self.settings = {"PREPARED": "1"}
+        for label in ("before", "fails", "middle", "outer", "after", *(() if still else ("1",)), *(() if case["cleanup"] == "group" else ("2",))):
+            self.release.with_name(f"{self.release.name}-{label}").touch()
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: case[key] for key in ("by", "cleanup", "waits")} | {"guard": case.get("guard", False), "shape": case.get("shape", "")}])["run_id"]
+        self.start_worker(case["cache"])
+        if still:
+            self.wait("the local activity of the cleanup", lambda: "local 1" in self.ran())
+        if case["by"] == "client":
+            # The outer scope sleeps once the inner one is through with its cleanup.
+            self.wait("the outer scope's wait", lambda: still or self.sleeps())
+            self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
+            time.sleep(2)  # a worker that stops the activity has the time to do so
+        for label in ("1", "2"):
+            self.release.with_name(f"{self.release.name}-{label}").touch()
+        self.wait("the run to close", self.closed, 30)
+        return self.events()
+
+    def sleeps(self) -> bool:
+        """The scopes are open, and the last step is the wait after them. A guard is no scope of its own."""
+        kinds = [event["event_type"] for event in self.events()]
+        return kinds.count("CancellationScopeOpened") == (3 if self.case["cleanup"] == "deep" else 2) + (0 if self.case.get("guard") else 2 if self.case["cleanup"] == "deep" else 1) and kinds[-1] == "TimerScheduled"
+
+    def ran(self) -> list[str]:
+        return [line for worker in self.workers for line in worker.output if line.startswith("local ")]
+
+    def check(self, events: list[dict]) -> list[str]:
+        self.trace = [event["event_type"] for event in events]
+        shown, wrong, cleanup, by = self.cp.describe(self.id), [], self.case["cleanup"], self.case["by"]
+        first = {"two": ["1", "2"], "group": ["1", "2"], "fails": ["failed"]}.get(cleanup, ["1"])
+        middle = ["inner", "middle"] if cleanup == "deep" else []
+        said = ["before", *first, *middle, "cancelled", "outer", "after"]
+        if by == "client" and shown.get("status") != "cancelled" or by != "client" and (shown.get("status") != "completed" or shown.get("output") != said):
+            wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not {'cancelled' if by == 'client' else f'completed with {said}'}")
+        expected = sorted(f"local {'fails' if label == 'failed' else label}" for label in said if label not in ("inner", "cancelled") and not (label == "1" and cleanup == "activity"))
+        if "shape" in self.case:
+            expected = sorted(f"local {label}" for label in ("before", *first, "after"))
+        elif self.options.sdk in ("python", "rust", "typescript"):
+            expected = ["local after", "local before"]
+        if sorted(self.ran()) != expected:
+            wrong.append(f"these local activities ran: {self.ran()}, not {expected}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(failed_tasks(self))
+        return wrong + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
+
+
+class ConflictRun(StartRun):
+    """A case of conflicts-v1.json: something changes between a worker's reading of the history and its answer."""
+
+    workflow = "matrix.conflicts"
+
+    def drive(self) -> list[dict]:
+        how = self.case["how"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"how": how, "idle": f"{self.queue}-idle"}])["run_id"]
+        self.start_worker(self.case["cache"])
+        if how.startswith("late"):
+            self.wait("the condition", lambda: self.recorded("ConditionWaitOpened"))
+            self.cp.signal(self.id, *(("arrive", []) if how == "late_behind" else ("go", self.dialect.get("input", []))))
+            self.wait("the local activity", self.ran)
+            time.sleep(6)
+            self.release.touch()
+        elif how == "answered":
+            self.answer_meanwhile()
+        else:
+            self.wait("the race", lambda: self.recorded("SignalWaitOpened"))
+            for name in ("arrive", "arrive", "other"):
+                self.cp.signal(self.id, name, [])
+                time.sleep(1)
+        self.wait("the run to close", self.closed, 30)
+        return self.events()
+
+    def answer_meanwhile(self) -> None:
+        idle, value = f"{self.queue}-idle", self.dialect.get("update", "hello")
+        slow = RawWorker(self.cp.t, idle, idle, [], ["matrix.step"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
+        slow.register()
+        activity = self.wait("the activity in the scope", lambda: slow.poll_activity())
+        self.cp.update(self.id, "cancel", [value], wait_for="accepted")
+        self.wait("the prepared delivery", lambda: self.recorded("CancellationScopeDeliveryPrepared"))
+        self.cp.update(self.id, "note", [value], wait_for="accepted")
+        time.sleep(3)
+        request = next(event["payload"]["request_id"] for event in self.events() if event["event_type"] == "CancellationScopeRequested")
+        slow.acknowledge_activity_cancellation(activity, request)
+
+    def ran(self) -> list[str]:
+        return [line for worker in self.workers for line in worker.output if line.startswith("local ")]
+
+    def check(self, events: list[dict]) -> list[str]:
+        self.trace = [event["event_type"] for event in events]
+        shown, wrong, how = self.cp.describe(self.id), [], self.case["how"]
+        said = {"answered": ["cancelled", "after"], "lost_wait": ["inner", "cancelled", "after"], "late_behind": ["once", "child", "after"]}.get(how, ["met", "once", "after"])
+        if shown.get("status") != "completed" or shown.get("output") != said:
+            wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
+        if self.trace.count("UpdateCompleted") != 2 * (how == "answered"):
+            wrong.append(f"history has {self.trace.count('UpdateCompleted')} answers to updates")
+        if self.ran() != ["local once"] * how.startswith("late"):
+            wrong.append(f"these local activities ran: {self.ran()}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(failed_tasks(self))
+        return wrong + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
+
+
+SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
@@ -2007,6 +2213,12 @@ def run_case(options, case: dict) -> dict:
         run.close()
     # Without its connections, a run says nothing about the SDK.
     result["broken"] = run.proxy.broken[:3]
+    result["conflicts"] = run.proxy.conflicts
+    lost = bool(run.proxy.losses) or len(run.workers) > 1 or any(getattr(worker, "replaced", False) for worker in run.workers)
+    # An activity that had to stop can still report its end, and its attempt is over then.
+    stopped = lost or any(event["event_type"] in ("ActivityCancelled", "ActivityTimedOut") for event in events)
+    for refusal in run.proxy.conflicts:
+        result["wrong"] += [f"the Server refused {why}" for why in unexplained([refusal], stopped if refusal.startswith("activity-tasks/") else lost)]
     result["wrong"] += [f"the proxy lost a connection, so this run doesn't count: {why[:300]}" for why in result["broken"]]
     result["events"] = [event["event_type"] + (f":{Run.activity(event)}" if Run.activity(event) else "") for event in events]
     if result["wrong"]:
