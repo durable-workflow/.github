@@ -19,6 +19,7 @@ from overlaps import Overlap
 from awaits import Await
 from kept import Kept
 from starts import Starts
+from steps import Steps
 from losers import Late, Losers
 from nested import Nested
 from messages import Messages, beating, busy, report
@@ -487,7 +488,7 @@ def kind_of(error):
     return "wrapped" if isinstance(error.__cause__, WorkflowCancelled) else "replaced"
 
 
-WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Checkpoints, Conflicts, Layers, Late, Losers, Nested, Starts, Refusing, Values, ValueChild]
+WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Checkpoints, Conflicts, Layers, Late, Losers, Nested, Starts, Steps, Refusing, Values, ValueChild]
 
 
 def ends_as_recorded(commands, closing, cancelled):
@@ -509,7 +510,7 @@ def replay(file):
     """Replays an exported history offline."""
     with open(file, encoding="utf-8") as opened:
         export = json.load(opened)
-    commands = Replayer(workflows=WORKFLOWS).replay(export, parallel_group_policies=("cancel_remaining", "settle")).commands
+    commands = Replayer(workflows=WORKFLOWS).replay(export).commands
     events = export["replay_body"]["history_events"]
     for closing in reversed(events):
         if closing["type"] in ("WorkflowCancelled", "WorkflowCompleted", "WorkflowContinuedAsNew", "WorkflowFailed", "WorkflowTimedOut"):
@@ -529,9 +530,6 @@ async def main():
             workflows=WORKFLOWS,
             activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
-            # Without the second one, Python refuses a local activity in a scope.
-            capabilities=["local_activities", *(["prepared_local_activities", "prepared_local_activity_groups"] if os.environ.get("PREPARED") else [])],
-            parallel_group_policies=["cancel_remaining", "settle"],
             poll_timeout=float(os.environ.get("POLL_SECONDS", "2")),
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
             **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": 10}),

@@ -107,5 +107,9 @@ func loser(ctx workflow.Context, input loserCase) (string, error) {
 }
 
 func registerLosers(registry *worker.Registry) error {
-	return errors.Join(worker.RegisterWorkflow(registry, losing, loser), worker.RegisterWorkflow(registry, late, lateChild))
+	return errors.Join(
+		worker.RegisterWorkflow(registry, losing, loser),
+		worker.RegisterSignal(registry, losing, never, func(workflow.Context, empty) error { return nil }),
+		worker.RegisterWorkflow(registry, late, lateChild),
+	)
 }

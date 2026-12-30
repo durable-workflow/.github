@@ -20,24 +20,6 @@
      ]
     }
    }
-  ],
-  "php": [
-   {
-    "reason": "a local activity can't run in a cancellation scope",
-    "says": "cancellation_scope_local_activity_not_supported",
-    "where": {
-     "target": [
-      "scope",
-      "inner",
-      "outer",
-      "run_in_scope",
-      "run_in_inner"
-     ],
-     "step": [
-      "local_activity"
-     ]
-    }
-   }
   ]
  },
  "exits": {},
@@ -74,6 +56,46 @@
   "python": [
    {
     "issue": "https://github.com/durable-workflow/sdk-python/issues/785",
+    "where": {
+     "open": [
+      "child"
+     ],
+     "awaits": [
+      false
+     ]
+    },
+    "says": [
+     "the open child goes on that had to be cancelled"
+    ],
+    "ends": [
+     "WorkflowCompleted"
+    ]
+   }
+  ],
+  "rust": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1046",
+    "what": "the workflow ends before the cancellation reaches the child",
+    "where": {
+     "open": [
+      "child"
+     ],
+     "awaits": [
+      false
+     ]
+    },
+    "says": [
+     "the open child goes on that had to be cancelled"
+    ],
+    "ends": [
+     "WorkflowCompleted"
+    ]
+   }
+  ],
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1046",
+    "what": "the workflow ends before the cancellation reaches the child",
     "where": {
      "open": [
       "child"

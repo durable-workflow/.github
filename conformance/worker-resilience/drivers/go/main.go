@@ -281,7 +281,7 @@ func main() {
 	defer stop()
 	err := worker.New(&registry, worker.Config{
 		Endpoint: os.Getenv("SERVER_URL"), Token: os.Getenv("TOKEN"), Namespace: "default",
-		TaskQueue: os.Getenv("TASK_QUEUE"), WorkerID: os.Getenv("WORKER_ID"), LocalActivities: true,
+		TaskQueue: os.Getenv("TASK_QUEUE"), WorkerID: os.Getenv("WORKER_ID"),
 		PollTimeout: seconds(poll), RefusedTokenTimeout: seconds(limit),
 		ShutdownTimeout: seconds(shutdown),
 	}).Run(ctx)
