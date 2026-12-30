@@ -17,7 +17,7 @@
   "scope": "a new scope with an activity in it",
   "condition": "a condition that is true already",
   "remote": "an activity that the driver completes",
-  "none": "nothing: the workflow awaits the open step and returns"
+  "none": "nothing: the workflow awaits the open step and returns, or returns at once"
  },
  "cases": [
   {
@@ -186,6 +186,16 @@
    "shield": false,
    "next": "local",
    "awaits": true,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "starts.child.no_shield.none.left",
+   "open": "child",
+   "shield": false,
+   "next": "none",
+   "awaits": false,
    "except": [
     "go"
    ]
