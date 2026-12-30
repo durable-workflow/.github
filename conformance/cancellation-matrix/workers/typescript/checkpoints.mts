@@ -3,7 +3,7 @@
 type Sdk = typeof import('@durable-workflow/sdk');
 
 interface Case {
-  by: 'ended' | 'group' | 'held' | 'killed' | 'own' | 'refused' | 'signal' | 'update';
+  by: 'asked' | 'both' | 'corrected' | 'ended' | 'group' | 'held' | 'killed' | 'own' | 'refused' | 'signal' | 'update';
   step: 'effect' | 'condition' | 'local' | 'none';
   then: 'alone' | 'group' | 'race' | 'scope' | 'shield';
   idle: string;
@@ -43,11 +43,24 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
       try {
         if (input.by === 'killed') await ctx.condition('go', () => arrived);
         else if (input.by !== 'refused') await ctx.cancellationScope(async (scope) => {
+          let inner: typeof scope | undefined;
           ctx.setUpdateHandler(cancel, () => {
+            inner?.cancel('stop');
             scope.cancel('stop');
             return 'asked';
           });
           if (input.by === 'own') scope.cancel('stop');
+          if (input.by === 'asked' || input.by === 'corrected') {
+            await scope.sleep(3);
+            scope.cancel('stop');
+            return;
+          }
+          if (input.by === 'both') {
+            await scope.cancellationScope(async (within) => {
+              inner = within;
+              await within.sleep(600);
+            });
+          }
           if (input.by === 'signal' || input.by === 'ended') {
             const open = scope.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle');
             open.ignore();
@@ -61,13 +74,17 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
         });
       } catch (error) {
         if (!(error instanceof CancelledError)) throw error;
-        said.push('cancelled');
+        if (input.by !== 'asked' && input.by !== 'corrected') said.push('cancelled');
       }
       if (input.step === 'effect') await ctx.sideEffect(() => 'effect');
       else if (input.step === 'condition') await ctx.condition('already', () => true);
       else if (input.step === 'local') await ctx.localActivity(held, 'once');
       if (input.by === 'refused') ctx.upsertSearchAttributes({ MatrixCount: process.env['AFTER'] ? 'many' : 3 });
       said.push(input.step);
+      if (input.by === 'corrected' && !process.env['AFTER']) {
+        said.push(await ctx.activity(step, 'inner'));
+        return said;
+      }
       await ctx.cancellationScope(async (scope) => said.push(await scope.activity(step, 'inner')), { shieldParent: input.then === 'shield' });
       return said;
     },

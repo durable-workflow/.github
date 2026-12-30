@@ -47,6 +47,14 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
             let scope = this_scope(&at).ok_or_else(|| Error::WorkerLoop("the code isn't in a scope".into()))?;
             scope.cancel(Some("stop"))?;
         }
+        if input["by"] == "asked" || input["by"] == "corrected" {
+            let scope = this_scope(&at).ok_or_else(|| Error::WorkerLoop("the code isn't in a scope".into()))?;
+            at.sleep(Duration::from_secs(3)).await?;
+            return scope.cancel(Some("stop"));
+        }
+        if input["by"] == "both" {
+            at.cancellation_scope(false, |inner| async move { inner.sleep(Duration::from_secs(600)).await }).await?;
+        }
         if input["by"] == "signal" || input["by"] == "ended" {
             let idle = ActivityOptions::new().task_queue(input["idle"].as_str().unwrap_or_default());
             let open = at.start(at.activity_with_options("matrix.step", idle, json!(["idle"])));
@@ -77,7 +85,8 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         first.await
     };
     match ended {
-        Err(error) if cancelled(&error) => say("cancelled"),
+        Err(error) if cancelled(&error) && case["by"] != "asked" && case["by"] != "corrected" => say("cancelled"),
+        Err(error) if cancelled(&error) => {}
         ended => ended?,
     }
     let step = case["step"].as_str().unwrap_or_default();
@@ -99,6 +108,12 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         ctx.upsert_search_attributes(if wrong { count.keyword("MatrixCount", "many") } else { count.int("MatrixCount", 3) }?)?;
     }
     say(step);
+    if case["by"] == "corrected" && std::env::var("AFTER").map_or(true, |name| name.is_empty()) {
+        ctx.activity("matrix.step", json!(["inner"])).await?;
+        say("inner");
+        let said = said.lock().unwrap().clone();
+        return Ok(json!(said));
+    }
     ctx.cancellation_scope(case["then"] == "shield", |at| async move { at.activity("matrix.step", json!(["inner"])).await }).await?;
     say("inner");
     let said = said.lock().unwrap().clone();
@@ -110,6 +125,9 @@ pub fn register(worker: &mut Worker) -> Result<()> {
     worker.declare_workflow_signals("matrix.checkpoints", &["go"])?;
     worker.register_update("matrix.checkpoints", "note", |_, _| async move { Ok(json!("noted")) });
     worker.register_update("matrix.checkpoints", "cancel", |ctx, _| async move {
+        if let Ok(inner) = opened(&ctx, 1) {
+            ctx.request_scope_cancellation(&inner, Some("stop"))?;
+        }
         ctx.request_scope_cancellation(&opened(&ctx, 0)?, Some("stop"))?;
         Ok(json!("asked"))
     });

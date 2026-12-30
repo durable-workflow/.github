@@ -22,6 +22,7 @@ type checkpointCase struct {
 type checkpointState struct {
 	arrived bool
 	scope   *workflow.CancellationScope
+	inner   *workflow.CancellationScope
 }
 
 type checkpointKey struct{}
@@ -67,6 +68,18 @@ func checkpoints(ctx workflow.Context, input checkpointCase) ([]string, error) {
 				return err
 			}
 		}
+		if input.By == "asked" || input.By == "corrected" {
+			if err := workflow.Sleep(ctx, 3*time.Second); err != nil {
+				return err
+			}
+			return scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"})
+		}
+		if input.By == "both" {
+			return workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, inner *workflow.CancellationScope) error {
+				state.inner = inner
+				return workflow.Sleep(ctx, 600*time.Second)
+			})
+		}
 		if input.By == "signal" {
 			if err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: true}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
 				_, err := arrived(ctx)
@@ -84,11 +97,23 @@ func checkpoints(ctx workflow.Context, input checkpointCase) ([]string, error) {
 		return workflow.Sleep(ctx, 600*time.Second)
 	})
 	var cancelled *workflow.CancellationError
+	if input.By == "asked" || input.By == "corrected" {
+		if err != nil && !errors.As(err, &cancelled) {
+			return nil, err
+		}
+		if input.By == "corrected" && os.Getenv("AFTER") == "" {
+			_, err := workflow.CallActivity(ctx, step, labelled{"inner"})
+			return append(said, input.Step, "inner"), err
+		}
+		return then(ctx, input, append(said, input.Step))
+	}
 	if !errors.As(err, &cancelled) {
 		return nil, errors.Join(errors.New("the scope wasn't cancelled"), err)
 	}
 	said = append(said, "cancelled")
 	switch input.Step {
+	case "none":
+		err = nil
 	case "effect":
 		_, err = workflow.SideEffect(ctx, func() (string, error) { return "effect", nil })
 	case "condition":
@@ -120,7 +145,13 @@ func registerCheckpoints(registry *worker.Registry) error {
 		}),
 		worker.RegisterUpdate(registry, checkpointed, noted, func(workflow.Context, labelled) (string, error) { return "noted", nil }),
 		worker.RegisterUpdate(registry, checkpointed, stop, func(ctx workflow.Context, _ labelled) (string, error) {
-			return "asked", ctx.Value(checkpointKey{}).(*checkpointState).scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"})
+			state, why := ctx.Value(checkpointKey{}).(*checkpointState), workflow.ScopeCancelOptions{Reason: "stop"}
+			if state.inner != nil {
+				if err := state.inner.Cancel(ctx, why); err != nil {
+					return "", err
+				}
+			}
+			return "asked", state.scope.Cancel(ctx, why)
 		}),
 	)
 }

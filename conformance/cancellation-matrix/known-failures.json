@@ -135,6 +135,20 @@
      "ActivityCompleted"
     ]
    }
+  ],
+  "python": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/issues/805",
+    "where": {
+     "by": [
+      "asked",
+      "corrected"
+     ]
+    },
+    "says": [
+     "scope cancellation request"
+    ]
+   }
   ]
  }
 }

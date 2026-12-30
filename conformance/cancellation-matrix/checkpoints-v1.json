@@ -8,6 +8,9 @@
     "group": "The workflow waits in the scope for a group of a condition and a timer. An update cancels the scope, and a signal makes the condition true. Go and Python take no condition in a group.",
     "killed": "No scope is cancelled. A signal ends a condition, and the workflow opens the next scope in the same task. The worker is killed when the Server has the first checkpoint and before it opens the scope. An update arrives, and another worker gets the task.",
     "refused": "No scope is cancelled. The workflow runs a local activity, gives a search attribute a value of another type than it's registered with, and opens a scope. The Server refuses the checkpoint. A worker with corrected code takes over, and the local activity must not run again.",
+    "asked": "In a scope, the workflow waits for a timer, cancels that scope and leaves it. It opens the next scope in the same task, which also answers an update that arrived meanwhile. The workflow's own request must not count as one of the update's handler.",
+    "both": "The workflow waits for a timer in a scope inside another scope. An update's handler cancels both, the inner one first.",
+    "corrected": "As `asked`, but the worker is killed before it opens the next scope. A worker with corrected code, which doesn't open that scope, takes over.",
     "held": "No scope is cancelled. Two timers end in the same task. The workflow waits for the first one, starts a scope with a timer in it and an activity behind it, waits for the second one, and only then does what `then` says with the activity. The scope can't open before the workflow has seen that end. Each activity has to run once. Go and Python can't start a step without waiting for it."
   },
   "step": {
@@ -84,6 +87,11 @@
     {"id": "checkpoints.lost.opened.uncached", "by": "update", "step": "local", "then": "scope", "cache": 0, "lost": "answer:open"},
     {"id": "checkpoints.lost.opened.cached", "by": "update", "step": "local", "then": "scope", "cache": 100, "lost": "answer:open"},
     {"id": "checkpoints.refused", "by": "refused", "step": "local", "then": "scope", "cache": 0},
+    {"id": "checkpoints.asked.own.uncached", "by": "asked", "step": "none", "then": "scope", "cache": 0},
+    {"id": "checkpoints.asked.own.cached", "by": "asked", "step": "none", "then": "scope", "cache": 100},
+    {"id": "checkpoints.asked.handler.uncached", "by": "both", "step": "none", "then": "scope", "cache": 0},
+    {"id": "checkpoints.asked.handler.cached", "by": "both", "step": "none", "then": "scope", "cache": 100},
+    {"id": "checkpoints.asked.corrected", "by": "corrected", "step": "none", "then": "scope", "cache": 0},
     {"id": "checkpoints.held.race.uncached", "by": "held", "step": "none", "then": "race", "cache": 0, "except": ["go", "php", "python"]},
     {"id": "checkpoints.held.race.cached", "by": "held", "step": "none", "then": "race", "cache": 100, "except": ["go", "php", "python"]},
     {"id": "checkpoints.held.group.uncached", "by": "held", "step": "none", "then": "group", "cache": 0, "except": ["go", "php", "python"]},

@@ -1977,10 +1977,12 @@ class CheckpointRun(StartRun):
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: self.case[key] for key in ("by", "step", "then")} | {"idle": f"{self.queue}-idle"}])["run_id"]
         if self.case["by"] == "refused":
             return self.correct_the_code()
-        self.start_worker(self.case["cache"], group=True)
         value, by = self.dialect.get("update", "hello"), self.case["by"]
+        self.start_worker(self.case["cache"], group=True, **({"after": "1"} if by == "corrected" else {}))
         # The Server takes no update before the workflow's first task.
-        self.wait("the workflow's first wait", lambda: self.recorded({"own": "TimerScheduled", "update": "TimerScheduled", "signal": "ConditionWaitOpened", "group": "ConditionWaitOpened", "killed": "ConditionWaitOpened", "held": "TimerScheduled"}[by]))
+        self.wait("the workflow's first wait", lambda: self.recorded({"own": "TimerScheduled", "update": "TimerScheduled", "signal": "ConditionWaitOpened", "group": "ConditionWaitOpened", "killed": "ConditionWaitOpened", "held": "TimerScheduled", "asked": "TimerScheduled", "both": "TimerScheduled", "corrected": "TimerScheduled"}[by]))
+        if by in ("asked", "both", "corrected"):
+            return self.ask(value)
         if by == "killed":
             return self.kill_after_checkpoint(value)
         if by == "held":
@@ -2001,6 +2003,27 @@ class CheckpointRun(StartRun):
         self.proxy.set(complete, False)
         # After a lost request, a task can wait for the end of its lease of 60 seconds.
         self.wait("the run to close", self.closed, 120 if self.loss else 20)
+        return self.events()
+
+    def ask(self, value: object) -> list[dict]:
+        by = self.case["by"]
+        opening = self.proxy.gate(ROUTES["open"], closed=by == "corrected")
+        if by != "both":
+            # While the first update's task goes on, the timer ends and the second update arrives. The next task has both.
+            complete = self.proxy.gate(r"/workflow-tasks/[^/]+/complete$")
+            self.cp.update(self.id, "note", [value], wait_for="accepted")
+            self.wait("the first update's task", lambda: self.held(complete))
+            self.cp.update(self.id, "note", [value], wait_for="accepted")
+            self.wait("the end of the timer", lambda: self.recorded("TimerFired"))
+            self.proxy.set(complete, False)
+        else:
+            self.cp.update(self.id, "cancel", [value], wait_for="accepted")
+        if by == "corrected":
+            self.wait("the request to open the next scope", lambda: self.held(opening))
+            RefundRun.kill(self.workers[0])
+            self.proxy.set(opening, False)
+            self.start_worker(0, group=True)
+        self.wait("the run to close", self.closed, 120 if by == "corrected" else 20)
         return self.events()
 
     def correct_the_code(self) -> list[dict]:
@@ -2042,15 +2065,18 @@ class CheckpointRun(StartRun):
             for worker in self.workers:
                 worker.stop()
             return wrong + failed_tasks(self) + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
-        said = [*(["met"] if by == "signal" else []), *(["cancelled"] if by not in ("killed", "refused") else []), self.case["step"], "inner"]
+        said = [*(["met"] if by == "signal" else []), *(["cancelled"] if by not in ("killed", "refused", "asked", "corrected") else []), self.case["step"], "inner"]
         if shown.get("status") != "completed" or shown.get("output") != said:
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
         ran = [line for worker in self.workers for line in worker.output if line.startswith("local ")]
         if ran != ["local once"] * (self.case["step"] == "local"):
             wrong.append(f"these local activities ran: {ran}")
-        updates = {"own": 1, "update": 2, "signal": 1, "group": 1, "killed": 1, "refused": 0}[by]
+        updates = {"own": 1, "update": 2, "signal": 1, "group": 1, "killed": 1, "refused": 0, "asked": 2, "both": 1, "corrected": 2}[by]
         met = (by in ("signal", "group", "killed")) + (self.case["step"] == "condition")
-        for kind, count in {"UpdateCompleted": updates, "ConditionWaitSatisfied": met, "CancellationScopeDelivered": by not in ("killed", "refused")}.items():
+        counts = {"UpdateCompleted": updates, "ConditionWaitSatisfied": met}
+        if by not in ("asked", "both", "corrected"):  # there, the languages deliver it differently
+            counts["CancellationScopeDelivered"] = by not in ("killed", "refused")
+        for kind, count in counts.items():
             # Whether the group's own condition is recorded before the scope's cancellation ends the group differs between the languages.
             if kinds.count(kind) not in ((count - 1, count) if by == "group" and kind == "ConditionWaitSatisfied" else (count,)):
                 wrong.append(f"history has {kinds.count(kind)} of {kind}, not {int(count)}")
