@@ -5002,7 +5002,6 @@
    "failed": "local",
    "cache": 0,
    "except": [
-    "php",
     "rust",
     "typescript"
    ]
@@ -5012,7 +5011,6 @@
    "failed": "local",
    "cache": 100,
    "except": [
-    "php",
     "rust",
     "typescript"
    ]

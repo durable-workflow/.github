@@ -134,7 +134,7 @@ final class MatrixSteps
             try {
                 $ctx->all([
                     $ctx->deferActivity('matrix.refuse', ['member'], ['retry_policy' => ['max_attempts' => 1]]),
-                    $ctx->deferActivity('matrix.step', ['open'], ['queue' => $case['idle'], 'start_to_close_timeout' => 600]),
+                    $case['failed'] === 'local' ? static fn (): mixed => $ctx->localActivity('matrix.held', ['open']) : $ctx->deferActivity('matrix.step', ['open'], ['queue' => $case['idle'], 'start_to_close_timeout' => 600]),
                 ]);
             } catch (ActivityFailed) {
             }

@@ -52,8 +52,8 @@ BEFORE_A_SIGNAL = ("external_signal", "service_call")
 OPEN = {"activity": "an activity that no worker takes", "local": "a local activity that is running"}
 CACHES = {"uncached": 0, "cached": 100}
 # A step can't stay open in a scope that Go has left, and Go has no race in a scope. PHP and Python wait for a signal with a condition.
-# Only Go and Python take a local activity into a group with other steps.
-EXCEPT = {"scope_cancel": ["go"], "signal": ["go", "php", "python"], "condition": ["go"], "local": ["php", "rust", "typescript"]}
+# Only Go, PHP and Python take a local activity into a group with other steps.
+EXCEPT = {"scope_cancel": ["go"], "signal": ["go", "php", "python"], "condition": ["go"], "local": ["rust", "typescript"]}
 
 
 def case(steps: tuple[str, ...], wakes: str, against: str, then: str, cache: str) -> dict:

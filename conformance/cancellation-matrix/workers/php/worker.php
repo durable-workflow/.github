@@ -781,8 +781,7 @@ $serve = static function (bool $workflows, int $process): never {
     $worker = new Worker($client, (string) getenv('TASK_QUEUE'),
         workerId: getenv('WORKER_ID') ? getenv('WORKER_ID') . "-{$process}" : null,
         stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log,
-        // Without these, PHP refuses a local activity in a scope.
-        activityProcesses: (bool) getenv('PREPARED'), enablePreparedLocalActivities: (bool) getenv('PREPARED'));
+        activityProcesses: (bool) getenv('PREPARED'));
     $refund = static function (ActivityContext $ctx, string $label, int $seconds): string {
         echo "refund {$label}\n";
         sleep($seconds);

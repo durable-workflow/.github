@@ -530,8 +530,6 @@ async def main():
             workflows=WORKFLOWS,
             activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
-            # Without the second one, Python refuses a local activity in a scope.
-            capabilities=["local_activities", *(["prepared_local_activities", "prepared_local_activity_groups"] if os.environ.get("PREPARED") else [])],
             poll_timeout=float(os.environ.get("POLL_SECONDS", "2")),
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
             **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": 10}),

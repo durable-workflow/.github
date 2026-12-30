@@ -20,24 +20,6 @@
      ]
     }
    }
-  ],
-  "php": [
-   {
-    "reason": "a local activity can't run in a cancellation scope",
-    "says": "cancellation_scope_local_activity_not_supported",
-    "where": {
-     "target": [
-      "scope",
-      "inner",
-      "outer",
-      "run_in_scope",
-      "run_in_inner"
-     ],
-     "step": [
-      "local_activity"
-     ]
-    }
-   }
   ]
  },
  "exits": {},

@@ -190,7 +190,7 @@ timer, can't hide behind the tests of each one. `cleanups-v1.json` explains the 
    end that looks like a failed cleanup would be as wrong as the reverse.
 
 `EXCEPT` in `cleanups.py` names what an SDK doesn't have: a signal wait in PHP and Python, where a workflow waits for a
-signal with a condition, a shield in Go, and a group of local activities in PHP, Rust and TypeScript.
+signal with a condition, a shield in Go, and a group of local activities in Rust and TypeScript.
 
 **After a scope.** With the wait `in_scope`, the run is cancelled inside a scope, and the cleanup after it runs in a
 shield. `in_scope_plain` is the same without the shield. Go's worker needs none for `in_scope` either: its shield is a
@@ -244,7 +244,7 @@ their default settings, and nobody sets a cleanup time, unless a case below has 
 | `refund.scope.inside.*` | The scope has a cleanup time of 5 seconds, and the cleanup inside it takes longer: with activities, a timer or a local activity. No step may be stopped or refused for that. |
 | `refund.scope.inside.beside`, `refund.scope.inside.outer` | A refund in the cleanup inside the scope runs at the same time as a timer, or the cancelled scope is inside another one that stays open. Go refuses a parallel group in a scope, so it doesn't run the first of the two (durable-workflow/sdk-go#595). |
 | `refund.child.*` | The run is a child in a scope that its parent cancels. It gets the whole cleanup time of the scope, also if it's asked only when that time is over, as after an outage (`.late`, `.interrupted`), and no more (`.over`). The driver is the parent, so every SDK is asked at the same moments. |
-| `refund.scope.inside.default` | A local activity in the cleanup inside the scope, with a worker's default settings. It runs, or the worker refuses it, names an ordinary activity instead, and the run waits. PHP and Python refuse it unless they have an option for it, which `.local` sets. |
+| `refund.scope.inside.default` | A local activity in the cleanup inside the scope, with a worker's default settings. It runs, or the worker refuses it, names an ordinary activity instead, and the run waits. |
 
 A case passes if each refund starts once and ends once, and the run ends as `cancelled` with a completed cleanup, or as
 `completed` if only the scope was cancelled. The Server leases an activity of a cancelled run for 10 seconds, so a worker
@@ -441,7 +441,7 @@ workflow that signal at the same place. Go can't wait again for a step that it s
 **A failed group (`steps.failed.*`).** In a group of two, one activity fails while the other member is still open, and the run is
 cancelled before the worker knows of the failure or the cancellation. The workflow handles the group's error and goes on to another
 activity. The run has to end as cancelled after its cleanup, and no task fails. The open member is an activity that no worker takes, or
-a local activity that is running. Only Go and Python take a local activity into a group with other steps, so PHP, Rust and TypeScript
+a local activity that is running. Only Go, PHP and Python take a local activity into a group with other steps, so Rust and TypeScript
 have only the first.
 
 ## The result of an activity in a cancelled run
@@ -461,8 +461,7 @@ and it must not run again.
 | `kept.abandon.killed` | Its worker is killed. Another one gets it although the run has closed, and that result counts. |
 
 A case passes if each activity ran once (twice in `killed`, and never in `side.late`) and history has one result of each. In
-Go and Python only a race can leave a step open. Only Go takes a local activity in a scope, and PHP can't leave a group or a
-condition open.
+Go and Python only a race can leave a step open, and PHP can't leave a group or a condition open.
 
 ## A step of a scope that is awaited outside of it
 
