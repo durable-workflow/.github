@@ -1907,6 +1907,7 @@ class NestedRun(StartRun):
     def end_the_step(self, task) -> None:
         idle = self.idle()
         step = self.wait("the open activity", lambda: idle.poll_activity())
+        prepare = self.proxy.gate(ROUTES["prepare"])
         self.proxy.set(task, True)
         self.wait("the task that cancels", lambda: self.held(task))
         self.proxy.set(task, False)
@@ -1914,14 +1915,18 @@ class NestedRun(StartRun):
             time.sleep(0.0005)
         self.proxy.set(task, True)
         self.wait("the scope's request", lambda: self.recorded("CancellationScopeRequested"))
-        self.wait("the next task", lambda: self.held(task))
+        self.wait("the delivery or the next task", lambda: self.held(prepare) or self.held(task))
         gate = task
-        if self.case["ends"] == "after":
+        if self.held(prepare):  # the task that requested the cancellation also delivers it
+            self.proxy.set(task, False)
+            gate = prepare
+        elif self.case["ends"] == "after":
             gate = self.proxy.gate(r"/workflow-tasks/[^/]+/(complete|fail|cancellation-scopes/\w+|local-activities/\w+)$")
             self.proxy.set(task, False)
             self.wait("the task's first request", lambda: self.held(gate))
         idle.complete_activity(step, "done")
         self.proxy.set(gate, False)
+        self.proxy.set(prepare, False)
 
     def check(self, events: list[dict]) -> list[str]:
         ends, wrong = self.case["ends"], []
