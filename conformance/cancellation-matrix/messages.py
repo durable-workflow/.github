@@ -82,6 +82,8 @@ def named() -> list[dict]:
         "race": ([{"op": "race", "names": ["a", "b"]}, wait()], "a? b a"),
         "handler": ([opened, wait()], "open? open a"),
         "between": ([wait(), wait("b"), wait()], "a b? a b"),
+        # The run records a step before the workflow reads the signal.
+        "late": ([sleep, wait(), wait()], "a? a a"),
     }
     # Something is applied between two unread messages, and then a race or a group ends.
     decided = {
