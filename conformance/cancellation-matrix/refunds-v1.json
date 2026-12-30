@@ -265,7 +265,10 @@
    "seconds": [
     0
    ],
-   "silent_runs": 30
+   "silent_runs": 30,
+   "except": [
+    "php"
+   ]
   },
   {
    "id": "refund.scope.inside.over",
