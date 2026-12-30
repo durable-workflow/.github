@@ -100,6 +100,7 @@ class Switch:
         run = self.run
         with self.lock:
             self.stopped_at = time.time()
+            run.killed_at = None if self.options.stop else self.stopped_at
             for worker in self.workers:
                 worker.leave(not self.options.stop)
             # An answer that was held when its worker left still waits at its gate, but it counts no more.

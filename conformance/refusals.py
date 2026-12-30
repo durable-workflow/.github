@@ -14,7 +14,7 @@ OVER = {
 # Another attempt has the task by now, or another process registered with the worker's ID. Only a lost, halted or second
 # worker, a lost request or a Server that was away explains that.
 REPLACED = {
-    "heartbeat", "lease_credential_mismatch", "lease_expired", "lease_owner_mismatch", "poll_cached_task_expired", "stale_activity_attempt", "stale_activity_delivery",
+    "attempt_closed", "heartbeat", "lease_credential_mismatch", "lease_expired", "lease_owner_mismatch", "poll_cached_task_expired", "stale_activity_attempt", "stale_activity_delivery",
     "stale_attempt", "task_not_leased", "workflow_claim_expired", "worker_registration_superseded",
     "workflow_claim_mismatch", "workflow_task_attempt_mismatch",
 }

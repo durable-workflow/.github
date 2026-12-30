@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import os
 import re
@@ -131,6 +132,7 @@ class Run:
         self.workers: list[Worker] = []
         self.run_id = ""
         self.excused = 0
+        self.killed_at: float | None = None  # set by lost_worker.py
         # The local activity of races-v1.json ends once this file exists.
         self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release"
 
@@ -2127,6 +2129,7 @@ class ConflictRun(StartRun):
             self.cp.signal(self.id, *(("arrive", []) if how == "late_behind" else ("go", self.dialect.get("input", []))))
             self.wait("the local activity", self.ran)
             time.sleep(6)
+            self.released_at = time.time()
             self.release.touch()
         elif how == "answered":
             self.answer_meanwhile()
@@ -2161,7 +2164,10 @@ class ConflictRun(StartRun):
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
         if self.trace.count("UpdateCompleted") != 2 * (how == "answered"):
             wrong.append(f"history has {self.trace.count('UpdateCompleted')} answers to updates")
-        if self.ran() != ["local once"] * how.startswith("late"):
+        # A worker that was lost before the activity could end takes it along, so the next one runs it again.
+        lost = [line for worker in self.workers for line in itertools.takewhile(lambda line: line != "== the new worker", worker.output)]
+        cut_off = how.startswith("late") and self.killed_at is not None and self.killed_at < self.released_at and "local once" in lost
+        if self.ran() != ["local once"] * (how.startswith("late") + cut_off):
             wrong.append(f"these local activities ran: {self.ran()}")
         for worker in self.workers:
             worker.stop()
