@@ -1,10 +1,13 @@
 //! The Rust worker of the cancellation matrix, for the cases of exits.py and races-v1.json. See README.md.
 
+mod checkpoints;
+mod conflicts;
 mod children;
 mod handles;
 mod overlaps;
 mod awaits;
 mod kept;
+mod layers;
 mod starts;
 mod losers;
 mod nested;
@@ -541,6 +544,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         environment.register_workflow("matrix.kept", kept::kept);
         messages::register(environment.worker_mut())?;
         values::register(environment.worker_mut())?;
+        checkpoints::register(environment.worker_mut())?;
+        conflicts::register(environment.worker_mut())?;
+        layers::register(environment.worker_mut());
         environment.register_workflow("matrix.nested", |ctx, input: Value| async move { nested::run(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.losers", |ctx, input: Value| async move { losers::run(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.starts", |ctx, input: Value| async move { starts::run(ctx, input[0].clone()).await });
@@ -559,6 +565,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         worker = worker.sticky_cache(StickyCacheOptions::new(cache))?;
     }
     worker.register_activity("matrix.step", |_, input| async move { Ok(input[0].clone()) });
+    checkpoints::register(&mut worker)?;
+    conflicts::register(&mut worker)?;
+    layers::register(&mut worker);
     children::register(&mut worker)?;
     handles::register(&mut worker)?;
     overlaps::register(&mut worker)?;

@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol")]
+sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parent / "raw-protocol")]
 
 import messages  # noqa: E402
 from rawproto import avro  # noqa: E402
@@ -30,6 +30,7 @@ from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
 from rawproto.worker import Worker as RawWorker  # noqa: E402
 from proxy import Proxy  # noqa: E402
+from refusals import logged, unexplained  # noqa: E402
 from run import Failed, Worker, replays_whole  # noqa: E402
 
 WORKFLOW = "matrix.messages"
@@ -278,6 +279,11 @@ class Batch:
             reasons = [str(event["payload"].get("failure_reason")) for event in result.get("history", [])]
             if result["id"].startswith("stopping."):
                 reasons += result["events"]
+            # A line that names no program counts for all of them.
+            others = [self.id(other) for other in self.programs if other is not program]
+            refused = unexplained(logged([line for line in worker.output if not any(re.search(rf"\b{re.escape(other)}\b", line) for other in others)]), "held" in program or "stopping" in program)
+            if refused and not result["wrong"]:
+                result["wrong"] = f"the Server refused {', '.join(refused[:3])}"
             if not result["wrong"]:
                 result.pop("history", None)
             else:

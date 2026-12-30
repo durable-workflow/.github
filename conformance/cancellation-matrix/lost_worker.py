@@ -143,7 +143,7 @@ class Taken(matrix.Worker):
     """A worker whose process a new one can replace."""
 
     def __init__(self, switch: Switch, command, *rest):
-        self.switch, self.rest, self.left = switch, rest[:5], False
+        self.switch, self.rest, self.left, self.replaced = switch, rest[:5], False, False
         super().__init__(command, *self.rest, group=True)
 
     def leave(self, kill: bool) -> None:
@@ -178,6 +178,7 @@ class Taken(matrix.Worker):
         new.output[:0] = [*before, "== the new worker"]
         self.output, self.process = new.output, new.process
         self.stopped = self.left = False
+        self.replaced = True
 
     def stop(self, wait: float = 15) -> None:
         with self.switch.lock:
@@ -311,7 +312,7 @@ def main() -> int:
         if options.case:
             cases = [case for case in cases if any(part in case["id"] for part in options.case)]
         # These cases lose their worker themselves.
-        cases = [case for case in cases if not any(case.get(own) for own in ("away", "killed", "takeover"))]
+        cases = [case for case in cases if not any(case.get(own) for own in ("away", "killed", "takeover")) and case.get("by") not in ("killed", "refused")]
         if suite == "cases":  # a refused step isn't a run that goes on
             cases = [case for case in cases if not any(matrix.matches(entry, case) for entry in known["refused"].get(options.sdk, []))]
         listed = known["server"] if suite == "cases" else [*known.get(suite, {}).get("server", []), *known.get(suite, {}).get(options.sdk, [])]

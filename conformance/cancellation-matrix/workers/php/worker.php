@@ -38,7 +38,10 @@ require __DIR__ . '/handles.php';
 require __DIR__ . '/overlaps.php';
 require __DIR__ . '/awaits.php';
 require __DIR__ . '/kept.php';
+require __DIR__ . '/layers.php';
 require __DIR__ . '/losers.php';
+require __DIR__ . '/checkpoints.php';
+require __DIR__ . '/conflicts.php';
 require __DIR__ . '/nested.php';
 require __DIR__ . '/starts.php';
 require __DIR__ . '/messages.php';
@@ -730,6 +733,9 @@ if (getenv('REPLAY')) {
         'matrix.await' => new MatrixAwait(),
         'matrix.kept' => new MatrixKept(),
         'matrix.losers' => new MatrixLosers(),
+        'matrix.checkpoints' => new MatrixCheckpoints(),
+        'matrix.conflicts' => new MatrixConflicts(),
+        'matrix.layers' => new MatrixLayers(),
         'matrix.nested' => new MatrixNested(),
         'matrix.starts' => new MatrixStarts(),
         'matrix.messages' => new MatrixMessages(),
@@ -793,6 +799,9 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixKept => new MatrixKept()));
         $worker->register(new WorkflowFactory(static fn (): MatrixAwait => new MatrixAwait()));
         $worker->register(new WorkflowFactory(static fn (): MatrixLosers => new MatrixLosers()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixCheckpoints => new MatrixCheckpoints()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixConflicts => new MatrixConflicts()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixLayers => new MatrixLayers()));
         $worker->register(new WorkflowFactory(static fn (): MatrixNested => new MatrixNested()));
         $worker->register(new WorkflowFactory(static fn (): MatrixLate => new MatrixLate()));
         $worker->register(new WorkflowFactory(static fn (): MatrixStarts => new MatrixStarts()));

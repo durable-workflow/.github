@@ -1,0 +1,30 @@
+"""Tells the Server's ordinary refusals (HTTP 409) from those that show a mistake of a worker.
+
+A worker often learns from a 409 that a run is over, or that another worker has its task. Any other 409 means that worker
+and Server disagree about what happened. The run can go on after that, for example because the task is tried again, so a
+check that only looks at the run's end doesn't see it.
+"""
+import re
+
+# The run has ended or is being cancelled, the activity was told to stop, or a wait ended while the worker had the task.
+OVER = {
+    "activity_delivery_cancelled", "cancellation_deadline_expired", "condition_wait_ended", "run_cancelled", "run_closed",
+    "run_deadline_expired", "run_not_active",
+}
+# Another attempt has the task by now. Only a lost or halted worker, a lost request or a Server that was away explains that.
+REPLACED = {
+    "lease_expired", "lease_owner_mismatch", "poll_cached_task_expired", "stale_activity_attempt", "stale_activity_delivery",
+    "stale_attempt", "task_not_leased", "workflow_claim_expired", "workflow_claim_mismatch", "workflow_task_attempt_mismatch",
+}
+LOGGED = re.compile(r"""\b409\b(?! ?ms).*?(?:\(|\breason[\\"']*[:=] ?[\\"']*)(?P<reason>[a-z]+_[a-z_]+)|\b409\b(?! ?ms)""")
+
+
+def unexplained(refusals: list[str], disturbed: bool) -> list[str]:
+    """Those of these refusals (`route: reason`) that say something about the worker. `disturbed`: something was lost."""
+    fine = OVER | REPLACED if disturbed else OVER
+    return [refusal for refusal in refusals if refusal.rpartition(": ")[2] not in fine]
+
+
+def logged(lines: list[str]) -> list[str]:
+    """The refusals in a worker's log. A 409 whose reason isn't readable counts as one, with its line."""
+    return [f"log: {found['reason'] or line[:300]}" for line in lines if (found := LOGGED.search(line))]

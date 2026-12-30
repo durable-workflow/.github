@@ -22,11 +22,12 @@ import threading
 import time
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol")]
+sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parent / "raw-protocol")]
 from judge import CLOSED, at, judge  # noqa: E402
 from known import Case, explain, listed  # noqa: E402
 from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
+from refusals import logged, unexplained  # noqa: E402
 
 # The Server lives only as long as this run and listens on the loopback address; the token protects nothing.
 TOKEN = "operator-token"
@@ -509,6 +510,9 @@ class Check:
         return self.report()
 
     def report(self) -> int:
+        for log in sorted(self.logs.glob("*.log")):
+            for refusal, times in collections.Counter(unexplained(logged(log.read_text(errors="replace").splitlines()), True)).items():
+                self.finding("request refused", log.stem, f"{refusal} ({times} times)")
         kinds = collections.Counter(finding["kind"] for finding in self.findings)
         late = sorted(run["late"] for run in self.results if "late" in run)
         repeated = collections.Counter(text for run in self.results for text in run.get("repeated", []))
