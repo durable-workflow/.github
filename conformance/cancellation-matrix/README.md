@@ -227,7 +227,7 @@ activity: it waits for a signal that the worker doesn't declare (`undeclared`), 
 outcome couldn't be recorded behind such a step, so the worker has to find the mistake before it starts them.
 
 With `unread`, the input has `reads`: the workflow reads a message of the stream `inbox` before the activities and
-another one after them, and then makes any of these mistakes. The corrected code doesn't read the second message: it
+another one after them, and then makes one of the other mistakes. The corrected code doesn't read the second message: it
 continues as new with `"reads": "last"`, and the new run reads one message and returns its `label`. That has to be the
 second one, because what a failed task read after its last local activity isn't recorded. An SDK runs the cases whose `only` names it. Leave out a mistake that can't be made in its language.
 

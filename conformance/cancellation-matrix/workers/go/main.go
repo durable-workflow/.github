@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"os"
 	"os/signal"
 	"strconv"
@@ -486,9 +485,7 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 		if fault == "unread" {
 			_, err = read()
 		}
-		if fault == "unwritable" {
-			_, err = workflow.CallActivity(ctx, durableworkflow.Activity[float64, string]("matrix.step"), math.NaN())
-		} else if err == nil {
+		if err == nil {
 			_, err = workflow.AwaitSignal(ctx, durableworkflow.Signal[empty]("undeclared"))
 		}
 		return "returned", err

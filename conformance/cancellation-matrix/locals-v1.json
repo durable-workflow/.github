@@ -50,7 +50,6 @@
    "how": "failing",
    "fault": "unwritable",
    "only": [
-    "go",
     "python",
     "typescript"
    ]

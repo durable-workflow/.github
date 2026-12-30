@@ -817,7 +817,8 @@ class LocalRun(RaceRun):
         if kept != expected:
             wrong.append(f"history has the outcome of {kept} local activities, not {expected}")
         if self.unread:
-            result = avro.decode_envelope(self.cp.describe(self.id)["output_envelope"])
+            new = self.cp.describe(self.id)
+            self.run_id, result = new["run_id"], avro.decode_envelope(new["output_envelope"])
             if result != "two":
                 wrong.append(f"the new run read the message {result!r}, not 'two'")
         ended = [e["event_type"] for e in events if re.search("Cancel|Fail|TimedOut", e["event_type"])]
