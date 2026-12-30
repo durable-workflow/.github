@@ -42,6 +42,8 @@ CLEANUP_SECONDS = 600
 KNOWN: dict[str, dict[str, tuple[str, str]]] = {}
 # How long a stopping worker is busy with its last activity, and how soon another worker has to go on with the other runs.
 BUSY_SECONDS, SOON_SECONDS = 12, 4
+# The frame of an encrypted value. The Server takes it without opening it.
+ENCRYPTED = "wwELpww/1sMRygIseGNoYWNoYTIwcG9seTEzMDUtaWV0ZgprZXktMTAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 HELD_REQUESTS = {
     "prepare": r"/cancellation-scopes/prepare$", "deliver": r"/cancellation-scopes/deliver$",
     "start": r"/activity-tasks/[^/]+/(admit|complete)$", "result": r"/activity-tasks/[^/]+/complete$",
@@ -71,6 +73,13 @@ class Batch:
         kind = WORKFLOW + ".declared" if self.options.sdk == "go" and program.get("declared") else WORKFLOW
         self.cp.start(kind, self.id(program), self.queue, self.input(program=text))
 
+    def unfit(self, workflow: str, name: str) -> None:
+        """TypeScript declares only the names of signals, so a wrong type fits. It can't open an encrypted value."""
+        if self.options.sdk == "typescript":
+            self.cp.t.post(f"/workflows/{workflow}/signal/{name}", {"input": {"codec": "avro", "blob": ENCRYPTED}})
+        else:
+            self.cp.signal(workflow, name, self.input(value="not a number"))
+
     def update(self, workflow: str, name: str, value: int) -> None:
         # An update of a run without a worker's first task is refused until then.
         for _ in range(120):
@@ -93,7 +102,7 @@ class Batch:
             if kind == "signal":
                 self.cp.signal(workflow, name, self.input(value=value), request_id=f"{name}{value}")
             elif kind == "unfit":
-                self.cp.signal(workflow, name, self.input(value="not a number"))
+                self.unfit(workflow, name)
             elif kind == "stream":
                 self.cp.t.post(f"/workflows/{workflow}/message-streams/{name}/messages", {"message_id": f"{name}{value}", "input": avro.envelope(self.input(value=value))})
             elif kind == "open":

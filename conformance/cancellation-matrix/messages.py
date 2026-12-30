@@ -40,7 +40,7 @@ def send(what: str, gap_ms: int = 0) -> dict:
 
 def sends(words: str) -> list[dict]:
     """`s a:700 a!` is a message of the stream s, 700 ms later a signal a, and another one that's sent twice.
-    `a?` is a signal a whose argument has the wrong type."""
+    `a?` is a signal a that the workflow can't read."""
     return [send(word.partition(":")[0], int(word.partition(":")[2] or 0)) for word in words.split()]
 
 
