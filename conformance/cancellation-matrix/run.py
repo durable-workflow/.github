@@ -725,10 +725,12 @@ class LocalRun(RaceRun):
             return self.share_an_id()
         if how.startswith("stopped"):
             self.settings = {"SHUTDOWN": "default"} | ({"BEATS": "1"} if how == "stopped_beating" else {})
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how in ("three", "stopped_next") else "local", "third": how == "three", "cleanup": "nothing"}])["run_id"]
+        if how == "failing":
+            self.settings = {"FAULT": self.case["fault"]}
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals" if how in ("three", "stopped_next", "failing") else "local", "third": how == "three", "cleanup": "nothing"}])["run_id"]
         first = self.run_worker(after=REFUSED_NAME if how == "refused" else None)
         self.wait("the local activity", self.ran)
-        if how == "refused":
+        if how in ("refused", "failing"):
             self.correct(first)
         elif how == "long":
             time.sleep(1.5 * self.LEASE)
@@ -758,17 +760,22 @@ class LocalRun(RaceRun):
         return self.events()
 
     def correct(self, release: Path) -> None:
-        """The Server refuses the step after the local activity, until a worker with the right name takes over."""
-        self.free(release)
+        """The task fails after the local activities, in the worker or at the Server, until a corrected worker takes over."""
+        release.touch()
         time.sleep(20)
         if self.closed():
-            raise Failed("the refused step ended the run")
-        if not self.proxy.refusals or not all(re.search("(?i)activity[_ ]type", said) for said in self.proxy.refusals):
+            raise Failed("the failing task ended the run")
+        if self.case["how"] == "failing":
+            failed = sum(bool(re.search("workflow-tasks/[^/]+/fail 200$", line)) for line in self.proxy.log)
+            if failed < 2:
+                raise Failed(f"the worker reported {failed} failed tasks, not at least two")
+        elif not self.proxy.refusals or not all(re.search("(?i)activity[_ ]type", said) for said in self.proxy.refusals):
             raise Failed(f"the Server didn't refuse the activity's name: {self.proxy.refusals[:1]}")
         self.early = self.recorded("ActivityCompleted")
         self.workers[0].stop(35)
-        self.excused = len(self.workers[0].output)  # its refused tasks are what the case is about
-        self.free(self.run_worker())
+        self.excused = len(self.workers[0].output)  # its failed tasks are what the case is about
+        self.settings = {}
+        self.run_worker().touch()
 
     def serves_again(self, release: Path) -> None:
         """The worker that lost its task, now alone, finishes another run."""
@@ -786,7 +793,7 @@ class LocalRun(RaceRun):
         status = self.cp.describe(self.id).get("status")
         if status != "completed":
             wrong.append(f"the run is {status}, not completed")
-        labels = {"long": ["1"], "refused": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"], "stopped_in_time": ["1"], "stopped_next": ["1", "2"], "stopped_beating": ["1"], "stopped_late": ["1", "1"]}[how]
+        labels = {"long": ["1"], "refused": ["1"], "three": ["1", "2", "3"], "killed": ["1", "1"], "given_away": ["1", "1"], "stopped_in_time": ["1"], "stopped_next": ["1", "2"], "stopped_beating": ["1"], "stopped_late": ["1", "1"], "failing": ["1", "2"]}[how]
         if how == "given_away":
             labels += ["1", "2"]  # the next run
         ran = self.ran()
@@ -797,7 +804,7 @@ class LocalRun(RaceRun):
         elif sorted(ran) != sorted(f"local {label}" for label in labels):
             wrong.append(f"these local activities ran: {ran}")
         kept = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.held" for e in events)
-        expected = {"three": 3, "stopped_next": 2}.get(how, 1)
+        expected = {"three": 3, "stopped_next": 2, "failing": 2}.get(how, 1)
         if kept != expected:
             wrong.append(f"history has the outcome of {kept} local activities, not {expected}")
         ended = [e["event_type"] for e in events if re.search("Cancel|Fail|TimedOut", e["event_type"])]

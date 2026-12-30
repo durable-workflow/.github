@@ -74,6 +74,7 @@ const quick = defineActivity<[label: string], string>('matrix.local');
 const nobody = withActivityOptions(step, { taskQueue: 'nobody' });
 const held = defineActivity<[label: string], string>('matrix.held');
 const failing = withActivityOptions(defineActivity<[label: string], string>('matrix.failing'), { retryPolicy: { maxAttempts: 1 } });
+const undeclared = defineSignal<[]>('undeclared');
 const go = defineSignal<[]>('go');
 const stop = defineSignal<[]>('stop');
 const arrive = defineSignal<[]>('arrive');
@@ -546,8 +547,27 @@ const raceFlow = defineWorkflow(
         throw error;
       }
     }
+    // Mistakes in the code of a workflow for locals-v1.json. The worker fails the task because of them.
+    const faults = {
+      undeclared: async () => {
+        await ctx.waitForSignal(undeclared);
+        return 'returned';
+      },
+      unawaited: async () => {
+        void ctx.sleep(600);
+        return 'returned';
+      },
+      unwritable: () => ctx.activity(step, (() => 'a function') as unknown as string),
+      left: async () => {
+        void Promise.reject(new Error('left behind'));
+        await ctx.sleep(600);
+        return 'returned';
+      },
+    };
     const interrupted = async (): Promise<string> => {
       await (input.wait === undefined ? races[input.race]() : waits[input.wait]());
+      const fault = process.env['FAULT'] as keyof typeof faults | undefined;
+      if (fault) return faults[fault]();
       await ctx.activity(afterwards, 'after');
       return 'returned';
     };

@@ -43,7 +43,21 @@
  "exits": {},
  "races": {},
  "cleanups": {},
- "locals": {},
+ "locals": {
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1052",
+    "where": {
+     "how": [
+      "failing"
+     ]
+    },
+    "says": [
+     "these local activities ran"
+    ]
+   }
+  ]
+ },
  "refunds": {},
  "children": {
   "go": [
