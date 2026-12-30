@@ -241,6 +241,7 @@ their default settings, and nobody sets a cleanup time, unless a case below has 
 | `refund.run.member` | Only for TypeScript: in a shield, the refund is started with the scope's own context. The shield holds back the cancellation for it, too. |
 | `refund.scope.*` | The same if the workflow cancels the scope itself. Then it goes on after the cleanup. |
 | `refund.scope.silent` | The scope waits until its activity has stopped, and the activity's worker never says so. The run goes on when the cleanup time is over, and still does its cleanup. |
+| `refund.scope.beside_silent` | 30 runs wait like that, which is more than the workflow tasks a worker runs at once by default. Another run starts and has to finish while they wait. |
 | `refund.scope.inside.*` | The scope has a cleanup time of 5 seconds, and the cleanup inside it takes longer: with activities, a timer or a local activity. No step may be stopped or refused for that. |
 | `refund.scope.inside.beside`, `refund.scope.inside.outer` | A refund in the cleanup inside the scope runs at the same time as a timer, or the cancelled scope is inside another one that stays open. Go refuses a parallel group in a scope, so it doesn't run the first of the two (durable-workflow/sdk-go#595). |
 | `refund.child.*` | The run is a child in a scope that its parent cancels. It gets the whole cleanup time of the scope, also if it's asked only when that time is over, as after an outage (`.late`, `.interrupted`), and no more (`.over`). The driver is the parent, so every SDK is asked at the same moments. |

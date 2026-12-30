@@ -312,8 +312,8 @@ def main() -> int:
             cases = [case for case in cases if suite != "cases" and (suite != "exits" or "scope_in_shield" in case["id"] and options.sdk not in options.no_shield)]
         if options.case:
             cases = [case for case in cases if any(part in case["id"] for part in options.case)]
-        # These cases lose their worker themselves.
-        cases = [case for case in cases if not any(case.get(own) for own in ("away", "killed", "takeover")) and case.get("by") not in ("killed", "refused") and options.sdk not in case.get("refused", {})]
+        # These cases lose their worker themselves, or start other runs that need it.
+        cases = [case for case in cases if not any(case.get(own) for own in ("away", "killed", "takeover", "silent_runs")) and case.get("by") not in ("killed", "refused") and options.sdk not in case.get("refused", {})]
         if suite == "cases":  # a refused step isn't a run that goes on
             cases = [case for case in cases if not any(matrix.matches(entry, case) for entry in known["refused"].get(options.sdk, []))]
         listed = known["server"] if suite == "cases" else [*known.get(suite, {}).get("server", []), *known.get(suite, {}).get(options.sdk, [])]

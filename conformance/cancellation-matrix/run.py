@@ -979,6 +979,10 @@ class CleanupRun(RaceRun):
         return wrong
 
 
+# The cleanup time of the runs that wait for a silent activity, beside which another run has to finish.
+SILENT_SECONDS = 30
+
+
 class RefundRun(Run):
     """A case of refunds-v1.json: a cleanup that takes a while, with default settings."""
 
@@ -990,6 +994,8 @@ class RefundRun(Run):
     def drive(self) -> list[dict]:
         if self.case["by"] == "parent":
             return self.in_a_parents_scope()
+        if self.case.get("silent_runs"):
+            return self.beside_silent_runs()
         case, away = self.case, self.case.get("away", 0)
         by_client = case["by"] == "client"
         completes = self.proxy.gate(COMPLETE, self.workflow, closed=False)
@@ -1051,6 +1057,34 @@ class RefundRun(Run):
         self.wait("the silent activity", lambda: worker.poll("activity").get("task"))
         if self.options.sdk == "go":  # its workflow can't cancel the scope while the activity runs, so an update does
             self.cp.update(self.id, "give_up", [{"label": f"{self.case['cleanup_time']}s"}], wait_for="accepted")
+
+    def beside_silent_runs(self) -> list[dict]:
+        """More runs than the worker has slots for workflow tasks wait until an activity has stopped. Another run doesn't wait for them."""
+        names = [f"{self.id}-silent-{number}" for number in range(self.case["silent_runs"])]
+        silent = RawWorker(self.cp.t, f"{self.queue}-silent", f"{self.queue}-silent", [], ["matrix.silent"])
+        silent.register()
+        asked = self.asked(silent=True, seconds=[], cleanup_time=SILENT_SECONDS)
+        runs = {name: self.cp.start("matrix.refund", name, self.queue, [asked])["run_id"] for name in names}
+
+        def having(event_type: str) -> int:
+            return sum(any(event["event_type"] == event_type for event in self.cp.history(name, run)) for name, run in runs.items())
+        self.start_worker(0, group=True)
+        for _ in names:
+            self.wait("a silent activity", lambda: silent.poll("activity").get("task"))
+        if self.options.sdk == "go":  # as in `takes_and_says_nothing`
+            for name in names:
+                self.cp.update(name, "give_up", [{"label": f"{SILENT_SECONDS}s"}], wait_for="accepted")
+        try:
+            self.wait("the requests of all scopes", lambda: having("CancellationScopeRequested") == len(names))
+            time.sleep(1)
+            self.run_id = self.cp.start(self.workflow, self.id, self.queue, [self.asked()])["run_id"]
+            self.wait("the run beside them", self.closed, 10)
+        except Failed as failed:
+            raise Failed(f"{failed}: runs that wait for an activity to stop keep the worker's slots") from failed
+        if delivered := having("CancellationScopeDelivered"):
+            raise Failed(f"{delivered} activities stopped too early, so this case shows nothing")
+        self.wait("the runs that waited", lambda: all(self.cp.describe(name).get("status") == "completed" for name in names), SILENT_SECONDS + 30)
+        return self.events()
 
     def asked(self, **other: object) -> dict:
         """What the workflow gets."""

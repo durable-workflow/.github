@@ -26,7 +26,64 @@
  "races": {},
  "cleanups": {},
  "locals": {},
- "refunds": {},
+ "refunds": {
+  "go": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1056",
+    "what": "a workflow task asks again until the activity has stopped, and other runs get no slot",
+    "where": {
+     "id": [
+      "refund.scope.beside_silent"
+     ]
+    },
+    "says": [
+     "runs that wait for an activity to stop keep the worker's slots"
+    ]
+   }
+  ],
+  "python": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1056",
+    "what": "a workflow task asks again until the activity has stopped, and other runs get no slot",
+    "where": {
+     "id": [
+      "refund.scope.beside_silent"
+     ]
+    },
+    "says": [
+     "runs that wait for an activity to stop keep the worker's slots"
+    ]
+   }
+  ],
+  "rust": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1056",
+    "what": "a workflow task asks again until the activity has stopped, and other runs get no slot",
+    "where": {
+     "id": [
+      "refund.scope.beside_silent"
+     ]
+    },
+    "says": [
+     "runs that wait for an activity to stop keep the worker's slots"
+    ]
+   }
+  ],
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1056",
+    "what": "a workflow task asks again until the activity has stopped, and other runs get no slot",
+    "where": {
+     "id": [
+      "refund.scope.beside_silent"
+     ]
+    },
+    "says": [
+     "runs that wait for an activity to stop keep the worker's slots"
+    ]
+   }
+  ]
+ },
  "children": {
   "go": [
    {
