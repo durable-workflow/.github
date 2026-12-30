@@ -240,7 +240,7 @@ fn register(worker: &mut Worker) -> Result<()> {
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let client = Client::builder(env::var("DURABLE_WORKFLOW_SERVER_URL")?).token(env::var("DURABLE_WORKFLOW_AUTH_TOKEN").ok()).build()?;
-    let mut worker = Worker::new(client, env::var("TASK_QUEUE")?).local_activities(true);
+    let mut worker = Worker::new(client, env::var("TASK_QUEUE")?);
     register(&mut worker)?;
     worker.run_until(stop_signal()).await?;
     Ok(())
