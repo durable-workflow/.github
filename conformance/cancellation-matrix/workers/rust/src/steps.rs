@@ -53,7 +53,7 @@ async fn go_on_after_the_failure(ctx: &WorkflowContext, case: &Value) -> Result<
         ParallelOperation::activity_with_options("matrix.step", idle, json!(["open"])),
     ];
     match ctx.parallel(members).await {
-        Ok(_) | Err(Error::ActivityFailed(_)) => {}
+        Ok(_) | Err(Error::ParallelFailed(_)) => {}
         Err(error) => return Err(error),
     }
     Ok(json!([ctx.activity("matrix.step", json!(["after"])).await?]))
