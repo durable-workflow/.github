@@ -400,6 +400,7 @@ In `lost` and `refused`, a task may fail.
 In `layers-v1.json`, a scope cancels itself and cleans up in a shield. Then the workflow (`*.workflow.*`) or a client
 (`*.client.*`) cancels what is around it. In `layers.alone.*`, a client cancels the run while that cleanup still runs, and
 in `layers.plain.*` while a shield runs in which nothing is cancelled. `.guard` is the shield that is no scope of its own.
+A case's `refused` names the SDKs that refuse its steps there: each time, with this error, and before anything is sent.
 Every step in the shield has to run to its end, once.
 
 ## Seen first, but not decided first

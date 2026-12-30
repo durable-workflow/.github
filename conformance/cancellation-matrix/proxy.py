@@ -25,6 +25,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+from refusals import reason
+
 # Without accept-encoding the Server answers in plain JSON, which the proxy reads.
 HOP = {"accept-encoding", "connection", "keep-alive", "transfer-encoding", "content-length", "host"}
 
@@ -265,11 +267,10 @@ class Proxy:
     def conflict(path: str, answer: str) -> str:
         """The route and the reason of a refusal, without IDs."""
         try:
-            said = json.loads(answer)
-            reason = said.get("reason") or said.get("message")
+            why = reason(json.loads(answer))
         except (ValueError, AttributeError):
-            reason = answer[:200]
-        return f"{re.sub(r'-tasks/[^/]+/', '-tasks/*/', path.split('/worker/')[1])}: {reason}"
+            why = answer[:200]
+        return f"{re.sub(r'-tasks/[^/]+/', '-tasks/*/', path.split('/worker/')[1])}: {why}"
 
     def held_back(self, path: str, worker: socket.socket) -> bool:
         """Waits while the answer is held; true if the worker has given up the poll meanwhile."""

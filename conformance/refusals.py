@@ -6,19 +6,30 @@ check that only looks at the run's end doesn't see it.
 """
 import re
 
-# The run has ended or is being cancelled, the activity was told to stop, or a wait ended while the worker had the task.
+# The run has ended or is being cancelled (also while the worker had the task, which then comes again), the activity was told to stop, or a wait ended while the worker had the task.
 OVER = {
-    "activity_delivery_cancelled", "cancellation_deadline_expired", "condition_wait_ended", "run_cancelled", "run_closed",
+    "activity_delivery_cancelled", "cancellation_deadline_expired", "cancellation_requested", "condition_wait_ended", "run_cancelled", "run_closed",
     "run_deadline_expired", "run_not_active",
 }
-# Another attempt has the task by now. Only a lost or halted worker, a lost request or a Server that was away explains that.
+# Another attempt has the task by now, or another process registered with the worker's ID. Only a lost, halted or second
+# worker, a lost request or a Server that was away explains that.
 REPLACED = {
-    "lease_expired", "lease_owner_mismatch", "poll_cached_task_expired", "stale_activity_attempt", "stale_activity_delivery",
-    "stale_attempt", "task_not_leased", "workflow_claim_expired", "workflow_claim_mismatch", "workflow_task_attempt_mismatch",
+    "heartbeat", "lease_credential_mismatch", "lease_expired", "lease_owner_mismatch", "poll_cached_task_expired", "stale_activity_attempt", "stale_activity_delivery",
+    "stale_attempt", "task_not_leased", "workflow_claim_expired", "worker_registration_superseded",
+    "workflow_claim_mismatch", "workflow_task_attempt_mismatch",
 }
 # The answer to a worker that asks too early: a cancelled scope waits until the cancelled child has ended.
 WAITS = {"workflow-tasks/*/cancellation-scopes/deliver: cancellation_scope_child_completion_not_established"}
 LOGGED = re.compile(r"""\b409\b(?! ?ms).*?(?:\(|\breason[\\"']*[:=] ?[\\"']*)(?P<reason>[a-z]+_[a-z_]+)|\b409\b(?! ?ms)""")
+
+
+# Python's HTTP client logs a refused heartbeat without its reason. It only ever says that the lease is over.
+HEARTBEAT = re.compile(r"'409 Conflict' for url '\S+/heartbeat'")
+
+
+def reason(answer: dict) -> str | None:
+    """Why the Server refused. `task_not_leased` can have a cause of its own, for example that the run is being cancelled."""
+    return answer.get("refused_reason") or answer.get("reason") or answer.get("message")
 
 
 def unexplained(refusals: list[str], disturbed: bool) -> list[str]:
@@ -29,4 +40,10 @@ def unexplained(refusals: list[str], disturbed: bool) -> list[str]:
 
 def logged(lines: list[str]) -> list[str]:
     """The refusals in a worker's log. A 409 whose reason isn't readable counts as one, with its line."""
-    return [f"log: {found['reason'] or line[:300]}" for line in lines if (found := LOGGED.search(line))]
+    refusals = []
+    for line in lines:
+        if "/HTTP/Status/409" in line or not (found := LOGGED.search(line)):
+            continue
+        cause = re.search(r"refused_reason\W+([a-z_]+)", line)
+        refusals.append(f"log: {cause[1] if cause else 'heartbeat' if HEARTBEAT.search(line) else found['reason'] or line[:300]}")
+    return refusals

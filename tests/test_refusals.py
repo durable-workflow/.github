@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conformance"))
-from refusals import logged, unexplained  # noqa: E402
+from refusals import logged, reason, unexplained  # noqa: E402
 
 
 class RefusalsTest(unittest.TestCase):
@@ -18,6 +18,19 @@ class RefusalsTest(unittest.TestCase):
             self.assertEqual(logged([line]), ["log: stale_attempt"], line)
         self.assertEqual(logged(["it took 409 ms", "port 14091"]), [])
         self.assertEqual(logged(["HTTP 409"]), ["log: HTTP 409"])
+
+    def test_the_cause_counts_where_the_server_names_one(self) -> None:
+        answer = {"reason": "task_not_leased", "refused_reason": "cancellation_requested"}
+        self.assertEqual(reason(answer), "cancellation_requested")
+        self.assertEqual(logged([f"failed to complete workflow task 01M: server returned 409: {answer}"]), ["log: cancellation_requested"])
+        self.assertEqual(unexplained(["log: cancellation_requested", "log: task_not_leased"], False), ["log: task_not_leased"])
+
+    def test_a_refused_heartbeat_only_says_that_the_lease_is_over(self) -> None:
+        line = "httpx.HTTPStatusError: Client error '409 Conflict' for url 'http://127.0.0.1:1/api/worker/workflow-tasks/01M/{}'"
+        help_line = "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"
+        beat, other = logged([line.format("heartbeat"), help_line]), logged([line.format("complete"), help_line])
+        self.assertEqual((unexplained(beat, True), unexplained(beat, False)), ([], ["log: heartbeat"]))
+        self.assertEqual(len(unexplained(other, True)), 1)
 
     def test_only_a_disturbance_explains_that_another_attempt_has_the_task(self) -> None:
         lost, over = "activity-tasks/*/complete: stale_attempt", "activity-tasks/*/complete: run_cancelled"
