@@ -237,6 +237,23 @@ def held_too_long(result: dict) -> str | None:
     return f"{len(held)} answers, for {len(result['wrong'])} failures" if len(held) >= len(result["wrong"]) and result["left"] else None
 
 
+def cancelled_before_a_new_attempt(result: dict) -> str | None:
+    """The lost worker had begun a local activity, which history doesn't have. The run was cancelled before another worker could run it again."""
+    events, printed = result["histories"].get("run", []), result.get("worker", [])
+    kinds = [event["event_type"] for event in events]
+    if not result["killed"] or not any(task["kind"] == "workflow" for task in result["left"]) or "CooperativeCancellationRequested" not in kinds:
+        return None
+    asked = kinds.index("CooperativeCancellationRequested")
+    if kinds[asked + 1:asked + 2] != ["CooperativeCancellationDelivered"] or any((event["payload"].get("activity") or {}).get("type") == "matrix.held" for event in events):
+        return None
+    if [line for line in printed if line.startswith(("local ", "== "))] != ["local kept", "== the new worker"]:
+        return None
+    cancelled, delivered = (seconds(event["timestamp"]) for event in events[asked:asked + 2])
+    if not result["stopped_at"] <= cancelled or not result["gone_at"] <= delivered:
+        return None
+    return f"it was cancelled {cancelled - result['stopped_at']:.2f} s after the loss, and another worker delivered that {delivered - cancelled:.1f} s later"
+
+
 # Why a run ends in another way than without the loss, although worker and Server did what they should. A reason counts only
 # if the numbers in the run's history fit (`rule`), and if everything that went wrong looks like it (`says`).
 REASONS = [
@@ -248,6 +265,8 @@ REASONS = [
      "says": r"^timed out waiting for the activity$"},
     {"name": "the case held an answer longer than the worker waits", "rule": held_too_long,
      "says": r"^the worker logged error workflow task failed .*complete workflow task: request_failed: no complete answer within"},
+    {"name": "the run was cancelled before another worker began the lost local activity again", "rule": cancelled_before_a_new_attempt,
+     "says": r"^history doesn't have one result of each activity: \[\]$"},
 ]
 
 

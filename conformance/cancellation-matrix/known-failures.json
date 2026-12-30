@@ -71,6 +71,46 @@
      "WorkflowCompleted"
     ]
    }
+  ],
+  "rust": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1046",
+    "what": "the workflow ends before the cancellation reaches the child",
+    "where": {
+     "open": [
+      "child"
+     ],
+     "awaits": [
+      false
+     ]
+    },
+    "says": [
+     "the open child goes on that had to be cancelled"
+    ],
+    "ends": [
+     "WorkflowCompleted"
+    ]
+   }
+  ],
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1046",
+    "what": "the workflow ends before the cancellation reaches the child",
+    "where": {
+     "open": [
+      "child"
+     ],
+     "awaits": [
+      false
+     ]
+    },
+    "says": [
+     "the open child goes on that had to be cancelled"
+    ],
+    "ends": [
+     "WorkflowCompleted"
+    ]
+   }
   ]
  },
  "losers": {
