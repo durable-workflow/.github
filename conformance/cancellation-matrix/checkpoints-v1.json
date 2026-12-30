@@ -84,11 +84,11 @@
     {"id": "checkpoints.lost.opened.uncached", "by": "update", "step": "local", "then": "scope", "cache": 0, "lost": "answer:open"},
     {"id": "checkpoints.lost.opened.cached", "by": "update", "step": "local", "then": "scope", "cache": 100, "lost": "answer:open"},
     {"id": "checkpoints.refused", "by": "refused", "step": "local", "then": "scope", "cache": 0},
-    {"id": "checkpoints.held.race.uncached", "by": "held", "step": "none", "then": "race", "cache": 0, "except": ["go", "python"]},
-    {"id": "checkpoints.held.race.cached", "by": "held", "step": "none", "then": "race", "cache": 100, "except": ["go", "python"]},
-    {"id": "checkpoints.held.group.uncached", "by": "held", "step": "none", "then": "group", "cache": 0, "except": ["go", "python"]},
-    {"id": "checkpoints.held.group.cached", "by": "held", "step": "none", "then": "group", "cache": 100, "except": ["go", "python"]},
-    {"id": "checkpoints.held.alone.uncached", "by": "held", "step": "none", "then": "alone", "cache": 0, "except": ["go", "python"]},
-    {"id": "checkpoints.held.alone.cached", "by": "held", "step": "none", "then": "alone", "cache": 100, "except": ["go", "python"]}
+    {"id": "checkpoints.held.race.uncached", "by": "held", "step": "none", "then": "race", "cache": 0, "except": ["go", "php", "python"]},
+    {"id": "checkpoints.held.race.cached", "by": "held", "step": "none", "then": "race", "cache": 100, "except": ["go", "php", "python"]},
+    {"id": "checkpoints.held.group.uncached", "by": "held", "step": "none", "then": "group", "cache": 0, "except": ["go", "php", "python"]},
+    {"id": "checkpoints.held.group.cached", "by": "held", "step": "none", "then": "group", "cache": 100, "except": ["go", "php", "python"]},
+    {"id": "checkpoints.held.alone.uncached", "by": "held", "step": "none", "then": "alone", "cache": 0, "except": ["go", "php", "python"]},
+    {"id": "checkpoints.held.alone.cached", "by": "held", "step": "none", "then": "alone", "cache": 100, "except": ["go", "php", "python"]}
   ]
 }
