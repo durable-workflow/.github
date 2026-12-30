@@ -77,7 +77,7 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
 
 pub fn register(worker: &mut Worker) -> Result<()> {
     worker.register_workflow("matrix.checkpoints", |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
-    worker.declare_workflow_signals("matrix.checkpoints", &["go"])?;
+    crate::signals::declare(worker, "matrix.checkpoints", &["go"])?;
     worker.register_update("matrix.checkpoints", "note", |_, _| async move { Ok(json!("noted")) });
     worker.register_update("matrix.checkpoints", "cancel", |ctx, _| async move {
         ctx.request_scope_cancellation(&opened(&ctx, 0)?, Some("stop"))?;
