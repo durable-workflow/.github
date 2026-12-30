@@ -33,6 +33,7 @@
    "fault": "undeclared",
    "only": [
     "go",
+    "php",
     "rust",
     "typescript"
    ]
@@ -42,6 +43,7 @@
    "how": "failing",
    "fault": "unawaited",
    "only": [
+    "php",
     "typescript"
    ]
   },
@@ -76,6 +78,7 @@
    "fault": "unread",
    "only": [
     "go",
+    "php",
     "python",
     "rust",
     "typescript"

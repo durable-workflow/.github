@@ -57,6 +57,20 @@
     ]
    }
   ],
+  "php": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1052",
+    "where": {
+     "how": [
+      "failing"
+     ]
+    },
+    "says": [
+     "the worker reported 0 failed tasks",
+     "these local activities ran"
+    ]
+   }
+  ],
   "python": [
    {
     "issue": "https://github.com/durable-workflow/.github/issues/1052",

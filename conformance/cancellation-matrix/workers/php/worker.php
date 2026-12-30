@@ -462,7 +462,20 @@ final class MatrixRace
 
             return 'the child finished';
         }
-        $interrupted = function () use ($ctx, $case, $waits, $open, $child): string {
+        $read = static fn (): string => $ctx->messageStream('inbox')->receive(1)[0]->arguments[0]['label'];
+        // Mistakes in the code of a workflow for locals-v1.json. The worker fails the task because of them.
+        $faults = [
+            'undeclared' => static fn (): mixed => $ctx->waitCondition(static fn (): bool => $ctx->signals('undeclared') !== [], 'undeclared'),
+            'unawaited' => static fn (): mixed => $ctx->deferTimer(600),
+            'unread' => static fn (): mixed => [$read(), $ctx->waitCondition(static fn (): bool => $ctx->signals('undeclared') !== [], 'undeclared')],
+        ];
+        $interrupted = function () use ($ctx, $case, $waits, $open, $child, $read, $faults): string {
+            if (isset($case['reads'])) {
+                $label = $read();
+                if ($case['reads'] === 'last') {
+                    return $label;
+                }
+            }
             isset($case['wait']) ? $waits[$case['wait']]() : match ($case['race']) {
                 'condition' => $ctx->select(['went' => $open('go'), 'timeout' => $ctx->deferTimer(600)]),
                 'child' => $ctx->select(['work' => $child(), 'timeout' => $ctx->deferTimer(600)]),
@@ -475,6 +488,14 @@ final class MatrixRace
             };
             if ($case['third'] ?? false) {
                 $ctx->localActivity('matrix.held', ['3']);
+            }
+            if (getenv('FAULT')) {
+                $faults[getenv('FAULT')]();
+
+                return 'returned';
+            }
+            if (isset($case['reads'])) {
+                $ctx->continueAsNew([['reads' => 'last'] + $case]);
             }
             $ctx->activity(getenv('AFTER') ?: 'matrix.step', ['after']);
 
