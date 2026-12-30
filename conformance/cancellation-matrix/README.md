@@ -210,6 +210,7 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | `local.refused` | The step after it has a name that is too long, so the Server refuses the task's answer. 20 seconds later, a worker with the right name takes over | once, and history has its outcome while the step is still refused |
 | `local.failing.*` | The task fails after two activities because of a mistake in the workflow's code. 20 seconds later, a worker with corrected code takes over | once each, however often the task fails |
 | `local.failing.unread` | The same, and the failing task has read a message after the activities. The corrected code continues as new without reading it | once each, and the new run gets the message |
+| `local.failing.unwritable_result` | As `unread`, but the only activity returns a value that no payload can hold, with one attempt. The workflow handles its failure | once, and history has the failure with a reason, however often the task fails |
 | `local.failing.unwritable_before` | The same, but the mistake is in a step that the workflow calls before the activities | not at all while the task fails, then once each |
 | `local.killed` | The worker is killed, and another one gets the task when the lease is over | twice |
 | `local.stopped_in_time` | A deployment: the worker gets `SIGTERM`, and a new one starts. The activity ends 3 seconds later | once, in the old worker |
