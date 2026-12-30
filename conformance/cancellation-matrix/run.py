@@ -1977,11 +1977,13 @@ class CheckpointRun(StartRun):
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: self.case[key] for key in ("by", "step", "then")} | {"idle": f"{self.queue}-idle"}])["run_id"]
         if self.case["by"] == "refused":
             return self.correct_the_code()
+        if self.case["by"] == "undeclared":
+            return self.declare_the_signal()
         value, by = self.dialect.get("update", "hello"), self.case["by"]
         self.start_worker(self.case["cache"], group=True, **({"after": "1"} if by == "corrected" else {}))
         # The Server takes no update before the workflow's first task.
-        self.wait("the workflow's first wait", lambda: self.recorded({"own": "TimerScheduled", "update": "TimerScheduled", "signal": "ConditionWaitOpened", "group": "ConditionWaitOpened", "killed": "ConditionWaitOpened", "held": "TimerScheduled", "asked": "TimerScheduled", "both": "TimerScheduled", "corrected": "TimerScheduled"}[by]))
-        if by in ("asked", "both", "corrected"):
+        self.wait("the workflow's first wait", lambda: self.recorded({"own": "TimerScheduled", "update": "TimerScheduled", "signal": "ConditionWaitOpened", "group": "ConditionWaitOpened", "killed": "ConditionWaitOpened", "held": "TimerScheduled", "asked": "TimerScheduled", "both": "TimerScheduled", "each": "TimerScheduled", "corrected": "TimerScheduled"}[by]))
+        if by in ("asked", "both", "each", "corrected"):
             return self.ask(value)
         if by == "killed":
             return self.kill_after_checkpoint(value)
@@ -2013,8 +2015,9 @@ class CheckpointRun(StartRun):
             complete = self.proxy.gate(r"/workflow-tasks/[^/]+/complete$")
             self.cp.update(self.id, "note", [value], wait_for="accepted")
             self.wait("the first update's task", lambda: self.held(complete))
-            self.cp.update(self.id, "note", [value], wait_for="accepted")
-            self.wait("the end of the timer", lambda: self.recorded("TimerFired"))
+            second = [lambda: self.cp.update(self.id, "cancel" if by == "each" else "note", [value], wait_for="accepted"), lambda: self.wait("the end of the timer", lambda: self.recorded("TimerFired"))]
+            for happens in reversed(second) if self.case.get("late") else second:
+                happens()
             self.proxy.set(complete, False)
         else:
             self.cp.update(self.id, "cancel", [value], wait_for="accepted")
@@ -2037,6 +2040,26 @@ class CheckpointRun(StartRun):
         self.wait("the Server's fourth refusal", lambda: len(self.refused_at()) >= 4, 60)
         RefundRun.kill(self.workers[0])
         self.start_worker(0, group=True)
+        self.wait("the run to close", self.closed, 120)
+        return self.events()
+
+    def declare_the_signal(self) -> list[dict]:
+        self.start_worker(0, group=True, after="1")
+        self.excused = 100  # its failed tasks are what the case is about
+        self.wait("the second failed task", lambda: len(self.proxy.failures) >= 2, 60)
+        RefundRun.kill(self.workers[0])
+        self.start_worker(0, group=True)
+
+        def taken() -> bool:
+            """The Server refuses the signal until the new worker has declared it."""
+            try:
+                self.cp.signal(self.id, "release", self.dialect.get("input", []))
+            except ProtocolError as error:
+                if "unknown_signal" not in str(error):
+                    raise
+                return False
+            return True
+        self.wait("the declaration", taken)
         self.wait("the run to close", self.closed, 120)
         return self.events()
 
@@ -2065,23 +2088,25 @@ class CheckpointRun(StartRun):
             for worker in self.workers:
                 worker.stop()
             return wrong + failed_tasks(self) + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
-        said = [*(["met"] if by == "signal" else []), *(["cancelled"] if by not in ("killed", "refused", "asked", "corrected") else []), self.case["step"], "inner"]
+        said = [*(["met"] if by == "signal" else []), *(["cancelled"] if by not in ("killed", "refused", "undeclared", "asked", "each", "corrected") else []), self.case["step"], "inner"]
         if shown.get("status") != "completed" or shown.get("output") != said:
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
         ran = [line for worker in self.workers for line in worker.output if line.startswith("local ")]
         if ran != ["local once"] * (self.case["step"] == "local"):
             wrong.append(f"these local activities ran: {ran}")
-        updates = {"own": 1, "update": 2, "signal": 1, "group": 1, "killed": 1, "refused": 0, "asked": 2, "both": 1, "corrected": 2}[by]
+        updates = {"own": 1, "update": 2, "signal": 1, "group": 1, "killed": 1, "refused": 0, "undeclared": 0, "asked": 2, "both": 1, "each": 2, "corrected": 2}[by]
         met = (by in ("signal", "group", "killed")) + (self.case["step"] == "condition")
         counts = {"UpdateCompleted": updates, "ConditionWaitSatisfied": met}
-        if by not in ("asked", "both", "corrected"):  # there, the languages deliver it differently
-            counts["CancellationScopeDelivered"] = by not in ("killed", "refused")
+        if by not in ("asked", "both", "each", "corrected"):  # there, the languages deliver it differently
+            counts["CancellationScopeDelivered"] = by not in ("killed", "refused", "undeclared")
         for kind, count in counts.items():
             # Whether the group's own condition is recorded before the scope's cancellation ends the group differs between the languages.
             if kinds.count(kind) not in ((count - 1, count) if by == "group" and kind == "ConditionWaitSatisfied" else (count,)):
                 wrong.append(f"history has {kinds.count(kind)} of {kind}, not {int(count)}")
         for worker in self.workers:
             worker.stop()
+        if by == "undeclared":
+            return wrong + [f"a failed task doesn't name the signal: {failure}" for failure in self.proxy.failures if "release" not in failure]
         if by == "refused":
             times = self.refused_at()[:4]
             pauses = [round(after - before, 1) for before, after in zip(times, times[1:])]

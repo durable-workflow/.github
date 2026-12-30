@@ -394,7 +394,8 @@ Before a task opens a scope or delivers its cancellation, the worker records the
 | Cases | What happens |
 | --- | --- |
 | `checkpoints.own.*`, `.update.*`, `.signal.*`, `.group.*` | How the first checkpoint comes about. The second one has a side effect, a condition that is already true or a local activity. |
-| `checkpoints.asked.*` | Who cancelled a scope: the workflow itself, in a task that also answers an update, or the update's handler, two scopes at once. In `corrected`, the worker is killed after it recorded the workflow's request, and the next one has corrected code. |
+| `checkpoints.asked.*` | Who cancelled a scope: the workflow itself, in a task that also answers an update, or the update's handler, two scopes at once, or each of them one scope in the same task (`each`). With `.late`, the update comes after the timer that wakes the workflow. In `corrected`, the worker is killed after it recorded the workflow's request, and the next one has corrected code. |
+| `checkpoints.undeclared` | The workflow runs a local activity and waits for a signal that its worker doesn't declare. The task has to fail with the signal's name, and the run goes on with a worker that declares it. In Python, a workflow can't read a signal without declaring it. |
 | `checkpoints.held.*` | Two timers end in one task. Between the two waits, the workflow starts a scope and an activity behind it, which then joins a race or a group. The scope can't open before the workflow has seen both ends, and the activity has to start once. Go, PHP and Python can't start a step without waiting for it. |
 | `checkpoints.killed.*` | The worker is killed between the first checkpoint and the scope, and an update arrives before another worker gets the task. |
 | `checkpoints.lost.*` | The answer to the checkpoint with the local activity's outcome is lost, or the next request, or its answer. |

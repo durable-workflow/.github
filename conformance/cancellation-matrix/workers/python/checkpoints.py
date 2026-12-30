@@ -32,6 +32,8 @@ class Checkpoints:
             self.scopes.append(scope.scope_id)
             if case["by"] == "both" and len(self.scopes) < 2:
                 yield from ctx.cancellation_scope(first)
+            if case["by"] == "each" and len(self.scopes) == 1:
+                yield from ctx.cancellation_scope(inner)
             if case["by"] in ("asked", "corrected"):
                 yield ctx.start_timer(3)
                 yield scope.cancel("stop")
@@ -49,6 +51,10 @@ class Checkpoints:
                 yield [ctx.wait_condition(lambda: self.open, key="go"), ctx.start_timer(600)]
             yield ctx.start_timer(600)
 
+        def inner(scope):
+            yield ctx.start_timer(3)
+            yield scope.cancel("stop")
+
         def shielded(_scope):
             yield ctx.wait_condition(lambda: self.open, key="go")
 
@@ -63,7 +69,8 @@ class Checkpoints:
             elif case["by"] != "refused":
                 yield from ctx.cancellation_scope(first)
         except WorkflowCancelled:
-            said.append("cancelled")
+            if case["by"] != "each":
+                said.append("cancelled")
         if case["step"] == "effect":
             yield ctx.side_effect(lambda: "effect")
         elif case["step"] == "condition":

@@ -52,6 +52,14 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
             at.sleep(Duration::from_secs(3)).await?;
             return scope.cancel(Some("stop"));
         }
+        if input["by"] == "each" {
+            at.cancellation_scope(false, |inner| async move {
+                let scope = this_scope(&inner).ok_or_else(|| Error::WorkerLoop("the code isn't in a scope".into()))?;
+                inner.sleep(Duration::from_secs(3)).await?;
+                scope.cancel(Some("stop"))
+            })
+            .await?;
+        }
         if input["by"] == "both" {
             at.cancellation_scope(false, |inner| async move { inner.sleep(Duration::from_secs(600)).await }).await?;
         }
@@ -79,13 +87,13 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     let ended = if case["by"] == "killed" {
         let there = ctx.clone();
         ctx.wait_condition(ConditionWaitOptions::new("go", "v1"), move || Ok(!there.signals("go")?.is_empty())).await.map(|_| ())
-    } else if case["by"] == "refused" {
+    } else if case["by"] == "refused" || case["by"] == "undeclared" {
         Ok(())
     } else {
         first.await
     };
     match ended {
-        Err(error) if cancelled(&error) && case["by"] != "asked" && case["by"] != "corrected" => say("cancelled"),
+        Err(error) if cancelled(&error) && case["by"] != "asked" && case["by"] != "each" && case["by"] != "corrected" => say("cancelled"),
         Err(error) if cancelled(&error) => {}
         ended => ended?,
     }
@@ -107,6 +115,9 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         let wrong = std::env::var("AFTER").is_ok_and(|name| !name.is_empty());
         ctx.upsert_search_attributes(if wrong { count.keyword("MatrixCount", "many") } else { count.int("MatrixCount", 3) }?)?;
     }
+    if case["by"] == "undeclared" {
+        ctx.wait_signal("release").await?;
+    }
     say(step);
     if case["by"] == "corrected" && std::env::var("AFTER").map_or(true, |name| name.is_empty()) {
         ctx.activity("matrix.step", json!(["inner"])).await?;
@@ -122,11 +133,12 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
 
 pub fn register(worker: &mut Worker) -> Result<()> {
     worker.register_workflow("matrix.checkpoints", |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
-    worker.declare_workflow_signals("matrix.checkpoints", &["go"])?;
+    let old = std::env::var("AFTER").is_ok_and(|name| !name.is_empty());
+    worker.declare_workflow_signals("matrix.checkpoints", if old { &["go"] } else { &["go", "release"] })?;
     worker.register_update("matrix.checkpoints", "note", |_, _| async move { Ok(json!("noted")) });
     worker.register_update("matrix.checkpoints", "cancel", |ctx, _| async move {
-        if let Ok(inner) = opened(&ctx, 1) {
-            ctx.request_scope_cancellation(&inner, Some("stop"))?;
+        if ctx.workflow_input()[0]["by"] == "both" {
+            ctx.request_scope_cancellation(&opened(&ctx, 1)?, Some("stop"))?;
         }
         ctx.request_scope_cancellation(&opened(&ctx, 0)?, Some("stop"))?;
         Ok(json!("asked"))

@@ -136,6 +136,23 @@
     ]
    }
   ],
+  "go": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/986",
+    "what": "the run waits for the signal, and nothing says that no worker declares it",
+    "where": {
+     "by": [
+      "undeclared"
+     ]
+    },
+    "says": [
+     "timed out waiting for the second failed task"
+    ],
+    "ends": [
+     "SignalWaitOpened"
+    ]
+   }
+  ],
   "python": [
    {
     "issue": "https://github.com/durable-workflow/sdk-python/issues/805",

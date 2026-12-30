@@ -3,7 +3,7 @@
 type Sdk = typeof import('@durable-workflow/sdk');
 
 interface Case {
-  by: 'asked' | 'both' | 'corrected' | 'ended' | 'group' | 'held' | 'killed' | 'own' | 'refused' | 'signal' | 'update';
+  by: 'asked' | 'both' | 'corrected' | 'each' | 'ended' | 'group' | 'held' | 'killed' | 'own' | 'refused' | 'signal' | 'undeclared' | 'update';
   step: 'effect' | 'condition' | 'local' | 'none';
   then: 'alone' | 'group' | 'race' | 'scope' | 'shield';
   idle: string;
@@ -15,6 +15,7 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
   const note = defineUpdate<[text: string], string>('note');
   const cancel = defineUpdate<[which: string], string>('cancel');
   const go = defineSignal<[]>('go');
+  const release = defineSignal<[]>('release');
 
   return defineWorkflow(
     'matrix.checkpoints',
@@ -42,7 +43,7 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
       if (input.by === 'own') await ctx.sleep(1);
       try {
         if (input.by === 'killed') await ctx.condition('go', () => arrived);
-        else if (input.by !== 'refused') await ctx.cancellationScope(async (scope) => {
+        else if (input.by !== 'refused' && input.by !== 'undeclared') await ctx.cancellationScope(async (scope) => {
           let inner: typeof scope | undefined;
           ctx.setUpdateHandler(cancel, () => {
             inner?.cancel('stop');
@@ -54,6 +55,12 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
             await scope.sleep(3);
             scope.cancel('stop');
             return;
+          }
+          if (input.by === 'each') {
+            await scope.cancellationScope(async (within) => {
+              await within.sleep(3);
+              within.cancel('stop');
+            });
           }
           if (input.by === 'both') {
             await scope.cancellationScope(async (within) => {
@@ -74,12 +81,13 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
         });
       } catch (error) {
         if (!(error instanceof CancelledError)) throw error;
-        if (input.by !== 'asked' && input.by !== 'corrected') said.push('cancelled');
+        if (!['asked', 'each', 'corrected'].includes(input.by)) said.push('cancelled');
       }
       if (input.step === 'effect') await ctx.sideEffect(() => 'effect');
       else if (input.step === 'condition') await ctx.condition('already', () => true);
       else if (input.step === 'local') await ctx.localActivity(held, 'once');
       if (input.by === 'refused') ctx.upsertSearchAttributes({ MatrixCount: process.env['AFTER'] ? 'many' : 3 });
+      if (input.by === 'undeclared') await ctx.waitForSignal(release);
       said.push(input.step);
       if (input.by === 'corrected' && !process.env['AFTER']) {
         said.push(await ctx.activity(step, 'inner'));
@@ -88,6 +96,6 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
       await ctx.cancellationScope(async (scope) => said.push(await scope.activity(step, 'inner')), { shieldParent: input.then === 'shield' });
       return said;
     },
-    { signals: [go], updates: [cancel, note] },
+    { signals: process.env['AFTER'] ? [go] : [go, release], updates: [cancel, note] },
   );
 }
