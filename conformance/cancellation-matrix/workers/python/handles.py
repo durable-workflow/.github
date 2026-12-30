@@ -38,6 +38,19 @@ class Handle:
             elif case["handle"] == "winner":
                 ended = yield ctx.select([ctx.schedule_activity("matrix.step", ["quick"]), ctx.start_timer(600)])
                 yield ended.winner.await_result()
+            elif case["handle"] == "cancelled":
+                ended = yield ctx.select([idle(), ctx.start_timer(1)])
+                for handle in ended.remaining().values():
+                    yield handle.cancel()
+            elif case["handle"] == "version":
+                yield ctx.get_version("again", 1, 1)
+                yield ctx.start_timer(1)
+                yield ctx.get_version("again", 1, 1)
+            elif case["handle"] in ("shield", "open_shield"):
+                ended = yield ctx.select([ctx.schedule_activity("matrix.refund", ["1", 3 if case["handle"] == "shield" else 6]), ctx.start_timer(1)])
+                with ctx.cancellation_shield():
+                    for handle in ended.remaining().values():
+                        yield handle.await_result()
             at = "next"
             if case["next"] == "timer":
                 yield ctx.start_timer(600)
@@ -45,6 +58,12 @@ class Handle:
                 yield idle()
             elif case["next"] == "race":
                 yield ctx.select([idle(), ctx.start_timer(600)])
+            elif case["next"] == "child":
+                yield ctx.start_child_workflow("matrix.sleeper", [{"seconds": 600}])
+            elif case["next"] == "group":
+                yield [idle(), ctx.start_timer(600)]
+            elif case["next"] == "condition":
+                yield ctx.wait_condition(lambda: False, key="never")
             elif case["next"] == "handle":
                 yield from loser(idle(), 1)
 

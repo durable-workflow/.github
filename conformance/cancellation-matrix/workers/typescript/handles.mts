@@ -5,8 +5,8 @@ type WorkflowContext = import('@durable-workflow/sdk').WorkflowContext;
 
 interface Case {
   place: 'run' | 'run_in_scope' | 'scope';
-  handle: 'activity' | 'child' | 'timer' | 'winner' | 'started_activity' | 'started_child';
-  next: 'activity' | 'handle' | 'race' | 'timer';
+  handle: 'activity' | 'cancelled' | 'child' | 'open_shield' | 'shield' | 'started_activity' | 'started_child' | 'timer' | 'version' | 'winner';
+  next: 'activity' | 'child' | 'condition' | 'group' | 'handle' | 'race' | 'timer';
   idle: string;
 }
 
@@ -36,6 +36,26 @@ export function handles({ CancelledError, defineActivity, defineUpdate, defineWo
             await started;
             break;
           }
+          case 'cancelled': {
+            const race = at.race({ idle: idle(), timer: at.sleep(1) });
+            await race;
+            await race.cancelLosers();
+            break;
+          }
+          case 'version':
+            await at.getVersion('again', 1, 1);
+            await at.sleep(1);
+            await at.getVersion('again', 1, 1);
+            break;
+          case 'shield':
+          case 'open_shield': {
+            const refunded = at.activity(refund, '1', input.handle === 'shield' ? 3 : 6);
+            await at.race({ refunded, timer: at.sleep(1) });
+            await at.cancellationShield(async () => {
+              await refunded;
+            });
+            break;
+          }
           case 'activity':
             await loser(() => at.activity(refund, '1', 3), 1);
             break;
@@ -55,6 +75,9 @@ export function handles({ CancelledError, defineActivity, defineUpdate, defineWo
         if (input.next === 'timer') await at.sleep(600);
         else if (input.next === 'activity') await idle();
         else if (input.next === 'race') await at.race({ idle: idle(), timer: at.sleep(600) });
+        else if (input.next === 'child') await at.child('matrix.sleeper', { args: [{ seconds: 600 }] });
+        else if (input.next === 'group') await at.all([idle(), at.sleep(600)]);
+        else if (input.next === 'condition') await at.condition('never', () => false);
         else await loser(idle, 1);
       };
       try {
