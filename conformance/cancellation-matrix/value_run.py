@@ -70,6 +70,8 @@ class Case:
         """What a client does while the workflow waits for it."""
         if self.place == "signal":
             self.cp.signal(self.workflow, "value", self.input("value", self.value))
+        elif self.place.startswith("fits_"):
+            self.cp.signal(self.workflow, self.place, self.input("value", self.value))
         elif self.place == "message":
             self.message(self.value)
         elif self.place in ("update", "update_error"):

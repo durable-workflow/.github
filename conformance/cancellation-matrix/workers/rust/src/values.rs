@@ -104,6 +104,10 @@ async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value>
         }
         "child" => child(ctx, value, false).await?,
         "signal" => ctx.wait_signal("value").await?[0].clone(),
+        "fits_map" => json!(ctx.wait_signal_as::<(BTreeMap<String, Value>,)>(place).await?.0),
+        "fits_list" => json!(ctx.wait_signal_as::<(Vec<Value>,)>(place).await?.0),
+        "fits_optional" => json!(ctx.wait_signal_as::<(Option<String>,)>(place).await?.0),
+        "fits_float" => json!(ctx.wait_signal_as::<(f64,)>(place).await?.0),
         "message" => {
             let received = ctx.message_stream("values")?.receive(1).await?;
             serde_value(&received[0].arguments[0])
@@ -215,7 +219,7 @@ pub fn register(worker: &mut Worker) -> Result<()> {
         Ok(json!(seen.to_string()))
     });
     worker.register_replayed_query(WORKFLOW, "trace", |_, _: std::sync::Arc<()>, _| async move { Ok(json!(["replayed"])) });
-    worker.declare_workflow_signals(WORKFLOW, &["done", "value"])?;
+    worker.declare_workflow_signals(WORKFLOW, &["done", "value", "fits_map", "fits_list", "fits_optional", "fits_float"])?;
     worker.register_update(WORKFLOW, "value", |_, input| async move { Ok(input[0].clone()) });
     worker.register_update(WORKFLOW, "fail", |_, input| async move { Err::<Value, _>(raise(&input[0])) });
     worker.register_workflow(CHILD, |_, input: Value| async move { if input[1] == true { Err(raise(&input[0])) } else { Ok(input[0].clone()) } });

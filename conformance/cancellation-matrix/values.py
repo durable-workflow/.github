@@ -27,6 +27,10 @@ def cases() -> list[dict]:
     for place in ("memo", "activity", "local", "side_effect", "child", "signal", "update", "message"):
         for form, value in JSON.items():
             add(place, form, value)
+    # The handler declares its type. A signal that fits it is never withdrawn, however it looks.
+    for form, value in {"map.empty": {}, "map.numbers": {"2024": 5, "1": "a"}, "list.empty": [], "optional.null": None, "float.whole": 5}.items():
+        kind, _, form = form.partition(".")
+        add(f"fits_{kind}", form, value)
     for place, limit in (("string", LONG), ("keyword", SHORT)):
         for form, value in TEXTS.items():
             add(place, form, value)
