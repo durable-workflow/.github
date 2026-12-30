@@ -3,7 +3,7 @@
 python3 -I conformance/cancellation-matrix/ci.py
 
 TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json, locals-v1.json,
-refunds-v1.json, children-v1.json, overlaps-v1.json, kept-v1.json, losers-v1.json, checkpoints-v1.json, layers-v1.json, conflicts-v1.json and (not Go) handles-v1.json, starts-v1.json,
+refunds-v1.json, children-v1.json, overlaps-v1.json, kept-v1.json, losers-v1.json, checkpoints-v1.json, layers-v1.json, conflicts-v1.json, steps-v1.json and (not Go) handles-v1.json, starts-v1.json,
 awaits-v1.json and nested-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
 All run the cases of exits-v1.json for a run that is cancelled while a scope opens.
 
@@ -159,7 +159,7 @@ def lost_worker(sdk: str, reports: Path) -> bool:
 
 def main() -> int:
     sdk = os.environ.get("MATRIX_SDK") or "typescript"
-    for generator in ("cases.py", "cleanups.py", "exits.py"):
+    for generator in ("cases.py", "cleanups.py", "exits.py", "steps.py"):
         subprocess.run([sys.executable, "-I", str(HERE / generator), "--check"], check=True)
     reports = Path("build/cancellation-matrix").resolve()
     reports.mkdir(parents=True, exist_ok=True)
@@ -200,7 +200,7 @@ def main() -> int:
                 failed = failed or run.returncode != 0
             return 1 if failed else 0
         small = ["--small"] if os.environ.get("MATRIX_SMALL") == "true" else []
-        suites = [(suite, ["--suite", suite]) for suite in SUITES if sdk != "go" or suite not in ("handles", "starts", "awaits", "nested")]  # Go has no handles, and no step stays open in a scope
+        suites = [(suite, ["--suite", suite]) for suite in (*SUITES, "steps") if sdk != "go" or suite not in ("handles", "starts", "awaits", "nested")]  # Go has no handles, and no step stays open in a scope
         if sdk == "typescript":
             suites = [("cases", small), ("exits", ["--suite", "exits"]), *suites]
         else:

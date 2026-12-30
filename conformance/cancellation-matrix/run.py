@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -2175,7 +2176,117 @@ class ConflictRun(StartRun):
         return wrong + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
 
 
-SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun}
+class StepsRun(ConflictRun):
+    """A case of steps.py: steps stand before a local activity or the opening of a scope in the same task."""
+
+    workflow = "matrix.steps"
+
+    def drive(self) -> list[dict]:
+        if "loser" in self.case:
+            return self.await_the_loser()
+        if "order" in self.case:
+            return self.signal_after_the_step()
+        case, late = self.case, self.case["wakes"] != "timer"
+        opening = self.proxy.gate(ROUTES["open"], closed=False)
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: case[key] for key in ("steps", "wakes", "against", "next")} | {"idle": f"{self.queue}-idle"}])["run_id"]
+        self.start_worker(case["cache"])
+        if late:
+            self.wait("the condition", lambda: self.recorded("ConditionWaitOpened"))
+            self.proxy.set(opening, True)
+            if case["wakes"] == "signal":
+                self.cp.signal(self.id, "go", self.dialect.get("input", []))
+            else:
+                self.cp.update(self.id, "cancel", [self.dialect.get("update", "scope" if "scope_cancel" in case["steps"] else "nothing")], wait_for="accepted")
+            self.wait("the step that the task records before", self.ran if case["next"] == "local" else lambda: self.held(opening))
+            self.wait("the end of the other side", self.other_side_is_over)
+        self.release.touch()
+        self.proxy.set(opening, False)
+        self.wait("the run to close", self.closed, 30)
+        return self.events()
+
+    def await_the_loser(self) -> list[dict]:
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: self.case[key] for key in ("loser", "cancels")}])["run_id"]
+        self.start_worker(self.case["cache"])
+        if self.case["loser"] == "signal":
+            self.wait("the race", lambda: self.recorded("SignalWaitOpened", 2))
+            self.cp.signal(self.id, "go", self.dialect.get("input", []))
+        if self.case["cancels"] != "own":
+            self.wait("the end of the race", lambda: self.recorded("SelectionResolved"))
+            time.sleep(1)  # some SDKs give the loser up with the race, and then the workflow goes on
+            if self.case["cancels"] == "update":
+                self.cp.update(self.id, "cancel", ["scope"], wait_for="accepted")
+            else:
+                self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
+        self.wait("the run to close", self.closed, 30)
+        return self.events()
+
+    def signal_after_the_step(self) -> list[dict]:
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"order": self.case["order"]}])["run_id"]
+        self.start_worker(self.case["cache"])
+        self.wait("the step", lambda: self.recorded(self.options.document["steps"][self.case["order"]]["records"]))
+        time.sleep(1)  # the workflow has gone on
+        self.cp.signal(self.id, "go", self.dialect.get("input", []))
+        self.wait("the run to close", self.closed, 30)
+        return self.events()
+
+    def check_the_order(self) -> list[str]:
+        shown, wrong = self.cp.describe(self.id), []
+        # A worker that replays may see the signal earlier. But every later replay has to see it there too, which run_case checks.
+        if shown.get("status") != "completed" or shown.get("output") not in (["0"], ["1"]):
+            wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(failed_tasks(self))
+        return wrong + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
+
+    def check_the_loser(self, kinds: list[str]) -> list[str]:
+        shown, wrong, ends = self.cp.describe(self.id), [], "cancelled" if self.case["cancels"] == "client" else "completed"
+        if shown.get("status") != ends or ends == "completed" and shown.get("output") != ["go", "stopped", "after"]:
+            wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not {ends}")
+        if kinds.count("ActivityCompleted") not in ((1,) if ends == "completed" else (0, 1)) or ends == "completed" and kinds.count("CancellationScopeRequested") != 1:
+            wrong.append(f"a step is missing or came twice: {kinds}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(failed_tasks(self))
+        return wrong + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
+
+    def other_side_is_over(self) -> bool:
+        if self.case["against"] == "limit":
+            opened = next(event for event in self.events() if event["event_type"] == "ConditionWaitOpened")
+            return time.time() > datetime.fromisoformat(opened["timestamp"]).timestamp() + 3.5
+        child = next(event["payload"] for event in self.events() if event["event_type"] == "ChildRunStarted" and event["payload"]["child_workflow_type"] == "matrix.sleeper")
+        return self.cp.history(child["child_workflow_instance_id"], child["child_workflow_run_id"])[-1]["event_type"] == "WorkflowCompleted"
+
+    def check(self, events: list[dict]) -> list[str]:
+        self.trace = kinds = [event["event_type"] for event in events]
+        if "loser" in self.case:
+            return self.check_the_loser(kinds)
+        if "order" in self.case:
+            return self.check_the_order()
+        case, shown, wrong, records = self.case, self.cp.describe(self.id), [], self.options.document["steps"]
+        steps, last = case["steps"], {"local": "once", "scope": "inner"}[case["next"]]
+        said = [*(["met"] if case["wakes"] != "timer" else []), *steps, last, "after"]
+        if shown.get("status") != "completed" or shown.get("output") != said:
+            wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
+        if self.ran() != ["local once"] * (case["next"] == "local"):
+            wrong.append(f"these local activities ran: {self.ran()}")
+        due = Counter(records[step]["records"] for step in steps)
+        for once in ("scope_cancel", "loser_cancel"):  # a second request changes nothing
+            due[records[once]["records"]] = int(once in steps)
+        due["ActivityCompleted"] += 2  # the last two steps
+        due["TimerFired"] += 2 + (case["wakes"] == "timer")  # the two races, and the timer that wakes the workflow
+        due["UpdateCompleted"] = int(case["wakes"] == "update")
+        due["ChildRunCompleted"] += case["against"] == "child"
+        for kind in sorted({*due, *(entry["records"] for entry in records.values())}):
+            if kinds.count(kind) != due[kind]:
+                wrong.append(f"history has {kinds.count(kind)} {kind}, not {due[kind]}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(failed_tasks(self))
+        return wrong + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
+
+
+SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun, "steps": StepsRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
@@ -2285,7 +2396,7 @@ def main() -> int:
     parser.add_argument("--worker", type=shlex.split, required=True, help="the command that starts the SDK's worker")
     parser.add_argument("--sdk", required=True, help="the SDK's name in known-failures.json")
     parser.add_argument("--case", action="append", help="run only cases whose ID contains this (repeatable)")
-    parser.add_argument("--suite", choices=sorted(SUITES), default="cases", help="the cases of cases.py, cleanups.py or exits.py, or those of the JSON file with that name")
+    parser.add_argument("--suite", choices=sorted(SUITES), default="cases", help="the cases of cases.py, cleanups.py, exits.py or steps.py, or those of the JSON file with that name")
     parser.add_argument("--workers", choices=("uncached", "cached", "replaced"), default="uncached", help="for cleanups: a worker that replays every task, that keeps runs in memory, or that is replaced during the cleanup")
     parser.add_argument("--ends", choices=("returns", "own_error"), help="for cleanups: return a result after the cleanup, or raise another error")
     parser.add_argument("--small", action="store_true", help="run the small set")

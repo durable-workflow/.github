@@ -24,6 +24,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `checkpoints-v1.json` | A fifteenth suite: one task records its steps twice before a scope. See below. |
 | `layers-v1.json` | A sixteenth suite: a cancelled scope cleans up, and what is around it is cancelled too. See below. |
 | `conflicts-v1.json` | A seventeenth suite: the workflow saw something first that the Server decides otherwise. See below. |
+| `steps.py`, `steps-v1.json` | An eighteenth suite: which steps can stand before a local activity or a scope in the same task. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -32,7 +33,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all seventeen. The other SDKs run the last fifteen (Go has no handles and leaves no step open in a scope, so it skips the ninth, tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all eighteen. The other SDKs run the last sixteen (Go has no handles and leaves no step open in a scope, so it skips the ninth, tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -48,7 +49,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
   the eighth, `--suite handles` the ninth, `--suite starts` the tenth, `--suite kept`
   the eleventh, `--suite awaits` the twelfth, `--suite losers` the thirteenth, `--suite nested`
   the fourteenth, `--suite checkpoints` the fifteenth, `--suite layers` the sixteenth, `--suite conflicts` the
-  seventeenth.
+  seventeenth, `--suite steps` the eighteenth.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -409,6 +410,33 @@ In `conflicts-v1.json`, a condition comes true in the workflow, but the Server h
 of its race (`late_race`, `late_behind`), or the end of its time limit (`late_limit`). The local activity after it mustn't run twice. In `late_behind`, it runs
 before the condition. In `answered`, an update is answered while an activity acknowledges that it stops. In
 `lost_wait`, two waits for the same signal race in a scope, and the second signal goes to the one that lost.
+
+## Every step before a local activity or a scope
+
+A worker records the steps of a task before a local activity starts and before a scope opens. So each step has to
+be able to stand there. `steps.py` takes thirteen steps, alone and in pairs: an activity, a timer, a child, a child
+whose start is awaited, a signal to another workflow, a service call, the cancellation of a scope or of a race's loser,
+the memo, a search attribute, a side effect, a version marker and an item of an output stream.
+
+- A timer, a signal or an update begins the task. The signal or the update makes a condition true, and the update's handler
+  cancels the scope, if that is one of the steps.
+- The condition is in a race with a child, or it has a time limit. The driver holds the local activity, or the request to
+  open the scope, until the child has ended or the time is over.
+- The worker keeps the run in memory or replays it.
+
+A step alone comes in each of these forms, and a pair in one of them. In each case the run has to complete with every step
+once, the local activity runs once, and no task fails. In Go, PHP and Python, a step whose result comes from outside ends
+the task, so what follows it begins the next one.
+
+**Awaiting a loser (`steps.loser.*`).** In a scope, the workflow races a signal or a condition against another wait, and
+leaves the scope. The scope is cancelled by the workflow, by an update or together with the run by a client, and the workflow
+awaits the loser before or after that. The cancellation has to reach it, and the workflow goes on with a timer and an
+activity. Go has no handles, so it has no such cases. PHP and Python wait for a signal with a condition, so they only have
+the condition.
+
+**A signal behind a step (`steps.order.*`).** The workflow signals another workflow or calls a service, notes what it has seen
+and then waits for a timer that it started earlier. Meanwhile a signal arrives. A replay of the finished run has to give the
+workflow that signal at the same place. Go can't wait again for a step that it started earlier, so it has no such cases.
 
 ## The result of an activity in a cancelled run
 

@@ -19,6 +19,7 @@ from overlaps import Overlap
 from awaits import Await
 from kept import Kept
 from starts import Starts
+from steps import Steps
 from losers import Late, Losers
 from nested import Nested
 from messages import Messages, beating, busy, report
@@ -487,7 +488,7 @@ def kind_of(error):
     return "wrapped" if isinstance(error.__cause__, WorkflowCancelled) else "replaced"
 
 
-WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Checkpoints, Conflicts, Layers, Late, Losers, Nested, Starts, Refusing, Values, ValueChild]
+WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Checkpoints, Conflicts, Layers, Late, Losers, Nested, Starts, Steps, Refusing, Values, ValueChild]
 
 
 def ends_as_recorded(commands, closing, cancelled):

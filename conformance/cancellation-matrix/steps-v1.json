@@ -1,0 +1,4987 @@
+{
+ "schema": "durable-workflow.steps-before-a-recording/v1",
+ "steps": {
+  "activity": {
+   "what": "an activity",
+   "records": "ActivityCompleted"
+  },
+  "timer": {
+   "what": "a timer of a second",
+   "records": "TimerFired"
+  },
+  "child": {
+   "what": "a child workflow",
+   "records": "ChildRunCompleted"
+  },
+  "child_start": {
+   "what": "a child workflow whose start is awaited, where the SDK can do that",
+   "records": "ChildRunCompleted"
+  },
+  "external_signal": {
+   "what": "a signal to a workflow that doesn't exist",
+   "records": "ExternalSignalRequested"
+  },
+  "service_call": {
+   "what": "a call of a service that doesn't exist",
+   "records": "ServiceCallFailed"
+  },
+  "scope_cancel": {
+   "what": "the cancellation of an earlier scope, in which an activity is open",
+   "records": "CancellationScopeRequested"
+  },
+  "loser_cancel": {
+   "what": "the cancellation of an earlier race's open activity",
+   "records": "SelectionOperationCancelled"
+  },
+  "memo": {
+   "what": "a change of the memo",
+   "records": "MemoUpserted"
+  },
+  "search_attribute": {
+   "what": "a change of a search attribute",
+   "records": "SearchAttributesUpserted"
+  },
+  "side_effect": {
+   "what": "a side effect",
+   "records": "SideEffectRecorded"
+  },
+  "version": {
+   "what": "a version marker",
+   "records": "VersionMarkerRecorded"
+  },
+  "stream": {
+   "what": "an item of an output stream",
+   "records": "SideEffectRecorded"
+  }
+ },
+ "wakes": {
+  "timer": "a timer ends, so nothing stands before the steps",
+  "signal": "a signal makes a condition true",
+  "update": "an update makes a condition true, and its handler cancels the scope, if that is one of the steps"
+ },
+ "against": {
+  "child": "the condition is in a race with a child workflow, which ends before the task does",
+  "limit": "the condition has a time limit, which is over before the task ends"
+ },
+ "next": {
+  "local": "a local activity",
+  "scope": "a cancellation scope with an activity"
+ },
+ "losers": {
+  "signal": "a signal, in a race with another signal",
+  "condition": "a condition, in a race with a timer"
+ },
+ "cancels": {
+  "own": "the workflow cancels the scope, and then it waits for the loser",
+  "update": "the workflow waits for the loser, and goes on if it can. Then an update cancels the scope",
+  "client": "the same, but a client cancels the run"
+ },
+ "cases": [
+  {
+   "id": "steps.timer.local.nothing.uncached",
+   "steps": [],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.nothing.cached",
+   "steps": [],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.nothing.uncached",
+   "steps": [],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.nothing.cached",
+   "steps": [],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.nothing.uncached",
+   "steps": [],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.nothing.cached",
+   "steps": [],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.nothing.uncached",
+   "steps": [],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.nothing.cached",
+   "steps": [],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.nothing.uncached",
+   "steps": [],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.nothing.cached",
+   "steps": [],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.nothing.uncached",
+   "steps": [],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.nothing.cached",
+   "steps": [],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.nothing.uncached",
+   "steps": [],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.nothing.cached",
+   "steps": [],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.nothing.uncached",
+   "steps": [],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.nothing.cached",
+   "steps": [],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.nothing.uncached",
+   "steps": [],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.nothing.cached",
+   "steps": [],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.nothing.uncached",
+   "steps": [],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.nothing.cached",
+   "steps": [],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.activity.uncached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.activity.cached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.activity.uncached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.activity.cached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.activity.uncached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.activity.cached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.activity.uncached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.activity.cached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.activity.uncached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.activity.cached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.activity.uncached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.activity.cached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.activity.uncached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.activity.cached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.activity.uncached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.activity.cached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.activity.uncached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.activity.cached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.activity.uncached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.activity.cached",
+   "steps": [
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.timer.uncached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.timer.cached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.timer.uncached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.timer.cached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.timer.uncached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.timer.cached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.timer.uncached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.timer.cached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.timer.uncached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.timer.cached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.timer.uncached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.timer.cached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.timer.uncached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.timer.cached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.timer.uncached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.timer.cached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.timer.uncached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.timer.cached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.timer.uncached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.timer.cached",
+   "steps": [
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.child.uncached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.child.cached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.child.uncached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.child.cached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.child.uncached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.child.cached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.child.uncached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.child.cached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.child.uncached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.child.cached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.child.uncached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.child.cached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.child.uncached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.child.cached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.child.uncached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.child.cached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.child.uncached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.child.cached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.child.uncached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.child.cached",
+   "steps": [
+    "child"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.child_start.uncached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.child_start.cached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.child_start.uncached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.child_start.cached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.child_start.uncached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.child_start.cached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.child_start.uncached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.child_start.cached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.child_start.uncached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.child_start.cached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.child_start.uncached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.child_start.cached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.child_start.uncached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.child_start.cached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.child_start.uncached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.child_start.cached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.child_start.uncached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.child_start.cached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.child_start.uncached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.child_start.cached",
+   "steps": [
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.external_signal.uncached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.external_signal.cached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.external_signal.uncached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.external_signal.cached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.external_signal.uncached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.external_signal.cached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.external_signal.uncached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.external_signal.cached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.external_signal.uncached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.external_signal.cached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.external_signal.uncached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.external_signal.cached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.external_signal.uncached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.external_signal.cached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.external_signal.uncached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.external_signal.cached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.external_signal.uncached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.external_signal.cached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.external_signal.uncached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.external_signal.cached",
+   "steps": [
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.service_call.uncached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.service_call.cached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.service_call.uncached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.service_call.cached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.service_call.uncached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.service_call.cached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.service_call.uncached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.service_call.cached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.service_call.uncached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.service_call.cached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.service_call.uncached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.service_call.cached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.service_call.uncached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.service_call.cached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.service_call.uncached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.service_call.cached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.service_call.uncached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.service_call.cached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.service_call.uncached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.service_call.cached",
+   "steps": [
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.scope_cancel.uncached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.timer.local.scope_cancel.cached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.timer.scope.scope_cancel.uncached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.timer.scope.scope_cancel.cached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.child.local.scope_cancel.uncached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.child.local.scope_cancel.cached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.child.scope.scope_cancel.uncached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.child.scope.scope_cancel.cached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.limit.local.scope_cancel.uncached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.limit.local.scope_cancel.cached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.limit.scope.scope_cancel.uncached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.limit.scope.scope_cancel.cached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.child.local.scope_cancel.uncached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.child.local.scope_cancel.cached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.child.scope.scope_cancel.uncached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.child.scope.scope_cancel.cached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.limit.local.scope_cancel.uncached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.limit.local.scope_cancel.cached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.limit.scope.scope_cancel.uncached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.limit.scope.scope_cancel.cached",
+   "steps": [
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.timer.local.loser_cancel.uncached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.loser_cancel.cached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.loser_cancel.uncached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.loser_cancel.cached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.loser_cancel.uncached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.loser_cancel.cached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.loser_cancel.uncached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.loser_cancel.cached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.loser_cancel.uncached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.loser_cancel.cached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.loser_cancel.uncached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.loser_cancel.cached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.loser_cancel.uncached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.loser_cancel.cached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.loser_cancel.uncached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.loser_cancel.cached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.loser_cancel.uncached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.loser_cancel.cached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.loser_cancel.uncached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.loser_cancel.cached",
+   "steps": [
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.memo.uncached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.memo.cached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.memo.uncached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.memo.cached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.memo.uncached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.memo.cached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.memo.uncached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.memo.cached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.memo.uncached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.memo.cached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.memo.uncached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.memo.cached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.memo.uncached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.memo.cached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.memo.uncached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.memo.cached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.memo.uncached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.memo.cached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.memo.uncached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.memo.cached",
+   "steps": [
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.search_attribute.uncached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.search_attribute.cached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.search_attribute.uncached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.search_attribute.cached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.search_attribute.uncached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.search_attribute.cached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.search_attribute.uncached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.search_attribute.cached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.search_attribute.uncached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.search_attribute.cached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.search_attribute.uncached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.search_attribute.cached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.search_attribute.uncached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.search_attribute.cached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.search_attribute.uncached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.search_attribute.cached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.search_attribute.uncached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.search_attribute.cached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.search_attribute.uncached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.search_attribute.cached",
+   "steps": [
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.side_effect.uncached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.side_effect.cached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.side_effect.uncached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.side_effect.cached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.side_effect.uncached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.side_effect.cached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.side_effect.uncached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.side_effect.cached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.side_effect.uncached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.side_effect.cached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.side_effect.uncached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.side_effect.cached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.side_effect.uncached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.side_effect.cached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.side_effect.uncached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.side_effect.cached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.side_effect.uncached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.side_effect.cached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.side_effect.uncached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.side_effect.cached",
+   "steps": [
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.version.uncached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.version.cached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.version.uncached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.version.cached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.version.uncached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.version.cached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.version.uncached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.version.cached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.version.uncached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.version.cached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.version.uncached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.version.cached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.version.uncached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.version.cached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.version.uncached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.version.cached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.version.uncached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.version.cached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.version.uncached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.version.cached",
+   "steps": [
+    "version"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.local.stream.uncached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.local.stream.cached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.timer.scope.stream.uncached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.timer.scope.stream.cached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "timer",
+   "against": "",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.stream.uncached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.stream.cached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.stream.uncached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.stream.cached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.stream.uncached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.stream.cached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.stream.uncached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.stream.cached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.stream.uncached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.stream.cached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.stream.uncached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.stream.cached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.stream.uncached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.stream.cached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.stream.uncached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.stream.cached",
+   "steps": [
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.activity-activity.uncached",
+   "steps": [
+    "activity",
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.activity-timer.cached",
+   "steps": [
+    "activity",
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.activity-child.uncached",
+   "steps": [
+    "activity",
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.activity-child_start.cached",
+   "steps": [
+    "activity",
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.activity-external_signal.uncached",
+   "steps": [
+    "activity",
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.activity-service_call.cached",
+   "steps": [
+    "activity",
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.activity-scope_cancel.uncached",
+   "steps": [
+    "activity",
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.limit.scope.activity-loser_cancel.cached",
+   "steps": [
+    "activity",
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.activity-memo.uncached",
+   "steps": [
+    "activity",
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.activity-search_attribute.cached",
+   "steps": [
+    "activity",
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.activity-side_effect.uncached",
+   "steps": [
+    "activity",
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.activity-version.cached",
+   "steps": [
+    "activity",
+    "version"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.activity-stream.uncached",
+   "steps": [
+    "activity",
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.timer-activity.cached",
+   "steps": [
+    "timer",
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.timer-timer.uncached",
+   "steps": [
+    "timer",
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.timer-child.cached",
+   "steps": [
+    "timer",
+    "child"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.timer-child_start.uncached",
+   "steps": [
+    "timer",
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.timer-external_signal.cached",
+   "steps": [
+    "timer",
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.timer-service_call.uncached",
+   "steps": [
+    "timer",
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.timer-scope_cancel.cached",
+   "steps": [
+    "timer",
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.limit.local.timer-loser_cancel.uncached",
+   "steps": [
+    "timer",
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.timer-memo.cached",
+   "steps": [
+    "timer",
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.timer-search_attribute.uncached",
+   "steps": [
+    "timer",
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.timer-side_effect.cached",
+   "steps": [
+    "timer",
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.timer-version.uncached",
+   "steps": [
+    "timer",
+    "version"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.timer-stream.cached",
+   "steps": [
+    "timer",
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.child-activity.uncached",
+   "steps": [
+    "child",
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.child-timer.cached",
+   "steps": [
+    "child",
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.child-child.uncached",
+   "steps": [
+    "child",
+    "child"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.child-child_start.cached",
+   "steps": [
+    "child",
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.child-external_signal.uncached",
+   "steps": [
+    "child",
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.child-service_call.cached",
+   "steps": [
+    "child",
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.child-scope_cancel.uncached",
+   "steps": [
+    "child",
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.child.local.child-loser_cancel.cached",
+   "steps": [
+    "child",
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.child-memo.uncached",
+   "steps": [
+    "child",
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.child-search_attribute.cached",
+   "steps": [
+    "child",
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.child-side_effect.uncached",
+   "steps": [
+    "child",
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.child-version.cached",
+   "steps": [
+    "child",
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.child-stream.uncached",
+   "steps": [
+    "child",
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.child_start-activity.cached",
+   "steps": [
+    "child_start",
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.child_start-timer.uncached",
+   "steps": [
+    "child_start",
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.child_start-child.cached",
+   "steps": [
+    "child_start",
+    "child"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.child_start-child_start.uncached",
+   "steps": [
+    "child_start",
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.child_start-external_signal.cached",
+   "steps": [
+    "child_start",
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.child_start-service_call.uncached",
+   "steps": [
+    "child_start",
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.child_start-scope_cancel.cached",
+   "steps": [
+    "child_start",
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.limit.scope.child_start-loser_cancel.uncached",
+   "steps": [
+    "child_start",
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.child_start-memo.cached",
+   "steps": [
+    "child_start",
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.child_start-search_attribute.uncached",
+   "steps": [
+    "child_start",
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.child_start-side_effect.cached",
+   "steps": [
+    "child_start",
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.child_start-version.uncached",
+   "steps": [
+    "child_start",
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.child_start-stream.cached",
+   "steps": [
+    "child_start",
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.external_signal-activity.uncached",
+   "steps": [
+    "external_signal",
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.external_signal-timer.cached",
+   "steps": [
+    "external_signal",
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.external_signal-child.uncached",
+   "steps": [
+    "external_signal",
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.external_signal-child_start.cached",
+   "steps": [
+    "external_signal",
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.external_signal-external_signal.uncached",
+   "steps": [
+    "external_signal",
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.external_signal-service_call.cached",
+   "steps": [
+    "external_signal",
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.external_signal-scope_cancel.uncached",
+   "steps": [
+    "external_signal",
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.child.scope.external_signal-loser_cancel.cached",
+   "steps": [
+    "external_signal",
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.external_signal-memo.uncached",
+   "steps": [
+    "external_signal",
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.external_signal-search_attribute.cached",
+   "steps": [
+    "external_signal",
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.external_signal-side_effect.uncached",
+   "steps": [
+    "external_signal",
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.external_signal-version.cached",
+   "steps": [
+    "external_signal",
+    "version"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.external_signal-stream.uncached",
+   "steps": [
+    "external_signal",
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.service_call-activity.cached",
+   "steps": [
+    "service_call",
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.service_call-timer.uncached",
+   "steps": [
+    "service_call",
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.service_call-child.cached",
+   "steps": [
+    "service_call",
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.service_call-child_start.uncached",
+   "steps": [
+    "service_call",
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.service_call-external_signal.cached",
+   "steps": [
+    "service_call",
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.service_call-service_call.uncached",
+   "steps": [
+    "service_call",
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.service_call-scope_cancel.cached",
+   "steps": [
+    "service_call",
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.child.local.service_call-loser_cancel.uncached",
+   "steps": [
+    "service_call",
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.service_call-memo.cached",
+   "steps": [
+    "service_call",
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.service_call-search_attribute.uncached",
+   "steps": [
+    "service_call",
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.service_call-side_effect.cached",
+   "steps": [
+    "service_call",
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.service_call-version.uncached",
+   "steps": [
+    "service_call",
+    "version"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.service_call-stream.cached",
+   "steps": [
+    "service_call",
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.scope_cancel-activity.uncached",
+   "steps": [
+    "scope_cancel",
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.limit.scope.scope_cancel-timer.cached",
+   "steps": [
+    "scope_cancel",
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.child.local.scope_cancel-child.uncached",
+   "steps": [
+    "scope_cancel",
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.child.local.scope_cancel-child_start.cached",
+   "steps": [
+    "scope_cancel",
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.child.scope.scope_cancel-external_signal.uncached",
+   "steps": [
+    "scope_cancel",
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.child.scope.scope_cancel-service_call.cached",
+   "steps": [
+    "scope_cancel",
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.limit.local.scope_cancel-scope_cancel.uncached",
+   "steps": [
+    "scope_cancel",
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.limit.local.scope_cancel-loser_cancel.cached",
+   "steps": [
+    "scope_cancel",
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.limit.scope.scope_cancel-memo.uncached",
+   "steps": [
+    "scope_cancel",
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.limit.scope.scope_cancel-search_attribute.cached",
+   "steps": [
+    "scope_cancel",
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.child.local.scope_cancel-side_effect.uncached",
+   "steps": [
+    "scope_cancel",
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.child.local.scope_cancel-version.cached",
+   "steps": [
+    "scope_cancel",
+    "version"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.child.scope.scope_cancel-stream.uncached",
+   "steps": [
+    "scope_cancel",
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.child.scope.loser_cancel-activity.cached",
+   "steps": [
+    "loser_cancel",
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.loser_cancel-timer.uncached",
+   "steps": [
+    "loser_cancel",
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.loser_cancel-child.cached",
+   "steps": [
+    "loser_cancel",
+    "child"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.loser_cancel-child_start.uncached",
+   "steps": [
+    "loser_cancel",
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.loser_cancel-external_signal.cached",
+   "steps": [
+    "loser_cancel",
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.loser_cancel-service_call.uncached",
+   "steps": [
+    "loser_cancel",
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.loser_cancel-scope_cancel.cached",
+   "steps": [
+    "loser_cancel",
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.child.scope.loser_cancel-loser_cancel.uncached",
+   "steps": [
+    "loser_cancel",
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.loser_cancel-memo.cached",
+   "steps": [
+    "loser_cancel",
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.loser_cancel-search_attribute.uncached",
+   "steps": [
+    "loser_cancel",
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.loser_cancel-side_effect.cached",
+   "steps": [
+    "loser_cancel",
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.loser_cancel-version.uncached",
+   "steps": [
+    "loser_cancel",
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.loser_cancel-stream.cached",
+   "steps": [
+    "loser_cancel",
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.memo-activity.uncached",
+   "steps": [
+    "memo",
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.memo-timer.cached",
+   "steps": [
+    "memo",
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.memo-child.uncached",
+   "steps": [
+    "memo",
+    "child"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.memo-child_start.cached",
+   "steps": [
+    "memo",
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.memo-external_signal.uncached",
+   "steps": [
+    "memo",
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.memo-service_call.cached",
+   "steps": [
+    "memo",
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.memo-scope_cancel.uncached",
+   "steps": [
+    "memo",
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.limit.scope.memo-loser_cancel.cached",
+   "steps": [
+    "memo",
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.memo-memo.uncached",
+   "steps": [
+    "memo",
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.memo-search_attribute.cached",
+   "steps": [
+    "memo",
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.memo-side_effect.uncached",
+   "steps": [
+    "memo",
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.memo-version.cached",
+   "steps": [
+    "memo",
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.memo-stream.uncached",
+   "steps": [
+    "memo",
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.search_attribute-activity.cached",
+   "steps": [
+    "search_attribute",
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.search_attribute-timer.uncached",
+   "steps": [
+    "search_attribute",
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.search_attribute-child.cached",
+   "steps": [
+    "search_attribute",
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.search_attribute-child_start.uncached",
+   "steps": [
+    "search_attribute",
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.search_attribute-external_signal.cached",
+   "steps": [
+    "search_attribute",
+    "external_signal"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.search_attribute-service_call.uncached",
+   "steps": [
+    "search_attribute",
+    "service_call"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.search_attribute-scope_cancel.cached",
+   "steps": [
+    "search_attribute",
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.limit.local.search_attribute-loser_cancel.uncached",
+   "steps": [
+    "search_attribute",
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.search_attribute-memo.cached",
+   "steps": [
+    "search_attribute",
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.search_attribute-search_attribute.uncached",
+   "steps": [
+    "search_attribute",
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.search_attribute-side_effect.cached",
+   "steps": [
+    "search_attribute",
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.search_attribute-version.uncached",
+   "steps": [
+    "search_attribute",
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.search_attribute-stream.cached",
+   "steps": [
+    "search_attribute",
+    "stream"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.side_effect-activity.uncached",
+   "steps": [
+    "side_effect",
+    "activity"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.side_effect-timer.cached",
+   "steps": [
+    "side_effect",
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.side_effect-child.uncached",
+   "steps": [
+    "side_effect",
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.side_effect-child_start.cached",
+   "steps": [
+    "side_effect",
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.side_effect-external_signal.uncached",
+   "steps": [
+    "side_effect",
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.side_effect-service_call.cached",
+   "steps": [
+    "side_effect",
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.side_effect-scope_cancel.uncached",
+   "steps": [
+    "side_effect",
+    "scope_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.update.child.local.side_effect-loser_cancel.cached",
+   "steps": [
+    "side_effect",
+    "loser_cancel"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.side_effect-memo.uncached",
+   "steps": [
+    "side_effect",
+    "memo"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.side_effect-search_attribute.cached",
+   "steps": [
+    "side_effect",
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.side_effect-side_effect.uncached",
+   "steps": [
+    "side_effect",
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.side_effect-version.cached",
+   "steps": [
+    "side_effect",
+    "version"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.side_effect-stream.uncached",
+   "steps": [
+    "side_effect",
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.version-activity.cached",
+   "steps": [
+    "version",
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.version-timer.uncached",
+   "steps": [
+    "version",
+    "timer"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.version-child.cached",
+   "steps": [
+    "version",
+    "child"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.version-child_start.uncached",
+   "steps": [
+    "version",
+    "child_start"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.scope.version-external_signal.cached",
+   "steps": [
+    "version",
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.version-service_call.uncached",
+   "steps": [
+    "version",
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.version-scope_cancel.cached",
+   "steps": [
+    "version",
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.limit.scope.version-loser_cancel.uncached",
+   "steps": [
+    "version",
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.version-memo.cached",
+   "steps": [
+    "version",
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.version-search_attribute.uncached",
+   "steps": [
+    "version",
+    "search_attribute"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.local.version-side_effect.cached",
+   "steps": [
+    "version",
+    "side_effect"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.scope.version-version.uncached",
+   "steps": [
+    "version",
+    "version"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.child.scope.version-stream.cached",
+   "steps": [
+    "version",
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.local.stream-activity.uncached",
+   "steps": [
+    "stream",
+    "activity"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.local.stream-timer.cached",
+   "steps": [
+    "stream",
+    "timer"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.limit.scope.stream-child.uncached",
+   "steps": [
+    "stream",
+    "child"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.update.limit.scope.stream-child_start.cached",
+   "steps": [
+    "stream",
+    "child_start"
+   ],
+   "wakes": "update",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.local.stream-external_signal.uncached",
+   "steps": [
+    "stream",
+    "external_signal"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.child.local.stream-service_call.cached",
+   "steps": [
+    "stream",
+    "service_call"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.child.scope.stream-scope_cancel.uncached",
+   "steps": [
+    "stream",
+    "scope_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.signal.child.scope.stream-loser_cancel.cached",
+   "steps": [
+    "stream",
+    "loser_cancel"
+   ],
+   "wakes": "signal",
+   "against": "child",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.local.stream-memo.uncached",
+   "steps": [
+    "stream",
+    "memo"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.local.stream-search_attribute.cached",
+   "steps": [
+    "stream",
+    "search_attribute"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "local",
+   "cache": 100
+  },
+  {
+   "id": "steps.signal.limit.scope.stream-side_effect.uncached",
+   "steps": [
+    "stream",
+    "side_effect"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 0
+  },
+  {
+   "id": "steps.signal.limit.scope.stream-version.cached",
+   "steps": [
+    "stream",
+    "version"
+   ],
+   "wakes": "signal",
+   "against": "limit",
+   "next": "scope",
+   "cache": 100
+  },
+  {
+   "id": "steps.update.child.local.stream-stream.uncached",
+   "steps": [
+    "stream",
+    "stream"
+   ],
+   "wakes": "update",
+   "against": "child",
+   "next": "local",
+   "cache": 0
+  },
+  {
+   "id": "steps.loser.signal.own.uncached",
+   "loser": "signal",
+   "cancels": "own",
+   "cache": 0,
+   "except": [
+    "go",
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "steps.loser.signal.own.cached",
+   "loser": "signal",
+   "cancels": "own",
+   "cache": 100,
+   "except": [
+    "go",
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "steps.loser.signal.update.uncached",
+   "loser": "signal",
+   "cancels": "update",
+   "cache": 0,
+   "except": [
+    "go",
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "steps.loser.signal.update.cached",
+   "loser": "signal",
+   "cancels": "update",
+   "cache": 100,
+   "except": [
+    "go",
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "steps.loser.signal.client.uncached",
+   "loser": "signal",
+   "cancels": "client",
+   "cache": 0,
+   "except": [
+    "go",
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "steps.loser.signal.client.cached",
+   "loser": "signal",
+   "cancels": "client",
+   "cache": 100,
+   "except": [
+    "go",
+    "php",
+    "python"
+   ]
+  },
+  {
+   "id": "steps.loser.condition.own.uncached",
+   "loser": "condition",
+   "cancels": "own",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.loser.condition.own.cached",
+   "loser": "condition",
+   "cancels": "own",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.loser.condition.update.uncached",
+   "loser": "condition",
+   "cancels": "update",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.loser.condition.update.cached",
+   "loser": "condition",
+   "cancels": "update",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.loser.condition.client.uncached",
+   "loser": "condition",
+   "cancels": "client",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.loser.condition.client.cached",
+   "loser": "condition",
+   "cancels": "client",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.order.external_signal.uncached",
+   "order": "external_signal",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.order.external_signal.cached",
+   "order": "external_signal",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.order.service_call.uncached",
+   "order": "service_call",
+   "cache": 0,
+   "except": [
+    "go"
+   ]
+  },
+  {
+   "id": "steps.order.service_call.cached",
+   "order": "service_call",
+   "cache": 100,
+   "except": [
+    "go"
+   ]
+  }
+ ]
+}

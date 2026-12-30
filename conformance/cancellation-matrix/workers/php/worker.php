@@ -44,6 +44,7 @@ require __DIR__ . '/checkpoints.php';
 require __DIR__ . '/conflicts.php';
 require __DIR__ . '/nested.php';
 require __DIR__ . '/starts.php';
+require __DIR__ . '/steps.php';
 require __DIR__ . '/messages.php';
 require __DIR__ . '/values.php';
 
@@ -738,6 +739,7 @@ if (getenv('REPLAY')) {
         'matrix.layers' => new MatrixLayers(),
         'matrix.nested' => new MatrixNested(),
         'matrix.starts' => new MatrixStarts(),
+        'matrix.steps' => new MatrixSteps(),
         'matrix.messages' => new MatrixMessages(),
         'matrix.values' => new MatrixValues(),
     };
@@ -805,6 +807,7 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixNested => new MatrixNested()));
         $worker->register(new WorkflowFactory(static fn (): MatrixLate => new MatrixLate()));
         $worker->register(new WorkflowFactory(static fn (): MatrixStarts => new MatrixStarts()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixSteps => new MatrixSteps()));
         $worker->register(new WorkflowFactory(static fn (): MatrixSleeper => new MatrixSleeper()));
         $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));
         $worker->register(new WorkflowFactory(static fn (): MatrixValues => new MatrixValues()));

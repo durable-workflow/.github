@@ -706,6 +706,7 @@ func main() {
 	must(registerLosers(&registry))
 	must(registerCheckpoints(&registry))
 	must(registerConflicts(&registry))
+	must(registerSteps(&registry))
 	must(registerLayers(&registry))
 	must(registerOverlaps(&registry))
 	must(registerValues(&registry))
