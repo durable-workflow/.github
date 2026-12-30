@@ -15,7 +15,7 @@ OVER = {
 # worker, a lost request or a Server that was away explains that.
 REPLACED = {
     "attempt_closed", "heartbeat", "lease_credential_mismatch", "lease_expired", "lease_owner_mismatch", "poll_cached_task_expired", "stale_activity_attempt", "stale_activity_delivery",
-    "stale_attempt", "task_not_leased", "workflow_claim_expired", "worker_registration_superseded",
+    "stale_attempt", "task_not_leased", "workflow_claim_expired", "worker_registration_lost_authority", "worker_registration_superseded",
     "workflow_claim_mismatch", "workflow_task_attempt_mismatch",
 }
 # The answer to a worker that asks too early: a cancelled scope waits until the cancelled child has ended.
