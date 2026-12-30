@@ -372,11 +372,10 @@ func main() {
 		log.Fatal(err)
 	}
 	w := worker.New(&registry, worker.Config{
-		Endpoint:        os.Getenv("DURABLE_WORKFLOW_SERVER_URL"),
-		Token:           os.Getenv("DURABLE_WORKFLOW_AUTH_TOKEN"),
-		TaskQueue:       os.Getenv("TASK_QUEUE"),
-		WorkerID:        "shop-" + rand.Text(),
-		LocalActivities: true,
+		Endpoint:  os.Getenv("DURABLE_WORKFLOW_SERVER_URL"),
+		Token:     os.Getenv("DURABLE_WORKFLOW_AUTH_TOKEN"),
+		TaskQueue: os.Getenv("TASK_QUEUE"),
+		WorkerID:  "shop-" + rand.Text(),
 	})
 	if err := w.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		log.Fatal(err)

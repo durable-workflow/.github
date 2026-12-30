@@ -44,6 +44,7 @@ require __DIR__ . '/checkpoints.php';
 require __DIR__ . '/conflicts.php';
 require __DIR__ . '/nested.php';
 require __DIR__ . '/starts.php';
+require __DIR__ . '/steps.php';
 require __DIR__ . '/messages.php';
 require __DIR__ . '/values.php';
 
@@ -760,6 +761,7 @@ if (getenv('REPLAY')) {
         'matrix.layers' => new MatrixLayers(),
         'matrix.nested' => new MatrixNested(),
         'matrix.starts' => new MatrixStarts(),
+        'matrix.steps' => new MatrixSteps(),
         'matrix.messages' => new MatrixMessages(),
         'matrix.values' => new MatrixValues(),
     };
@@ -801,8 +803,7 @@ $serve = static function (bool $workflows, int $process): never {
     $worker = new Worker($client, (string) getenv('TASK_QUEUE'),
         workerId: getenv('WORKER_ID') ? getenv('WORKER_ID') . "-{$process}" : null,
         stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log,
-        // Without these, PHP refuses a local activity in a scope.
-        activityProcesses: (bool) getenv('PREPARED'), enablePreparedLocalActivities: (bool) getenv('PREPARED'));
+        activityProcesses: (bool) getenv('PREPARED'));
     $refund = static function (ActivityContext $ctx, string $label, int $seconds): string {
         echo "refund {$label}\n";
         sleep($seconds);
@@ -827,6 +828,7 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixNested => new MatrixNested()));
         $worker->register(new WorkflowFactory(static fn (): MatrixLate => new MatrixLate()));
         $worker->register(new WorkflowFactory(static fn (): MatrixStarts => new MatrixStarts()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixSteps => new MatrixSteps()));
         $worker->register(new WorkflowFactory(static fn (): MatrixSleeper => new MatrixSleeper()));
         $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));
         $worker->register(new WorkflowFactory(static fn (): MatrixValues => new MatrixValues()));

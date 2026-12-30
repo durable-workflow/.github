@@ -237,6 +237,43 @@ def held_too_long(result: dict) -> str | None:
     return f"{len(held)} answers, for {len(result['wrong'])} failures" if len(held) >= len(result["wrong"]) and result["left"] else None
 
 
+def cancelled_before_a_new_attempt(result: dict) -> str | None:
+    """The lost worker had begun a local activity, which history doesn't have. The run was cancelled before another worker could run it again."""
+    events, printed = result["histories"].get("run", []), result.get("worker", [])
+    kinds = [event["event_type"] for event in events]
+    if not result["killed"] or not any(task["kind"] == "workflow" for task in result["left"]) or "CooperativeCancellationRequested" not in kinds:
+        return None
+    asked = kinds.index("CooperativeCancellationRequested")
+    if kinds[asked + 1:asked + 2] != ["CooperativeCancellationDelivered"] or any((event["payload"].get("activity") or {}).get("type") == "matrix.held" for event in events):
+        return None
+    if [line for line in printed if line.startswith(("local ", "== "))] != ["local kept", "== the new worker"]:
+        return None
+    cancelled, delivered = (seconds(event["timestamp"]) for event in events[asked:asked + 2])
+    if not result["stopped_at"] <= cancelled or not result["gone_at"] <= delivered:
+        return None
+    return f"it was cancelled {cancelled - result['stopped_at']:.2f} s after the loss, and another worker delivered that {delivered - cancelled:.1f} s later"
+
+
+def stopped_with_the_next_step(result: dict) -> str | None:
+    """The lost worker had the task for a scope's cancellation. The next worker got it after the wait for the next step, and did both in it."""
+    events = result["histories"].get("run", [])
+    kinds, tasks = [event["event_type"] for event in events], [(event["payload"].get("task") or {}).get("id") for event in events]
+    if not result["killed"] or kinds.count("RepairRequested") != 1 or "ScopeCancellationRequested" not in kinds:
+        return None
+    asked, repaired = kinds.index("ScopeCancellationRequested"), kinds.index("RepairRequested")
+    # One task schedules the next activity and stops the open member, and no other worker's task has come since the request.
+    if kinds[asked + 1:repaired] != ["TimerScheduled", "TimerFired"] or tasks[asked] != tasks[asked + 1]:
+        return None
+    if kinds[repaired + 1:repaired + 3] != ["ActivityScheduled", "CancellationScopeDeliveryPrepared"] or len(set(tasks[repaired:repaired + 3])) != 1:
+        return None
+    if not {"ActivityCancelled", "ChildCancellationRequested"} & set(kinds[repaired + 3:]) or "CancellationScopeDelivered" not in kinds[repaired + 3:]:
+        return None
+    requested, scheduled = (seconds(events[place]["timestamp"]) for place in (asked, repaired + 1))
+    if not requested <= result["gone_at"] <= scheduled:
+        return None
+    return f"the scope was cancelled {result['gone_at'] - requested:.2f} s before the loss, and another worker got its task {scheduled - result['gone_at']:.1f} s after it"
+
+
 # Why a run ends in another way than without the loss, although worker and Server did what they should. A reason counts only
 # if the numbers in the run's history fit (`rule`), and if everything that went wrong looks like it (`says`).
 REASONS = [
@@ -248,6 +285,10 @@ REASONS = [
      "says": r"^timed out waiting for the activity$"},
     {"name": "the case held an answer longer than the worker waits", "rule": held_too_long,
      "says": r"^the worker logged error workflow task failed .*complete workflow task: request_failed: no complete answer within"},
+    {"name": "the run was cancelled before another worker began the lost local activity again", "rule": cancelled_before_a_new_attempt,
+     "says": r"^history doesn't have one result of each activity: \[\]$"},
+    {"name": "the lost worker had the task that stops the open member", "rule": stopped_with_the_next_step,
+     "says": r"^the open member wasn't stopped before the next activity$"},
 ]
 
 

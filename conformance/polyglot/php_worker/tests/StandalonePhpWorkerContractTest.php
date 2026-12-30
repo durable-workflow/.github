@@ -530,20 +530,21 @@ final class StandalonePhpWorkerContractTest extends TestCase
                 ],
             ],
         ];
-        $transport = new class($workflowTask) implements Transport
+        $tuple = json_decode((string) file_get_contents(self::root().'/qualified-artifact-tuple.json'), true, flags: JSON_THROW_ON_ERROR);
+        $transport = new class($workflowTask, $tuple['artifacts']['server']) implements Transport
         {
             /** @var list<array{method: string, uri: string, body: array<string, mixed>|null}> */
             public array $requests = [];
 
             /** @param array<string, mixed> $workflowTask */
-            public function __construct(private readonly array $workflowTask) {}
+            public function __construct(private readonly array $workflowTask, private readonly string $serverVersion) {}
 
             public function send(string $method, string $uri, array $headers, ?array $body = null): ?array
             {
                 $this->requests[] = compact('method', 'uri', 'body');
 
                 if (str_ends_with($uri, '/api/cluster/info')) {
-                    return ['version' => '3.77.0'];
+                    return ['version' => $this->serverVersion];
                 }
                 if (str_ends_with($uri, '/api/worker/register')) {
                     return ['registered' => true];

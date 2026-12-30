@@ -17,6 +17,7 @@ import { checkpoints } from './checkpoints.mts';
 import { conflicts } from './conflicts.mts';
 import { nested } from './nested.mts';
 import { starts } from './starts.mts';
+import { stepsBefore } from './steps.mts';
 import { messages } from './messages.mts';
 import { values } from './values.mts';
 
@@ -688,7 +689,7 @@ const refundFlow = defineWorkflow(
 
 const programs = messages(sdk);
 const valueCases = values(sdk);
-const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), ...losers(sdk), checkpoints(sdk), conflicts(sdk), layers(sdk), nested(sdk), starts(sdk), ...valueCases.workflows];
+const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), ...losers(sdk), checkpoints(sdk), conflicts(sdk), stepsBefore(sdk), layers(sdk), nested(sdk), starts(sdk), ...valueCases.workflows];
 
 if (process.env['REPLAY']) {
   const { replay_body: body } = JSON.parse(readFileSync(process.env['REPLAY'], 'utf8'));
