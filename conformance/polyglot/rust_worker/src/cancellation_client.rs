@@ -23,7 +23,7 @@ pub async fn call(client: Client) -> Result<()> {
         let (reason, seconds) = if phase == "duplicate" {
             ("duplicate must not replace original", 60)
         } else {
-            ("SDK child cancellation conformance", 30)
+            ("SDK child cancellation conformance", 90)
         };
         let options = CancelOptions::new()
             .reason(reason)

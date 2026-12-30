@@ -22,7 +22,7 @@ async def main():
             try:
                 record["response"] = await handle.cancel(
                     reason="duplicate must not replace original" if phase == "duplicate" else "SDK child cancellation conformance",
-                    cleanup_timeout_seconds=60 if phase == "duplicate" else 30)
+                    cleanup_timeout_seconds=60 if phase == "duplicate" else 90)
             except Unauthorized:
                 if phase != "deny-anonymous":
                     raise

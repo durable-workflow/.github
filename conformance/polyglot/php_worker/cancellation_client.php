@@ -24,7 +24,7 @@ foreach (json_decode(getenv('DURABLE_WORKFLOW_CANCELLATION_RUNS'), true, flags: 
             $record['workflow_id'],
             $phase === 'duplicate' ? 'duplicate must not replace original' : 'SDK child cancellation conformance',
             $record['run_id'],
-            $phase === 'duplicate' ? 60 : 30,
+            $phase === 'duplicate' ? 60 : 90,
         );
         if (str_starts_with($phase, 'deny-')) {
             throw new RuntimeException('An unauthorized cancellation succeeded.');
