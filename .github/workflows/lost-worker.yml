@@ -131,7 +131,7 @@ jobs:
           MATRIX_SOURCE: build/sdk
           MATRIX_SUITES: ${{ matrix.part.suites }}
           # An SDK's main can need a newer Server than the qualified one.
-          MATRIX_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image || 'ghcr.io/durable-workflow/server:3.81.0@sha256:8d511947118bd8a56787bfd7f912c5831d2d435c2d4fe42f3089b5c50277cf19' }}
+          MATRIX_IMAGE: ${{ inputs.server_ref && 'operator-events-server:built' || inputs.image || 'ghcr.io/durable-workflow/server:3.82.0@sha256:702fee9ca408b63f3946654f71b8239bb55de9af6f39e6bb9a1e5db2914d9d2e' }}
           MATRIX_POINTS: ${{ inputs.points }}
           MATRIX_CASES: ${{ inputs.cases }}
           MATRIX_STOP: ${{ inputs.stop }}
