@@ -2,7 +2,7 @@
 
 from durable_workflow import workflow
 from durable_workflow.client import WorkflowStreamAppendItem
-from durable_workflow.errors import NexusOperationFailed, WorkflowCancelled
+from durable_workflow.errors import ActivityFailed, NexusOperationFailed, WorkflowCancelled
 
 
 @workflow.defn(name="matrix.steps")
@@ -71,6 +71,18 @@ class Steps:
         said.append((yield ctx.schedule_activity("matrix.step", ["after"])))
         return said
 
+    def go_on_after_the_failure(self, ctx, case):
+        other = ctx.local_activity("matrix.held", ["open"]) if case["failed"] == "local" else ctx.schedule_activity("matrix.step", ["open"], queue=case["idle"], start_to_close_timeout=600)
+        try:
+            try:
+                yield [ctx.schedule_activity("matrix.refuse", ["member"], retry_policy={"max_attempts": 1}), other]
+            except ActivityFailed:
+                pass
+            return [(yield ctx.schedule_activity("matrix.step", ["after"]))]
+        except WorkflowCancelled:
+            yield ctx.schedule_activity("matrix.cleanup", ["tidy", []])
+            raise
+
     def run(self, ctx, case):
         self.ctx, self.case, said = ctx, case, []
         if "order" in case:
@@ -80,6 +92,8 @@ class Steps:
             seen = str(self.signals)
             yield race.handles["timer"].await_result()
             return [seen]
+        if "failed" in case:
+            return (yield from self.go_on_after_the_failure(ctx, case))
         if "loser" in case:
             return (yield from self.await_the_loser(ctx, case))
 

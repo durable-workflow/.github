@@ -76,6 +76,10 @@
   "update": "the workflow waits for the loser, and goes on if it can. Then an update cancels the scope",
   "client": "the same, but a client cancels the run"
  },
+ "open": {
+  "activity": "an activity that no worker takes",
+  "local": "a local activity that is running"
+ },
  "cases": [
   {
    "id": "steps.timer.local.nothing.uncached",
@@ -4981,6 +4985,36 @@
    "cache": 100,
    "except": [
     "go"
+   ]
+  },
+  {
+   "id": "steps.failed.activity.uncached",
+   "failed": "activity",
+   "cache": 0
+  },
+  {
+   "id": "steps.failed.activity.cached",
+   "failed": "activity",
+   "cache": 100
+  },
+  {
+   "id": "steps.failed.local.uncached",
+   "failed": "local",
+   "cache": 0,
+   "except": [
+    "php",
+    "rust",
+    "typescript"
+   ]
+  },
+  {
+   "id": "steps.failed.local.cached",
+   "failed": "local",
+   "cache": 100,
+   "except": [
+    "php",
+    "rust",
+    "typescript"
    ]
   }
  ]

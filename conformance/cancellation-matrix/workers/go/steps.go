@@ -20,6 +20,7 @@ type stepsCase struct {
 	Against string   `json:"against"`
 	Next    string   `json:"next"`
 	Idle    string   `json:"idle"`
+	Failed  string   `json:"failed"`
 }
 
 var stepping = durableworkflow.Workflow[stepsCase, []string]("matrix.steps")
@@ -56,7 +57,34 @@ func takeStep(ctx workflow.Context, name string, nth int, race *workflow.Selecti
 	return err
 }
 
+// goOnAfterTheFailure goes on after a failed group, and cleans up when the run's cancellation comes.
+func goOnAfterTheFailure(ctx workflow.Context, input stepsCase) ([]string, error) {
+	_, err := workflow.Parallel(ctx, func(ctx workflow.Context) (string, error) {
+		return workflow.CallActivityWithOptions(ctx, refuse, labelled{"member"}, workflow.ActivityOptions{RetryPolicy: &workflow.ActivityRetryPolicy{MaxAttempts: 1}})
+	}, func(ctx workflow.Context) (string, error) {
+		if input.Failed == "local" {
+			return workflow.CallLocalActivity(ctx, local, labelled{"open"})
+		}
+		return workflow.CallActivityWithOptions(ctx, step, labelled{"open"}, workflow.ActivityOptions{TaskQueue: input.Idle, StartToCloseTimeout: 600 * time.Second})
+	})
+	var failed *durableworkflow.ActivityError
+	var after string
+	if err == nil || errors.As(err, &failed) {
+		after, err = workflow.CallActivity(ctx, step, labelled{"after"})
+	}
+	var cancelled *workflow.CancellationError
+	if errors.As(err, &cancelled) {
+		if _, failed := workflow.CallActivity(ctx, cleanup, labelled{"tidy"}); failed != nil {
+			return nil, failed
+		}
+	}
+	return []string{after}, err
+}
+
 func steps(ctx workflow.Context, input stepsCase) ([]string, error) {
+	if input.Failed != "" {
+		return goOnAfterTheFailure(ctx, input)
+	}
 	said, state := []string{}, &checkpointState{}
 	ctx = workflow.WithValue(ctx, checkpointKey{}, state)
 	leftOpen := func(ctx workflow.Context) (workflow.Selection, error) {

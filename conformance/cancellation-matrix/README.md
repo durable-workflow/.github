@@ -438,6 +438,12 @@ the condition.
 and then waits for a timer that it started earlier. Meanwhile a signal arrives. A replay of the finished run has to give the
 workflow that signal at the same place. Go can't wait again for a step that it started earlier, so it has no such cases.
 
+**A failed group (`steps.failed.*`).** In a group of two, one activity fails while the other member is still open, and the run is
+cancelled before the worker knows of the failure or the cancellation. The workflow handles the group's error and goes on to another
+activity. The run has to end as cancelled after its cleanup, and no task fails. The open member is an activity that no worker takes, or
+a local activity that is running. Only Go and Python take a local activity into a group with other steps, so PHP, Rust and TypeScript
+have only the first.
+
 ## The result of an activity in a cancelled run
 
 In `kept-v1.json`, a client cancels the run while an activity runs, which then ends normally. History has to have its result,

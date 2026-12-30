@@ -11,11 +11,14 @@ interface Case {
   order?: 'external_signal' | 'service_call';
   loser?: 'signal' | 'condition';
   cancels?: 'own' | 'update' | 'client';
+  failed?: 'activity';
 }
 
-export function stepsBefore({ CancelledError, ServiceOperationFailure, defineActivity, defineServiceOperation, defineSignal, defineUpdate, defineWorkflow, withActivityOptions }: Sdk) {
+export function stepsBefore({ ActivityFailure, CancelledError, ServiceOperationFailure, defineActivity, defineServiceOperation, defineSignal, defineUpdate, defineWorkflow, withActivityOptions }: Sdk) {
   const step = defineActivity<[label: string], string>('matrix.step');
   const held = defineActivity<[label: string], string>('matrix.held');
+  const refuse = withActivityOptions(defineActivity<[label: string], string>('matrix.refuse'), { retryPolicy: { maxAttempts: 1 } });
+  const cleanup = defineActivity<[label: string, trace: string[]], string>('matrix.cleanup');
   const go = defineSignal<[]>('go');
   const other = defineSignal<[]>('other');
   const arrive = defineSignal<[]>('arrive');
@@ -38,6 +41,19 @@ export function stepsBefore({ CancelledError, ServiceOperationFailure, defineAct
         const seen = String(signals);
         await timer;
         return [seen];
+      }
+      if (input.failed) {
+        try {
+          try {
+            await ctx.all([ctx.activity(refuse, 'member'), ctx.activity(withActivityOptions(step, { taskQueue: input.idle, startToCloseTimeout: 600 }), 'open')]);
+          } catch (error) {
+            if (!(error instanceof ActivityFailure)) throw error;
+          }
+          return [await ctx.activity(step, 'after')];
+        } catch (error) {
+          if (error instanceof CancelledError) await ctx.activity(cleanup, 'tidy', []);
+          throw error;
+        }
       }
       if (input.loser) {
         const { scope, key, left } = await ctx.cancellationScope(async (at) => {

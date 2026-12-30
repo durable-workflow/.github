@@ -7,6 +7,7 @@ declare(strict_types=1);
 use DurableWorkflow\Attribute\Signal;
 use DurableWorkflow\Attribute\Update;
 use DurableWorkflow\Attribute\Workflow;
+use DurableWorkflow\Exception\ActivityFailed;
 use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Model\WorkflowStreamAppendItem;
@@ -31,6 +32,9 @@ final class MatrixSteps
             $race->remaining()['timer']->await();
 
             return [$seen];
+        }
+        if (isset($case['failed'])) {
+            return self::goOnAfterTheFailure($ctx, $case);
         }
         if (isset($case['loser'])) {
             return self::awaitTheLoser($ctx, $case);
@@ -117,6 +121,29 @@ final class MatrixSteps
         $said[] = $ctx->activity('matrix.step', ['after']);
 
         return $said;
+    }
+
+    /**
+     * @param array<string, mixed> $case
+     *
+     * @return list<string>
+     */
+    private static function goOnAfterTheFailure(WorkflowContext $ctx, array $case): array
+    {
+        try {
+            try {
+                $ctx->all([
+                    $ctx->deferActivity('matrix.refuse', ['member'], ['retry_policy' => ['max_attempts' => 1]]),
+                    $ctx->deferActivity('matrix.step', ['open'], ['queue' => $case['idle'], 'start_to_close_timeout' => 600]),
+                ]);
+            } catch (ActivityFailed) {
+            }
+
+            return [$ctx->activity('matrix.step', ['after'])];
+        } catch (WorkflowCancelled $cancelled) {
+            $ctx->activity('matrix.cleanup', ['tidy', []]);
+            throw $cancelled;
+        }
     }
 
     private static function callNobody(WorkflowContext $ctx): void

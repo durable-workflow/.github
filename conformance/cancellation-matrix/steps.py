@@ -48,9 +48,12 @@ CANCELS = {
 # A third form: the workflow goes on after one of these without a new step, and then a signal comes. A replay has to give the
 # workflow that signal at the same place.
 BEFORE_A_SIGNAL = ("external_signal", "service_call")
+# A fourth form: a group has failed with its first member, and the run is cancelled before the worker knows either. The other member:
+OPEN = {"activity": "an activity that no worker takes", "local": "a local activity that is running"}
 CACHES = {"uncached": 0, "cached": 100}
 # A step can't stay open in a scope that Go has left, and Go has no race in a scope. PHP and Python wait for a signal with a condition.
-EXCEPT = {"scope_cancel": ["go"], "signal": ["go", "php", "python"], "condition": ["go"]}
+# Only Go and Python take a local activity into a group with other steps.
+EXCEPT = {"scope_cancel": ["go"], "signal": ["go", "php", "python"], "condition": ["go"], "local": ["php", "rust", "typescript"]}
 
 
 def case(steps: tuple[str, ...], wakes: str, against: str, then: str, cache: str) -> dict:
@@ -70,11 +73,13 @@ def document() -> dict:
               for loser, cancels, cache in itertools.product(LOSERS, CANCELS, CACHES)]
     # Go can't wait again for a step that it started earlier.
     order = [{"id": f"steps.order.{step}.{cache}", "order": step, "cache": CACHES[cache], "except": ["go"]} for step, cache in itertools.product(BEFORE_A_SIGNAL, CACHES)]
+    failed = [{"id": f"steps.failed.{member}.{cache}", "failed": member, "cache": CACHES[cache], **({"except": EXCEPT[member]} if member in EXCEPT else {})}
+              for member, cache in itertools.product(OPEN, CACHES)]
     return {
         "schema": "durable-workflow.steps-before-a-recording/v1",
         "steps": {name: {"what": what, "records": event} for name, (what, event) in STEPS.items()},
-        "wakes": WAKES, "against": AGAINST, "next": NEXT, "losers": LOSERS, "cancels": CANCELS,
-        "cases": alone + pairs + losers + order,
+        "wakes": WAKES, "against": AGAINST, "next": NEXT, "losers": LOSERS, "cancels": CANCELS, "open": OPEN,
+        "cases": alone + pairs + losers + order + failed,
     }
 
 

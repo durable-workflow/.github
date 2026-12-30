@@ -202,6 +202,15 @@ class Run:
         worker.fail(task, "no step yet", WAITING_TYPE)
         worker.deregister()
 
+    def renewal(self, seconds: float) -> None:
+        """Waits until the worker has renewed its task, which tells it of the cancellation. Not every worker does."""
+        seen, deadline = len(self.proxy.log), time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if any(re.search(r"workflow-tasks/[^/]+/(heartbeat|local-activities/[^/]+/control) 200", line) for line in self.proxy.log[seen:]):
+                time.sleep(0.5)
+                return
+            time.sleep(0.1)
+
     def drained(self, gate) -> None:
         """Waits until no poll from before the gate closed is still at the Server."""
         time.sleep(self.options.poll_seconds + 0.5)
@@ -596,15 +605,6 @@ class RaceRun(Run):
     def ran(self) -> list[str]:
         """The local activities whose code has started."""
         return [line for worker in self.workers for line in worker.output if line.startswith("local ")]
-
-    def renewal(self, seconds: float) -> None:
-        """Waits until the worker has renewed its task, which tells it of the cancellation. Not every worker does."""
-        seen, deadline = len(self.proxy.log), time.monotonic() + seconds
-        while time.monotonic() < deadline:
-            if any(re.search(r"workflow-tasks/[^/]+/heartbeat 200", line) for line in self.proxy.log[seen:]):
-                time.sleep(0.5)
-                return
-            time.sleep(0.1)
 
     def request(self) -> None:
         self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
@@ -2186,6 +2186,8 @@ class StepsRun(ConflictRun):
             return self.await_the_loser()
         if "order" in self.case:
             return self.signal_after_the_step()
+        if "failed" in self.case:
+            return self.cancel_after_the_failure()
         case, late = self.case, self.case["wakes"] != "timer"
         opening = self.proxy.gate(ROUTES["open"], closed=False)
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: case[key] for key in ("steps", "wakes", "against", "next")} | {"idle": f"{self.queue}-idle"}])["run_id"]
@@ -2229,6 +2231,41 @@ class StepsRun(ConflictRun):
         self.wait("the run to close", self.closed, 30)
         return self.events()
 
+    def cancel_after_the_failure(self) -> list[dict]:
+        failure, polls = self.proxy.gate(r"/activity-tasks/[^/]+/fail$", closed=True), self.proxy.gate(POLL, closed=False)
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"failed": self.case["failed"], "idle": f"{self.queue}-idle"}])["run_id"]
+        self.start_worker(self.case["cache"])
+        self.wait("the failure", lambda: self.held(failure))
+        if self.case["failed"] == "local":  # the worker is busy with its task
+            self.wait("the local activity", self.ran)
+        else:
+            self.proxy.set(polls, True)
+            self.drained(polls)
+        self.proxy.set(failure, False)
+        self.wait("the failed member", lambda: self.recorded("ActivityFailed"))
+        self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
+        self.proxy.set(polls, False)
+        if self.case["failed"] == "local":
+            self.renewal(15)
+        self.release.touch()
+        self.wait("the run to close", self.closed, 40)
+        return self.events()
+
+    def check_the_failure(self, events: list[dict]) -> list[str]:
+        shown, wrong = self.cp.describe(self.id), []
+        if shown.get("status") != "cancelled":
+            wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not cancelled")
+        scheduled = {event["payload"]["activity_execution_id"]: event["payload"]["activity_type"] for event in events if event["event_type"] == "ActivityScheduled"}
+        done = [scheduled[event["payload"]["activity_execution_id"]] for event in events if event["event_type"] == "ActivityCompleted"]
+        if done != ["matrix.cleanup"]:
+            wrong.append(f"these activities completed: {done}, not only the cleanup")
+        if self.ran() != ["local open"] * (self.case["failed"] == "local"):
+            wrong.append(f"these local activities ran: {self.ran()}")
+        for worker in self.workers:
+            worker.stop()
+        wrong.extend(failed_tasks(self))
+        return wrong + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
+
     def check_the_order(self) -> list[str]:
         shown, wrong = self.cp.describe(self.id), []
         # A worker that replays may see the signal earlier. But every later replay has to see it there too, which run_case checks.
@@ -2263,6 +2300,8 @@ class StepsRun(ConflictRun):
             return self.check_the_loser(kinds)
         if "order" in self.case:
             return self.check_the_order()
+        if "failed" in self.case:
+            return self.check_the_failure(events)
         case, shown, wrong, records = self.case, self.cp.describe(self.id), [], self.options.document["steps"]
         steps, last = case["steps"], {"local": "once", "scope": "inner"}[case["next"]]
         said = [*(["met"] if case["wakes"] != "timer" else []), *steps, last, "after"]

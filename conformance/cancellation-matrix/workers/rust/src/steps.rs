@@ -6,7 +6,7 @@ use durable_workflow::{
     WorkflowContext, WorkflowStreamAppendItem,
 };
 
-use crate::{cancelled, opened, this_scope};
+use crate::{cancelled, once, opened, this_scope};
 
 type Step = Pin<Box<dyn Future<Output = Result<()>> + Send>>;
 
@@ -46,7 +46,27 @@ async fn await_the_loser(ctx: WorkflowContext, case: Value) -> Result<Value> {
     Ok(json!(said))
 }
 
+async fn go_on_after_the_failure(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
+    let idle = ActivityOptions::new().task_queue(case["idle"].as_str().unwrap_or_default()).start_to_close_timeout(Duration::from_secs(600));
+    let members = vec![
+        ParallelOperation::activity_with_options("matrix.refuse", once(), json!(["member"])),
+        ParallelOperation::activity_with_options("matrix.step", idle, json!(["open"])),
+    ];
+    match ctx.parallel(members).await {
+        Ok(_) | Err(Error::ActivityFailed(_)) => {}
+        Err(error) => return Err(error),
+    }
+    Ok(json!([ctx.activity("matrix.step", json!(["after"])).await?]))
+}
+
 pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
+    if !case["failed"].is_null() {
+        let outcome = go_on_after_the_failure(&ctx, &case).await;
+        if outcome.as_ref().is_err_and(cancelled) {
+            ctx.activity("matrix.cleanup", json!(["tidy"])).await?;
+        }
+        return outcome;
+    }
     if !case["order"].is_null() {
         let timer = ctx.start(ctx.sleep(Duration::from_secs(5)));
         if case["order"] == "external_signal" {
