@@ -1983,6 +1983,7 @@ class CheckpointRun(StartRun):
             if "exists" not in str(error):
                 raise
         self.start_worker(0, group=True, after=REFUSED_NAME)
+        self.excused = 4  # its refused tasks are what the case is about
         self.wait("the Server's fourth refusal", lambda: len(self.refused_at()) >= 4, 60)
         RefundRun.kill(self.workers[0])
         self.start_worker(0, group=True)
@@ -2043,18 +2044,38 @@ class LayerRun(StartRun):
         for label in ("before", "fails", "middle", "outer", "after", *(() if still else ("1",)), *(() if case["cleanup"] == "group" else ("2",))):
             self.release.with_name(f"{self.release.name}-{label}").touch()
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: case[key] for key in ("by", "cleanup", "waits")} | {"guard": case.get("guard", False), "shape": case.get("shape", "")}])["run_id"]
+        if self.refusal():
+            self.excused = 2  # its refused tasks are what the case is about
         self.start_worker(case["cache"])
+        if self.refusal():
+            self.wait("the second refusal", lambda: len(self.refused()) >= 2)
+            return self.events()
         if still:
             self.wait("the local activity of the cleanup", lambda: "local 1" in self.ran())
         if case["by"] == "client":
             # The outer scope sleeps once the inner one is through with its cleanup.
-            self.wait("the outer scope's wait", lambda: still or self.sleeps())
+            self.wait("the outer scope's wait", lambda: still or self.sleeps() or self.ends_group())
             self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
             time.sleep(2)  # a worker that stops the activity has the time to do so
         for label in ("1", "2"):
             self.release.with_name(f"{self.release.name}-{label}").touch()
         self.wait("the run to close", self.closed, 30)
         return self.events()
+
+    def ends_group(self) -> None:
+        """Lets the second local activity of a group end once it runs, so after the first one. No scope goes on before that."""
+        if "local 2" in self.ran():
+            self.release.with_name(f"{self.release.name}-2").touch()
+
+    def refusal(self) -> str | None:
+        """The error with which this SDK refuses the case's steps, before it sends anything."""
+        return self.case.get("refused", {}).get(self.options.sdk)
+
+    def refused(self) -> list[str]:
+        return [line for worker in self.workers for line in worker.output if "task failed" in line and self.refusal() in line]
+
+    def replays_whole(self) -> list[str]:
+        return [] if self.refusal() else super().replays_whole()
 
     def sleeps(self) -> bool:
         """The scopes are open, and the last step is the wait after them. A guard is no scope of its own."""
@@ -2066,6 +2087,10 @@ class LayerRun(StartRun):
 
     def check(self, events: list[dict]) -> list[str]:
         self.trace = [event["event_type"] for event in events]
+        if self.refusal():
+            others = [line for line in self.errors() if self.refusal() not in line]
+            ran = [] if self.ran() == ["local before"] and self.trace.count("ActivityScheduled") == 1 else [f"a refused step ran: {self.ran()}, {self.trace}"]
+            return ran + [f"the worker logged {line[:300]}" for line in others[:1]]
         shown, wrong, cleanup, by = self.cp.describe(self.id), [], self.case["cleanup"], self.case["by"]
         first = {"two": ["1", "2"], "group": ["1", "2"], "fails": ["failed"]}.get(cleanup, ["1"])
         middle = ["inner", "middle"] if cleanup == "deep" else []

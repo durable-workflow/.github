@@ -75,8 +75,8 @@
     {"id": "layers.plain.two.cached", "shape": "plain", "cleanup": "two", "by": "client", "waits": "condition", "cache": 100},
     {"id": "layers.plain.two.guard.uncached", "shape": "plain", "cleanup": "two", "by": "client", "waits": "condition", "cache": 0, "guard": true, "except": ["go"]},
     {"id": "layers.plain.two.guard.cached", "shape": "plain", "cleanup": "two", "by": "client", "waits": "condition", "cache": 100, "guard": true, "except": ["go"]},
-    {"id": "layers.plain.group.uncached", "shape": "plain", "cleanup": "group", "by": "client", "waits": "condition", "cache": 0, "except": ["go"]},
-    {"id": "layers.plain.group.cached", "shape": "plain", "cleanup": "group", "by": "client", "waits": "condition", "cache": 100, "except": ["go"]},
+    {"id": "layers.plain.group.uncached", "shape": "plain", "cleanup": "group", "by": "client", "waits": "condition", "cache": 0, "except": ["go"], "refused": {"php": "cancellation_scope_local_activity_not_supported"}},
+    {"id": "layers.plain.group.cached", "shape": "plain", "cleanup": "group", "by": "client", "waits": "condition", "cache": 100, "except": ["go"], "refused": {"php": "cancellation_scope_local_activity_not_supported"}},
     {"id": "layers.plain.group.guard.uncached", "shape": "plain", "cleanup": "group", "by": "client", "waits": "condition", "cache": 0, "guard": true, "except": ["go", "rust", "typescript"]},
     {"id": "layers.plain.group.guard.cached", "shape": "plain", "cleanup": "group", "by": "client", "waits": "condition", "cache": 100, "guard": true, "except": ["go", "rust", "typescript"]}
   ]
