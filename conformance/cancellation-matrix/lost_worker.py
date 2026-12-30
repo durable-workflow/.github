@@ -33,6 +33,7 @@ from rawproto.http import ProtocolError
 
 # How much longer than in run.py something may take. A task that the lost worker had is offered again after 60 seconds.
 PATIENCE = 90
+KEPT = 60
 # An activity that a killed worker had is offered again after 300 seconds.
 GIVEN_BACK, KILLED_PATIENCE = 300, 330
 STOPPING_SECONDS = 15
@@ -214,6 +215,20 @@ def timed_out_first(result: dict) -> str | None:
     return f"it ended {ended - result['gone_at']:.1f} s after the loss" if lost or waiting else None
 
 
+def cleaned_up_too_late(result: dict) -> str | None:
+    """The time for the cancelled run's cleanup passed while the Server still kept the task for the lost worker."""
+    events, left = result["histories"].get("run", []), [task for task in result["left"] if task["kind"] == "workflow"]
+    asked = next((event for event in events if event["event_type"] == "CooperativeCancellationRequested"), None)
+    if not asked or not left or any(event["event_type"] == "CooperativeCancellationDelivered" for event in events):
+        return None
+    ended, limit = events[-1], seconds(asked["payload"]["cleanup_deadline_at"])
+    outcome = (ended["payload"].get("cancellation_cleanup") or {}).get("outcome")
+    if ended["event_type"] != "WorkflowCancelled" or outcome != "deadline_expired" or not result["gone_at"] <= limit < result["gone_at"] + KEPT:
+        return None
+    late = seconds(ended["timestamp"]) - limit
+    return f"the time was over {limit - result['gone_at']:.1f} s after the loss, and the run closed {late:.1f} s later" if 0 <= late <= 5 else None
+
+
 def held_too_long(result: dict) -> str | None:
     """The case held an answer of the new worker, while the run waited for the lost worker's activity."""
     held = [line for line in result.get("requests", []) if re.search(r"/workflow-tasks/[^/]+/complete, held until the worker gave up", line)]
@@ -227,6 +242,8 @@ REASONS = [
      "says": r"(?s)(shut down or was deregistered before the activity finished|activity_lease_expired).*attempt (\d+) of \2"},
     {"name": "the run timed out before the lost activity came back", "rule": timed_out_first,
      "says": r"^timed out waiting for the (lead's|step's own) result$"},
+    {"name": "the time for the cleanup passed before another worker got the task", "rule": cleaned_up_too_late,
+     "says": r"^timed out waiting for the activity$"},
     {"name": "the case held an answer longer than the worker waits", "rule": held_too_long,
      "says": r"^the worker logged error workflow task failed .*complete workflow task: request_failed: no complete answer within"},
 ]
