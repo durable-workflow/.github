@@ -467,6 +467,7 @@ final class MatrixRace
         $faults = [
             'undeclared' => static fn (): mixed => $ctx->waitCondition(static fn (): bool => $ctx->signals('undeclared') !== [], 'undeclared'),
             'unawaited' => static fn (): mixed => $ctx->deferTimer(600),
+            'unwritable' => static fn (): mixed => $ctx->activity('matrix.step', [static fn (): string => 'a function']),
             'unread' => static fn (): mixed => [$read(), $ctx->waitCondition(static fn (): bool => $ctx->signals('undeclared') !== [], 'undeclared')],
         ];
         $interrupted = function () use ($ctx, $case, $waits, $open, $child, $read, $faults): string {

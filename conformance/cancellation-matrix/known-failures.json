@@ -66,6 +66,7 @@
      ]
     },
     "says": [
+     "the failing task ended the run",
      "the worker reported 0 failed tasks",
      "these local activities ran"
     ]

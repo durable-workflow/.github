@@ -52,6 +52,7 @@
    "how": "failing",
    "fault": "unwritable",
    "only": [
+    "php",
     "python",
     "typescript"
    ]
