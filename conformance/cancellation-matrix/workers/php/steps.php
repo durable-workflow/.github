@@ -9,6 +9,7 @@ use DurableWorkflow\Attribute\Update;
 use DurableWorkflow\Attribute\Workflow;
 use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
+use DurableWorkflow\Model\WorkflowStreamAppendItem;
 use DurableWorkflow\Worker\CancellationScope;
 use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\WorkflowContext;
@@ -63,7 +64,7 @@ final class MatrixSteps
                 'search_attribute' => $ctx->upsertSearchAttributes(['MatrixStep' => (string) $nth], ['MatrixStep' => 'keyword']),
                 'side_effect' => $ctx->sideEffect(static fn (): string => 'effect'),
                 'version' => $ctx->getVersion("matrix-$nth", 1, 1),
-                'stream' => $ctx->appendWorkflowStream('matrix', [['payload' => $nth]]),
+                'stream' => $ctx->appendWorkflowStream('matrix', [new WorkflowStreamAppendItem($nth)]),
             };
             $said[] = $step;
         }
