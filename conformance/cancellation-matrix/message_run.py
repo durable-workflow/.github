@@ -74,8 +74,8 @@ class Batch:
         self.cp.start(kind, self.id(program), self.queue, self.input(program=text))
 
     def unfit(self, workflow: str, name: str) -> None:
-        """TypeScript declares only the names of signals, so a wrong type fits. It can't open an encrypted value."""
-        if self.options.sdk == "typescript":
+        """Rust and TypeScript declare only the names of signals, so a wrong type fits. They can't open an encrypted value."""
+        if self.options.sdk in ("rust", "typescript"):
             self.cp.t.post(f"/workflows/{workflow}/signal/{name}", {"input": {"codec": "avro", "blob": ENCRYPTED}})
         else:
             self.cp.signal(workflow, name, self.input(value="not a number"))
