@@ -92,6 +92,8 @@ class Batch:
                 self.send(program, [{key: field for key, field in one.items() if key != "twice"} | {"gap_ms": 0}])
             if kind == "signal":
                 self.cp.signal(workflow, name, self.input(value=value), request_id=f"{name}{value}")
+            elif kind == "unfit":
+                self.cp.signal(workflow, name, self.input(value="not a number"))
             elif kind == "stream":
                 self.cp.t.post(f"/workflows/{workflow}/message-streams/{name}/messages", {"message_id": f"{name}{value}", "input": avro.envelope(self.input(value=value))})
             elif kind == "open":
@@ -345,6 +347,10 @@ class Batch:
                 wrong.append(f"the run is {status}")
             if took > program.get("seconds", took):
                 wrong.append(f"the worker took {took:.0f} s, not {program['seconds']}")
+            rejected = [event["payload"]["rejection_reason"] for event in events if event["event_type"] == "SignalRejected"]
+            unfit = sum(one["kind"] == "unfit" for one in program["sends"])
+            if unfit and rejected != ["invalid_signal_arguments"] * unfit:
+                wrong.append(f"rejected signals: {rejected}")
             wrong = wrong or replays_whole(self.cp, self.options.worker, self.queue, workflow, result["run"])
             result["wrong"] = ", ".join(wrong)
         return result

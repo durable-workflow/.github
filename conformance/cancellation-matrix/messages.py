@@ -21,7 +21,7 @@ def finish(name: str, steps: list[dict], sends: list[dict], early: int = 0, firs
     """Numbers the messages of each name and counts them."""
     totals = {"a": 0, "b": 0, "s": 0, "t": 0, "updates": 0}
     for send in sends:
-        key = "updates" if send["kind"] == "update" else send.get("name")
+        key = "updates" if send["kind"] == "update" else send.get("name") if send["kind"] != "unfit" else None
         if key:
             send["value"] = totals[key]
             totals[key] += 1
@@ -31,13 +31,16 @@ def finish(name: str, steps: list[dict], sends: list[dict], early: int = 0, firs
 
 
 def send(what: str, gap_ms: int = 0) -> dict:
+    if what.endswith("?"):
+        return {"gap_ms": gap_ms, "kind": "unfit", "name": what[:-1]}
     what, twice = what.removesuffix("!"), what.endswith("!")
     kind = "signal" if what in SIGNALS else "stream" if what in STREAMS else what
     return {"gap_ms": gap_ms, "kind": kind, **({"name": what} if kind in ("signal", "stream") else {}), **({"twice": True} if twice else {})}
 
 
 def sends(words: str) -> list[dict]:
-    """`s a:700 a!` is a message of the stream s, 700 ms later a signal a, and another one that's sent twice."""
+    """`s a:700 a!` is a message of the stream s, 700 ms later a signal a, and another one that's sent twice.
+    `a?` is a signal a whose argument has the wrong type."""
     return [send(word.partition(":")[0], int(word.partition(":")[2] or 0)) for word in words.split()]
 
 
@@ -70,6 +73,16 @@ def named() -> list[dict]:
         "race-never": ([wait(), {"op": "race_timer", "seconds": 2}, stream()], "a s:900 a open"),
         "race-lost": ([{"op": "race", "names": ["a", "b"]}, wait(), wait(), wait()], "b a a a"),
     }
+    # A signal that the workflow can't read comes first, and then the ones that it can.
+    unfit = {
+        "wait": ([wait(), wait()], "a? a a"),
+        "wait-both": ([wait(), wait()], "a? a? a a"),
+        "timed": ([{"op": "timed", "name": "a", "seconds": 30}, wait()], "a? a a"),
+        "timed-out": ([{"op": "timed", "name": "a", "seconds": 3}, wait()], "a? a:5000"),
+        "race": ([{"op": "race", "names": ["a", "b"]}, wait()], "a? b a"),
+        "handler": ([opened, wait()], "open? open a"),
+        "between": ([wait(), wait("b"), wait()], "a b? a b"),
+    }
     # Something is applied between two unread messages, and then a race or a group ends.
     decided = {
         "race-signals": ({"op": "race", "names": ["a", "b"]}, "open", "a"),
@@ -99,6 +112,12 @@ def named() -> list[dict]:
                     inner = [{"op": "scope", "steps": inner}]
                 messages = sends(words)
                 programs.append(finish(f"{name}.{where}.{moment}", inner, messages, len(messages) if moment in ("before", "early") else 0, 0 if moment in ("before", "early") else 1200))
+    for name, (steps, words) in unfit.items():
+        for where in ("plain", "scope"):
+            # The worker declares its signals, and the Server then refuses what it can read. So the run takes them before.
+            messages = sends(words)
+            early = 1 + max(place for place, one in enumerate(messages) if one["kind"] == "unfit")
+            programs.append(finish(f"unfit.{name}.{where}", steps if where == "plain" else [{"op": "scope", "steps": steps}], messages, early, 1200))
     for moment, early, gap in (("before", 2, 1500), ("after", 0, 1500)):
         programs.append(finish(f"batch.{moment}", [stream(most=10), {"op": "sleep", "seconds": 4}, stream(most=10)], sends(f"s s s:{gap} s s"), early, 800))
     for where in ("plain", "scope"):

@@ -21,7 +21,9 @@ A program says what a workflow does and what it's sent. Each SDK's worker has on
 | `only` | the SDKs that have the program |
 | `declared` | only for Go: a workflow type whose worker declares `a` and `b`. A signal needs a handler for that, and a condition uses up what a handler got. So only programs without a condition can use it |
 
-A send has a `gap_ms` to wait first and a `kind`: `signal`, `stream`, `update`, `open` (a signal that a handler counts), `stop` (see `stoppable`) or `cancel`. The values of each name count from 0. With `twice`, the driver sends the same signal or message again, with the same ID, as a sender does that got no answer. The workflow still reads it once.
+A send has a `gap_ms` to wait first and a `kind`: `signal`, `stream`, `update`, `open` (a signal that a handler counts), `unfit` (the signal `name` with a text in place of the number), `stop` (see `stoppable`) or `cancel`. The values of each name count from 0. With `twice`, the driver sends the same signal or message again, with the same ID, as a sender does that got no answer. The workflow still reads it once.
+
+An `unfit` signal doesn't count in `totals`. The worker reports `invalid_signal_arguments`, the history has one `SignalRejected` for it, and the run goes on as if it hadn't come: the wait takes the next signal, its time limit keeps its end, and the race goes on.
 
 The workflow gets the program as JSON text. After it has continued as new, the text also has what the runs before read and counted.
 
