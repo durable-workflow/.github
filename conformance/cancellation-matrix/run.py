@@ -1980,9 +1980,16 @@ class CheckpointRun(StartRun):
         self.start_worker(self.case["cache"], group=True)
         value, by = self.dialect.get("update", "hello"), self.case["by"]
         # The Server takes no update before the workflow's first task.
-        self.wait("the workflow's first wait", lambda: self.recorded({"own": "TimerScheduled", "update": "TimerScheduled", "signal": "ConditionWaitOpened", "group": "ConditionWaitOpened", "killed": "ConditionWaitOpened"}[by]))
+        self.wait("the workflow's first wait", lambda: self.recorded({"own": "TimerScheduled", "update": "TimerScheduled", "signal": "ConditionWaitOpened", "group": "ConditionWaitOpened", "killed": "ConditionWaitOpened", "held": "TimerScheduled"}[by]))
         if by == "killed":
             return self.kill_after_checkpoint(value)
+        if by == "held":
+            self.wait("both timers", lambda: self.recorded("TimerScheduled", 2))
+            poll = self.proxy.gate(r"/workflow-tasks/poll$")
+            self.wait("the end of both timers", lambda: self.recorded("TimerFired", 2))
+            self.proxy.set(poll, False)
+            self.wait("the run to close", self.closed, 30)
+            return self.events()
         self.proxy.set(complete, True)
         if by != "own":
             self.cp.update(self.id, "cancel", [value], wait_for="accepted")
@@ -2028,6 +2035,13 @@ class CheckpointRun(StartRun):
     def check(self, events: list[dict]) -> list[str]:
         self.trace = kinds = [event["event_type"] for event in events]
         shown, wrong, by = self.cp.describe(self.id), [], self.case["by"]
+        if by == "held":
+            started = [self.activity(event) for event in events if event["event_type"] == "ActivityScheduled"]
+            if shown.get("status") != "completed" or len(started) != 1 + (self.case["then"] == "group"):
+                wrong.append(f"the run is {shown.get('status')} after {len(started)} activities")
+            for worker in self.workers:
+                worker.stop()
+            return wrong + failed_tasks(self) + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
         said = [*(["met"] if by == "signal" else []), *(["cancelled"] if by not in ("killed", "refused") else []), self.case["step"], "inner"]
         if shown.get("status") != "completed" or shown.get("output") != said:
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")

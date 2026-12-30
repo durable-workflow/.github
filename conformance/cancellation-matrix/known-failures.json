@@ -112,5 +112,29 @@
     ]
    }
   ]
+ },
+ "checkpoints": {
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/pull/292",
+    "what": "the activity is scheduled alone and as a member, and the run stands still",
+    "where": {
+     "by": [
+      "held"
+     ],
+     "then": [
+      "race",
+      "group"
+     ]
+    },
+    "says": [
+     "the same task fails again and again"
+    ],
+    "ends": [
+     "TimerFired",
+     "ActivityCompleted"
+    ]
+   }
+  ]
  }
 }

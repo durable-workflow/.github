@@ -5,7 +5,37 @@ use durable_workflow::{json, ActivityOptions, ParallelOperation, ConditionWaitOp
 
 use crate::{cancelled, opened, this_scope};
 
+/// Two timers end in the same task, and a scope opens between their ends, with a step behind it.
+async fn held(ctx: WorkflowContext, then: &str) -> Result<Value> {
+    let [first, second] = [0, 1].map(|_| ctx.start(ctx.sleep(Duration::from_secs(3))));
+    let step = |label: &str| ParallelOperation::activity("matrix.step", json!([label]));
+    first.await?;
+    let scope = ctx.open_cancellation_scope(false).await?;
+    let _inner = scope.context().start(scope.context().sleep(Duration::from_secs(1)));
+    match then {
+        "race" => {
+            let race = ctx.start(ctx.select(vec![step("work"), ParallelOperation::timer(Duration::from_secs(60))]));
+            second.await?;
+            race.await?;
+        }
+        "group" => {
+            let group = ctx.start(ctx.parallel(vec![step("work"), step("beside")]));
+            second.await?;
+            group.await?;
+        }
+        _ => {
+            let work = ctx.start(ctx.activity("matrix.step", json!(["work"])));
+            second.await?;
+            work.await?;
+        }
+    }
+    Ok(json!(["held"]))
+}
+
 pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
+    if case["by"] == "held" {
+        return held(ctx, case["then"].as_str().unwrap_or_default()).await;
+    }
     let said = Mutex::new(Vec::new());
     let (input, seen) = (&case, &said);
     let say = |what: &str| seen.lock().unwrap().push(what.to_string());

@@ -3,9 +3,9 @@
 type Sdk = typeof import('@durable-workflow/sdk');
 
 interface Case {
-  by: 'ended' | 'group' | 'killed' | 'own' | 'refused' | 'signal' | 'update';
+  by: 'ended' | 'group' | 'held' | 'killed' | 'own' | 'refused' | 'signal' | 'update';
   step: 'effect' | 'condition' | 'local' | 'none';
-  then: 'scope' | 'shield';
+  then: 'alone' | 'group' | 'race' | 'scope' | 'shield';
   idle: string;
 }
 
@@ -25,6 +25,20 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
       ctx.setSignalHandler(go, () => {
         arrived = true;
       });
+      if (input.by === 'held') {
+        const [first, second] = [ctx.sleep(3), ctx.sleep(3)];
+        second.ignore();
+        await first;
+        const scope = ctx.cancellationScope(async (at) => void at.sleep(1).ignore());
+        const work = ctx.activity(step, 'work');
+        work.ignore();
+        await second;
+        if (input.then === 'race') await ctx.race({ work, limit: ctx.sleep(60) });
+        else if (input.then === 'group') await ctx.all([work, ctx.activity(step, 'beside')]);
+        else await work;
+        await scope;
+        return ['held'];
+      }
       if (input.by === 'own') await ctx.sleep(1);
       try {
         if (input.by === 'killed') await ctx.condition('go', () => arrived);
