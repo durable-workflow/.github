@@ -93,6 +93,7 @@
    "attempts": 1,
    "only": [
     "go",
+    "php",
     "python",
     "rust",
     "typescript"

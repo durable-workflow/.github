@@ -484,6 +484,7 @@ final class MatrixRace
                 'children' => $ctx->all([$child(), $child()]),
                 'work' => $ctx->activity('matrix.work', [$case['label']]),
                 'local' => $ctx->localActivity('matrix.held', ['1']),
+                'local_odd' => $this->resultThatNoPayloadHolds($ctx, $case['attempts']),
                 'local_condition', 'local_failing' => $this->localFirst($ctx, $case['race'] === 'local_failing'),
                 'locals' => [$ctx->localActivity('matrix.held', ['1']), $ctx->localActivity('matrix.held', ['2'])],
             };
@@ -596,6 +597,18 @@ final class MatrixRace
 
             throw new RuntimeException("the wait in a cancelled scope wasn't interrupted");
         });
+    }
+
+    private function resultThatNoPayloadHolds(WorkflowContext $ctx, int $attempts): void
+    {
+        try {
+            $ctx->localActivity('matrix.odd', ['odd'], ['retry_policy' => ['max_attempts' => $attempts]]);
+        } catch (ActivityFailed $failed) {
+            echo "failure {$failed->getMessage()}\n";
+
+            return;
+        }
+        throw new RuntimeException('the workflow got a result that no payload can hold');
     }
 
     private function localFirst(WorkflowContext $ctx, bool $fails): bool
@@ -836,6 +849,11 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->registerActivity('matrix.fail.typed', static fn (ActivityContext $ctx, string $type): mixed => throw ActivityFailure::nonRetryable($type, 'it fails'));
         $worker->registerWorkflow('matrix.child', static fn (WorkflowContext $ctx): string => 'child');
         $worker->registerWorkflow('matrix.refusing', static fn (WorkflowContext $ctx): string => throw new RuntimeException('the card is closed'));
+        $worker->registerActivity('matrix.odd', static function (ActivityContext $ctx, string $label): Closure {
+            echo "local {$label}\n";
+
+            return static fn (): string => 'a function';
+        });
         // A name of its own: a workflow process with matrix.step would also take the ordinary activities, and wait for them.
         $worker->registerActivity('matrix.held', static function (ActivityContext $ctx, string $label): string {
             echo "local {$label}\n";
