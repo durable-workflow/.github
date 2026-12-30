@@ -107,7 +107,36 @@
    }
   ]
  },
- "overlaps": {},
+ "overlaps": {
+  "python": [
+   {
+    "issue": "https://github.com/durable-workflow/server/pull/2337",
+    "what": "an update cancels a scope while another delivery waits, and every task with its answer is refused",
+    "where": {
+     "id": [
+      "overlap.scope.prepared.child"
+     ]
+    },
+    "says": [
+     "operation_cancellation_delivery_reserved"
+    ]
+   }
+  ],
+  "rust": [
+   {
+    "issue": "https://github.com/durable-workflow/server/pull/2337",
+    "what": "an update cancels a scope while another delivery waits, and every task with its answer is refused",
+    "where": {
+     "id": [
+      "overlap.scope.prepared.child"
+     ]
+    },
+    "says": [
+     "operation_cancellation_delivery_reserved"
+    ]
+   }
+  ]
+ },
  "handles": {},
  "starts": {
   "python": [

@@ -1,7 +1,7 @@
 //! The workflow of ../../../overlaps-v1.json: a scope in a scope, and both are cancelled.
 use std::time::Duration;
 
-use durable_workflow::{json, CancellationPolicy, CancellationScope, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
+use durable_workflow::{json, CancellationPolicy, CancellationScope, ChildWorkflowOptions, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
 
 use crate::{cancelled, once, opened};
 
@@ -20,6 +20,16 @@ async fn in_inner(outer: &WorkflowContext, case: &Value) -> Result<()> {
 
 async fn silent(outer: &CancellationScope, at: &WorkflowContext, case: &Value) -> Result<()> {
     let inner = this_scope(at)?;
+    if case["child"].is_object() {
+        let options = ChildWorkflowOptions::new(std::env::var("TASK_QUEUE").unwrap_or_default()).cancellation_policy(CancellationPolicy::WaitCancellationCompleted);
+        let child = ParallelOperation::child_workflow("matrix.refund", options, json!([case["child"]]));
+        at.select(vec![child, ParallelOperation::timer(Duration::from_secs(1))]).await?;
+        {
+            let _shield = at.cancellation_shield()?;
+            at.sleep(Duration::from_secs(4)).await?;
+        }
+        return at.sleep(Duration::from_secs(600)).await;
+    }
     let policy = if case["by"] == "later" { CancellationPolicy::TryCancel } else { CancellationPolicy::WaitCancellationCompleted };
     let options = once()
         .task_queue(case["silent"].as_str().unwrap_or_default())

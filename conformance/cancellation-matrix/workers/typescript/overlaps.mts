@@ -5,6 +5,7 @@ type Sdk = typeof import('@durable-workflow/sdk');
 interface Case {
   by: 'client' | 'later' | 'signal' | 'update' | 'workflow';
   silent: string;
+  child: unknown;
   time: number;
 }
 
@@ -39,6 +40,12 @@ export function overlaps({ CancelledError, defineActivity, defineSignal, defineU
                 return 'asked';
               });
               ctx.setSignalHandler(cancelScope, (which) => (which === 'outer' ? outer : inner).cancel('stop'));
+              if (input.child) {
+                const child = inner.child('matrix.refund', { args: [input.child], cancellationPolicy: 'wait_cancellation_completed' });
+                await inner.race({ child, timer: inner.sleep(1) });
+                await inner.cancellationShield(async () => inner.sleep(4));
+                await inner.sleep(600);
+              }
               if (input.by === 'later') {
                 const stopped = inner.activity(silent);
                 inner.cancel('stop');

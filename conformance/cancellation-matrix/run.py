@@ -1393,12 +1393,17 @@ class OverlapRun(Run):
         case, silent = self.case, f"{self.queue}-silent"
         delivery = self.proxy.gate(DELIVERY, closed=case["moment"] == "requested")
         answer = self.proxy.gate(r"/workflow-tasks/[^/]+/(complete|fail)$", closed=False)
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"by": case["by"], "silent": silent, "time": case.get("cleanup_time", 0)}])["run_id"]
+        # This child takes eight seconds for its own cleanup, in a scope with a shield.
+        child = {"by": "client", "where": "inside", "seconds": [8], "time": 0, "timer": 0, "beside": 0, "local": False, "once": False, "outer": False, "silent": ""}
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"by": case["by"], "silent": silent, "time": case.get("cleanup_time", 0), "child": child if case["stops"] == "child" else None}])["run_id"]
         worker = self.start_worker(100 if case["by"] == "signal" else case.get("cache", 0), group=True)
         slow = RawWorker(self.cp.t, silent, silent, [], ["matrix.silent"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
         slow.register()
         # A Go scope holds no selection, so its workflow can't cancel the scopes while the activity runs.
         alone = self.options.sdk == "go" and case["by"] == "workflow"
+        if case["stops"] == "child":
+            alone = True
+            self.wait("the shield", lambda: len([e for e in self.events() if e["event_type"] == "TimerScheduled"]) == 2)
         activity = None if alone else self.wait("the activity in the inner scope", lambda: slow.poll("activity").get("task") or case["by"] == "later" and self.closed())
         if activity is True:  # the scope was cancelled before its activity had begun
             return self.events()
@@ -1458,7 +1463,7 @@ class OverlapRun(Run):
                 story += [f"{name} delivered" for name, scope in names.items() if payload["scope_id"] == scope]
             elif event["event_type"] == "CooperativeCancellationDelivered":
                 story.append("run delivered")
-        ran = [line for worker in self.workers for line in worker.output if line.startswith("refund ")]
+        ran = [line for worker in self.workers for line in worker.output if line in ("refund inner", "refund outer")]
         # The two can run on two workers, so history says which one came first.
         order = [f"refund {avro.decode_envelope(e['payload']['activity']['arguments'])[0]}" for e in events
                  if e["event_type"] == "ActivityCompleted" and e["payload"].get("activity_type") == "matrix.refund"]
@@ -1489,6 +1494,8 @@ class OverlapRun(Run):
         for worker in self.workers:
             worker.stop()
         wrong.extend(f"the worker logged {line[:300]}" for line in self.errors()[:1])
+        # The Server can take the second request only after the first delivery, so the worker mustn't send it before.
+        wrong.extend(f"the Server refused a task: {line}" for line in self.proxy.log if re.search(r"workflow-tasks/[^/]+/(complete|cancellation-scopes/checkpoint) 409", line))
         return [*wrong, f"the run ended with {self.ended()}"] if wrong else []
 
 
