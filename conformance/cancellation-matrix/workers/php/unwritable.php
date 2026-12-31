@@ -68,13 +68,13 @@ final class MatrixUnwritable
             $ctx->activity('matrix.beats', [$place, $case['catches']]);
         }
         if ($place === 'local_heartbeat') {
-            $ctx->localActivity('matrix.beats', [$place, $case['catches']]);
+            $ctx->localActivity('matrix.beats.local', [$place, $case['catches']]);
         }
         try {
             match ($place) {
                 'heartbeat', 'local_heartbeat' => null,
                 'failure' => $ctx->activity('matrix.beats', [$place, true]),
-                'local_failure' => $ctx->localActivity('matrix.beats', [$place, true]),
+                'local_failure' => $ctx->localActivity('matrix.beats.local', [$place, true]),
                 'argument' => $ctx->activity('matrix.step', [self::value()]),
                 'side_effect' => $ctx->sideEffect(self::value(...)),
                 'child' => $ctx->startChildWorkflow('matrix.child', [self::value()]),
@@ -92,7 +92,7 @@ final class MatrixUnwritable
             }
         }
         if ($case['local']) {
-            $ctx->localActivity('matrix.beats', ['after', false]);
+            $ctx->localActivity('matrix.beats.local', ['after', false]);
         }
         $ctx->activity('matrix.step', ['after']);
 

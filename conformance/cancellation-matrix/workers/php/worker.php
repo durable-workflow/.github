@@ -32,6 +32,8 @@ use DurableWorkflow\Exception\NonDeterministicWorkflow;
 use DurableWorkflow\Exception\ServiceOperationFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 
+ini_set('memory_limit', '1G'); // for the large values
+
 require (getenv('SDK_AUTOLOAD') ?: __DIR__.'/vendor/autoload.php');
 require __DIR__ . '/children.php';
 require __DIR__ . '/handles.php';
@@ -46,6 +48,7 @@ require __DIR__ . '/nested.php';
 require __DIR__ . '/starts.php';
 require __DIR__ . '/steps.php';
 require __DIR__ . '/messages.php';
+require __DIR__ . '/reports.php';
 require __DIR__ . '/unwritable.php';
 require __DIR__ . '/values.php';
 
@@ -742,6 +745,7 @@ if (getenv('REPLAY')) {
         'matrix.starts' => new MatrixStarts(),
         'matrix.steps' => new MatrixSteps(),
         'matrix.unwritable' => new MatrixUnwritable(),
+        'matrix.reports' => new MatrixReports(),
         'matrix.messages' => new MatrixMessages(),
         'matrix.values' => new MatrixValues(),
     };
@@ -777,7 +781,8 @@ $serve = static function (bool $workflows, int $process): never {
             }
             $error = isset($context['exception']) ? $context['exception']->getMessage() : ($context['reason'] ?? '');
             // "task failed" is what the driver looks for when the same task fails again and again.
-            echo $event === 'worker.claim_aborted' || preg_match('/it fails|the card is closed|^(wrapped|replaced)$/', $error) === 1 ? 'note ' : 'error task failed ', $event, ' ', substr($error, 0, 400), "\n";
+            // While stored-v1.json has the storage away, each new try fails.
+            echo $event === 'worker.claim_aborted' || preg_match('/it fails|the card is closed|^(wrapped|replaced)$|external_payload_unavailable|external payload upload failed/', $error) === 1 ? 'note ' : 'error task failed ', $event, ' ', substr($error, 0, 400), "\n";
         }
     };
     $worker = new Worker($client, (string) getenv('TASK_QUEUE'),
@@ -809,6 +814,9 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixLate => new MatrixLate()));
         $worker->register(new WorkflowFactory(static fn (): MatrixStarts => new MatrixStarts()));
         $worker->register(new WorkflowFactory(static fn (): MatrixUnwritable => new MatrixUnwritable()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixReports => new MatrixReports()));
+        $worker->registerActivity('matrix.heavy.local', MatrixReports::heavy(...));
+        $worker->registerActivity('matrix.beats.local', MatrixUnwritable::beat(...));
         $worker->register(new WorkflowFactory(static fn (): MatrixSteps => new MatrixSteps()));
         $worker->register(new WorkflowFactory(static fn (): MatrixSleeper => new MatrixSleeper()));
         $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));
@@ -838,6 +846,7 @@ $serve = static function (bool $workflows, int $process): never {
         });
     } else {
         $worker->registerActivity('matrix.beats', MatrixUnwritable::beat(...));
+        $worker->registerActivity('matrix.heavy', MatrixReports::heavy(...));
         $worker->registerActivity('matrix.value', static fn (ActivityContext $ctx): mixed => MatrixUnwritable::value());
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
         $worker->registerActivity('matrix.beating', static function (ActivityContext $ctx, int $ms): string {
