@@ -2754,6 +2754,8 @@ class ReportRun(LocalRun):
             self.proxy.conflicts = [why for why in self.proxy.conflicts if reason not in why]
             if not refused or reason not in str(self.proxy.failures):
                 wrong.append(f"the task should fail because the Server answers {reason}: {self.proxy.failures[:2]}")
+        if (limit := self.case.get("limit")) is not None and str(limit) not in str(self.proxy.failures):
+            wrong.append(f"the failed task should name the limit {limit}: {self.proxy.failures[:2]}")
         if self.reason:
             if not self.proxy.failures or any(self.reason not in str(failure) for failure in self.proxy.failures):
                 wrong.append(f"the task should fail with {self.reason}: {self.proxy.failures[:2]}")
