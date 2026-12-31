@@ -259,6 +259,15 @@
    "silent": true
   },
   {
+   "id": "refund.scope.beside_silent",
+   "by": "workflow",
+   "where": "inside",
+   "seconds": [
+    0
+   ],
+   "silent_runs": 30
+  },
+  {
    "id": "refund.scope.inside.over",
    "by": "workflow",
    "where": "inside",

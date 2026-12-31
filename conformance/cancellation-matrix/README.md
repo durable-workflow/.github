@@ -257,6 +257,7 @@ their default settings, and nobody sets a cleanup time, unless a case below has 
 | `refund.run.member` | Only for TypeScript: in a shield, the refund is started with the scope's own context. The shield holds back the cancellation for it, too. |
 | `refund.scope.*` | The same if the workflow cancels the scope itself. Then it goes on after the cleanup. |
 | `refund.scope.silent` | The scope waits until its activity has stopped, and the activity's worker never says so. The run goes on when the cleanup time is over, and still does its cleanup. |
+| `refund.scope.beside_silent` | 30 runs wait like that, which is more than the workflow tasks a worker runs at once by default. Another run starts and has to finish while they wait. |
 | `refund.scope.inside.*` | The scope has a cleanup time of 5 seconds, and the cleanup inside it takes longer: with activities, a timer or a local activity. No step may be stopped or refused for that. |
 | `refund.scope.inside.beside`, `refund.scope.inside.outer` | A refund in the cleanup inside the scope runs at the same time as a timer, or the cancelled scope is inside another one that stays open. Go refuses a parallel group in a scope, so it doesn't run the first of the two (durable-workflow/sdk-go#595). |
 | `refund.child.*` | The run is a child in a scope that its parent cancels. It gets the whole cleanup time of the scope, also if it's asked only when that time is over, as after an outage (`.late`, `.interrupted`), and no more (`.over`). The driver is the parent, so every SDK is asked at the same moments. |
@@ -321,6 +322,7 @@ workflow hears of it, the outer scope or the run is cancelled, too.
 | `overlap.run.*`, `overlap.scope.*` | An update cancels the inner scope. Then a client cancels the run, or another update the outer scope. |
 | `.requested`, `.prepared` | The second cancellation comes when the first is only requested, or when the Server already waits for the activity to stop. |
 | `.takeover` | The worker is killed after both requests, and another one goes on. |
+| `overlap.scope.prepared.child` | In place of the activity, a child has lost a race and runs on. The inner scope is cancelled during a shield, so its cancellation is prepared at a step that isn't scheduled yet. The Server can't take the outer scope's request before the child has stopped, which takes eight seconds. The worker must leave that update open. Go has no race in a scope. |
 | `overlap.workflow.*` | The workflow cancels both scopes itself. With `.never`, the activity's worker never says that it stopped. Go has no race in a scope, so its workflow does it without the activity, and without `.never`. |
 | `overlap.signal.*` | The run is cancelled, and right after that a signal cancels the inner scope. Both reach the worker in one workflow task, after a signal that led to no step. Only in TypeScript a signal's handler can cancel a scope, so the others use an update. |
 | `overlap.later*` | The workflow cancels the outer scope and does the first cleanup in a shield. Then it opens the inner scope and cancels it, too, while its activity runs. Go, PHP and Python can't start an activity without waiting for it, so they cancel first and then wait. |
@@ -410,6 +412,9 @@ Before a task opens a scope or delivers its cancellation, the worker records the
 | Cases | What happens |
 | --- | --- |
 | `checkpoints.own.*`, `.update.*`, `.signal.*`, `.group.*` | How the first checkpoint comes about. The second one has a side effect, a condition that is already true or a local activity. |
+| `checkpoints.asked.*` | Who cancelled a scope: the workflow itself, in a task that also answers an update, or the update's handler, two scopes at once, or each of them one scope in the same task (`each`). With `.late`, the update comes after the timer that wakes the workflow. In `corrected`, the worker is killed after it recorded the workflow's request, and the next one has corrected code. |
+| `checkpoints.undeclared` | The workflow runs a local activity and waits for a signal that its worker doesn't declare. The task has to fail with the signal's name, and the run goes on with a worker that declares it. In Python, a workflow can't read a signal without declaring it. |
+| `checkpoints.held.*` | Two timers end in one task. Between the two waits, the workflow starts a scope and an activity behind it, which then joins a race or a group. The scope can't open before the workflow has seen both ends, and the activity has to start once. Go, PHP and Python can't start a step without waiting for it. |
 | `checkpoints.killed.*` | The worker is killed between the first checkpoint and the scope, and an update arrives before another worker gets the task. |
 | `checkpoints.lost.*` | The answer to the checkpoint with the local activity's outcome is lost, or the next request, or its answer. |
 | `checkpoints.refused` | The Server refuses the checkpoint until a worker with corrected code comes, after four attempts with growing pauses. The local activity before it has ended and mustn't run again. |

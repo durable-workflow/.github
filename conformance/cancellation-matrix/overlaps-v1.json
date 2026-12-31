@@ -51,6 +51,15 @@
    "takeover": true
   },
   {
+   "id": "overlap.scope.prepared.child",
+   "by": "update",
+   "moment": "prepared",
+   "stops": "child",
+   "except": [
+    "go"
+   ]
+  },
+  {
    "id": "overlap.scope.requested",
    "by": "update",
    "moment": "requested",
