@@ -117,8 +117,9 @@ def remove_database() -> None:
 def start_server(image: str, database: list[str] | None = None) -> str:
     """Starts the Server on a free port and returns its address once it is ready."""
     print(f"Server {image}", flush=True)
+    # With small pages most histories come in several, also when a worker reads one again after a checkpoint.
     # A Server that isn't a release needs the last one. It changes nothing in a release.
-    settings = ["-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DW_RUST_EXPERIMENTAL=1"]
+    settings = ["-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DW_HISTORY_PAGE_SIZE_MAX=10", "-e", "DW_RUST_EXPERIMENTAL=1"]
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
     if database:
