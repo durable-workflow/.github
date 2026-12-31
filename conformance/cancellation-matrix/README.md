@@ -521,7 +521,7 @@ a step open in a scope.
 ## A value that no payload can hold
 
 In `unwritable-v1.json`, the code makes a value that no payload can hold: one that the payload format doesn't know, one with
-1,100 lists inside each other, or a list of 1,100,000 nulls. A worker reads at most 1,024 levels and 1,048,576 values, so if
+1,025 lists inside each other, or a list of 1,100,000 nulls. A worker reads at most 1,024 levels and 1,048,576 values, so if
 an SDK writes more, no worker can read the history again and the run stands still for good.
 
 - **In the workflow** (an activity's argument, a side effect, a signal, a child, a service call, a stream item, the memo or the
@@ -587,7 +587,8 @@ field, and an error that was raised without a message.
 messages and the reasons of a cancellation) and the forms: spaces at the ends, empty, only spaces, an empty map and
 list, a map with numbers for keys, `2.0`, and a text that's too long only because of its spaces. An error's message also
 has a NUL, NULs or line ends at its ends, a NUL written as `\u0000`, and 70 KB. A local activity also fails with a NUL
-in the error's type and with a type of 300 characters. The workflow `matrix.values` sets one value, sleeps for a second
+in the error's type and with a type of 300 characters. `deepest` has as many maps or lists inside each other as one
+payload may hold: 1,024 with the list of the arguments. The workflow `matrix.values` sets one value, sleeps for a second
 and waits for a signal. Then a new worker takes over, and the run has to finish with the value that was sent. No worker
 keeps runs in memory, so each task replays the run from its start. After that the worker answers a query on the closed
 run, for which it replays the run to its end.
