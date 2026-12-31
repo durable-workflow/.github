@@ -8,9 +8,9 @@
         "workflow": "history-transaction-limit.yml"
       },
       {
-        "job": "installed-worker-metrics",
+        "job": "installed-worker-lifecycle",
         "required": true,
-        "workflow": "published-worker-metrics.yml"
+        "workflow": "published-worker-lifecycle.yml"
       },
       {
         "workflow": "docs.yml",
@@ -147,27 +147,6 @@
   },
   "requests": {},
   "runtime_setups": {
-    "sdk-php-published-command-keys": {
-      "target": "sdk-php",
-      "workflows": {
-        "published-command-keys.yml": [
-          "modern-command-keys"
-        ]
-      },
-      "commands": [
-        "scripts/ci/published-command-key-php.sh setup"
-      ],
-      "environment": [
-        "COMMAND_KEY_PHP_TOOLS",
-        "COMMAND_KEY_PHP_CONTAINER_PREFIX"
-      ],
-      "files": {
-        "scripts/ci/published-command-key-php.sh": {
-          "sha256": "750ee601a53337a449c8d2e910213cbc06e445f90990608749aaa5b6aaf2fe8d",
-          "mode": 493
-        }
-      }
-    },
     "sdk-rust-official-avro-php": {
       "target": "sdk-rust",
       "workflows": {
@@ -805,26 +784,6 @@
         }
       }
     },
-    "sdk-php-published-laravel-bridges": {
-      "target": "sdk-php",
-      "workflows": {
-        "published-worker-metrics.yml": [
-          "installed-laravel-bridges"
-        ]
-      },
-      "commands": [
-        "scripts/ci/published-laravel-php.sh setup"
-      ],
-      "environment": [
-        "PUBLISHED_LARAVEL_CONTAINER_PREFIX"
-      ],
-      "files": {
-        "scripts/ci/published-laravel-php.sh": {
-          "sha256": "8251f14337ddab6bb5c7ed9c7d81e513f780216f249f7bcc00e0d00b7e3a6e8e",
-          "mode": 493
-        }
-      }
-    },
     "workflow-php-upgrade-laravel": {
       "target": "workflow",
       "workflows": {
@@ -1372,60 +1331,6 @@
         }
       }
     },
-    "sdk-php-published-service-smoke": {
-      "target": "sdk-php",
-      "workflows": {
-        "service-mode-published-smoke.yml": [
-          "source-free-service-mode"
-        ]
-      },
-      "commands": [
-        "scripts/ci/published-service-smoke-php.sh setup"
-      ],
-      "environment": [
-        "SDK_PHP_SMOKE_STATE",
-        "SDK_PHP_SMOKE_CONSUMER",
-        "SDK_PHP_SMOKE_IMAGE",
-        "SDK_PHP_SMOKE_CONTAINER_PREFIX"
-      ],
-      "files": {
-        "docker/php-ci/Dockerfile.published-service-smoke": {
-          "sha256": "8d4b0bf5a42dd35f71b72bc12a42b2d14d9ad81b50817e3ff3d54ea853a26db3",
-          "mode": 420
-        },
-        "scripts/ci/published-service-smoke-php.sh": {
-          "sha256": "1410803ad95bd07fe84004f8d763e48d7549ab7b609d6b7439f2a1b71d215c42",
-          "mode": 493
-        }
-      }
-    },
-    "sdk-php-published-service-smoke-shared": {
-      "target": "sdk-php",
-      "workflows": {
-        "service-mode-published-smoke.yml": [
-          "source-free-service-mode"
-        ]
-      },
-      "commands": [
-        "scripts/ci/published-service-smoke-php.sh setup-service"
-      ],
-      "environment": [
-        "SDK_PHP_SMOKE_STATE",
-        "SDK_PHP_SMOKE_CONSUMER",
-        "SDK_PHP_SMOKE_IMAGE",
-        "SDK_PHP_SMOKE_CONTAINER_PREFIX"
-      ],
-      "files": {
-        "docker/php-ci/Dockerfile.published-service-smoke": {
-          "sha256": "8d4b0bf5a42dd35f71b72bc12a42b2d14d9ad81b50817e3ff3d54ea853a26db3",
-          "mode": 420
-        },
-        "scripts/ci/published-service-smoke-php.sh": {
-          "sha256": "8214e6c54a350edf1a78926e24a9775a6f300038a8b4c70dacaa299e71575230",
-          "mode": 493
-        }
-      }
-    },
     "sdk-php-history-transaction-limit": {
       "target": "sdk-php",
       "workflows": {
@@ -1453,18 +1358,15 @@
         }
       }
     },
-    "sdk-php-published-worker-metrics": {
+    "sdk-php-published-worker-lifecycle": {
       "target": "sdk-php",
       "workflows": {
-        "published-worker-metrics.yml": [
-          "installed-worker-metrics"
-        ],
         "published-worker-lifecycle.yml": [
           "installed-worker-lifecycle"
         ]
       },
       "commands": [
-        "scripts/ci/published-service-smoke-php.sh setup-worker-metrics"
+        "scripts/ci/published-service-smoke-php.sh setup-worker-lifecycle"
       ],
       "environment": [
         "CONSUMER",
@@ -1478,7 +1380,7 @@
           "mode": 420
         },
         "scripts/ci/published-service-smoke-php.sh": {
-          "sha256": "ca183bf849d5fd04c010594d8c1000763745ba147931b32e95bfae63ec66529d",
+          "sha256": "88ba413d3a568f8428987526065e172e4bbb98078d6c9dbdd36871b2ce524f5f",
           "mode": 493
         }
       }
@@ -1505,34 +1407,7 @@
           "mode": 420
         },
         "scripts/ci/published-service-smoke-php.sh": {
-          "sha256": "ca183bf849d5fd04c010594d8c1000763745ba147931b32e95bfae63ec66529d",
-          "mode": 493
-        }
-      }
-    },
-    "sdk-php-published-service-with-worker-metrics": {
-      "target": "sdk-php",
-      "workflows": {
-        "service-mode-published-smoke.yml": [
-          "source-free-service-mode"
-        ]
-      },
-      "commands": [
-        "scripts/ci/published-service-smoke-php.sh setup-published-service"
-      ],
-      "environment": [
-        "SDK_PHP_SMOKE_STATE",
-        "SDK_PHP_SMOKE_CONSUMER",
-        "SDK_PHP_SMOKE_IMAGE",
-        "SDK_PHP_SMOKE_CONTAINER_PREFIX"
-      ],
-      "files": {
-        "docker/php-ci/Dockerfile.published-service-smoke": {
-          "sha256": "8d4b0bf5a42dd35f71b72bc12a42b2d14d9ad81b50817e3ff3d54ea853a26db3",
-          "mode": 420
-        },
-        "scripts/ci/published-service-smoke-php.sh": {
-          "sha256": "ca183bf849d5fd04c010594d8c1000763745ba147931b32e95bfae63ec66529d",
+          "sha256": "88ba413d3a568f8428987526065e172e4bbb98078d6c9dbdd36871b2ce524f5f",
           "mode": 493
         }
       }
