@@ -2154,7 +2154,7 @@ class CheckpointRun(StartRun):
         if lost := self.case.get("lost"):
             what, route = lost.split(":")
             self.loss = self.proxy.lose(checkpoint, what, holding=outcome) if route == "checkpoint" else self.proxy.lose({"history": r"/history$", "open": ROUTES["open"]}[route], what, holding=outcome, after=re.compile(checkpoint))
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: self.case[key] for key in ("by", "step", "then")} | {"idle": f"{self.queue}-idle"}])["run_id"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: self.case[key] for key in ("by", "step", "then")} | {"idle": f"{self.queue}-idle", "wrong": self.case.get("wrong", "type"), "early": self.case.get("early", False)}])["run_id"]
         if self.case["by"] == "refused":
             return self.correct_the_code()
         if self.case["by"] == "undeclared":
@@ -2220,14 +2220,16 @@ class CheckpointRun(StartRun):
         return self.events()
 
     def correct_the_code(self) -> list[dict]:
-        try:
-            self.cp.t.post("/search-attributes", {"name": "MatrixCount", "type": "int"})
-        except ProtocolError as error:
-            if "exists" not in str(error):
-                raise
+        for name, kind in (("MatrixCount", "int"), ("MatrixNote", "string")):
+            try:
+                self.cp.t.post("/search-attributes", {"name": name, "type": kind})
+            except ProtocolError as error:
+                if "exists" not in str(error):
+                    raise
         self.start_worker(0, after=REFUSED_NAME)
         self.excused = 4  # its refused tasks are what the case is about
         self.wait("the Server's fourth refusal", lambda: len(self.refused_at()) >= 4, 60)
+        self.attention = self.cp.describe(self.id).get("task_attention") or {}
         RefundRun.kill(self.workers[0])
         self.start_worker(0)
         self.wait("the run to close", self.closed, 120)
@@ -2303,6 +2305,10 @@ class CheckpointRun(StartRun):
         if by == "refused":
             times = self.refused_at()[:4]
             pauses = [round(after - before, 1) for before, after in zip(times, times[1:])]
+            # Whoever looks at the run has to see what to correct.
+            told = {"type": ("MatrixCount", "int"), "length": ("MatrixNote", "2048"), "name": ("Matrix.Count", "letter")}[self.case.get("wrong", "type")]
+            if missing := [word for word in told if word not in str(self.attention.get("message"))]:
+                wrong.append(f"task_attention doesn't say {missing}: {self.attention}")
             # Nothing changes until somebody corrects the code, so the Server mustn't ask at the same pace forever.
             return wrong + [f"the pauses between the attempts don't grow: {pauses}"] * (not all(after > before for before, after in zip(pauses, pauses[1:])))
         if "busy" in self.case and not self.disturbed:

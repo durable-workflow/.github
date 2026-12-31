@@ -65,14 +65,22 @@ class MatrixCheckpoints
         } catch (WorkflowCancelled) {
             $case['by'] === 'each' || $said[] = 'cancelled';
         }
+        $attributes = ! getenv('AFTER') ? ['MatrixCount' => 3] : match ($case['wrong']) {
+            'length' => ['MatrixNote' => str_repeat('x', 2049)],
+            'name' => ['Matrix.Count' => 3],
+            default => ['MatrixCount' => 'many'],
+        };
+        if ($case['by'] === 'refused' && $case['early']) {
+            $ctx->upsertSearchAttributes($attributes);
+        }
         match ($case['step']) {
             'effect' => $ctx->sideEffect(static fn (): string => 'effect'),
             'condition' => $ctx->waitCondition(static fn (): bool => true, 'already'),
             'none' => null,
             default => $ctx->localActivity('matrix.held', ['once']),
         };
-        if ($case['by'] === 'refused') {
-            $ctx->upsertSearchAttributes(['MatrixCount' => getenv('AFTER') ? 'many' : 3]);
+        if ($case['by'] === 'refused' && ! $case['early']) {
+            $ctx->upsertSearchAttributes($attributes);
         }
         if ($case['by'] === 'undeclared') {
             $ctx->waitCondition(static fn (): bool => $ctx->signals('release') !== [], 'release');
