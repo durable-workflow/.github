@@ -84,48 +84,53 @@ func runReports(ctx workflow.Context, input reportCase) (string, error) {
 	}
 	for number, step := range input.Plan {
 		step.Number, step.Text = number, strings.Repeat("x", step.Takes)
-		var err error
-		large := strings.Repeat("x", step.Bytes)
-		call := workflow.CallActivity[reportStep, string]
-		if step.Local {
-			call = workflow.CallLocalActivity[reportStep, string]
+		if step.Step == "continue" {
+			return "", workflow.ContinueAsNew(ctx, reportCase{Text: strings.Repeat("x", step.Bytes)})
 		}
-		switch {
-		case step.Step == "side_effect":
-			_, err = workflow.SideEffect(ctx, func() (string, error) { return large, nil })
-		case step.Step == "stream":
-			err = workflow.AppendStream(ctx, "output", workflow.StreamItem{Payload: large})
-		case step.Step == "timer":
-			err = workflow.Sleep(ctx, 5*time.Second)
-		case step.Step == "child":
-			_, err = workflow.CallChildWorkflow(ctx, reports, reportCase{Text: large})
-		case step.Step == "continue":
-			return "", workflow.ContinueAsNew(ctx, reportCase{Text: large})
-		case step.Within == "group":
-			_, err = workflow.Parallel(ctx,
-				func(ctx workflow.Context) (string, error) { return workflow.CallLocalActivity(ctx, heavy, step) },
-				func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, time.Second) })
-		case step.Within == "scope":
-			err = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
-				_, err := call(ctx, heavy, step)
-				return err
-			})
-		case step.Retry != nil:
-			policy := workflow.ActivityRetryPolicy{MaxAttempts: step.Retry.Attempts, NonRetryableErrorTypes: step.Retry.Final}
-			for _, seconds := range step.Retry.Waits {
-				policy.Backoff = append(policy.Backoff, time.Duration(seconds)*time.Second)
-			}
-			_, err = workflow.CallLocalActivityWithOptions(ctx, heavy, step, workflow.LocalActivityOptions{RetryPolicy: &policy})
-		case step.Within == "policy":
-			_, err = workflow.CallLocalActivityWithOptions(ctx, heavy, step, workflow.LocalActivityOptions{CancellationPolicy: workflow.ActivityCancellationWaitForStop})
-		default:
-			_, err = call(ctx, heavy, step)
-		}
-		if err != nil {
+		if err := runReportStep(ctx, step); err != nil {
 			fmt.Printf("report caught %d %.200s\n", number, err)
 		}
 	}
 	return "done" + strings.Repeat("x", input.Returns), nil
+}
+
+func runReportStep(ctx workflow.Context, step reportStep) error {
+	var err error
+	large := strings.Repeat("x", step.Bytes)
+	call := workflow.CallActivity[reportStep, string]
+	if step.Local {
+		call = workflow.CallLocalActivity[reportStep, string]
+	}
+	switch {
+	case step.Step == "side_effect":
+		_, err = workflow.SideEffect(ctx, func() (string, error) { return large, nil })
+	case step.Step == "stream":
+		err = workflow.AppendStream(ctx, "output", workflow.StreamItem{Payload: large})
+	case step.Step == "timer":
+		err = workflow.Sleep(ctx, 5*time.Second)
+	case step.Step == "child":
+		_, err = workflow.CallChildWorkflow(ctx, reports, reportCase{Text: large})
+	case step.Within == "group":
+		_, err = workflow.Parallel(ctx,
+			func(ctx workflow.Context) (string, error) { return workflow.CallLocalActivity(ctx, heavy, step) },
+			func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, time.Second) })
+	case step.Within == "scope":
+		err = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
+			_, err := call(ctx, heavy, step)
+			return err
+		})
+	case step.Retry != nil:
+		policy := workflow.ActivityRetryPolicy{MaxAttempts: step.Retry.Attempts, NonRetryableErrorTypes: step.Retry.Final}
+		for _, seconds := range step.Retry.Waits {
+			policy.Backoff = append(policy.Backoff, time.Duration(seconds)*time.Second)
+		}
+		_, err = workflow.CallLocalActivityWithOptions(ctx, heavy, step, workflow.LocalActivityOptions{RetryPolicy: &policy})
+	case step.Within == "policy":
+		_, err = workflow.CallLocalActivityWithOptions(ctx, heavy, step, workflow.LocalActivityOptions{CancellationPolicy: workflow.ActivityCancellationWaitForStop})
+	default:
+		_, err = call(ctx, heavy, step)
+	}
+	return err
 }
 
 func answerLarge(_ workflow.Context, wanted reportStep) (string, error) {
