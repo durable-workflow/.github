@@ -25,7 +25,58 @@
  "exits": {},
  "races": {},
  "cleanups": {},
- "locals": {},
+ "locals": {
+  "php": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-php/issues/987",
+    "version": "3.74.0",
+    "what": "the worker starts every local activity of a task, also after the run was cancelled",
+    "where": {
+     "id": [
+      "local.many_cancelled"
+     ]
+    },
+    "says": [
+     "after two seconds the run was cancelled, and these local activities ran: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]"
+    ],
+    "ends": [
+     "WorkflowCancelled"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-php/issues/987",
+    "version": "3.74.0",
+    "what": "the worker starts every local activity of a task, also after the run was terminated",
+    "where": {
+     "id": [
+      "local.many_terminated"
+     ]
+    },
+    "says": [
+     "after two seconds the run was terminated, and these local activities ran: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]"
+    ],
+    "ends": [
+     "WorkflowTerminated"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-php/issues/987",
+    "version": "3.74.0",
+    "what": "a worker that has lost its claim starts the next local activities, and they run twice",
+    "where": {
+     "id": [
+      "local.many_lost"
+     ]
+    },
+    "says": [
+     "the first worker ran the local activities [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], and the second one [4, 5, 6, 7, 8, 9, 10, 11, 12]"
+    ],
+    "ends": [
+     "WorkflowCompleted"
+    ]
+   }
+  ]
+ },
  "refunds": {},
  "children": {
   "go": [
