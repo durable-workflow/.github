@@ -78,7 +78,7 @@ class NativeBinaryWorkerTest(unittest.TestCase):
         self.assertEqual(b"polyglot-binary\x00\xff\x01", wire_payload["binary_native"])
 
         original_observation = activities._avro_observation
-        activities._avro_observation = lambda: {"implementation": "fastavro"}
+        activities._avro_observation = lambda: {"implementation": "durable-workflow"}
         try:
             echo = activities.echo_native_binary_value(wire_payload)
             legacy_echo = activities.echo_value(wire_payload)
@@ -193,7 +193,7 @@ class NativeBinaryWorkerTest(unittest.TestCase):
             },
         ]
         original_observation = activities._avro_observation
-        activities._avro_observation = lambda: {"implementation": "fastavro"}
+        activities._avro_observation = lambda: {"implementation": "durable-workflow"}
         try:
             for handler in (activities.echo_value, activities.echo_rust_value):
                 for payload in payloads:

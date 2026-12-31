@@ -90,26 +90,6 @@
     ]
    }
   ],
-  "python": [
-   {
-    "issue": "https://github.com/durable-workflow/.github/issues/1061",
-    "what": "one task with more than the Server takes at once ends the run, and the run should stay open",
-    "where": {
-     "id": [
-      "report.too_many_steps",
-      "report.local.before_too_many_steps",
-      "report.local.before_too_large_steps",
-      "report.local.group_with_large_results"
-     ]
-    },
-    "says": [
-     "the run is failed"
-    ],
-    "ends": [
-     "WorkflowFailed"
-    ]
-   }
-  ],
   "rust": [
    {
     "issue": "https://github.com/durable-workflow/.github/issues/1061",
