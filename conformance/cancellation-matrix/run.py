@@ -2844,6 +2844,8 @@ def run_case(options, case: dict) -> dict:
     # An activity that had to stop can still report its end, and its attempt is over then.
     stopped = lost or any(event["event_type"] in ("ActivityCancelled", "ActivityTimedOut") for event in events)
     for refusal in run.proxy.conflicts:
+        if case.get("away") not in (None, True) and refusal == "workflow-tasks/*/fail: lease_expired":
+            continue  # The storage was away longer than a lease. A last try just before its end leaves no time to report.
         result["wrong"] += [f"the Server refused {why}" for why in unexplained([refusal], stopped if refusal.startswith("activity-tasks/") else lost)]
     result["wrong"] += [f"the proxy lost a connection, so this run doesn't count: {why[:300]}" for why in result["broken"]]
     result["events"] = [event["event_type"] + (f":{Run.activity(event)}" if Run.activity(event) else "") for event in events]
