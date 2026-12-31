@@ -5,6 +5,7 @@ declare(strict_types=1);
 // The workflow of ../../unwritable-v1.json: a value that no payload can hold.
 
 use DurableWorkflow\Attribute\Workflow;
+use DurableWorkflow\Exception\ActivityFailure;
 use DurableWorkflow\Model\WorkflowStreamAppendItem;
 use DurableWorkflow\Worker\ActivityContext;
 use DurableWorkflow\Worker\WorkflowContext;
@@ -17,16 +18,25 @@ final class MatrixUnwritable
         return match (getenv('FAULT')) {
             'foreign' => static fn (): null => null,
             'nan' => NAN,
-            'deep' => array_reduce(range(1, 1_100), static fn (?array $inner): array => [$inner]),
+            'huge' => str_repeat('x', 3_000_000),
+            'seventeen', 'thirty', 'deep' => array_reduce(range(1, ['seventeen' => 16, 'thirty' => 29, 'deep' => 1_100][getenv('FAULT')]), static fn (?array $inner): array => [$inner]),
             'wide' => array_fill(0, 1_100_000, null),
             default => 'fine',
         };
     }
 
-    public static function beat(ActivityContext $ctx, bool $catches): string
+    public static function beat(ActivityContext $ctx, string $place, bool $catches): string
     {
-        $good = ['at' => 'good'];
-        if ($ctx->lastHeartbeatDetails() === $good) {
+        if ($place === 'after') {
+            echo "the local activity ran\n";
+
+            return 'beat';
+        }
+        if (str_ends_with($place, 'failure')) {
+            throw ActivityFailure::nonRetryable('matrix.broken', 'it broke', ['at' => self::value()]);
+        }
+        $good = ['at' => array_reduce(range(1, 15), static fn (string|array $inner): array => [$inner], 'good')];
+        if ($place === 'heartbeat' && $ctx->lastHeartbeatDetails() === $good) {
             return 'beat';
         }
         $ctx->heartbeat($good);
@@ -36,6 +46,9 @@ final class MatrixUnwritable
             echo 'the activity caught ', $error::class, ' ', substr($error->getMessage(), 0, 200), "\n";
             if (!$catches) {
                 throw $error;
+            }
+            if ($place === 'local_heartbeat') {
+                return 'beat';
             }
         }
 
@@ -52,11 +65,16 @@ final class MatrixUnwritable
             return self::value();
         }
         if ($place === 'heartbeat') {
-            $ctx->activity('matrix.beats', [$case['catches']]);
+            $ctx->activity('matrix.beats', [$place, $case['catches']]);
+        }
+        if ($place === 'local_heartbeat') {
+            $ctx->localActivity('matrix.beats', [$place, $case['catches']]);
         }
         try {
             match ($place) {
-                'heartbeat' => null,
+                'heartbeat', 'local_heartbeat' => null,
+                'failure' => $ctx->activity('matrix.beats', [$place, true]),
+                'local_failure' => $ctx->localActivity('matrix.beats', [$place, true]),
                 'argument' => $ctx->activity('matrix.step', [self::value()]),
                 'side_effect' => $ctx->sideEffect(self::value(...)),
                 'child' => $ctx->startChildWorkflow('matrix.child', [self::value()]),
@@ -72,6 +90,9 @@ final class MatrixUnwritable
             if (!$case['catches'] && (getenv('FAULT') || !in_array($place, ['signal', 'service'], true))) {
                 throw $error;
             }
+        }
+        if ($case['local']) {
+            $ctx->localActivity('matrix.beats', ['after', false]);
         }
         $ctx->activity('matrix.step', ['after']);
 

@@ -1,7 +1,7 @@
 //! The workflow of ../../../unwritable-v1.json: a value that no payload can hold.
 use std::{collections::BTreeMap, env, time::Duration};
 
-use durable_workflow::{json, ChildWorkflowOptions, Error, Result, Value, Worker, WorkflowContext, WorkflowStreamAppendItem};
+use durable_workflow::{json, ActivityError, AvroValue, ChildWorkflowOptions, Error, Result, Value, Worker, WorkflowContext, WorkflowStreamAppendItem};
 use serde::{de::IgnoredAny, ser::Error as _, Deserialize, Deserializer, Serialize, Serializer};
 
 /// What the case asks for, or a value that fits once the code is corrected.
@@ -12,6 +12,9 @@ impl Serialize for Given {
         match env::var("FAULT").as_deref() {
             Ok("foreign") => Err(S::Error::custom("no payload can hold it")),
             Ok("nan") => to.serialize_f64(f64::NAN),
+            Ok("huge") => to.serialize_str(&"x".repeat(3_000_000)),
+            Ok("seventeen") => Nested(16).serialize(to),
+            Ok("thirty") => Nested(29).serialize(to),
             Ok("deep") => Nested(1_100).serialize(to),
             Ok("wide") => vec![(); 1_100_000].serialize(to),
             _ => to.serialize_str("fine"),
@@ -31,6 +34,19 @@ impl Serialize for Nested {
     }
 }
 
+/// The details of a failure. An activity makes them as an `AvroValue`.
+fn given() -> AvroValue {
+    let nested = |levels| (0..levels).fold(AvroValue::Null, |inner, _| AvroValue::Array(vec![inner]));
+    let value = match env::var("FAULT").as_deref() {
+        Ok("nan") => AvroValue::Double(f64::NAN),
+        Ok("deep") => nested(1_100),
+        Ok("huge") => AvroValue::String("x".repeat(3_000_000)),
+        Ok("wide") => AvroValue::Array(vec![AvroValue::Null; 1_100_000]),
+        _ => nested(29),
+    };
+    AvroValue::Map([("at".to_string(), value)].into())
+}
+
 impl<'de> Deserialize<'de> for Given {
     fn deserialize<D: Deserializer<'de>>(from: D) -> std::result::Result<Self, D::Error> {
         IgnoredAny::deserialize(from).map(|_| Self)
@@ -41,11 +57,13 @@ impl<'de> Deserialize<'de> for Given {
 struct Case {
     place: String,
     catches: bool,
+    local: bool,
 }
 
 async fn step(ctx: &WorkflowContext, place: &str, catches: bool) -> Result<()> {
     match place {
-        "heartbeat" => ctx.activity("matrix.beats", (catches,)).await.map(drop),
+        "heartbeat" | "failure" => ctx.activity("matrix.beats", ((place, catches),)).await.map(drop),
+        "local_heartbeat" | "local_failure" => ctx.local_activity("matrix.beats", ((place, catches),)).await.map(drop),
         "argument" => ctx.activity("matrix.step", (Given,)).await.map(drop),
         "side_effect" => ctx.side_effect(|| Given).map(drop),
         "child" => {
@@ -74,12 +92,22 @@ pub fn register(worker: &mut Worker) {
                 return Err(error);
             }
         }
+        if case.local {
+            ctx.local_activity("matrix.beats", (("after", false),)).await?;
+        }
         ctx.activity("matrix.step", ("after",)).await?;
         Ok(None)
     });
-    worker.register_typed_activity("matrix.beats", |ctx, catches: bool| async move {
-        let good = json!({"at": "good"});
-        if matches!(ctx.last_heartbeat_details(), Ok(Some(details)) if *details == good) {
+    worker.register_typed_activity("matrix.beats", |ctx, (place, catches): (String, bool)| async move {
+        if place == "after" {
+            println!("the local activity ran");
+            return Ok("beat".to_string());
+        }
+        if place.ends_with("failure") {
+            return Err(ActivityError::new("matrix.broken", "it broke").non_retryable(true).with_details(given()).into());
+        }
+        let good = json!({"at": (0..15).fold(json!("good"), |inner, _| json!([inner]))});
+        if place == "heartbeat" && matches!(ctx.last_heartbeat_details(), Ok(Some(details)) if *details == good) {
             return Ok("beat".to_string());
         }
         ctx.heartbeat(good).await?;
@@ -87,6 +115,9 @@ pub fn register(worker: &mut Worker) {
             println!("the activity caught {error:.200}");
             if !catches {
                 return Err(error);
+            }
+            if place == "local_heartbeat" {
+                return Ok("beat".to_string());
             }
         }
         Err(Error::WorkerLoop("the next attempt reads the good details".into()))

@@ -3,6 +3,7 @@
 import os
 
 from durable_workflow import WorkflowStreamAppendItem, activity, workflow
+from durable_workflow.errors import ActivityFailure
 
 
 def value():
@@ -12,9 +13,11 @@ def value():
             return object()
         case "nan":
             return float("nan")
-        case "deep":
+        case "huge":
+            return "x" * 3_000_000
+        case "seventeen" | "thirty" | "deep" as kind:
             nested = None
-            for _ in range(1_100):
+            for _ in range({"seventeen": 16, "thirty": 29, "deep": 1_100}[kind]):
                 nested = [nested]
             return nested
         case "wide":
@@ -28,17 +31,26 @@ def give():
 
 
 @activity.defn(name="matrix.beats")
-async def beats(catches):
-    context, good = activity.context(), {"at": "good"}
-    if context.last_heartbeat_details() == good:
+async def beats(place, catches):
+    if place == "after":
+        print("the local activity ran", flush=True)
         return "beat"
-    await context.heartbeat(good)
+    context, good = activity.context(), "good"
+    for _ in range(15):
+        good = [good]
+    if place.endswith("failure"):
+        raise ActivityFailure("matrix.broken", "it broke", non_retryable=True, details={"at": value()})
+    if place == "heartbeat" and context.last_heartbeat_details() == {"at": good}:
+        return "beat"
+    await context.heartbeat({"at": good})
     try:
         await context.heartbeat({"at": value()})
     except Exception as error:
         print("the activity caught", type(error).__name__, str(error)[:200], flush=True)
         if not catches:
             raise
+        if place == "local_heartbeat":
+            return "beat"
     raise RuntimeError("the next attempt reads the good details")
 
 
@@ -50,8 +62,14 @@ class Unwritable:
         if place == "result":
             return value()
         if place == "heartbeat":
-            yield ctx.schedule_activity("matrix.beats", [case["catches"]])
+            yield ctx.schedule_activity("matrix.beats", [place, case["catches"]])
+        if place == "local_heartbeat":
+            yield ctx.local_activity("matrix.beats", [place, case["catches"]])
         try:
+            if place == "failure":
+                yield ctx.schedule_activity("matrix.beats", [place, True])
+            if place == "local_failure":
+                yield ctx.local_activity("matrix.beats", [place, True])
             if place == "argument":
                 yield ctx.schedule_activity("matrix.step", [value()])
             elif place == "side_effect":
@@ -73,5 +91,7 @@ class Unwritable:
             # Once the code is corrected, the signal and the service still have no receiver.
             if not case["catches"] and (os.environ.get("FAULT") or place not in ("signal", "service")):
                 raise
+        if case["local"]:
+            yield ctx.local_activity("matrix.beats", ["after", False])
         yield ctx.schedule_activity("matrix.step", ["after"])
         return "done"

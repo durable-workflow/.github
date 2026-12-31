@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import itertools
 import json
 import os
@@ -112,12 +113,12 @@ def replays_whole(cp: ControlPlane, worker: list[str], queue: str, workflow: str
     if done.returncode or "replay ok" not in done.stdout.splitlines():
         # Go's replayer takes the last event for the end: https://github.com/durable-workflow/sdk-go/issues/621
         last = export["replay_body"]["history_events"][-1]["type"]
-        if last == "UpdateCompleted" and "workflow history export has an unsupported run outcome" in done.stdout:
+        if last in ("UpdateCompleted", "MessageCursorAdvanced") and "workflow history export has an unsupported run outcome" in done.stdout:
             return []
         # Nor does it know a run that completed after a cancellation was requested, and before it was delivered.
         if last == "WorkflowCompleted" and '"CooperativeCancellationRequested" is unsupported by sequential replay' in done.stdout:
             return []
-        return [f"the exported history can't be replayed: {(done.stdout + done.stderr).strip()[-300:]}"]
+        return [f"the exported history, which ends with {last}, can't be replayed: {(done.stdout + done.stderr).strip()[-300:]}"]
     return []
 
 
@@ -370,6 +371,12 @@ class Run:
     def activity(event: dict) -> str | None:
         payload = event["payload"]
         return payload.get("activity_type") or (payload.get("activity") or {}).get("activity_type")
+
+    @staticmethod
+    def kill(worker: Worker) -> None:
+        worker.stopped = True
+        os.killpg(worker.process.pid, signal.SIGKILL)
+        worker.process.wait()
 
     def closed(self) -> bool:
         return self.cp.describe(self.id).get("status") in CLOSED
@@ -649,6 +656,9 @@ class LocalRun(RaceRun):
 
     LEASE = 60
     GRACE = 45  # longer than any SDK waits by default; one without a limit is killed then, as a deployment would
+
+    def refused(self) -> int:
+        return sum(bool(re.search("workflow-tasks/[^/]+/fail 200$", line)) for line in self.proxy.log)
 
     def run_worker(self, worker_id: str | None = None, after: str | None = None) -> Path:
         """Starts a worker that has a release file and a process group of its own."""
@@ -1113,12 +1123,6 @@ class RefundRun(Run):
         if not self.case.get("may_wait"):
             return []
         return [line for worker in self.workers for line in worker.output if "a local activity can" in line and "scope" in line]
-
-    @staticmethod
-    def kill(worker: Worker) -> None:
-        worker.stopped = True
-        os.killpg(worker.process.pid, signal.SIGKILL)
-        worker.process.wait()
 
     def check(self, events: list[dict]) -> list[str]:
         wrong: list[str] = []
@@ -2346,9 +2350,9 @@ class UnwritableRun(LocalRun):
 
     def drive(self) -> list[dict]:
         self.settings = {"FAULT": self.case["kind"]}
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"place": self.case["place"], "catches": self.case["catches"]}])["run_id"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"place": self.case["place"], "catches": self.case["catches"], "local": self.case.get("local", False)}])["run_id"]
         self.run_worker()
-        if self.case["place"] in ("activity", "heartbeat"):  # nothing to correct: the activity fails, or handles it
+        if self.case["place"] in ("activity", "heartbeat", "local_heartbeat", "failure", "local_failure"):  # nothing to correct in the workflow
             self.wait("the run to close", self.closed, 60)
             return self.events()
         self.wait("two failed tasks", lambda: self.closed() or self.refused() >= 2, 60)
@@ -2362,25 +2366,41 @@ class UnwritableRun(LocalRun):
         self.wait("the run to close", self.closed, 60)
         return self.events()
 
-    def refused(self) -> int:
-        return sum(bool(re.search("workflow-tasks/[^/]+/fail 200$", line)) for line in self.proxy.log)
-
     def check(self, events: list[dict]) -> list[str]:
         self.trace = kinds = [event["event_type"] for event in events]
         for worker in self.workers:
             worker.stop(35)
         status, wrong = self.cp.describe(self.id).get("status"), []
         place, catches = self.case["place"], self.case["catches"]
-        expected = "failed" if place in ("activity", "heartbeat") and not catches else "completed"
+        expected = "failed" if place in ("activity", "heartbeat", "local_heartbeat") and not catches else "completed"
         if status != expected:
             wrong.append(f"the run is {status}, not {expected}")
-        fails = place == "activity" or place == "heartbeat" and not catches
+        fails = expected == "failed" or place in ("activity", "failure", "local_failure")
         retries = place == "heartbeat" and catches
         if (kinds.count("ActivityFailed"), kinds.count("ActivityRetryScheduled")) != (int(fails), int(retries)):
             wrong.append(f"the activity should {'fail once' if fails else 'not fail'}, after {int(retries)} retries")
         beats = [line for line in self.proxy.log if re.search("activity-tasks/[^/]+/heartbeat ", line)]
+        if self.case["kind"] == "huge":  # an SDK may leave its size to the Server
+            beats = [line for line in beats if not line.endswith(" 413")]
+        if place.endswith("failure"):
+            failure = next((event["payload"] for event in events if event["event_type"] == "ActivityFailed"), {})
+            if failure.get("exception_type") != "matrix.broken":
+                wrong.append(f"the failure's type is {failure.get('exception_type')}")
+            # A local activity's failure has no details in every SDK.
+            if place == "failure" and bool(failure.get("exception", {}).get("details")) != (self.case["kind"] == "thirty"):
+                wrong.append(f"only details that a payload can hold belong to the failure, not {str(failure.get('exception', {}).get('details'))[:200]}")
+        if place == "activity":
+            types = [event["payload"].get("exception_type") for event in events if event["event_type"] == "ActivityFailed"]
+            if types != ["ActivityResultTooLarge" if self.case["kind"] == "huge" else "ActivityCodecError"]:
+                wrong.append(f"the activity's failures have the types {types}")
+        ran = sum("the activity caught" in line for worker in self.workers for line in worker.output)
+        if place == "local_heartbeat" and ran != 1:
+            wrong.append(f"the local activity ran {ran} times")
         if place == "heartbeat" and (len(beats) != 1 or not beats[0].endswith(" 200")):
             wrong.append(f"only the heartbeat with good details should be sent: {beats}")
+        ran = [sum("the local activity ran" in line for line in worker.output) for worker in self.workers]
+        if self.case.get("local") and ran != [0, 1]:  # it can't be recorded before the value is corrected
+            wrong.append(f"the local activity ran {ran[0]} times before the value was corrected, and {ran[1:]} times after")
         steps = [self.activity(event) for event in events if event["event_type"] == "ActivityScheduled"]
         after = 1 if expected == "completed" and place != "result" else 0
         if steps.count("matrix.step") != after + (place == "argument"):
@@ -2391,7 +2411,105 @@ class UnwritableRun(LocalRun):
         return wrong
 
 
-SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun, "steps": StepsRun, "unwritable": UnwritableRun}
+STEP = {"local": True, "step": "activity", "within": "", "takes": 0, "bytes": 0, "beats": 0, "ticks": 0, "fails": False, "retry": None}
+
+
+class ReportRun(LocalRun):
+    """A case of reports-v1.json or stored-v1.json: activities whose reports or arguments are large."""
+
+    workflow = "matrix.reports"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        plan = [step for step in self.case["plan"] for _ in range(step.get("times", 1))]
+        self.case = self.case | {"plan": [{key: value for key, value in step.items() if key != "times"} for step in plan]}
+
+    def drive(self) -> list[dict]:
+        self.proxy.storage_away = "away" in self.case
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"plan": [STEP | step for step in self.case["plan"]], "waits": 3 if "update" in self.case else 0, "returns": self.case.get("returns", 0), "beside": self.case.get("beside", 0), "text": ""}])["run_id"]
+        recorded = self.proxy.gate(r"/workflow-tasks/.*checkpoint", closed=True) if "arrives" in self.case else None
+        self.run_worker()
+        if recorded:  # it reaches the Server while the worker records what ran, and before that is in history
+            self.wait("a checkpoint", lambda: recorded.waiting, 60)
+            if self.case["arrives"] == "update":
+                self.cp.update(self.id, "answer", [STEP | {"bytes": self.case["update"]}], wait_for="accepted", expect=(200, 202))
+            else:
+                self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
+            self.proxy.set(recorded, False)
+        elif "update" in self.case:  # the task after the timer answers it, and runs the local activity
+            self.wait("the first task", lambda: "TimerScheduled" in [event["event_type"] for event in self.events()], 30)
+            self.workers[0].stop(35)
+            self.cp.update(self.id, "answer", [STEP | {"bytes": self.case["update"]}], wait_for="accepted", expect=(200, 202))
+            self.wait("the timer", lambda: "TimerFired" in [event["event_type"] for event in self.events()], 30)
+            self.run_worker()
+        if "restarts" in self.case:
+            done = self.case["restarts"]
+            self.wait(f"{done} activities", lambda: sum(event["event_type"] == "ActivityCompleted" for event in self.events()) >= done, 90)
+            self.workers[0].stop(35)
+            self.run_worker()
+        if "fails_task" in self.case:
+            self.wait("a failed task", lambda: self.closed() or self.refused(), 60)
+            for worker in self.workers:
+                worker.stop(35)
+                self.excused = len(worker.output)
+            return self.events()
+        if (away := self.case.get("away")) not in (None, True):
+            replaced = self.case.get("replaced", 0)
+            time.sleep(away - replaced)
+            if replaced:
+                self.kill(self.workers[0])
+                self.run_worker()
+                time.sleep(replaced)
+            self.proxy.storage_away = False
+        self.wait("the run to close", self.closed, 90)
+        if "query" in self.case:
+            self.told = self.cp.query(self.id, "told", [STEP | {"bytes": self.case["query"]}], expect=(200, 409, 413, 422, 500))
+        return self.events()
+
+    def replays_whole(self) -> list[str]:
+        """An offline replay reads no values from the storage, no run with an open task, and at most 64 MB."""
+        return [] if self.options.suite == "stored" or "fails_task" in self.case or len(self.case["plan"]) > 10 else super().replays_whole()
+
+    def check(self, events: list[dict]) -> list[str]:
+        self.trace = [event["event_type"] for event in events]
+        for worker in self.workers:
+            worker.stop(35)
+        status, wrong = self.cp.describe(self.id).get("status"), []
+        expected = "cancelled" if self.case.get("arrives") == "cancel" else None if "fails_task" in self.case else "completed"
+        if status != expected if expected else status in CLOSED:
+            wrong.append(f"the run is {status}")
+        if "update" in self.case:
+            answers = [event["payload"] for event in events if event["event_type"] == "UpdateCompleted"]
+            refused = ["UpdateResultTooLarge" in str(answer) and "bytes" in str(answer) for answer in answers]
+            if refused != ["answers" not in self.case]:
+                wrong.append(f"the update should {'be answered' if 'answers' in self.case else 'fail as UpdateResultTooLarge, with the size and the limit'}: {str(answers)[:400]}")
+        if "query" in self.case:
+            size = len(avro.decode_envelope(self.told[1]["result_envelope"])) if self.told[0] == 200 else None
+            if size != self.case["query"] if "answers" in self.case else size is not None or "bytes" not in str(self.told):
+                wrong.append(f"the query should {'be answered' if 'answers' in self.case else 'fail with the size and the limit'}: {str(self.told)[:400]}")
+        ends = [event["payload"].get("exception_type") if event["event_type"] == "ActivityFailed" else "done" for event in events if event["event_type"] in ("ActivityCompleted", "ActivityFailed")]
+        if "beside" in self.case:  # the activity that won the race against the timer
+            ends = ends[1:]
+        expected = self.case["ends"]
+        if isinstance(expected, dict):
+            expected = expected.get(self.options.sdk, expected["default"])
+        if isinstance(expected, str):  # all of them end so
+            expected = [expected] * sum("step" not in step for step in self.case["plan"])
+        if ends != expected:
+            wrong.append(f"the activities ended with {ends}, not {expected}")
+        ran = [line.split()[2] for worker in self.workers for line in worker.output if line.startswith("report activity ")]
+        if (reason := self.case.get("refused")) is not None:
+            refused = [why for why in self.proxy.conflicts if reason in why]
+            self.proxy.conflicts = [why for why in self.proxy.conflicts if reason not in why]
+            if not refused or reason not in str(self.proxy.failures):
+                wrong.append(f"the task should fail because the Server answers {reason}: {self.proxy.failures[:2]}")
+        activities = [str(number) for number, step in enumerate(self.case["plan"]) if "step" not in step]
+        if ran != activities[:len(expected)]:
+            wrong.append(f"these activities ran: {ran}")
+        return wrong
+
+
+SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "reports": ReportRun, "starts": StartRun, "steps": StepsRun, "stored": ReportRun, "unwritable": UnwritableRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
@@ -2494,6 +2612,12 @@ def explains(entry: dict, case: dict, result: dict) -> bool:
     return any(code in said for code in entry["says"]) and last in entry.get("ends", [last])
 
 
+def external_storage(options, enabled: bool) -> None:
+    """Switches the external payload storage of the namespace on or off."""
+    body = {"driver": "local", "enabled": enabled, "threshold_bytes": 1024}
+    Transport(options.server, options.token).request("PUT", "/namespaces/default/external-storage", body, expect=(200,))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", default=os.environ.get("DW_SERVER_URL", "http://127.0.0.1:8080"))
@@ -2523,6 +2647,9 @@ def main() -> int:
     else:
         failing, refused = known["server"], known["refused"].get(options.sdk, [])
     results = []
+    if options.suite == "stored":
+        external_storage(options, True)
+        atexit.register(external_storage, options, False)
     with ThreadPoolExecutor(options.parallel) as pool:
         for result in pool.map(lambda case: run_case(options, case), cases):
             results.append(result)

@@ -13,6 +13,7 @@ mod steps;
 mod losers;
 mod nested;
 mod messages;
+mod reports;
 mod unwritable;
 mod values;
 
@@ -550,6 +551,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         conflicts::register(environment.worker_mut())?;
         steps::register(environment.worker_mut())?;
         unwritable::register(environment.worker_mut());
+        reports::register(environment.worker_mut());
         layers::register(environment.worker_mut());
         environment.register_workflow("matrix.nested", |ctx, input: Value| async move { nested::run(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.losers", |ctx, input: Value| async move { losers::run(ctx, input[0].clone()).await });
@@ -583,6 +585,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     nested::register(&mut worker)?;
     starts::register(&mut worker);
     unwritable::register(&mut worker);
+    reports::register(&mut worker);
     values::register(&mut worker)?;
     worker.register_workflow("matrix.refund", |ctx, input: Value| async move { refund(ctx, input[0].clone()).await });
     worker.register_activity("matrix.refund", |_, input| async move {

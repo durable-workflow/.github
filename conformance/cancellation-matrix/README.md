@@ -26,6 +26,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `conflicts-v1.json` | A seventeenth suite: the workflow saw something first that the Server decides otherwise. See below. |
 | `steps.py`, `steps-v1.json` | An eighteenth suite: which steps can stand before a local activity or a scope in the same task. See below. |
 | `unwritable-v1.json` | A nineteenth suite: the workflow or an activity makes a value that no payload can hold. See below. |
+| `reports-v1.json`, `stored-v1.json` | The last two suites: values that are too large, and many steps in one task, without and with external payload storage. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -50,7 +51,8 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
   the eighth, `--suite handles` the ninth, `--suite starts` the tenth, `--suite kept`
   the eleventh, `--suite awaits` the twelfth, `--suite losers` the thirteenth, `--suite nested`
   the fourteenth, `--suite checkpoints` the fifteenth, `--suite layers` the sixteenth, `--suite conflicts` the
-  seventeenth, `--suite steps` the eighteenth, `--suite unwritable` the nineteenth.
+  seventeenth, `--suite steps` the eighteenth, `--suite unwritable` the nineteenth, `--suite reports` and
+  `--suite stored` the last two.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -502,8 +504,26 @@ an SDK writes more, no worker can read the history again and the run stands stil
   workflow's own result), that is a mistake in the code. The task has to fail, also if the workflow handles the error, and
   nothing of it is in history. Then a worker with corrected code takes over, and the run has to complete with every step once.
 - **As an activity's result**, it fails the activity, without another attempt. The workflow gets that error.
-- **In a heartbeat's details**, the call fails before anything is sent. If the activity handles the error, it goes on,
-  and the last good details stay its checkpoint. Otherwise it fails, without another attempt.
+- **In a heartbeat's details**, the call fails before anything is sent, also with more than 16 levels. If the activity
+  handles the error, it goes on, and the last good details stay its checkpoint. Otherwise it fails, without another
+  attempt. The same goes for details above the Server's payload limit.
+- **In the details of an activity's failure**, only the details are left out.
+
+## Values that are too large, and many steps in one task
+
+The Server takes 2 MB for one encoded payload and 5,000 events at once, if it isn't configured otherwise. A worker that sends
+more is refused, and if it then runs the same task again, the run stands still and its local activities run again and again.
+The cases of `reports-v1.json` and `stored-v1.json` check the rules that prevent this. No activity's code may run twice.
+
+- **A result that is too large** fails its activity once, with `ActivityResultTooLarge`. The answer to an update fails the
+  update, and a query gets an error. Any other value fails the workflow task, which names the size and the limit.
+- **What isn't recorded yet goes to the Server as a checkpoint in the same task:** before a local activity if it is more than
+  2 MB or 1,000 events, when the task fails, and when a value can't be stored. An early completion doesn't do that. The Server
+  hands out the next task at once only if nothing else is open, so the cases with `beside` have an open timer.
+- **A local activity sends as many heartbeats as it likes.** The Server takes 1,000 for all its attempts, so the newest one
+  then takes the place of the last one.
+- **While the storage is away** (`stored-v1.json` with `away`), everything that fits inline goes inline, and only a larger
+  value waits for the storage.
 
 ## Another worker goes on
 

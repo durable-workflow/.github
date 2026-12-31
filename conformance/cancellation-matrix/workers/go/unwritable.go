@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 	"time"
 
 	durableworkflow "go.durable-workflow.com/sdk"
@@ -20,10 +21,7 @@ import (
 type unwritableCase struct {
 	Place   string `json:"place"`
 	Catches bool   `json:"catches"`
-}
-
-type beatCase struct {
-	Catches bool `json:"catches"`
+	Local   bool   `json:"local"`
 }
 
 type anything struct {
@@ -33,7 +31,7 @@ type anything struct {
 var (
 	unwritable = durableworkflow.Workflow[unwritableCase, any]("matrix.unwritable")
 	give       = durableworkflow.Activity[empty, any]("matrix.value")
-	beats      = durableworkflow.Activity[beatCase, string]("matrix.beats")
+	beats      = durableworkflow.Activity[unwritableCase, string]("matrix.beats")
 	takes      = durableworkflow.Activity[anything, string]("matrix.step")
 	childOfAny = durableworkflow.Workflow[anything, string]("matrix.child")
 	note       = durableworkflow.Signal[anything]("note")
@@ -47,9 +45,11 @@ func value() any {
 		return func() {}
 	case "nan":
 		return math.NaN()
-	case "deep":
+	case "huge":
+		return strings.Repeat("x", 3_000_000)
+	case "seventeen", "thirty", "deep":
 		var nested any
-		for range 1_100 {
+		for range map[string]int{"seventeen": 16, "thirty": 29, "deep": 1_100}[os.Getenv("FAULT")] {
 			nested = []any{nested}
 		}
 		return nested
@@ -62,14 +62,23 @@ func value() any {
 func giveValue(context.Context, empty) (any, error) { return value(), nil }
 
 // beatOnce sends details that no JSON can hold as text that isn't JSON: the SDK takes details that are encoded already.
-func beatOnce(ctx context.Context, input beatCase) (string, error) {
-	good := json.RawMessage(`{"at":"good"}`)
-	last, err := worker.LastActivityHeartbeat(ctx)
-	if err != nil {
-		return "", err
+func beatOnce(ctx context.Context, input unwritableCase) (string, error) {
+	if strings.HasSuffix(input.Place, "failure") {
+		return "", &durableworkflow.ApplicationError{Type: "matrix.broken", Message: "it broke", NonRetryable: true, Details: []any{value()}}
 	}
-	if last != nil && bytes.Equal(last.Details, good) {
+	if input.Place == "after" {
+		fmt.Println("the local activity ran")
 		return "beat", nil
+	}
+	good := json.RawMessage(`{"at":` + strings.Repeat("[", 15) + `"good"` + strings.Repeat("]", 15) + `}`)
+	if input.Place == "heartbeat" {
+		last, err := worker.LastActivityHeartbeat(ctx)
+		if err != nil {
+			return "", err
+		}
+		if last != nil && bytes.Equal(last.Details, good) {
+			return "beat", nil
+		}
 	}
 	if err := worker.RecordActivityHeartbeat(ctx, worker.ActivityProgress{Details: good}); err != nil {
 		return "", err
@@ -83,6 +92,9 @@ func beatOnce(ctx context.Context, input beatCase) (string, error) {
 		if !input.Catches {
 			return "", err
 		}
+		if input.Place == "local_heartbeat" {
+			return "beat", nil
+		}
 	}
 	return "", errors.New("the next attempt reads the good details")
 }
@@ -95,8 +107,10 @@ func writes(ctx workflow.Context, input unwritableCase) (any, error) {
 	switch input.Place {
 	case "result":
 		return value(), nil
-	case "heartbeat":
-		_, err = workflow.CallActivity(ctx, beats, beatCase{input.Catches})
+	case "heartbeat", "failure":
+		_, err = workflow.CallActivity(ctx, beats, input)
+	case "local_heartbeat", "local_failure":
+		_, err = workflow.CallLocalActivity(ctx, beats, input)
 	case "argument":
 		_, err = workflow.CallActivity(ctx, takes, anything{value()})
 	case "side_effect":
@@ -119,6 +133,11 @@ func writes(ctx workflow.Context, input unwritableCase) (any, error) {
 		// Once the code is corrected, the signal and the service still have no receiver.
 		if !input.Catches && (os.Getenv("FAULT") != "" || input.Place != "signal" && input.Place != "service") {
 			return nil, fmt.Errorf("wrapped: %w", err)
+		}
+	}
+	if input.Local {
+		if _, err := workflow.CallLocalActivity(ctx, beats, unwritableCase{Place: "after"}); err != nil {
+			return nil, err
 		}
 	}
 	if _, err := workflow.CallActivity(ctx, takes, anything{"after"}); err != nil {

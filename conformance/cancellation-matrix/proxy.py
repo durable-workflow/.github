@@ -5,7 +5,8 @@ It passes every request on, and does these things on request:
 - hold a request until the driver releases it, or the answer to a poll that has a task;
 - lose a request: the Server never sees it, and the worker's connection ends;
 - lose an answer: the Server handles the request, and the worker's connection
-  ends without the answer.
+  ends without the answer;
+- refuse uploads, as the Server does while the external payload storage is away.
 
 It also remembers which activity or workflow type each leased task has, so a
 rule can name the activity whose result it holds.
@@ -75,6 +76,8 @@ class Proxy:
         self.refused: set[tuple] = set()
         # What the worker said when it failed a workflow task.
         self.failures: list[str] = []
+        # Whether the external payload storage is away.
+        self.storage_away = False
         self.stopped = False
         self.held_tasks = 0
         # The workflow tasks that the Server has taken the answer of.
@@ -84,6 +87,8 @@ class Proxy:
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
+            # Without this each answer waits up to 40 ms for the worker to acknowledge its headers.
+            disable_nagle_algorithm = True
 
             def log_message(self, *_args):
                 pass
@@ -194,6 +199,15 @@ class Proxy:
         if loss is not None and loss["what"] == "request":
             self.log.append(f"lost request {path}")
             handler.close_connection = True
+            return
+        if self.storage_away and handler.command == "POST" and path.endswith("/external-payloads/v1"):
+            self.log.append(f"{time.monotonic():.3f} refused upload of {len(body)} bytes")
+            answer = json.dumps({"schema": "durable-workflow.v2.runtime-external-payload-error.v1", "reason": "external_payload_unavailable", "message": "External payload storage is temporarily unavailable.", "retryable": True}).encode()
+            handler.send_response(503)
+            handler.send_header("Content-Type", "application/json")
+            handler.send_header("Content-Length", str(len(answer)))
+            handler.end_headers()
+            handler.wfile.write(answer)
             return
         connection, began = http.client.HTTPConnection(self.host, self.port, timeout=90), time.monotonic()
         try:
