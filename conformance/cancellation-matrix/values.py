@@ -58,6 +58,10 @@ def cases() -> list[dict]:
     # Only Rust and TypeScript can write that.
     for form, sdks in (("signal", ("rust", "typescript")), ("condition", ("rust", "typescript")), ("message", ("rust",))):
         add("open_wait", form, form, sdks=sdks)
+    # A race whose second member wins while the first one is still open. The value is the first member and what the second
+    # one gives: the results of a group of children, or `true` for a condition. The Server allows no more than two members.
+    for form, still_open, wins in (("after_timer", "timer", ["one", "two", "three"]), ("after_condition", "condition", ["one", "two"]), ("after_group", "group", True)):
+        add("race", form, {"open": still_open, "wins": wins}, back=wins)
     # How a cleanup ends, and what the Server records about it. The workflow waits outside a scope, in one, or in one of
     # a child, and a client cancels the run or its time limit is reached (.github#985).
     for where, by, how in itertools.product(("root", "scope", "child"), ("cancel", "limit"), ("finishes", "throws", "gives_up", "wraps", "too_late")):
@@ -70,7 +74,10 @@ def cases() -> list[dict]:
 
 # A fault of a published SDK that a release will fix: the case, what it says then, and the issue. A case that passes, or
 # fails in another way, isn't excused.
-KNOWN = {}
+KNOWN = {"php": {
+    "race.after_timer": ('["two", "three", null] came back', "https://github.com/durable-workflow/sdk-php/pull/986"),
+    "race.after_condition": ('["two", null] came back', "https://github.com/durable-workflow/sdk-php/pull/986"),
+}}
 
 # An SDK may refuse a value with a clear error before it sends anything. The workflow gets that error.
 REFUSES = {"rust": {"string.empty", "string.spaces", "keyword.empty", "keyword.spaces"}}

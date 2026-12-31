@@ -2,7 +2,7 @@
 use std::{collections::BTreeMap, time::Duration};
 
 use durable_workflow::{
-    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, Error, Result, SearchAttributeUpdate, Value, Worker,
+    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, Error, ParallelOperation, ParallelResult, Result, SearchAttributeUpdate, Value, Worker,
     WorkflowContext,
 };
 
@@ -73,6 +73,11 @@ async fn end(ctx: &WorkflowContext, given: &Value) -> Result<Value> {
         _ => {}
     }
     ended.map(|_| Value::Null)
+}
+
+fn children(queue: &str, results: &Value) -> ParallelOperation {
+    let child = |result| ParallelOperation::child_workflow(CHILD, ChildWorkflowOptions::new(queue), json!([result, false]));
+    ParallelOperation::group(results.as_array().into_iter().flatten().map(child).collect())
 }
 
 async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value> {
@@ -161,6 +166,24 @@ async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value>
             }
         }
         "child_error" => message(child(ctx, value, true).await)?,
+        "race" => {
+            let state = ctx.clone();
+            let condition = || ParallelOperation::condition(ConditionWaitOptions::new("go", "v1"), move || Ok(!state.signals("value")?.is_empty()));
+            let queue = std::env::var("TASK_QUEUE").unwrap_or_default();
+            let members = match value["open"].as_str().unwrap_or_default() {
+                "timer" => vec![ParallelOperation::timer(Duration::from_secs(600)), children(&queue, &value["wins"])],
+                "condition" => vec![condition(), children(&queue, &value["wins"])],
+                _ => vec![children("matrix-nowhere", &json!(["late", "late"])), condition()],
+            };
+            match ctx.select(members).await?.value {
+                Some(ParallelResult::Condition(met)) => json!(met.is_satisfied()),
+                Some(ParallelResult::Group(ended)) => ended.into_iter().map(|child| match child {
+                    ParallelResult::ChildWorkflow(child) => child.result,
+                    other => json!(format!("{other:?}")),
+                }).collect(),
+                other => json!(format!("{other:?}")),
+            }
+        }
         "scope_reason" => {
             let scope = ctx.open_cancellation_scope(false).await?;
             scope.cancel(Some(text))?;

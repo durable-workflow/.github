@@ -544,13 +544,16 @@ python3 conformance/cancellation-matrix/value_run.py --server http://127.0.0.1:8
   --sdk python --worker "python conformance/cancellation-matrix/workers/python/worker.py" --only '^keyword'
 ```
 
-Three places aren't about a value:
+Four places aren't about a value that the workflow sets:
 - `clock`: the time that the workflow reads after a condition. A signal, an update or the time limit ends the wait, or
   all three arrive together. The workflow records what it read, and the replay has to read the same. A time after a
   true condition lies between the signal or update that made it true and the end of the wait. After a time limit it is
   the time when the timer fired, not the time from before the wait.
 - `open_wait`: a wait for a signal, a condition or a message is still open when the workflow opens a cancellation
   scope. The activity in the scope has to run before anything ends the wait. Only Rust and TypeScript can write that.
+- `race`: the second member of a race wins while the first one is still open. Its result has to be whole and its own: a
+  worker that looked for a group's results in the wrong place returned `[null, "one"]` instead of `["one", "two"]`,
+  without an error.
 - `ending`: how history says that a cleanup ended. The run is cancelled (`cancel`) or reaches its time limit (`limit`)
   while it waits outside a scope (`root`), in a scope (`scope`), or in a child workflow (`child`). Then the cleanup
   `finishes`, `throws` an error, `gives_up` by cancelling a scope of its own, `wraps` the cancellation in another

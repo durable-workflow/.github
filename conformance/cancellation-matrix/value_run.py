@@ -83,6 +83,10 @@ class Case:
                     self.cp.signal(self.workflow, "value", self.input("value", text))
                 else:
                     self.update("value", text)
+        elif self.case["id"] == "race.after_group":
+            # Before the group has started, the signal would decide the race without it.
+            self.until(lambda kinds: kinds.count("ChildWorkflowScheduled") == 2, 20)
+            self.cp.signal(self.workflow, "value", self.input("value", "go"))
         elif self.place == "open_wait":
             # Nothing ends the wait before the scope's activity has run, or had the time to.
             if not self.until(lambda kinds: "ActivityCompleted" in kinds, 15):
