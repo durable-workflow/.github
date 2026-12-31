@@ -151,6 +151,9 @@ def named() -> list[dict]:
         for where in ("plain", "scope"):
             steps = [wait()] if where == "plain" else [{"op": "scope", "steps": [wait()]}]
             programs.append(finish(f"cancelled-update.{where}.{gap}", steps, sends(f"update cancel:{gap}"), 0, 1200))
+    # The run is cancelled while a local activity runs, in a task that also has to answer an update.
+    steps = [wait("b"), {"op": "local", "ms": 600}, wait(), {"op": "side_effect"}, {"op": "local", "ms": 800}, {"op": "condition", "count": 2, "seconds": 1}]
+    programs.append(finish("cancelled-local.update", steps, sends("b update:150 a cancel:850"), 0, 1200))
     # Messages are there before the run's first task, which opens a scope and gives up its wait for one of them. The
     # workflow reads them after the scope. The last
     # message comes when the worker waits again. In `kept-late`, they arrive while the first task is held up.
