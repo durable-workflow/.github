@@ -254,7 +254,7 @@ class Proxy:
                 failure = json.loads(body).get("failure") or {}
                 # A worker says this when the workflow waits and the task has nothing new for it.
                 if failure.get("type") != "WorkflowTaskWaitingForHistory":
-                    self.failures.append(str(failure)[:400])
+                    self.failures.append(str(failure)[:2000])
             if answer.status < 300 and path.endswith(("/complete", "/fail")):
                 with self.lock:
                     self.crossings.ended(claim, began, time.monotonic())

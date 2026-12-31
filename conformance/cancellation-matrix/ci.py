@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -118,21 +119,25 @@ def start_server(image: str, database: list[str] | None = None) -> str:
     print(f"Server {image}", flush=True)
     # A Server that isn't a release needs the last one. It changes nothing in a release.
     settings = ["-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DW_RUST_EXPERIMENTAL=1"]
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
     if database:
         subprocess.run(["docker", "run", "--rm", *settings, *database, image, "schema-bootstrap"], check=True)
+        place = ["-p", f"127.0.0.1:{port}:8080", *database]
     else:
-        database = ["--tmpfs", "/dw:mode=1777", "-e", "DB_DATABASE=/dw/database.sqlite"]
-    subprocess.run(["docker", "run", "-d", "--name", CONTAINER, "-p", "127.0.0.1::8080", *settings, *database, image], check=True)
-    ports = subprocess.run(["docker", "port", CONTAINER, "8080/tcp"], check=False, capture_output=True, text=True).stdout.splitlines()
-    address = f"http://127.0.0.1:{ports[0].rsplit(':', 1)[1]}" if ports else None
-    for _ in range(60 if address else 0):
+        # A published port costs a second connection for each request, to the container. A closed one keeps its local port
+        # for a minute, and a fast suite uses up all of them. Then Docker resets connections.
+        place = ["--network", "host", "-e", f"DW_BIND_ADDRESS=127.0.0.1:{port}", "--tmpfs", "/dw:mode=1777", "-e", "DB_DATABASE=/dw/database.sqlite"]
+    subprocess.run(["docker", "run", "-d", "--name", CONTAINER, *settings, *place, image], check=True)
+    address = f"http://127.0.0.1:{port}"
+    for _ in range(60):
         try:
             with urllib.request.urlopen(f"{address}/api/ready", timeout=2):
                 return address
         except (urllib.error.URLError, OSError):
             time.sleep(1)
     subprocess.run(["docker", "logs", "--tail", "40", CONTAINER], check=False)
-    raise SystemExit("the Server didn't get ready within 60 seconds" if address else "the Server ended right after its start")
+    raise SystemExit("the Server didn't get ready within 60 seconds")
 
 
 def remove_server() -> None:
