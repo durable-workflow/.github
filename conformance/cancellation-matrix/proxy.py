@@ -93,16 +93,6 @@ class Proxy:
             # Without this each answer waits up to 40 ms for the worker to acknowledge its headers.
             disable_nagle_algorithm = True
 
-            def setup(self):
-                super().setup()
-                # One for each of the worker's connections. A closed one keeps its local port for a minute, and a new one
-                # for each request would use up all of them.
-                self.server_side = http.client.HTTPConnection(proxy.host, proxy.port, timeout=90)
-
-            def finish(self):
-                self.server_side.close()
-                super().finish()
-
             def log_message(self, *_args):
                 pass
 
@@ -225,10 +215,8 @@ class Proxy:
         task = re.search(r"/workflow-tasks/([^/]+)/(.+)$", path)
         if self.between_pages and task and task[2] == "history" and task[1] in self.recorded and json.loads(body).get("next_history_page_token") not in (None, "MA=="):
             self.between_pages()
-        connection, began = handler.server_side, time.monotonic()
+        connection, began = http.client.HTTPConnection(self.host, self.port, timeout=90), time.monotonic()
         try:
-            if connection.sock is not None and self.gone(connection.sock):
-                connection.close()  # the Server has closed it meanwhile, so the request opens another one
             headers = {key: value for key, value in handler.headers.items() if key.lower() not in HOP}
             connection.request(handler.command, path, body=body or None, headers=headers)
             if not self.answered(connection.sock, handler.connection):
@@ -245,6 +233,8 @@ class Proxy:
                 self.broken.append(f"{path}: no answer from the Server: {error!r}")
             handler.close_connection = True
             return
+        finally:
+            connection.close()
         if answer.status < 300 and task and task[2].startswith(("cancellation-scopes/", "local-activities/", "cancellation/")):
             self.recorded.add(task[1])
         if answer.status < 300:
