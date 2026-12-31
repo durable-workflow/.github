@@ -10,8 +10,6 @@ import os
 from durable_workflow import Client, UpdateRejected, serializer
 
 RUNTIMES = os.environ.get("DURABLE_WORKFLOW_VIEW_RUNTIMES", "").split() or ["go", "php", "python", "rust", "typescript"]
-# The Server admits updates to a Go workflow with a query without calling its validator.
-VALIDATED = [runtime for runtime in RUNTIMES if runtime != "go"]
 
 
 def required(name):
@@ -131,8 +129,6 @@ async def replaced(client, runtime):
 
 async def validated(client, runtime):
     """The validator sees what the handler sees. It refuses an update that expects anything else."""
-    if runtime not in VALIDATED:
-        return
     await note(client, runtime)
 
     async def applied():
