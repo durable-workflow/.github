@@ -544,6 +544,9 @@ The cases of `reports-v1.json` and `stored-v1.json` check the rules that prevent
 - **What isn't recorded yet goes to the Server as a checkpoint in the same task:** before a local activity if it is more than
   2 MB or 1,000 events, when the task fails, and when a value can't be stored. An early completion doesn't do that. The Server
   hands out the next task at once only if nothing else is open, so the cases with `beside` have an open timer.
+- **Steps that are too much only together** fail the workflow task, which names the limit, and the run stays open: 5,100 side
+  effects are more than 5,000 events, and 17 side effects of 2 MB are more than the 32 MB of one request. A local activity
+  before them is recorded and doesn't run again. Many large results of local activities in one group are recorded in parts.
 - **A local activity sends as many heartbeats as it likes.** The Server takes 1,000 for all its attempts, so the newest one
   then takes the place of the last one.
 - **While the storage is away** (`stored-v1.json` with `away`), everything that fits inline goes inline, and only a larger
