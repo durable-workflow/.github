@@ -52,7 +52,7 @@ if (pin.version !== expectedVersions.typescript) {
 /** Each runtime's Avro implementation as its echo activity reports it. */
 const codecPackages: Record<Runtime, string> = {
   go: 'go.durable-workflow.com/sdk',
-  php: 'apache/avro',
+  php: 'durable-workflow/sdk',
   python: 'fastavro',
   rust: 'apache-avro',
   typescript: '@durable-workflow/sdk',
