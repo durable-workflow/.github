@@ -50,7 +50,7 @@ export function awaits({ CancelledError, defineActivity, defineUpdate, defineWor
               })
             : step);
         } catch (error) {
-          if (!(error instanceof CancelledError) && !shielded) throw error;
+          if (!(error instanceof CancelledError)) throw error;
           await refund('step');
         }
         if (input.order === 'alone' || (input.order === 'run_first' && !input.within)) return 'done';

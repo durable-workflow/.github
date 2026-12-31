@@ -382,6 +382,26 @@
       ]
     },
     {
+      "id": "late.activity.run_first.shield",
+      "step": "activity",
+      "order": "run_first",
+      "within": "shield",
+      "only": [
+        "php",
+        "python"
+      ]
+    },
+    {
+      "id": "late.timer.run_first.shield",
+      "step": "timer",
+      "order": "run_first",
+      "within": "shield",
+      "only": [
+        "php",
+        "python"
+      ]
+    },
+    {
       "id": "late.child.run_first.outer_shield",
       "step": "child",
       "order": "run_first",

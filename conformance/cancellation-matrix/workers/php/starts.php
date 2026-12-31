@@ -5,8 +5,6 @@ declare(strict_types=1);
 // The workflow of ../../starts-v1.json: a step is still open when the workflow cancels the scope that it was started in.
 
 use DurableWorkflow\Attribute\Workflow;
-use DurableWorkflow\Exception\ActivityFailed;
-use DurableWorkflow\Exception\ChildWorkflowFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Worker\CancellationScope;
 use DurableWorkflow\Worker\WorkflowContext;
@@ -57,7 +55,7 @@ final class MatrixStarts
             try {
                 $step->await();
                 $ended = 'ended';
-            } catch (WorkflowCancelled|ActivityFailed|ChildWorkflowFailed) { // the last two if the step has been stopped by now
+            } catch (WorkflowCancelled) {
                 $ended = 'stopped';
             }
         }

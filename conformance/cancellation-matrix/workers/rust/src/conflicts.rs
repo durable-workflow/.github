@@ -26,6 +26,32 @@ async fn in_scope(at: &WorkflowContext, case: &Value) -> Result<()> {
     at.sleep(Duration::from_secs(600)).await
 }
 
+/// What `wait` gives in a scope that has received its cancellation.
+fn stopped(wait: Result<()>) -> Result<&'static str> {
+    match wait {
+        Err(error) if cancelled(&error) => Ok("cancelled"),
+        Err(error) => Err(error),
+        Ok(()) => Ok("went on"),
+    }
+}
+
+async fn ready(at: &WorkflowContext) -> Result<Vec<Value>> {
+    let quick = ParallelOperation::activity("matrix.step", json!(["quick"]));
+    let race = at.select(vec![quick, ParallelOperation::timer(Duration::from_secs(600))]).await?;
+    this_scope(at).ok_or_else(|| Error::WorkerLoop("the code isn't in a scope".into()))?.cancel(Some("stop"))?;
+    let mut said = vec![json!(stopped(at.sleep(Duration::from_secs(600)).await)?)];
+    race.winner.await_result().await?;
+    said.push(json!("activity"));
+    let there = at.clone();
+    at.wait_condition(ConditionWaitOptions::new("condition", "v1"), move || Ok(!there.signals("go")?.is_empty())).await?;
+    said.push(json!("condition"));
+    at.wait_signal("arrive").await?;
+    said.push(json!("signal"));
+    let never = at.wait_condition(ConditionWaitOptions::new("never", "v1"), || Ok(false)).await;
+    said.push(json!(stopped(never.map(|_| ()))?));
+    Ok(said)
+}
+
 fn child() -> ParallelOperation {
     let options = ChildWorkflowOptions::new(std::env::var("TASK_QUEUE").unwrap_or_default());
     ParallelOperation::child_workflow("matrix.sleeper", options, json!([{"seconds": 4}]))
@@ -55,6 +81,8 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         }
         said.push(json!(if ctx.signals("go")?.is_empty() { "late" } else { "met" }));
         said.push(ctx.local_activity("matrix.held", json!(["once"])).await?);
+    } else if how == "ready" {
+        said = ctx.cancellation_scope(false, |at| async move { ready(&at).await }).await?;
     } else {
         match ctx.cancellation_scope(false, |at| async move { in_scope(&at, input).await }).await {
             Err(error) if cancelled(&error) => {

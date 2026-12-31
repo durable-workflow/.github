@@ -17,7 +17,10 @@ type conflictCase struct {
 	Idle string `json:"idle"`
 }
 
-var conflicting = durableworkflow.Workflow[conflictCase, []string]("matrix.conflicts")
+var (
+	conflicting     = durableworkflow.Workflow[conflictCase, []string]("matrix.conflicts")
+	conflictArrives = durableworkflow.Signal[labelled]("arrive")
+)
 
 func conflicts(ctx workflow.Context, input conflictCase) ([]string, error) {
 	said, state := []string{}, &checkpointState{}
@@ -50,6 +53,36 @@ func conflicts(ctx workflow.Context, input conflictCase) ([]string, error) {
 			return nil, err
 		}
 		said = append(said, done)
+	case "ready":
+		stopped := func(err error) error {
+			var cancelled *workflow.CancellationError
+			if !errors.As(err, &cancelled) {
+				return errors.Join(errors.New("the scope wasn't cancelled"), err)
+			}
+			said = append(said, "cancelled")
+			return nil
+		}
+		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"}); err != nil {
+				return err
+			}
+			if err := stopped(workflow.Sleep(ctx, 600*time.Second)); err != nil {
+				return err
+			}
+			if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "condition", Revision: "v1"}, func() bool { return state.arrived }); err != nil {
+				return err
+			}
+			said = append(said, "condition")
+			if _, err := workflow.AwaitSignal(ctx, conflictArrives); err != nil {
+				return err
+			}
+			said = append(said, "signal")
+			_, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
+			return stopped(err)
+		})
+		if err != nil {
+			return nil, err
+		}
 	default:
 		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
 			state.scope = scope
@@ -75,6 +108,7 @@ func registerConflicts(registry *worker.Registry) error {
 			ctx.Value(checkpointKey{}).(*checkpointState).arrived = true
 			return nil
 		}),
+		worker.RegisterSignal(registry, conflicting, conflictArrives, nil),
 		worker.RegisterUpdate(registry, conflicting, noted, func(workflow.Context, labelled) (string, error) { return "noted", nil }),
 		worker.RegisterUpdate(registry, conflicting, stop, func(ctx workflow.Context, _ labelled) (string, error) {
 			return "asked", ctx.Value(checkpointKey{}).(*checkpointState).scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"})

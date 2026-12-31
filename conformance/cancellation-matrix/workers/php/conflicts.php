@@ -8,6 +8,7 @@ use DurableWorkflow\Attribute\Signal;
 use DurableWorkflow\Attribute\Update;
 use DurableWorkflow\Attribute\Workflow;
 use DurableWorkflow\Exception\WorkflowCancelled;
+use DurableWorkflow\Worker\CancellationScope;
 use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\WorkflowContext;
 
@@ -28,6 +29,27 @@ final class MatrixConflicts
             } catch (WorkflowCancelled) {
                 $said[] = 'cancelled';
             }
+        } elseif ($case['how'] === 'ready') {
+            $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, &$said): void {
+                $activity = $ctx->select([$ctx->deferActivity('matrix.step', ['quick']), $ctx->deferTimer(600)])->winner;
+                $scope->cancel('stop');
+                try {
+                    $ctx->sleep(600);
+                } catch (WorkflowCancelled) {
+                    $said[] = 'cancelled';
+                }
+                $activity->await();
+                $said[] = 'activity';
+                foreach (['condition' => 'go', 'signal' => 'arrive'] as $what => $signal) {
+                    $ctx->waitCondition(static fn (): bool => $ctx->signals($signal) !== [], $what);
+                    $said[] = $what;
+                }
+                try {
+                    $ctx->waitCondition(static fn (): bool => false, 'never');
+                } catch (WorkflowCancelled) {
+                    $said[] = 'cancelled';
+                }
+            });
         } else {
             $open = static fn (): bool => $ctx->signals('go') !== [];
             $case['how'] === 'late_race' ? $ctx->select(['go' => $ctx->deferCondition($open, 'go'), 'child' => $ctx->deferChildWorkflow('matrix.sleeper', [['seconds' => 4]])]) : $ctx->waitCondition($open, 'go', 4);
@@ -51,6 +73,11 @@ final class MatrixConflicts
     public function note(QueryContext $context, string $text): string
     {
         return 'noted';
+    }
+
+    #[Signal('arrive')]
+    public function arrive(): void
+    {
     }
 
     #[Signal('go')]
