@@ -66,7 +66,7 @@ async fn finish(ctx: &WorkflowContext, at: &WorkflowContext, step: Step, case: &
         step.await
     };
     match ended {
-        Err(error) if cancelled(&error) || shielded(case) => refund(ctx, "step").await?,
+        Err(error) if cancelled(&error) => refund(ctx, "step").await?,
         other => other?,
     }
     if case["order"] == "alone" || case["order"] == "run_first" && case["within"] == "" {

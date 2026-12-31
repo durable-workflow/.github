@@ -11,6 +11,7 @@ interface Step {
   beats: number;
   ticks: number;
   fails: boolean;
+  calls: number;
   retry: { attempts: number; waits: number[]; final: string[] } | null;
   text?: string;
 }
@@ -53,7 +54,7 @@ export function reports({ ActivityFailure, ApplicationFailure, defineActivity, d
           else if (step === 'child') await ctx.child(workflow, { args: [{ ...EMPTY, text: large }] });
           else if (step === 'continue') await ctx.continueAsNew([{ ...EMPTY, text: large }]);
           else if (within === 'scope') await ctx.cancellationScope((scope) => (local ? scope.localActivity(called, number, input) : scope.activity(called, number, input)));
-          else if (within === 'group') await ctx.all([ctx.localActivity(called, number, input), ctx.sleep(1)]);
+          else if (within === 'group') await ctx.all(given.calls ? Array.from({ length: given.calls }, () => ctx.localActivity(called, number, input)) : [ctx.localActivity(called, number, input), ctx.sleep(1)]);
           else if (local) await ctx.localActivity(called, number, input);
           else await ctx.activity(called, number, input);
         } catch (error) {

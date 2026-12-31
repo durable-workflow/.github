@@ -6,8 +6,6 @@ declare(strict_types=1);
 
 use DurableWorkflow\Attribute\Update;
 use DurableWorkflow\Attribute\Workflow;
-use DurableWorkflow\Exception\ActivityFailed;
-use DurableWorkflow\Exception\ChildWorkflowFailed;
 use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Worker\CancellationScope;
 use DurableWorkflow\Worker\QueryContext;
@@ -46,7 +44,7 @@ final class MatrixAwait
                 } else {
                     $shielded ? $ctx->cancellationShield(static fn (): mixed => $step->await()) : $step->await();
                 }
-            } catch (WorkflowCancelled | ActivityFailed | ChildWorkflowFailed) { // see durable-workflow/sdk-php#940
+            } catch (WorkflowCancelled) {
                 $refund('step');
             }
             if ($case['order'] === 'alone' || $case['order'] === 'run_first' && $within === '') {

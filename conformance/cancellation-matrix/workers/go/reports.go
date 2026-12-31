@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ type reportStep struct {
 	Fails  bool   `json:"fails"`
 
 	Within string `json:"within"`
+	Calls  int    `json:"calls"`
 	Takes  int    `json:"takes"`
 	Text   string `json:"text"`
 
@@ -111,9 +113,12 @@ func runReportStep(ctx workflow.Context, step reportStep) error {
 	case step.Step == "child":
 		_, err = workflow.CallChildWorkflow(ctx, reports, reportCase{Text: large})
 	case step.Within == "group":
-		_, err = workflow.Parallel(ctx,
-			func(ctx workflow.Context) (string, error) { return workflow.CallLocalActivity(ctx, heavy, step) },
-			func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, time.Second) })
+		member := func(ctx workflow.Context) (string, error) { return workflow.CallLocalActivity(ctx, heavy, step) }
+		members := slices.Repeat([]func(workflow.Context) (string, error){member}, max(step.Calls, 1))
+		if step.Calls == 0 {
+			members = append(members, func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, time.Second) })
+		}
+		_, err = workflow.Parallel(ctx, members...)
 	case step.Within == "scope":
 		err = workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
 			_, err := call(ctx, heavy, step)

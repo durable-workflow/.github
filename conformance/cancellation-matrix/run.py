@@ -402,6 +402,14 @@ class Run:
         worker.stopped = True
         os.killpg(worker.process.pid, signal.SIGKILL)
         worker.process.wait()
+        # PHP's worker has processes of its own, and each of them can hold a request open until it is gone.
+        until = time.monotonic() + 5
+        while time.monotonic() < until:
+            try:
+                os.killpg(worker.process.pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.01)
 
     def closed(self) -> bool:
         return self.cp.describe(self.id).get("status") in CLOSED
@@ -2390,6 +2398,9 @@ class ConflictRun(StartRun):
     def drive(self) -> list[dict]:
         how = self.case["how"]
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"how": how, "idle": f"{self.queue}-idle"}])["run_id"]
+        if how == "ready":
+            self.cp.signal(self.id, "go", self.dialect.get("input", []))
+            self.cp.signal(self.id, "arrive", self.dialect.get("input", []))
         self.start_worker(self.case["cache"])
         if how.startswith("late"):
             self.wait("the condition", lambda: self.recorded("ConditionWaitOpened"))
@@ -2400,7 +2411,7 @@ class ConflictRun(StartRun):
             self.release.touch()
         elif how == "answered":
             self.answer_meanwhile()
-        else:
+        elif how == "lost_wait":
             self.wait("the race", lambda: self.recorded("SignalWaitOpened"))
             for name in ("arrive", "arrive", "other"):
                 self.cp.signal(self.id, name, [])
@@ -2426,7 +2437,8 @@ class ConflictRun(StartRun):
     def check(self, events: list[dict]) -> list[str]:
         self.trace = [event["event_type"] for event in events]
         shown, wrong, how = self.cp.describe(self.id), [], self.case["how"]
-        said = {"answered": ["cancelled", "after"], "lost_wait": ["inner", "cancelled", "after"], "late_behind": ["once", "child", "after"]}.get(how, ["met", "once", "after"])
+        said = {"answered": ["cancelled", "after"], "lost_wait": ["inner", "cancelled", "after"], "late_behind": ["once", "child", "after"],
+                "ready": ["cancelled", *["activity"] * (self.options.sdk != "go"), "condition", "signal", "cancelled", "after"]}.get(how, ["met", "once", "after"])
         if shown.get("status") != "completed" or shown.get("output") != said:
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
         if self.trace.count("UpdateCompleted") != 2 * (how == "answered"):
@@ -2659,7 +2671,7 @@ class UnwritableRun(LocalRun):
         return wrong
 
 
-STEP = {"local": True, "step": "activity", "within": "", "takes": 0, "bytes": 0, "beats": 0, "ticks": 0, "fails": False, "retry": None}
+STEP = {"local": True, "step": "activity", "within": "", "takes": 0, "bytes": 0, "beats": 0, "ticks": 0, "fails": False, "calls": 0, "retry": None}
 
 
 class ReportRun(LocalRun):
@@ -2719,7 +2731,7 @@ class ReportRun(LocalRun):
 
     def replays_whole(self) -> list[str]:
         """An offline replay reads no values from the storage, no run with an open task, and at most 64 MB."""
-        return [] if self.options.suite == "stored" or "fails_task" in self.case or len(self.case["plan"]) > 10 else super().replays_whole()
+        return [] if self.options.suite == "stored" or "fails_task" in self.case or sum(step.get("calls", 1) for step in self.case["plan"]) > 10 else super().replays_whole()
 
     def check(self, events: list[dict]) -> list[str]:
         self.trace = [event["event_type"] for event in events]
@@ -2745,7 +2757,7 @@ class ReportRun(LocalRun):
         if isinstance(expected, dict):
             expected = expected.get(self.options.sdk, expected["default"])
         if isinstance(expected, str):  # all of them end so
-            expected = [expected] * sum("step" not in step for step in self.case["plan"])
+            expected = [expected] * sum(step.get("calls", 1) for step in self.case["plan"] if "step" not in step)
         if ends != expected:
             wrong.append(f"the activities ended with {ends}, not {expected}")
         ran = [line.split()[2] for worker in self.workers for line in worker.output if line.startswith("report activity ")]
@@ -2754,12 +2766,14 @@ class ReportRun(LocalRun):
             self.proxy.conflicts = [why for why in self.proxy.conflicts if reason not in why]
             if not refused or reason not in str(self.proxy.failures):
                 wrong.append(f"the task should fail because the Server answers {reason}: {self.proxy.failures[:2]}")
+        if (limit := self.case.get("limit")) is not None and str(limit) not in str(self.proxy.failures):
+            wrong.append(f"the failed task should name the limit {limit}: {self.proxy.failures[:2]}")
         if self.reason:
             if not self.proxy.failures or any(self.reason not in str(failure) for failure in self.proxy.failures):
                 wrong.append(f"the task should fail with {self.reason}: {self.proxy.failures[:2]}")
             if (scheduled := self.trace.count("ActivityScheduled")) != len(expected):
                 wrong.append(f"history has {scheduled} activities, not {len(expected)}")
-        activities = [str(number) for number, step in enumerate(self.case["plan"]) if "step" not in step]
+        activities = [str(number) for number, step in enumerate(self.case["plan"]) if "step" not in step for _ in range(step.get("calls", 1))]
         if ran != activities[:len(expected)]:
             wrong.append(f"these activities ran: {ran}")
         return wrong
@@ -2842,6 +2856,8 @@ def run_case(options, case: dict) -> dict:
     # An activity that had to stop can still report its end, and its attempt is over then.
     stopped = lost or any(event["event_type"] in ("ActivityCancelled", "ActivityTimedOut") for event in events)
     for refusal in run.proxy.conflicts:
+        if case.get("away") not in (None, True) and refusal == "workflow-tasks/*/fail: lease_expired":
+            continue  # The storage was away longer than a lease. A last try just before its end leaves no time to report.
         result["wrong"] += [f"the Server refused {why}" for why in unexplained([refusal], stopped if refusal.startswith("activity-tasks/") else lost)]
     result["wrong"] += [f"the proxy lost a connection, so this run doesn't count: {why[:300]}" for why in result["broken"]]
     result["events"] = [event["event_type"] + (f":{Run.activity(event)}" if Run.activity(event) else "") for event in events]
@@ -2866,6 +2882,11 @@ def explains(entry: dict, case: dict, result: dict) -> bool:
     if "logged" in entry and not (entry["logged"] in worker and set(result["wrong"]) <= set(entry["says"])):
         return False
     return any(code in said for code in entry["says"]) and last in entry.get("ends", [last])
+
+
+def fixed(failing: list[dict], results: list[dict]) -> list[str]:
+    """The listed issues that no case shows any more. An entry with `sometimes` says why its fault doesn't show in every run."""
+    return [entry["issue"] for entry in failing if not entry.get("sometimes") and not any(entry["issue"] in result["known"] for result in results)]
 
 
 def external_storage(options, enabled: bool) -> None:
@@ -2925,10 +2946,9 @@ def main() -> int:
     listed = sum(bool(result["known"]) for result in results)
     print(f"{len(results) - bad - listed} of {len(results)} cases passed, {listed} failed as known, {sum('refused' in r for r in results)} of the passed ones are refused on purpose")
     if len(cases) == complete:
-        for entry in failing:
-            if not any(entry["issue"] in result["known"] for result in results):
-                print(f"every case of {entry['issue']} passes: remove it from known-failures.json")
-                bad += 1
+        for issue in fixed(failing, results):
+            print(f"every case of {issue} passes: remove it from known-failures.json")
+            bad += 1
     if options.report:
         options.report.write_text(json.dumps(results, indent=1) + "\n")
     return 1 if bad or not results else 0

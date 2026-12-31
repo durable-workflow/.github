@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "89f90cd0746385517625176ed67ff528",
+    "content-hash": "bc0f93b61c0fec8e70c43b3c93e3063b",
     "packages": [
         {
             "name": "carbonphp/carbon-doctrine-types",
@@ -83,16 +83,16 @@
         },
         {
             "name": "durable-workflow/sdk",
-            "version": "3.75.0",
+            "version": "3.76.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/durable-workflow/sdk-php.git",
-                "reference": "2eb78c1ea7442361257ccd1c084027761b182d01"
+                "reference": "1863595496ff91b3fe71bbe49cebda45d20ee39f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/2eb78c1ea7442361257ccd1c084027761b182d01",
-                "reference": "2eb78c1ea7442361257ccd1c084027761b182d01",
+                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/1863595496ff91b3fe71bbe49cebda45d20ee39f",
+                "reference": "1863595496ff91b3fe71bbe49cebda45d20ee39f",
                 "shasum": ""
             },
             "require": {
@@ -146,7 +146,7 @@
                         "laravel": "^12.77.0|^13.46.0",
                         "symfony": "^6.4|^7.0|^8.0"
                     },
-                    "product-train": "3.75.0",
+                    "product-train": "3.76.0",
                     "payload-codecs": [
                         "avro"
                     ],
@@ -207,8 +207,8 @@
                 "issues": "https://github.com/durable-workflow/sdk-php/issues",
                 "source": "https://github.com/durable-workflow/sdk-php"
             },
-            "time": "2026-12-31T15:58:59+00:00",
-            "published-time": "2026-12-31T16:18:42+00:00"
+            "time": "2026-12-31T19:28:55+00:00",
+            "published-time": "2026-12-31T19:58:50+00:00"
         },
         {
             "name": "guzzlehttp/guzzle",
@@ -547,16 +547,16 @@
         },
         {
             "name": "nesbot/carbon",
-            "version": "3.15.2",
+            "version": "3.17.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/CarbonPHP/carbon.git",
-                "reference": "43b160763c066ffa86450b215fde6253e5c866b1"
+                "reference": "05dde16e4a413e72ac500454b4890fb5e4c27057"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/43b160763c066ffa86450b215fde6253e5c866b1",
-                "reference": "43b160763c066ffa86450b215fde6253e5c866b1",
+                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/05dde16e4a413e72ac500454b4890fb5e4c27057",
+                "reference": "05dde16e4a413e72ac500454b4890fb5e4c27057",
                 "shasum": ""
             },
             "require": {
@@ -643,14 +643,10 @@
                 {
                     "url": "https://opencollective.com/Carbon#sponsor",
                     "type": "opencollective"
-                },
-                {
-                    "url": "https://tidelift.com/subscription/pkg/packagist-nesbot-carbon?utm_source=packagist-nesbot-carbon&utm_medium=referral&utm_campaign=readme",
-                    "type": "tidelift"
                 }
             ],
-            "time": "2026-12-02T10:25:43+00:00",
-            "published-time": "2026-12-02T10:36:48+00:00"
+            "time": "2026-12-26T11:48:04+00:00",
+            "published-time": "2026-12-26T11:58:22+00:00"
         },
         {
             "name": "pear/http_request2",

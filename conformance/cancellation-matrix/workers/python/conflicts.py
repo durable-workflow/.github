@@ -7,7 +7,7 @@ from durable_workflow.errors import WorkflowCancelled
 @workflow.defn(name="matrix.conflicts")
 class Conflicts:
     def __init__(self):
-        self.open = False
+        self.open = self.arrived = False
 
     @workflow.update("note")
     def note(self, _text):
@@ -22,6 +22,10 @@ class Conflicts:
     def go(self):
         self.open = True
 
+    @workflow.signal("arrive")
+    def arrive(self):
+        self.arrived = True
+
     def run(self, ctx, case):
         self.ctx, said = ctx, []
 
@@ -29,7 +33,27 @@ class Conflicts:
             self.scope = scope.scope_id
             yield ctx.schedule_activity("matrix.step", ["idle"], queue=case["idle"], start_to_close_timeout=600, cancellation_policy="wait_cancellation_completed")
 
-        if case["how"] == "answered":
+        def ready(scope):
+            race = yield ctx.select([ctx.schedule_activity("matrix.step", ["quick"]), ctx.start_timer(600)])
+            yield scope.cancel("stop")
+            try:
+                yield ctx.start_timer(600)
+            except WorkflowCancelled:
+                said.append("cancelled")
+            yield race.winner.await_result()
+            said.append("activity")
+            yield ctx.wait_condition(lambda: self.open, key="condition")
+            said.append("condition")
+            yield ctx.wait_condition(lambda: self.arrived, key="signal")
+            said.append("signal")
+            try:
+                yield ctx.wait_condition(lambda: False, key="never")
+            except WorkflowCancelled:
+                said.append("cancelled")
+
+        if case["how"] == "ready":
+            yield from ctx.cancellation_scope(ready)
+        elif case["how"] == "answered":
             try:
                 yield from ctx.cancellation_scope(silent)
             except WorkflowCancelled:

@@ -6,7 +6,8 @@
     "late_behind": "the workflow runs a local activity while a race of a condition and a child is open, and then makes the condition true. The child ends during the activity and wins. Only Rust and TypeScript can write that",
     "late_limit": "a condition with a limit of four seconds becomes true, and the workflow goes on with a local activity in the same task, which takes longer than that limit",
     "answered": "an update cancels a scope, whose activity has to stop first (`wait_cancellation_completed`). Another update arrives meanwhile. It has to get its answer, and the run goes on once the activity has stopped, without waiting for a lease",
-    "lost_wait": "two waits for the same signal race in a scope. The first signal decides the race, and the second one goes to the wait that lost. The workflow cancels the scope and runs its cleanup in a shield. Go, PHP and Python can't write that"
+    "lost_wait": "two waits for the same signal race in a scope. The first signal decides the race, and the second one goes to the wait that lost. The workflow cancels the scope and runs its cleanup in a shield. Go, PHP and Python can't write that",
+    "ready": "a scope has received its cancellation. After that, the workflow waits in it for an activity that has ended, a condition that is true and a signal that is there, and goes on after each. It gets the cancellation again only where it would have to wait. A Go scope holds no race, so Go has no activity there"
   },
   "cases": [
     {"id": "conflicts.late_race.uncached", "how": "late_race", "cache": 0},
@@ -18,6 +19,8 @@
     {"id": "conflicts.answered.uncached", "how": "answered", "cache": 0},
     {"id": "conflicts.answered.cached", "how": "answered", "cache": 100},
     {"id": "conflicts.lost_wait.uncached", "how": "lost_wait", "cache": 0, "only": ["rust", "typescript"]},
-    {"id": "conflicts.lost_wait.cached", "how": "lost_wait", "cache": 100, "only": ["rust", "typescript"]}
+    {"id": "conflicts.lost_wait.cached", "how": "lost_wait", "cache": 100, "only": ["rust", "typescript"]},
+    {"id": "conflicts.ready.uncached", "how": "ready", "cache": 0},
+    {"id": "conflicts.ready.cached", "how": "ready", "cache": 100}
   ]
 }

@@ -3,7 +3,7 @@
 from contextlib import nullcontext
 
 from durable_workflow import workflow
-from durable_workflow.errors import ChildWorkflowFailed, WorkflowCancelled
+from durable_workflow.errors import WorkflowCancelled
 
 
 @workflow.defn(name="matrix.await")
@@ -55,7 +55,7 @@ class Await:
                             yield step.await_result()
                 else:
                     yield step.await_result()
-            except (WorkflowCancelled, *((ChildWorkflowFailed,) if within.endswith("shield") else ())):
+            except WorkflowCancelled:
                 yield from refund("step")
             if case["order"] == "alone" or case["order"] == "run_first" and not within:
                 return "done"
