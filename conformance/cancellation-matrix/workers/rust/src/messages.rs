@@ -216,7 +216,9 @@ pub fn register(worker: &mut Worker) -> Result<()> {
             result => result,
         }
     });
-    crate::signals::declare(worker, WORKFLOW, &["a", "b", "open"])?;
+    for signal in ["a", "b", "open"] {
+        worker.declare_workflow_signal::<(i64,)>(WORKFLOW, signal)?;
+    }
     worker.register_update(WORKFLOW, "add", |_, input| async move { Ok(input[0].clone()) });
     worker.register_activity("matrix.report", |_, input| async move { Ok(input[0].clone()) });
     worker.register_activity("matrix.beating", |ctx, input| async move {

@@ -27,9 +27,11 @@ pub fn register(worker: &mut Worker) {
         ctx.wait_signal("views-finish").await?;
         Ok(json!(ctx.updates("look")?.len() + ctx.updates("checked-look")?.len()))
     });
-    worker
-        .declare_workflow_signals(WORKFLOW, &["views-note", "views-finish"])
-        .expect("declare the signals of the update views");
+    for signal in ["views-note", "views-finish"] {
+        worker
+            .declare_workflow_signal::<Vec<Value>>(WORKFLOW, signal)
+            .expect("declare the signals of the update views");
+    }
     worker.register_query(WORKFLOW, "view", |ctx, _input| async move { view(&ctx) });
     worker.register_update(WORKFLOW, "look", |ctx, _input| async move { view(&ctx) });
     #[cfg(feature = "update-validators")]

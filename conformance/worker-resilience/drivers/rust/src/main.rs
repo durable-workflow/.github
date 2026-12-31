@@ -156,7 +156,8 @@ async fn main() -> Result<()> {
         None => worker,
     };
     worker.register_typed_workflow("resilience.run", run);
-    worker.declare_workflow_signals("resilience.run", &["go", "halt"])?;
+    worker.declare_workflow_signal::<Vec<durable_workflow::Value>>("resilience.run", "go")?;
+    worker.declare_workflow_signal::<Vec<durable_workflow::Value>>("resilience.run", "halt")?;
     worker.register_update("resilience.run", "add", |_ctx, _input| async { Ok(json!(1)) });
     worker.register_typed_activity("resilience.work", work);
     worker.register_typed_activity("resilience.reserve", reserve);

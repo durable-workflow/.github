@@ -64,7 +64,7 @@ pub fn register(worker: &mut Worker, common_queue: Option<String>) {
         },
     );
     worker
-        .declare_workflow_signals("sample-app.child-matrix.rust.child", &["child-finish"])
+        .declare_workflow_signal::<Vec<Value>>("sample-app.child-matrix.rust.child", "child-finish")
         .expect("declare the child completion signal");
 
     for child_runtime in ["php", "python", "rust", "go", "typescript"] {
@@ -125,7 +125,7 @@ pub fn register(worker: &mut Worker, common_queue: Option<String>) {
             }
         });
         worker
-            .declare_workflow_signals(&workflow_type, &["parent-finish"])
+            .declare_workflow_signal::<Vec<Value>>(&workflow_type, "parent-finish")
             .expect("declare the parent completion signal");
     }
 }
