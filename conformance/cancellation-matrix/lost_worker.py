@@ -257,22 +257,20 @@ def cancelled_before_a_new_attempt(result: dict) -> str | None:
 def stopped_with_the_next_step(result: dict) -> str | None:
     """The lost worker had the task for a scope's cancellation. The next worker got it after the wait for the next step, and did both in it."""
     events = result["histories"].get("run", [])
-    kinds = [event["event_type"] for event in events]
+    kinds, tasks = [event["event_type"] for event in events], [(event["payload"].get("task") or {}).get("id") for event in events]
     if not result["killed"] or kinds.count("RepairRequested") != 1 or "ScopeCancellationRequested" not in kinds:
         return None
     asked, repaired = kinds.index("ScopeCancellationRequested"), kinds.index("RepairRequested")
-    # The next activity may already start and end while the open member is stopped.
-    following = events[repaired + 1]["payload"].get("activity_execution_id") if events[repaired + 1:] else None
-    events = [event for place, event in enumerate(events) if place <= repaired + 1 or event["payload"].get("activity_execution_id") != following]
-    kinds, tasks = [event["event_type"] for event in events], [(event["payload"].get("task") or {}).get("id") for event in events]
-    # One task schedules the next activity and stops the open member, and no other worker's task has come since the request.
+    # No other worker's task has come since the request.
     if kinds[asked + 1:repaired] != ["TimerScheduled", "TimerFired"] or tasks[asked] != tasks[asked + 1]:
         return None
-    if kinds[repaired + 1:repaired + 3] != ["ActivityScheduled", "CancellationScopeDeliveryPrepared"] or len(set(tasks[repaired:repaired + 3])) != 1:
+    # The repaired task schedules the next activity and stops the open member. That activity may start and end meanwhile, in its own task.
+    did = [place for place in range(repaired + 1, len(events)) if tasks[place] == tasks[repaired]]
+    if [kinds[place] for place in did[:3]] != ["ActivityScheduled", "CancellationScopeDeliveryPrepared", "CancellationScopeDelivered"]:
         return None
-    if not {"ActivityCancelled", "ChildCancellationRequested"} & set(kinds[repaired + 3:]) or "CancellationScopeDelivered" not in kinds[repaired + 3:]:
+    if not {"ActivityCancelled", "ChildCancellationRequested"} & set(kinds[repaired + 1:]):
         return None
-    requested, scheduled = (seconds(events[place]["timestamp"]) for place in (asked, repaired + 1))
+    requested, scheduled = (seconds(events[place]["timestamp"]) for place in (asked, did[0]))
     if not requested <= result["gone_at"] <= scheduled:
         return None
     return f"the scope was cancelled {result['gone_at'] - requested:.2f} s before the loss, and another worker got its task {scheduled - result['gone_at']:.1f} s after it"
