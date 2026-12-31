@@ -24,7 +24,8 @@ A running worker doesn't make this comparison, because it never replays a run th
 ## The files
 
 Each file is a portable history export from Server 3.83.0. The workflow type is `ends`, the task queue is `ends`,
-and the only argument says how the run ends. The workflow has no steps, so every SDK can write it:
+and the only argument says how the run ends. It's a bare string. A workflow in Go normally takes a struct, so
+there the test takes an `avro.Value`. The workflow has no steps, so every SDK can write it:
 
 | File | Argument | What the workflow did |
 | --- | --- | --- |
