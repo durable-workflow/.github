@@ -15,9 +15,14 @@ The event that closed the run decides:
 | `WorkflowCancelled`, `WorkflowTerminated`, `WorkflowTimedOut` | Anything. The workflow didn't decide this end alone. |
 | None | Anything. The run was still open. |
 
-A workflow that still waits where its history completed, failed or continued as new differs, too. If the recorded
-result can't be read, for example because the Server stores it outside the history, the SDK says so and doesn't
-fail the test.
+A workflow that still waits where its history completed, failed or continued as new differs, too.
+
+If the run completed or failed, the workflow must also take no new step before its end: a condition that already
+holds, a side effect or a change of search attributes, for example. A version marker isn't a new step. History
+doesn't have it, so the workflow takes the old code (`-1`).
+
+If the recorded result can't be read, for example because the Server stores it outside the history, the SDK says so
+and doesn't fail the test.
 
 A running worker doesn't make this comparison, because it never replays a run that has ended.
 
@@ -44,8 +49,14 @@ The workflow as it was replays all three files. These changed workflows are each
 | `complete.json` | returns `"changed"` |
 | `complete.json` | waits for a timer |
 | `complete.json` | fails |
+| `complete.json` | runs a side effect, or waits for a condition that already holds, and then returns `"done"` |
 | `fail.json` | fails with the type `Declined` |
 | `fail.json` | returns `"done"` |
+| `fail.json` | runs a side effect and then fails with the type `Refused` |
 | `continue.json` | returns `"done"` |
 
-A workflow that fails with the type `Refused` and another message still replays `fail.json`.
+These still replay:
+
+- a workflow that fails with the type `Refused` and another message, with `fail.json`
+- a workflow that asks for a version first, takes the old code and then ends as recorded, with `complete.json` and
+  `fail.json`
