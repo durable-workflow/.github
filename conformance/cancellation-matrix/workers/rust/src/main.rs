@@ -371,13 +371,19 @@ async fn interrupted(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
         "conditions" => ctx.parallel(vec![is_open("left"), is_open("right")]).await.map(|_| ()),
         "work" => ctx.activity("matrix.work", json!([case["label"]])).await.map(|_| ()),
         "local" => ctx.local_activity("matrix.held", json!(["1"])).await.map(|_| ()),
-        "locals" => match ctx.local_activity("matrix.held", json!(["1"])).await {
-            Ok(_) => match ctx.local_activity("matrix.held", json!(["2"])).await {
-                Ok(_) if case["third"] == true => ctx.local_activity("matrix.held", json!(["3"])).await.map(|_| ()),
-                ended => ended.map(|_| ()),
-            },
-            Err(error) => Err(error),
-        },
+        "locals" => {
+            let mut ended = Ok(());
+            for number in 1..=case["count"].as_u64().unwrap_or(2) {
+                ended = ctx.local_activity("matrix.held", json!([number.to_string()])).await.map(|_| ());
+                if ended.is_ok() && case["pause"] == number {
+                    ended = ctx.sleep(Duration::from_secs(1)).await.map(|_| ());
+                }
+                if ended.is_err() {
+                    break;
+                }
+            }
+            ended
+        }
         "local_odd" => {
             let once = ActivityRetryPolicy::new(case["attempts"].as_u64().unwrap_or(1) as u32);
             let options = LocalActivityOptions::new().retry_policy(once);

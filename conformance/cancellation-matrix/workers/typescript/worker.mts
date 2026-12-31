@@ -462,7 +462,7 @@ const steps = (ctx: WorkflowContext) => ({
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'in_scope' | 'in_scope_plain' | 'scope' | 'scopes'; race: 'work' | 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing' | 'local_odd'; attempts?: number; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined; ends?: 'returns' | 'own_error'; third?: boolean; label?: string; reads?: 'both' | 'last' }): Promise<string> => {
+  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'in_scope' | 'in_scope_plain' | 'scope' | 'scopes'; race: 'work' | 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing' | 'local_odd'; attempts?: number; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined; ends?: 'returns' | 'own_error'; count?: number; pause?: number; label?: string; reads?: 'both' | 'last' }): Promise<string> => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -478,9 +478,10 @@ const raceFlow = defineWorkflow(
       work: () => ctx.activity(work, input.label ?? ''),
       local: () => ctx.localActivity(held, '1'),
       locals: async () => {
-        await ctx.localActivity(held, '1');
-        await ctx.localActivity(held, '2');
-        if (input.third) await ctx.localActivity(held, '3');
+        for (let number = 1; number <= (input.count ?? 2); number++) {
+          await ctx.localActivity(held, String(number));
+          if (number === input.pause) await ctx.sleep(1);
+        }
       },
       local_odd: async () => {
         const result = await ctx.localActivity(withActivityOptions(odd, { retryPolicy: { maxAttempts: input.attempts ?? 1 } }), 'odd').catch((error: unknown) => {

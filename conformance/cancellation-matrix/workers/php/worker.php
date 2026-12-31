@@ -475,7 +475,15 @@ final class MatrixRace
             'unwritable' => static fn (): mixed => $ctx->activity('matrix.step', [static fn (): string => 'a function']),
             'unread' => static fn (): mixed => [$read(), $ctx->waitCondition(static fn (): bool => $ctx->signals('undeclared') !== [], 'undeclared')],
         ];
-        $interrupted = function () use ($ctx, $case, $waits, $open, $child, $read, $faults): string {
+        $locals = static function () use ($ctx, $case): void {
+            foreach (range(1, $case['count'] ?? 2) as $number) {
+                $ctx->localActivity('matrix.held', [(string) $number]);
+                if ($number === ($case['pause'] ?? 0)) {
+                    $ctx->sleep(1);
+                }
+            }
+        };
+        $interrupted = function () use ($ctx, $case, $waits, $open, $child, $read, $faults, $locals): string {
             if (isset($case['reads'])) {
                 $label = $read();
                 if ($case['reads'] === 'last') {
@@ -491,11 +499,8 @@ final class MatrixRace
                 'local' => $ctx->localActivity('matrix.held', ['1']),
                 'local_odd' => $this->resultThatNoPayloadHolds($ctx, $case['attempts']),
                 'local_condition', 'local_failing' => $this->localFirst($ctx, $case['race'] === 'local_failing'),
-                'locals' => [$ctx->localActivity('matrix.held', ['1']), $ctx->localActivity('matrix.held', ['2'])],
+                'locals' => $locals(),
             };
-            if ($case['third'] ?? false) {
-                $ctx->localActivity('matrix.held', ['3']);
-            }
             if (getenv('FAULT')) {
                 $faults[getenv('FAULT')]();
 

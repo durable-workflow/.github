@@ -12,6 +12,9 @@
   "stopped_beating": "the same, with an activity that sends a heartbeat every half second",
   "stopped_late": "the same, but the activity goes on until the first worker has ended; the new one runs it again",
   "given_away": "the worker is frozen until another one has the task, and then sends its own result, which no longer counts; it stays a worker and finishes another run",
+  "many_cancelled": "twelve local activities of 1.2 seconds, one after the other in one task; the run is cancelled after two seconds",
+  "many_terminated": "the same, and the run is terminated",
+  "many_lost": "the same, with a timer after the third; in the task after it, the worker is frozen during the fifth activity until another worker has the task and has begun its next activity",
   "same_id": "two workers run with the same worker ID for two minutes"
  },
  "cases": [
@@ -122,6 +125,18 @@
   {
    "id": "local.given_away",
    "how": "given_away"
+  },
+  {
+   "id": "local.many_cancelled",
+   "how": "many_cancelled"
+  },
+  {
+   "id": "local.many_terminated",
+   "how": "many_terminated"
+  },
+  {
+   "id": "local.many_lost",
+   "how": "many_lost"
   },
   {
    "id": "local.same_id",

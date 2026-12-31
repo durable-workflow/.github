@@ -655,6 +655,8 @@ class LocalRun(RaceRun):
     """A case of locals-v1.json: a local activity that takes longer than its workflow task's lease."""
 
     LEASE = 60
+    MANY = {"many_cancelled": "cancelled", "many_terminated": "terminated", "many_lost": "completed"}
+    COUNT, TAKES, PAUSE = 12, 1.2, 3  # so many activities of so many seconds, and in `many_lost` a timer after the third
     GRACE = 45  # longer than any SDK waits by default; one without a limit is killed then, as a deployment would
 
     def refused(self) -> int:
@@ -682,6 +684,67 @@ class LocalRun(RaceRun):
             old.process.wait()
         self.notes = {"stopped_after": round(time.monotonic() - stopping, 1), "exit": old.process.returncode}
         second.touch()
+
+    def many(self) -> list[dict]:
+        """Many short local activities, one after the other in a task, while the run or the worker's claim ends."""
+        lost = self.case["how"] == "many_lost"
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": "locals", "count": self.COUNT, "cleanup": "nothing"} | ({"pause": self.PAUSE} if lost else {})])["run_id"]
+        releases = [self.run_worker()]
+        began: dict[tuple[int, str], float] = {}
+
+        def until(what: str, holds, limit: float) -> None:
+            """Waits, and lets each activity end after its time."""
+            def turn() -> bool:
+                for number, worker in enumerate(self.workers):
+                    for line in worker.output:
+                        if line.startswith("local ") and time.monotonic() - began.setdefault((number, line), time.monotonic()) >= self.TAKES:
+                            self.free(releases[number], line.split()[1])
+                return holds()
+            self.wait(what, turn, limit)
+
+        def over() -> bool:
+            """The run is closed, and no activity has started for some seconds."""
+            return self.closed() and time.monotonic() - max(began.values()) > 4 * self.TAKES
+
+        until("the first local activity", self.ran, 30)
+        if lost:
+            until("local activity 5", lambda: "local 5" in self.ran(), 30)
+            os.killpg(self.workers[0].process.pid, signal.SIGSTOP)
+            self.early = self.recorded("ActivityCompleted", self.PAUSE)
+            releases.append(self.run_worker())
+            until("the other worker's first activity", lambda: any(number == 1 for number, _ in began), self.LEASE + 15)
+            os.killpg(self.workers[0].process.pid, signal.SIGCONT)
+        else:
+            until("two seconds", lambda: time.monotonic() - min(began.values()) >= 2, 5)
+            self.cp.cancel(self.id, REASON) if self.case["how"] == "many_cancelled" else self.cp.terminate(self.id)
+        until("the run to close and its worker to be done", over, 60)
+        return self.events()
+
+    def check_many(self, events: list[dict]) -> list[str]:
+        how, wrong = self.case["how"], []
+        status, expected = self.cp.describe(self.id).get("status"), self.MANY[how]
+        if status != expected:
+            wrong.append(f"the run is {status}, not {expected}")
+        ran = [[int(line.split()[1]) for line in worker.output if line.startswith("local ")] for worker in self.workers]
+        kept = sum(e["event_type"] == "ActivityCompleted" and self.activity(e) == "matrix.held" for e in events)
+        if how == "many_lost":
+            if not self.early:
+                wrong.append(f"history didn't have the first {self.PAUSE} local activities when the worker was frozen")
+            if ran != [list(range(1, 6)), list(range(self.PAUSE + 1, self.COUNT + 1))]:
+                wrong.append(f"the first worker ran the local activities {ran[0]}, and the second one {ran[1]}")
+            if kept != self.COUNT:
+                wrong.append(f"history has the outcome of {kept} local activities, not {self.COUNT}")
+        else:
+            if len(ran[0]) > 3 or ran[0] != list(range(1, len(ran[0]) + 1)):
+                wrong.append(f"after two seconds the run was {expected}, and these local activities ran: {ran[0]}")
+            if how == "many_cancelled" and kept < len(ran[0]) - 1:
+                wrong.append(f"{len(ran[0])} local activities ran, but history has the outcome of {kept}")
+        self.replays(wrong)
+        return wrong
+
+    def replays_whole(self) -> list[str]:
+        # Its workflow never came to the end that the run has.
+        return [] if self.case["how"] == "many_terminated" else super().replays_whole()
 
     def free(self, release: Path, label: str = "1") -> None:
         release.with_name(f"{release.name}-{label}").touch()
@@ -734,11 +797,13 @@ class LocalRun(RaceRun):
         how = self.case["how"]
         if how == "same_id":
             return self.share_an_id()
+        if how in self.MANY:
+            return self.many()
         if how.startswith("stopped"):
             self.settings = {"SHUTDOWN": "default"} | ({"BEATS": "1"} if how == "stopped_beating" else {})
         if how == "failing":
             self.settings = {"FAULT": self.case["fault"]}
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": self.case.get("race") or ("locals" if how in ("three", "stopped_next", "failing") else "local"), "third": how == "three", "cleanup": "nothing"} | ({"attempts": self.case["attempts"]} if self.odd else {}) | ({"reads": "both"} if self.unread else {})])["run_id"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"race": self.case.get("race") or ("locals" if how in ("three", "stopped_next", "failing") else "local"), "count": 3 if how == "three" else 2, "cleanup": "nothing"} | ({"attempts": self.case["attempts"]} if self.odd else {}) | ({"reads": "both"} if self.unread else {})])["run_id"]
         for text in ("one", "two") if self.unread else ():
             self.cp.t.post(f"/workflows/{self.id}/message-streams/inbox/messages", {"message_id": text, "input": avro.envelope([{"label": text}])})
         first = self.run_worker(after=REFUSED_NAME if how == "refused" else None)
@@ -815,6 +880,8 @@ class LocalRun(RaceRun):
             return self.check_shared_id()
         for worker in self.workers:
             worker.stop(35)
+        if how in self.MANY:
+            return self.check_many(events)
         status = self.cp.describe(self.id).get("status")
         if status != "completed":
             wrong.append(f"the run is {status}, not completed")
