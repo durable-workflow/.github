@@ -98,7 +98,7 @@ fn register(worker: &mut Worker) -> Result<()> {
         ctx.activity("shop.step", work(&plan, "ship", 1)).await?;
         Ok(json!(format!("{by} {}", ctx.updates("add-note")?.len())))
     });
-    worker.declare_workflow_signals("shop.approval", &["approve"])?;
+    worker.declare_workflow_signal::<Vec<Value>>("shop.approval", "approve")?;
     worker.register_update("shop.approval", "add-note", |_: QueryContext, args| async move { Ok(args[0]["text"].clone()) });
     worker.register_workflow("shop.parcel", |ctx, input| async move {
         let plan = input[0].clone();
@@ -225,7 +225,8 @@ fn register(worker: &mut Worker) -> Result<()> {
             other => other,
         }
     });
-    worker.declare_workflow_signals("shop.cart", &["item", "close"])?;
+    worker.declare_workflow_signal::<Vec<Value>>("shop.cart", "item")?;
+    worker.declare_workflow_signal::<Vec<Value>>("shop.cart", "close")?;
     worker.register_update("shop.cart", "add", |_: QueryContext, args| async move { Ok(args[0]["number"].clone()) });
     worker.register_activity("shop.step", |_, input| async move { run(input[0].clone()).await });
     worker.register_activity("shop.check", |_, input| async move { run(input[0].clone()).await });

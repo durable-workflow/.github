@@ -28,6 +28,6 @@ pub async fn worker(client: Client) -> Result<()> {
         )?;
         Ok(json!({"workflow_runtime":"rust", "request":super::first_argument(&input), "signal":signal}))
     });
-    worker.declare_workflow_signals("sample-app.rust.search-attributes", &["search-release"])?;
+    worker.declare_workflow_signal::<Vec<durable_workflow::Value>>("sample-app.rust.search-attributes", "search-release")?;
     worker.run().await
 }

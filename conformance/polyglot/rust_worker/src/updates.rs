@@ -118,12 +118,11 @@ pub fn register(worker: &mut Worker) {
         trace_update(identity.as_ref(), "workflow_returned", None);
         Ok(json!({"workflow_runtime": "rust", "request": request, "state": counter.value()}))
     });
-    worker
-        .declare_workflow_signals(
-            "polyglot.rust.updates",
-            &["updates-finish", "updates-touch"],
-        )
-        .expect("declare the update workflow's completion signal");
+    for signal in ["updates-finish", "updates-touch"] {
+        worker
+            .declare_workflow_signal::<Vec<Value>>("polyglot.rust.updates", signal)
+            .expect("declare the update workflow's signals");
+    }
     let echo = |_ctx, input: Value| async move {
         let request = super::first_argument(&input);
         #[cfg(feature = "update-validators")]

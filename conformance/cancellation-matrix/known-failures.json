@@ -53,45 +53,6 @@
  "overlaps": {},
  "handles": {},
  "starts": {
-  "python": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-python/issues/785",
-    "where": {
-     "open": [
-      "child"
-     ],
-     "awaits": [
-      false
-     ]
-    },
-    "says": [
-     "the open child goes on that had to be cancelled"
-    ],
-    "ends": [
-     "WorkflowCompleted"
-    ]
-   }
-  ],
-  "rust": [
-   {
-    "issue": "https://github.com/durable-workflow/.github/issues/1046",
-    "what": "the workflow ends before the cancellation reaches the child",
-    "where": {
-     "open": [
-      "child"
-     ],
-     "awaits": [
-      false
-     ]
-    },
-    "says": [
-     "the open child goes on that had to be cancelled"
-    ],
-    "ends": [
-     "WorkflowCompleted"
-    ]
-   }
-  ],
   "typescript": [
    {
     "issue": "https://github.com/durable-workflow/.github/issues/1046",
@@ -113,44 +74,5 @@
    }
   ]
  },
- "losers": {
-  "python": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-python/issues/785",
-    "where": {
-     "by": [
-      "failed_group"
-     ],
-     "leaves": [
-      true
-     ]
-    },
-    "says": [
-     "the open member wasn't stopped before the next activity"
-    ],
-    "ends": [
-     "WorkflowCompleted"
-    ]
-   }
-  ],
-  "rust": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-rust/issues/783",
-    "where": {
-     "by": [
-      "failed_group"
-     ],
-     "leaves": [
-      true
-     ]
-    },
-    "says": [
-     "the open member wasn't stopped before the next activity"
-    ],
-    "ends": [
-     "WorkflowCompleted"
-    ]
-   }
-  ]
- }
+ "losers": {}
 }

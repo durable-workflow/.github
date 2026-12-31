@@ -70,7 +70,7 @@ class Batch:
 
     def start(self, program: dict) -> None:
         text = json.dumps({key: program[key] for key in ("id", "steps", "totals")}, separators=(",", ":"))
-        kind = WORKFLOW + ".declared" if self.options.sdk == "go" and program.get("declared") else WORKFLOW
+        kind = WORKFLOW + ".declared" if self.options.sdk == "go" else WORKFLOW
         self.cp.start(kind, self.id(program), self.queue, self.input(program=text))
 
     def update(self, workflow: str, name: str, value: int) -> None:

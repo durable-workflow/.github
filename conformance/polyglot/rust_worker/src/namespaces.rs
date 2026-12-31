@@ -48,7 +48,7 @@ pub async fn worker(client: Client) -> Result<()> {
                       "signal": signals.first().cloned().unwrap_or(Value::Null)}))
         }
     });
-    worker.declare_workflow_signals(WORKFLOW, &[SIGNAL])?;
+    worker.declare_workflow_signal::<Vec<Value>>(WORKFLOW, SIGNAL)?;
     worker.register_query(WORKFLOW, QUERY, |ctx, args| async move {
         Ok(json!({"workflow_id": ctx.workflow_id, "run_id": ctx.run_id,
                   "request": super::first_argument(&args),
@@ -61,7 +61,7 @@ pub async fn worker(client: Client) -> Result<()> {
         ctx.wait_signal(SIGNAL).await?;
         Err(Error::Codec("termination fixture unexpectedly resumed".into()))
     });
-    worker.declare_workflow_signals(TERMINATE_WORKFLOW, &[SIGNAL])?;
+    worker.declare_workflow_signal::<Vec<Value>>(TERMINATE_WORKFLOW, SIGNAL)?;
     worker.run().await
 }
 
