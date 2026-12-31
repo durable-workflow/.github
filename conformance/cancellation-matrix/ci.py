@@ -122,9 +122,8 @@ def start_server(image: str, database: list[str] | None = None) -> str:
         subprocess.run(["docker", "run", "--rm", *settings, *database, image, "schema-bootstrap"], check=True)
     else:
         database = ["--tmpfs", "/dw:mode=1777", "-e", "DB_DATABASE=/dw/database.sqlite"]
-    subprocess.run(["docker", "run", "-d", "--name", CONTAINER, "-p", "127.0.0.1::8080", *settings, *database, image], check=True)
-    ports = subprocess.run(["docker", "port", CONTAINER, "8080/tcp"], check=False, capture_output=True, text=True).stdout.splitlines()
-    address = f"http://127.0.0.1:{ports[0].rsplit(':', 1)[1]}" if ports else None
+    subprocess.run(["docker", "run", "-d", "--name", CONTAINER, "--network", "host", *settings, *database, image], check=True)
+    address = "http://127.0.0.1:8080"
     for _ in range(60 if address else 0):
         try:
             with urllib.request.urlopen(f"{address}/api/ready", timeout=2):
