@@ -74,7 +74,9 @@ const silent = withActivityOptions(defineActivity<[], string>('matrix.silent'), 
 const quick = defineActivity<[label: string], string>('matrix.local');
 const nobody = withActivityOptions(step, { taskQueue: 'nobody' });
 const held = defineActivity<[label: string], string>('matrix.held');
+const odd = defineActivity<[label: string], string>('matrix.odd');
 const failing = withActivityOptions(defineActivity<[label: string], string>('matrix.failing'), { retryPolicy: { maxAttempts: 1 } });
+const undeclared = defineSignal<[]>('undeclared');
 const go = defineSignal<[]>('go');
 const stop = defineSignal<[]>('stop');
 const arrive = defineSignal<[]>('arrive');
@@ -458,7 +460,7 @@ const steps = (ctx: WorkflowContext) => ({
 /** Follows a case of races-v1.json: a cancellation before, in or after a race or a group. */
 const raceFlow = defineWorkflow(
   'matrix.race',
-  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'in_scope' | 'in_scope_plain' | 'scope' | 'scopes'; race: 'work' | 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing'; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined; ends?: 'returns' | 'own_error'; third?: boolean; label?: string }): Promise<string> => {
+  async (ctx, input: { wait?: 'timer' | 'activity' | 'child' | 'condition' | 'signal' | 'race' | 'group' | 'in_scope' | 'in_scope_plain' | 'scope' | 'scopes'; race: 'work' | 'condition' | 'signal' | 'child' | 'conditions' | 'children' | 'local' | 'locals' | 'local_condition' | 'local_failing' | 'local_odd'; attempts?: number; cleanup: keyof ReturnType<typeof steps> | 'nothing' | 'group' | 'selection' | 'child' | 'scope' | 'condition' | 'limit' | 'give_up' | 'give_up_in_shield' | 'returns' | 'continue' | 'uncaught' | 'own_error' | 'saga' | 'saga_refused'; parent?: string | undefined; ends?: 'returns' | 'own_error'; third?: boolean; label?: string; reads?: 'both' | 'last' }): Promise<string> => {
     let open = false;
     ctx.setQueryHandler(trace, () => ['replayed']);
     ctx.setSignalHandler(go, () => {
@@ -477,6 +479,13 @@ const raceFlow = defineWorkflow(
         await ctx.localActivity(held, '1');
         await ctx.localActivity(held, '2');
         if (input.third) await ctx.localActivity(held, '3');
+      },
+      local_odd: async () => {
+        const result = await ctx.localActivity(withActivityOptions(odd, { retryPolicy: { maxAttempts: input.attempts ?? 1 } }), 'odd').catch((error: unknown) => {
+          if (!(error instanceof ActivityFailure)) throw error;
+          console.log(`failure ${error.message} ${String(error.cause)}`);
+        });
+        if (result !== undefined) throw new TypeError('the workflow got a result that no payload can hold');
       },
       local_condition: async () => {
         await ctx.localActivity(held, '1');
@@ -547,8 +556,39 @@ const raceFlow = defineWorkflow(
         throw error;
       }
     }
+    // Mistakes in the code of a workflow for locals-v1.json. The worker fails the task because of them.
+    const faults = {
+      undeclared: async () => {
+        await ctx.waitForSignal(undeclared);
+        return 'returned';
+      },
+      unawaited: async () => {
+        void ctx.sleep(600);
+        return 'returned';
+      },
+      unwritable: () => ctx.activity(step, (() => 'a function') as unknown as string),
+      left: async () => {
+        void Promise.reject(new Error('left behind'));
+        await ctx.sleep(600);
+        return 'returned';
+      },
+      unread: async () => {
+        await read();
+        return faults.undeclared();
+      },
+    };
+    const read = async () => ((await ctx.messageStream('inbox').receive(1))[0]!.args[0] as { label: string }).label;
     const interrupted = async (): Promise<string> => {
+      const fault = process.env['FAULT'] as keyof typeof faults | 'unwritable_before' | undefined;
+      const before = fault === 'unwritable_before' ? faults.unwritable() : undefined;
+      if (input.reads) {
+        const label = await read();
+        if (input.reads === 'last') return label;
+      }
       await (input.wait === undefined ? races[input.race]() : waits[input.wait]());
+      if (before) return before;
+      if (fault) return faults[fault as keyof typeof faults]();
+      if (input.reads) return ctx.continueAsNew([{ ...input, reads: 'last' }]);
       await ctx.activity(afterwards, 'after');
       return 'returned';
     };
@@ -681,6 +721,10 @@ const worker = new Worker({
       throw ApplicationFailure.nonRetryable('the card is closed', 'RefundRefused');
     }),
     implementActivity(quick, async (_context, label) => label),
+    implementActivity(odd, async (_context, label) => {
+      console.log(`local ${label}`);
+      return (() => 'a function') as unknown as string; // no payload can hold it
+    }),
     implementActivity(held, async (context, label) => {
       console.log(`local ${label}`);
       const release = process.env['RELEASE'] as string;

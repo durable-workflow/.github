@@ -44,6 +44,12 @@ async def quick(label):
     return label
 
 
+@activity.defn(name="matrix.odd")
+def odd(label):
+    print("local", label, flush=True)
+    return 2**70  # no payload can hold it
+
+
 @activity.defn(name="matrix.held")
 async def local(label):
     print("local", label, flush=True)
@@ -286,6 +292,10 @@ class Race:
             return "the child finished"
 
         def interrupted(_saga=None):
+            if case.get("reads"):
+                label = yield from read()
+                if case["reads"] == "last":
+                    return label
             if case.get("wait") in ("scope", "scopes"):
                 yield from ctx.cancellation_scope(handled_in_scope)
                 if case["wait"] == "scopes":
@@ -297,6 +307,13 @@ class Race:
             elif case["race"] in ("local", "locals"):
                 for label in ("1", "2", "3")[: 1 if case["race"] == "local" else 3 if case.get("third") else 2]:
                     yield ctx.local_activity("matrix.held", [label])
+            elif case["race"] == "local_odd":
+                try:
+                    yield ctx.local_activity("matrix.odd", ["odd"], retry_policy={"max_attempts": case["attempts"]})
+                except ActivityFailed as failed:
+                    print("failure", failed, flush=True)
+                else:
+                    raise ValueError("the workflow got a result that no payload can hold")
             elif case["race"] in ("local_condition", "local_failing"):
                 try:
                     yield ctx.local_activity("matrix.held", ["fails" if case["race"] == "local_failing" else "1"])
@@ -306,7 +323,18 @@ class Race:
                 yield is_open("held")
             else:
                 yield races[case["race"]]()
+            # Mistakes in the code of a workflow for locals-v1.json. The worker fails the task because of them.
+            if fault := os.environ.get("FAULT"):
+                if fault == "unread":
+                    yield from read()
+                yield ctx.schedule_activity("matrix.step", [object()])
+            if case.get("reads"):
+                return ctx.continue_as_new({**case, "reads": "last"})
             yield ctx.schedule_activity(os.environ.get("AFTER") or "matrix.step", ["after"])
+            return "returned"
+
+        def read():
+            return (yield from ctx.message_stream("inbox").receive())[0].arguments[0]["label"]
 
         kind = os.environ.get("REPLAY_CLEANUP") or case["cleanup"]
         if kind == "uncaught":
@@ -320,7 +348,7 @@ class Race:
                 saga.add_compensation("matrix.refuse", ["tidy"], retry_policy={"max_attempts": 1})
             return (yield from saga.run(interrupted))
         try:
-            yield from interrupted()
+            return (yield from interrupted())
         except WorkflowCancelled as cancelled:
             if kind == "continue":
                 yield ctx.continue_as_new(case)
@@ -528,7 +556,7 @@ async def main():
             client,
             task_queue=os.environ["TASK_QUEUE"],
             workflows=WORKFLOWS,
-            activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
+            activities=[step, cleanup, local, odd, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
             poll_timeout=float(os.environ.get("POLL_SECONDS", "2")),
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),

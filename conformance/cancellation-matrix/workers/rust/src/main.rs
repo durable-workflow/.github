@@ -17,7 +17,7 @@ mod messages;
 mod values;
 
 use durable_workflow::{
-    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, CancellationScope, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, ParallelOperation, QueryContext, Result,
+    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, CancellationScope, ChildWorkflowOptions, Client, ConditionWaitOptions, ConditionWaitResult, Error, LocalActivityOptions, ParallelFailurePolicy, ParallelOperation, QueryContext, Result,
     StickyCacheOptions, Value, Worker, WorkflowContext,
 };
 use durable_workflow::testing::{WorkflowEnvironment, WorkflowHistory};
@@ -346,6 +346,16 @@ async fn wait_for(ctx: &WorkflowContext, wait: &str) -> Result<()> {
 
 /// Waits as the case says, and takes one more step if nothing interrupts it.
 async fn interrupted(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
+    let read = || async {
+        let message = ctx.message_stream("inbox")?.receive_one().await?;
+        Ok::<_, Error>(values::serde_value(&message.arguments[0])["label"].clone())
+    };
+    if !case["reads"].is_null() {
+        let label = read().await?;
+        if case["reads"] == "last" {
+            return Ok(label);
+        }
+    }
     let is_open = |key: &str| {
         let state = ctx.clone();
         ParallelOperation::condition(ConditionWaitOptions::new(key, "v1"), move || Ok(!state.signals("go")?.is_empty()))
@@ -366,6 +376,18 @@ async fn interrupted(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
             },
             Err(error) => Err(error),
         },
+        "local_odd" => {
+            let once = ActivityRetryPolicy::new(case["attempts"].as_u64().unwrap_or(1) as u32);
+            let options = LocalActivityOptions::new().retry_policy(once);
+            match ctx.local_activity_with_options("matrix.odd", options, json!(["odd"])).await {
+                Ok(_) => return Err(Error::WorkerLoop("the workflow got a result that no payload can hold".into())),
+                Err(error @ Error::ActivityFailed(_)) => {
+                    println!("failure {error}");
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            }
+        }
         name @ ("local_condition" | "local_failing") => {
             let label = if name == "local_failing" { "fails" } else { "1" };
             match ctx.local_activity("matrix.held", json!([label])).await {
@@ -379,6 +401,18 @@ async fn interrupted(ctx: &WorkflowContext, case: &Value) -> Result<Value> {
         _ => ctx.parallel(vec![child(), child()]).await.map(|_| ()),
     };
     raced?;
+    // Mistakes in the code of a workflow for locals-v1.json. The worker fails the task because of them.
+    if let Some(fault) = env::var("FAULT").ok().filter(|fault| !fault.is_empty()) {
+        if fault == "unread" {
+            read().await?;
+        }
+        return ctx.wait_signal("undeclared").await.map(|_| json!("returned"));
+    }
+    if !case["reads"].is_null() {
+        let mut next = case.clone();
+        next["reads"] = json!("last");
+        return ctx.continue_as_new(json!([next]));
+    }
     ctx.activity(env::var("AFTER").as_deref().unwrap_or("matrix.step"), json!(["after"])).await
 }
 
@@ -595,6 +629,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         println!("work {}", input[0].as_str().unwrap_or_default());
         tokio::time::sleep(Duration::from_secs(5)).await;
         Ok(input[0].clone())
+    });
+    worker.register_activity("matrix.odd", |_, input| async move {
+        println!("local {}", input[0].as_str().unwrap_or_default());
+        Ok(json!(u64::MAX)) // no payload can hold it
     });
     worker.register_activity("matrix.held", |ctx, input| async move {
         println!("local {}", input[0].as_str().unwrap_or_default());

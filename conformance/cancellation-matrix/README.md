@@ -209,6 +209,10 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | `local.long` | It takes 90 seconds | once |
 | `local.three` | Three of 30 seconds each, one after the other in one task | once each |
 | `local.refused` | The step after it has a name that is too long, so the Server refuses the task's answer. 20 seconds later, a worker with the right name takes over | once, and history has its outcome while the step is still refused |
+| `local.failing.*` | The task fails after two activities because of a mistake in the workflow's code. 20 seconds later, a worker with corrected code takes over | once each, however often the task fails |
+| `local.failing.unread` | The same, and the failing task has read a message after the activities. The corrected code continues as new without reading it | once each, and the new run gets the message |
+| `local.failing.unwritable_result` | As `unread`, but the only activity returns a value that no payload can hold, with one attempt. The workflow handles its failure | once, and history has the failure with a reason, however often the task fails |
+| `local.failing.unwritable_before` | The same, but the mistake is in a step that the workflow calls before the activities | not at all while the task fails, then once each |
 | `local.killed` | The worker is killed, and another one gets the task when the lease is over | twice |
 | `local.stopped_in_time` | A deployment: the worker gets `SIGTERM`, and a new one starts. The activity ends 3 seconds later | once, in the old worker |
 | `local.stopped_next` | The same, and then the workflow runs a second activity in the same task | once each, in the old worker |
@@ -216,6 +220,18 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | `local.stopped_late` | The same, but the activity outlasts the time that the old worker has | twice, the second time in the new worker |
 | `local.given_away` | The worker is frozen until another one has the task, and then sends its result | twice, and only the second result counts. Then the first worker, now alone, finishes another run |
 | `local.same_id` | Two workers register with the same ID, and a run starts every six seconds for two minutes | An ordinary activity, 5 seconds: once per run. The worker that registered first stops with an error that names the ID, and the other one finishes all runs. One of them can take five minutes: the Server had just reserved its activity for the first worker |
+
+A worker that fails a workflow task has to record the local activities that have completed in it first, with everything
+that came before them. The variable `FAULT` names the mistake that the worker's `matrix.race` makes instead of its last
+activity: it waits for a signal that the worker doesn't declare (`undeclared`), ends without awaiting a timer
+(`unawaited`), passes an argument that no payload can hold (`unwritable`), or leaves an error behind that nothing handles
+(`left`). With `unwritable_before` it calls that step first and runs the local activities before it awaits it. Their
+outcome couldn't be recorded behind such a step, so the worker has to find the mistake before it starts them.
+
+With `unread`, the input has `reads`: the workflow reads a message of the stream `inbox` before the activities and
+another one after them, and then makes one of the other mistakes. The corrected code doesn't read the second message: it
+continues as new with `"reads": "last"`, and the new run reads one message and returns its `label`. That has to be the
+second one, because what a failed task read after its last local activity isn't recorded. An SDK runs the cases whose `only` names it. Leave out a mistake that can't be made in its language.
 
 The run completes, history has each outcome once and nothing that was cancelled or failed, and a new worker can replay
 it. In the cases with `SIGTERM`, the worker gets `SHUTDOWN=default` and has to stop as its SDK does by default: Go waits
@@ -584,7 +600,7 @@ For the suite of `exits.py` it also registers the workflow `matrix.exit`, which 
 catches an error. For `races-v1.json` it registers `matrix.race`, and the activity
 `matrix.held`, which prints `local` and its argument, and ends once the file named in `RELEASE` exists.
 With the argument `fails` it fails. It also ends once the file `RELEASE-` with its argument exists, for
-`locals-v1.json`, where the race `locals` with `third` has three activities. The activity that `matrix.race` calls at the
+`locals-v1.json`, where the race `locals` has two activities, or three with `third`. The activity that `matrix.race` calls at the
 end has the name in `AFTER`, or `matrix.step`.
 `cleanups-v1.json` uses `matrix.race` too, with `wait` instead of `race`, and the local activity `matrix.local`, which
 returns its argument. The activity `matrix.refuse` and the child workflow `matrix.refusing` fail for good with `the

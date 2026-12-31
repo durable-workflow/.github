@@ -185,7 +185,7 @@ async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value>
 }
 
 /// A message's argument as JSON.
-fn serde_value(value: &durable_workflow::AvroValue) -> Value {
+pub fn serde_value(value: &durable_workflow::AvroValue) -> Value {
     use durable_workflow::AvroValue::*;
     match value {
         Null => Value::Null,
