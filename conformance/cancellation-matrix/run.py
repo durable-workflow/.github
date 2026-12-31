@@ -2143,7 +2143,8 @@ class CheckpointRun(StartRun):
         return self.events()
 
     def refused_at(self) -> list[float]:
-        return [float(line.split()[0]) for line in self.proxy.log if re.search(r"/checkpoint 4\d\d$", line)]
+        # Not a 409: that worker asks once more in the same attempt, after the Server has taken the task back.
+        return [float(line.split()[0]) for line in self.proxy.log if line.endswith("/checkpoint 422")]
 
     def kill_after_checkpoint(self, value: object) -> list[dict]:
         opening = self.proxy.gate(ROUTES["open"])
