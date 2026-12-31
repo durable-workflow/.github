@@ -37,6 +37,8 @@ def main() -> int:
     if len(sys.argv) != 1:
         print("usage: decode.py < CORPUS.json", file=sys.stderr)
         return 2
+    # A Value can have 1,024 levels.
+    sys.setrecursionlimit(10_000)
     corpus = json.load(sys.stdin)
     results = []
     for case in corpus["cases"]:
@@ -54,8 +56,7 @@ def main() -> int:
             })
         else:
             results.append({"id": case["id"], "accepted": True, "value": canonical(value)})
-    json.dump({"sdk": "python", "results": results}, sys.stdout, ensure_ascii=False)
-    sys.stdout.write("\n")
+    print(json.dumps({"sdk": "python", "results": results}, ensure_ascii=False))
     return 0
 
 
