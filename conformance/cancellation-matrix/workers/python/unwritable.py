@@ -17,7 +17,7 @@ def value():
             return "x" * 3_000_000
         case "seventeen" | "thirty" | "deep" as kind:
             nested = None
-            for _ in range({"seventeen": 16, "thirty": 29, "deep": 1_100}[kind]):
+            for _ in range({"seventeen": 16, "thirty": 29, "deep": 1_025}[kind]):
                 nested = [nested]
             return nested
         case "wide":

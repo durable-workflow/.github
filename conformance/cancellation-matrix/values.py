@@ -13,6 +13,8 @@ REPORTS = {**TEXTS, "nul": "before\0after", "nuls": "\0x\0", "lines": "\nx\n", "
 # `gives_up`: the cleanup cancels a scope of its own, and the workflow ends with that cancellation. `wraps`: it ends with
 # an error that wraps the interruption. In Go, that's how an error is passed on, so there it's still the interruption.
 ENDINGS = {"finishes": "completed", "throws": "failed", "gives_up": "failed", "wraps": "failed", "too_late": "expired", "own_error": "failed"}
+# The arrays and maps around each other that a payload can hold.
+DEEPEST = 1024
 # The bytes that the Server takes for a search attribute.
 LONG, SHORT = 2048, 255
 
@@ -27,6 +29,9 @@ def cases() -> list[dict]:
     for place in ("memo", "activity", "local", "side_effect", "child", "signal", "update", "message"):
         for form, value in JSON.items():
             add(place, form, value)
+        if place != "memo":  # the Server takes only small memos
+            for form in ("maps", "lists"):
+                add(place, f"deepest_{form}", None, nested=form)
     # The handler declares its type. A signal that fits it is never withdrawn, however it looks.
     for form, value in {"map.empty": {}, "map.numbers": {"2024": 5, "1": "a"}, "list.empty": [], "optional.null": None, "float.whole": 5}.items():
         kind, _, form = form.partition(".")

@@ -19,7 +19,7 @@ final class MatrixUnwritable
             'foreign' => static fn (): null => null,
             'nan' => NAN,
             'huge' => str_repeat('x', 3_000_000),
-            'seventeen', 'thirty', 'deep' => array_reduce(range(1, ['seventeen' => 16, 'thirty' => 29, 'deep' => 1_100][getenv('FAULT')]), static fn (?array $inner): array => [$inner]),
+            'seventeen', 'thirty', 'deep' => array_reduce(range(1, ['seventeen' => 16, 'thirty' => 29, 'deep' => 1_025][getenv('FAULT')]), static fn (?array $inner): array => [$inner]),
             'wide' => array_fill(0, 1_100_000, null),
             default => 'fine',
         };

@@ -9,6 +9,20 @@ ATTRIBUTES = {"string": "MatrixText", "keyword": "MatrixKeyword", "keywords": "M
 ONCE = {"retry_policy": {"max_attempts": 1}}
 
 
+def nested(kind, levels):
+    value = None
+    for _ in range(levels):
+        value = {"k": value} if kind == "maps" else [value]
+    return value
+
+
+def depth(value):
+    levels = 0
+    while value is not None:
+        value, levels = value["k"] if isinstance(value, dict) else value[0], levels + 1
+    return levels
+
+
 @activity.defn(name="matrix.echo")
 async def echo(value):
     return value
@@ -79,6 +93,8 @@ class Values:
     def run(self, ctx, text):
         case = json.loads(text)
         place, value = case["place"], case["value"]
+        if "nested" in case:
+            value = nested(case["nested"], case["levels"])
         if place == "ending":
             yield from self.end(ctx, **value)
         try:
@@ -91,6 +107,8 @@ class Values:
             raise
         except ValueError as error:
             seen = {"refused": str(error)}
+        if "nested" in case:
+            seen["value"] = depth(seen["value"])
         yield ctx.start_timer(1)
         yield ctx.wait_condition(lambda: self.done, key="done")
         if place == "workflow_error":

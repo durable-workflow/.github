@@ -15,7 +15,7 @@ impl Serialize for Given {
             Ok("huge") => to.serialize_str(&"x".repeat(3_000_000)),
             Ok("seventeen") => Nested(16).serialize(to),
             Ok("thirty") => Nested(29).serialize(to),
-            Ok("deep") => Nested(1_100).serialize(to),
+            Ok("deep") => Nested(1_025).serialize(to),
             Ok("wide") => vec![(); 1_100_000].serialize(to),
             _ => to.serialize_str("fine"),
         }
@@ -39,7 +39,7 @@ fn given() -> AvroValue {
     let nested = |levels| (0..levels).fold(AvroValue::Null, |inner, _| AvroValue::Array(vec![inner]));
     let value = match env::var("FAULT").as_deref() {
         Ok("nan") => AvroValue::Double(f64::NAN),
-        Ok("deep") => nested(1_100),
+        Ok("deep") => nested(1_025),
         Ok("huge") => AvroValue::String("x".repeat(3_000_000)),
         Ok("wide") => AvroValue::Array(vec![AvroValue::Null; 1_100_000]),
         _ => nested(29),
