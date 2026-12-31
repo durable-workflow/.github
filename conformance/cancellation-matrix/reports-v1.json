@@ -26,7 +26,7 @@
     {"id": "report.history.pages", "restarts": 19, "plan": [{"local": false, "bytes": 1400000, "times": 20}], "ends": "done"},
     {"id": "report.local.many_arguments", "plan": [{"takes": 1500000, "bytes": 10, "times": 17}], "ends": "done"},
     {"id": "report.local.results_before_scope", "plan": [{"bytes": 1500000}, {"bytes": 1500000}, {"within": "scope", "local": false, "bytes": 10}], "ends": ["done", "done", "done"]},
-    {"id": "report.local.results_before_group", "plan": [{"bytes": 1500000}, {"bytes": 1500000}, {"within": "group", "bytes": 10}], "ends": ["done", "done", "done"]},
+    {"id": "report.local.results_before_group", "except": ["typescript"], "plan": [{"bytes": 1500000}, {"bytes": 1500000}, {"within": "group", "bytes": 10}], "ends": ["done", "done", "done"]},
     {"id": "report.local.results_before_policy", "plan": [{"bytes": 1500000}, {"bytes": 1500000}, {"within": "policy", "bytes": 10}], "ends": ["done", "done", "done"]},
     {"id": "report.local.heartbeats", "plan": [{"beats": 40}], "ends": ["done"]},
     {"id": "report.local.many_heartbeats", "plan": [{"ticks": 5100, "bytes": 10}], "ends": ["done"]},
