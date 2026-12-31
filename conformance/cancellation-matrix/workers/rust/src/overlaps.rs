@@ -77,7 +77,7 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
 
 pub fn register(worker: &mut Worker) -> Result<()> {
     worker.register_workflow("matrix.overlap", |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
-    worker.declare_workflow_signals("matrix.overlap", &["note"])?;
+    crate::signals::declare(worker, "matrix.overlap", &["note"])?;
     worker.register_update("matrix.overlap", "cancel", |ctx, input: Value| async move {
         ctx.request_scope_cancellation(&opened(&ctx, usize::from(input[0] == "inner"))?, Some("stop"))?;
         Ok(json!("asked"))

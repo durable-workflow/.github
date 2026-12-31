@@ -20,11 +20,6 @@ VALIDATOR_NAMES = {"php": "PHP", "python": "Python", "rust": "Rust", "go": "Go",
 # the validator message or the refused update identity this check compares. The
 # TypeScript client's error carries both, but neither the run ID nor the HTTP status.
 REJECTION_CALLERS = ("php", "python", "rust")
-# Go SDK v0.35.0 sends query contracts only for protected queries. Native then
-# treats the contract of a Go workflow that declares a query as not durable and
-# admits its updates without calling the Go validator.
-VALIDATOR_TARGETS = ("php", "python", "rust", "typescript")
-VALIDATOR_APPROVALS = tuple((caller, runtime) for caller in RUNTIMES for runtime in VALIDATOR_TARGETS)
 
 
 def required(name):
@@ -199,10 +194,9 @@ async def call(client, target, request_id, name, extra=None):
 
 async def matrix(client, *, validated=False):
     results = records("DURABLE_WORKFLOW_VALIDATOR_APPROVALS" if validated else "DURABLE_WORKFLOW_UPDATE_RESULTS")
-    directions = VALIDATOR_APPROVALS if validated else DIRECTIONS
-    if len(results) != len(directions):
-        raise RuntimeError(f"Not all {len(directions)} client/handler directions executed.")
-    for caller, runtime in directions:
+    if len(results) != len(DIRECTIONS):
+        raise RuntimeError(f"Not all {len(DIRECTIONS)} client/handler directions executed.")
+    for caller, runtime in DIRECTIONS:
         marker = "approve-" if validated else ""
         request_id = f"{required('DURABLE_WORKFLOW_UPDATE_ID')}-{marker}{caller}-{runtime}"
         matches = [result for result in results if result.get("request_id") == request_id]
@@ -257,9 +251,9 @@ def verify_validator_rejection(history, observation, caller, runtime, workflow, 
 
 async def validator_rejections(client):
     observations = records("DURABLE_WORKFLOW_VALIDATOR_REJECTIONS")
-    if len(observations) != len(REJECTION_CALLERS) * len(VALIDATOR_TARGETS):
+    if len(observations) != len(REJECTION_CALLERS) * len(RUNTIMES):
         raise RuntimeError("Not every validator rejection direction executed.")
-    for runtime in VALIDATOR_TARGETS:
+    for runtime in RUNTIMES:
         execution, history = await observe(client, runtime)
         for caller in REJECTION_CALLERS:
             request_id = f"{required('DURABLE_WORKFLOW_UPDATE_ID')}-reject-{caller}-{runtime}"

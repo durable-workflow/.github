@@ -4,7 +4,7 @@ set -euo pipefail
 if [[ "${1:-}" == --help ]]; then
   printf '%s\n' 'Usage: scripts/sdk-updates.sh [--validators]' \
     'Runs the twenty-five Go/PHP/Python/Rust/TypeScript client/update-handler directions, state mutation and queries, committed snapshots, all-worker replacement, duplicate requests, handler failure, validator refusal and what handlers and validators see.' \
-    'Use --validators to run authored approvals from all five clients and rejections from the PHP, Python and Rust clients against the PHP, Python, Rust and TypeScript validators.' \
+    'Use --validators to run authored approvals from all five clients and rejections from the PHP, Python and Rust clients against all five validators.' \
     'SDK_UPDATES_FINISH_RACE_REPETITIONS=0..20 adds Rust signal completion during update replay.' \
     'Requires Docker Compose and exact assignments from scripts/resolve-current-artifacts.sh.' \
     'SDK_UPDATES_COMPOSE_PROJECT_NAME selects an isolated project. All project resources are removed on exit.'
@@ -28,8 +28,6 @@ compose=(docker compose --project-directory "$repo_root" \
   -f "$repo_root/docker-compose.yml")
 workers=(php-same-workflow-worker python-workflow-worker rust-workflow-worker go-workflow-worker typescript-matrix-worker)
 runtimes=(php python rust go typescript)
-# Native admits updates to the Go workflow without calling its validator (see updates/README.md).
-validator_targets=(php python rust typescript)
 if [[ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ]]; then
   printf 'Choose a new isolated project. %s already has containers.\n' "$COMPOSE_PROJECT_NAME" >&2
   exit 2
@@ -105,7 +103,7 @@ observer matrix
 if [[ $POLYGLOT_UPDATE_VALIDATORS == 1 ]]; then
   export DURABLE_WORKFLOW_VALIDATOR_APPROVALS='' DURABLE_WORKFLOW_VALIDATOR_REJECTIONS=''
   for caller in "${runtimes[@]}"; do
-    for target in "${validator_targets[@]}"; do
+    for target in "${runtimes[@]}"; do
       result="$(client "$caller" "$target" "${COMPOSE_PROJECT_NAME}-approve-${caller}-${target}" validated-echo)"
       DURABLE_WORKFLOW_VALIDATOR_APPROVALS+="${result}"$'\n'
       # The refusal errors of the Go and TypeScript clients omit fields this check compares (see updates/README.md).
@@ -116,11 +114,12 @@ if [[ $POLYGLOT_UPDATE_VALIDATORS == 1 ]]; then
   done
   observer validator_approvals
   observer validator_rejections
-  for target in "${validator_targets[@]}"; do
+  for target in "${runtimes[@]}"; do
     case "$target" in
       php) worker=php-same-workflow-worker ;;
       python) worker=python-workflow-worker ;;
       rust) worker=rust-workflow-worker ;;
+      go) worker=go-workflow-worker ;;
       typescript) worker=typescript-matrix-worker ;;
     esac
     worker_logs="$("${compose[@]}" logs --no-color "$worker")"
@@ -136,7 +135,7 @@ if [[ $POLYGLOT_UPDATE_VALIDATORS == 1 ]]; then
       fi
     done
   done
-  printf 'All twenty approvals reached the validator, and no refused request reached a handler.\n'
+  printf 'All twenty-five approvals reached the validator, and no refused request reached a handler.\n'
 fi
 observer snapshot
 
