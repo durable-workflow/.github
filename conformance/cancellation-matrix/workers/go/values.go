@@ -42,7 +42,21 @@ var (
 	valueTaken   = durableworkflow.Update[anyValue, any]("value")
 	valueFails   = durableworkflow.Update[anyValue, any]("fail")
 	valueStream  = durableworkflow.MessageStream[anyValue]("values")
+
+	fitsMap      = durableworkflow.Signal[fitting[map[string]any]]("fits_map")
+	fitsList     = durableworkflow.Signal[fitting[[]any]]("fits_list")
+	fitsOptional = durableworkflow.Signal[fitting[*string]]("fits_optional")
+	fitsFloat    = durableworkflow.Signal[fitting[float64]]("fits_float")
 )
+
+type fitting[T any] struct {
+	Value T `json:"value"`
+}
+
+func awaitFitting[T any](ctx workflow.Context, signal durableworkflow.SignalRef[fitting[T]]) (any, error) {
+	got, err := workflow.AwaitSignal(ctx, signal)
+	return got.Value, err
+}
 
 func raise(message any) error {
 	return &durableworkflow.ApplicationError{Type: "MatrixError", Message: fmt.Sprint(message)}
@@ -73,6 +87,10 @@ func registerValues(registry *worker.Registry) error {
 		}),
 		worker.RegisterQuery(registry, valued, valueTrace, func(workflow.ReadOnlyContext, anyValue) ([]string, error) { return []string{"replayed"}, nil }),
 		worker.RegisterSignal(registry, valued, valueDone, ignore),
+		worker.RegisterSignal(registry, valued, fitsMap, nil),
+		worker.RegisterSignal(registry, valued, fitsList, nil),
+		worker.RegisterSignal(registry, valued, fitsOptional, nil),
+		worker.RegisterSignal(registry, valued, fitsFloat, nil),
 		worker.RegisterSignal(registry, valued, valueArrives, func(ctx workflow.Context, input anyValue) error { update(ctx, input); return nil }),
 		worker.RegisterUpdate(registry, valued, valueTaken, func(ctx workflow.Context, input anyValue) (any, error) {
 			update(ctx, input)
@@ -158,6 +176,14 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 	case "signal":
 		got, err := workflow.AwaitSignal(ctx, valueArrives)
 		return got.Value, err
+	case "fits_map":
+		return awaitFitting(ctx, fitsMap)
+	case "fits_list":
+		return awaitFitting(ctx, fitsList)
+	case "fits_optional":
+		return awaitFitting(ctx, fitsOptional)
+	case "fits_float":
+		return awaitFitting(ctx, fitsFloat)
 	case "message":
 		got, err := workflow.ReceiveMessage(ctx, valueStream)
 		return got.Input.Value, err
@@ -196,6 +222,8 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 	case "child_error":
 		_, err := workflow.CallChildWorkflow(ctx, valuedChild, valueChild{Value: value, Fails: true})
 		return seenError(err)
+	case "race":
+		return raceOf(ctx, value.(map[string]any), updated)
 	case "scope_reason":
 		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
 			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: text}); err != nil {
@@ -219,6 +247,52 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 		return nil, err
 	}
 	return nil, nil
+}
+
+// raceOf returns what the second member of a race gives while the first one is still open.
+func raceOf(ctx workflow.Context, given map[string]any, updated *[]any) (any, error) {
+	condition, err := workflow.PrepareCondition(workflow.ConditionOptions{Key: "go", Revision: "v1"}, func() bool { return slices.Contains(*updated, "go") })
+	if err != nil {
+		return nil, err
+	}
+	children := func(queue string, results ...any) (*workflow.Future[[]anyValue], error) {
+		var futures []*workflow.Future[anyValue]
+		for _, result := range results {
+			future, err := workflow.PrepareChildWorkflowWithOptions(valuedChild, valueChild{Value: result}, workflow.ChildWorkflowOptions{TaskQueue: queue})
+			if err != nil {
+				return nil, err
+			}
+			futures = append(futures, future)
+		}
+		return workflow.PrepareChildGroup(futures...)
+	}
+	if given["open"] == "group" {
+		group, err := children("matrix-nowhere", "late", "late")
+		if err != nil {
+			return nil, err
+		}
+		if _, err := workflow.Select(ctx, group, condition); err != nil {
+			return nil, err
+		}
+		return condition.Get(ctx)
+	}
+	group, err := children("", given["wins"].([]any)...)
+	if err != nil {
+		return nil, err
+	}
+	var open workflow.Awaitable = condition
+	if given["open"] == "timer" {
+		open = workflow.PrepareTimer(10 * time.Minute)
+	}
+	if _, err := workflow.Select(ctx, open, group); err != nil {
+		return nil, err
+	}
+	seen := []any{}
+	won, err := group.Get(ctx)
+	for _, result := range won {
+		seen = append(seen, result.Value)
+	}
+	return seen, err
 }
 
 // ended waits where the case says until the run is cancelled or its time is over, cleans up and ends as the case says.

@@ -55,7 +55,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: cancellation-matrix-reports
-          path: build/cancellation-matrix/*.json
+          path: |
+            build/cancellation-matrix/*.json
+            build/cancellation-matrix/server*
           retention-days: 14
           if-no-files-found: ignore
 
@@ -87,7 +89,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: cancellation-races-${{ matrix.sdk }}
-          path: build/cancellation-matrix/*.json
+          path: |
+            build/cancellation-matrix/*.json
+            build/cancellation-matrix/server*
           retention-days: 14
           if-no-files-found: ignore
 
@@ -127,6 +131,8 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: messages-${{ matrix.sdk }}
-          path: build/cancellation-matrix/*.json
+          path: |
+            build/cancellation-matrix/*.json
+            build/cancellation-matrix/server*
           retention-days: 14
           if-no-files-found: ignore

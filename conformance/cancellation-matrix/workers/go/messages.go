@@ -322,6 +322,8 @@ func registerMessages(registry *worker.Registry) error {
 			return value.Value, nil
 		}),
 		worker.RegisterWorkflow(registry, messages, messagesFlow),
+		worker.RegisterSignal(registry, messages, durableworkflow.Signal[number]("a"), nil),
+		worker.RegisterSignal(registry, messages, durableworkflow.Signal[number]("b"), nil),
 		worker.RegisterSignal(registry, messages, opens, func(ctx workflow.Context, _ number) error {
 			ctx.Value(programKey{}).(*program).Opens++
 			return nil

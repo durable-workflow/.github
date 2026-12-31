@@ -28,7 +28,7 @@ final class MatrixValues
     public function run(WorkflowContext $ctx, string $text): string
     {
         $case = json_decode($text, flags: JSON_THROW_ON_ERROR);
-        $seen = $this->set($ctx, $case->place, $case->place === 'ending' ? $case->value : self::given($case->value));
+        $seen = $this->set($ctx, $case->place, in_array($case->place, ['ending', 'race'], true) ? $case->value : self::given($case->value));
         $live = str_starts_with($case->place, 'local_') ? $ctx->sideEffect(static fn (): mixed => $seen) : null;
         $ctx->sleep(1);
         $ctx->waitCondition(static fn (): bool => $ctx->signals('done') !== [], 'done');
@@ -71,6 +71,26 @@ final class MatrixValues
 
     #[Signal('value')]
     public function arrive(mixed $value): void
+    {
+    }
+
+    #[Signal('fits_map')]
+    public function fitsMap(array $value): void
+    {
+    }
+
+    #[Signal('fits_list')]
+    public function fitsList(array $value): void
+    {
+    }
+
+    #[Signal('fits_optional')]
+    public function fitsOptional(?string $value): void
+    {
+    }
+
+    #[Signal('fits_float')]
+    public function fitsFloat(float $value): void
     {
     }
 
@@ -191,9 +211,14 @@ final class MatrixValues
             case 'child':
                 return $ctx->childWorkflow('matrix.values.child', [$value, false]);
             case 'signal':
-                $ctx->waitCondition(static fn (): bool => $ctx->signals('value') !== [], 'value');
+            case 'fits_map':
+            case 'fits_list':
+            case 'fits_optional':
+            case 'fits_float':
+                $name = $place === 'signal' ? 'value' : $place;
+                $ctx->waitCondition(static fn (): bool => $ctx->signals($name) !== [], 'value');
 
-                return $ctx->signals('value')[0][0];
+                return $ctx->signals($name)[0][0];
             case 'message':
                 return $ctx->messageStream('values')->receive(1)[0]->arguments[0];
             case 'update':
@@ -224,6 +249,17 @@ final class MatrixValues
                 return null;
             case 'child_error':
                 return self::message(static fn () => $ctx->childWorkflow('matrix.values.child', [$value, true]));
+            case 'race':
+                $children = static fn (array $results, array $options = []): Closure => static fn (): mixed => $ctx->all(array_map(
+                    static fn (string $result): Closure => static fn (): mixed => $ctx->childWorkflow('matrix.values.child', [$result, false], $options), $results));
+                $condition = static fn (): mixed => $ctx->waitCondition(static fn (): bool => $ctx->signals('value') !== [], 'go');
+                $open = match ($value->open) {
+                    'timer' => static fn (): mixed => $ctx->sleep(600),
+                    'condition' => $condition,
+                    'group' => $children(['late', 'late'], ['queue' => 'matrix-nowhere']),
+                };
+
+                return $ctx->select([$open, $value->wins === true ? $condition : $children($value->wins)])->result();
             case 'scope_reason':
                 try {
                     $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $value): void {

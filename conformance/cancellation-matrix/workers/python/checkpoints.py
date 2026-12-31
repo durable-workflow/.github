@@ -9,7 +9,7 @@ from durable_workflow.errors import WorkflowCancelled
 @workflow.defn(name="matrix.checkpoints")
 class Checkpoints:
     def __init__(self):
-        self.open = False
+        self.open, self.scopes = False, []
 
     @workflow.update("note")
     def note(self, _text):
@@ -17,7 +17,8 @@ class Checkpoints:
 
     @workflow.update("cancel")
     def cancel(self, _which):
-        self.ctx.request_scope_cancellation(self.scope, "stop")
+        for scope in reversed(self.scopes):
+            self.ctx.request_scope_cancellation(scope, "stop")
         return "asked"
 
     @workflow.signal("go")
@@ -28,7 +29,15 @@ class Checkpoints:
         self.ctx, said = ctx, []
 
         def first(scope):
-            self.scope = scope.scope_id
+            self.scopes.append(scope.scope_id)
+            if case["by"] == "both" and len(self.scopes) < 2:
+                yield from ctx.cancellation_scope(first)
+            if case["by"] == "each" and len(self.scopes) == 1:
+                yield from ctx.cancellation_scope(inner)
+            if case["by"] in ("asked", "corrected"):
+                yield ctx.start_timer(3)
+                yield scope.cancel("stop")
+                return
             if case["by"] == "own":
                 yield scope.cancel("stop")
             if case["by"] in ("signal", "ended"):
@@ -41,6 +50,10 @@ class Checkpoints:
             if case["by"] == "group":
                 yield [ctx.wait_condition(lambda: self.open, key="go"), ctx.start_timer(600)]
             yield ctx.start_timer(600)
+
+        def inner(scope):
+            yield ctx.start_timer(3)
+            yield scope.cancel("stop")
 
         def shielded(_scope):
             yield ctx.wait_condition(lambda: self.open, key="go")
@@ -56,7 +69,8 @@ class Checkpoints:
             elif case["by"] != "refused":
                 yield from ctx.cancellation_scope(first)
         except WorkflowCancelled:
-            said.append("cancelled")
+            if case["by"] != "each":
+                said.append("cancelled")
         if case["step"] == "effect":
             yield ctx.side_effect(lambda: "effect")
         elif case["step"] == "condition":
@@ -66,5 +80,8 @@ class Checkpoints:
         if case["by"] == "refused":
             yield ctx.upsert_search_attributes({"MatrixCount": "many" if os.environ.get("AFTER") else 3})
         said.append(case["step"])
+        if case["by"] == "corrected" and not os.environ.get("AFTER"):
+            yield from second(None)
+            return said
         yield from ctx.cancellation_scope(second, shield_parent=case["then"] == "shield")
         return said

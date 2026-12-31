@@ -4,7 +4,7 @@ python3 -I conformance/cancellation-matrix/ci.py
 
 TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json, locals-v1.json,
 refunds-v1.json, children-v1.json, overlaps-v1.json, kept-v1.json, losers-v1.json, checkpoints-v1.json, layers-v1.json, conflicts-v1.json,
-steps-v1.json, handles-v1.json and (not Go) starts-v1.json, awaits-v1.json and nested-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
+steps-v1.json, unwritable-v1.json, reports-v1.json, stored-v1.json, handles-v1.json and (not Go) starts-v1.json, awaits-v1.json and nested-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
 All run the cases of exits-v1.json for a run that is cancelled while a scope opens.
 
 MATRIX_PART   `messages` runs values.py, its errors also on PostgreSQL and MySQL, and then the programs of messages.py
@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -118,25 +119,42 @@ def start_server(image: str, database: list[str] | None = None) -> str:
     print(f"Server {image}", flush=True)
     # A Server that isn't a release needs the last one. It changes nothing in a release.
     settings = ["-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DW_RUST_EXPERIMENTAL=1"]
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
     if database:
         subprocess.run(["docker", "run", "--rm", *settings, *database, image, "schema-bootstrap"], check=True)
+        place = ["-p", f"127.0.0.1:{port}:8080", *database]
     else:
-        database = ["--tmpfs", "/dw:mode=1777", "-e", "DB_DATABASE=/dw/database.sqlite"]
-    subprocess.run(["docker", "run", "-d", "--name", CONTAINER, "-p", "127.0.0.1::8080", *settings, *database, image], check=True)
-    ports = subprocess.run(["docker", "port", CONTAINER, "8080/tcp"], check=False, capture_output=True, text=True).stdout.splitlines()
-    address = f"http://127.0.0.1:{ports[0].rsplit(':', 1)[1]}" if ports else None
-    for _ in range(60 if address else 0):
+        # A published port costs a second connection for each request, to the container. A closed one keeps its local port
+        # for a minute, and a fast suite uses up all of them. Then Docker resets connections.
+        place = ["--network", "host", "-e", f"DW_BIND_ADDRESS=127.0.0.1:{port}", "--tmpfs", "/dw:mode=1777", "-e", "DB_DATABASE=/dw/database.sqlite"]
+    subprocess.run(["docker", "run", "-d", "--name", CONTAINER, *settings, *place, image], check=True)
+    address = f"http://127.0.0.1:{port}"
+    for _ in range(60):
         try:
             with urllib.request.urlopen(f"{address}/api/ready", timeout=2):
                 return address
         except (urllib.error.URLError, OSError):
             time.sleep(1)
     subprocess.run(["docker", "logs", "--tail", "40", CONTAINER], check=False)
-    raise SystemExit("the Server didn't get ready within 60 seconds" if address else "the Server ended right after its start")
+    raise SystemExit("the Server didn't get ready within 60 seconds")
 
 
 def remove_server() -> None:
     subprocess.run(["docker", "rm", "-f", "-v", CONTAINER], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def keep_server(folder: Path) -> None:
+    """Keeps the Server's log and state, and says so if it has ended on its own."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / "server.log").open("wb") as file:
+        subprocess.run(["docker", "logs", "--timestamps", CONTAINER], check=False, stdout=file, stderr=subprocess.STDOUT)
+    state = subprocess.run(["docker", "inspect", "--format", "{{json .State}}", CONTAINER], check=False, capture_output=True, text=True).stdout
+    memory = subprocess.run(["free", "-m"], check=False, capture_output=True, text=True).stdout
+    (folder / "server-state.txt").write_text(f"{state}\n{memory}")
+    if state.strip() and not json.loads(state)["Running"]:
+        print(f"The Server ended before the tests did: {state}{memory}The end of its log:", flush=True)
+        subprocess.run(["docker", "logs", "--tail", "40", CONTAINER], check=False, stderr=subprocess.STDOUT)
 
 
 def lost_worker(sdk: str, reports: Path) -> bool:
@@ -154,6 +172,7 @@ def lost_worker(sdk: str, reports: Path) -> bool:
         address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
         return subprocess.run([*command, "--server", address], check=False).returncode == 0
     finally:
+        keep_server(reports / "lost-worker")
         remove_server()
 
 
@@ -200,7 +219,7 @@ def main() -> int:
                 failed = failed or run.returncode != 0
             return 1 if failed else 0
         small = ["--small"] if os.environ.get("MATRIX_SMALL") == "true" else []
-        suites = [(suite, ["--suite", suite]) for suite in (*SUITES, "steps") if sdk != "go" or suite not in ("starts", "awaits", "nested")]  # In Go, no step stays open in a scope
+        suites = [(suite, ["--suite", suite]) for suite in (*SUITES, "steps", "unwritable", "reports", "stored") if sdk != "go" or suite not in ("starts", "awaits", "nested")]  # In Go, no step stays open in a scope
         if sdk == "typescript":
             suites = [("cases", small), ("exits", ["--suite", "exits"]), *suites]
         else:
@@ -212,6 +231,7 @@ def main() -> int:
                                   "--worker", worker, "--report", str(reports / f"{name}.json"), *options], check=False)
             failed = failed or run.returncode != 0
     finally:
+        keep_server(reports)
         remove_server()
     return 1 if failed else 0
 

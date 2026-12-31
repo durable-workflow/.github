@@ -37,15 +37,15 @@ class Messages:
         self.opens = self.updates = 0
 
     @workflow.signal("a")
-    def a(self, value):
+    def a(self, value: int):
         self.arrived["a"].append(value)
 
     @workflow.signal("b")
-    def b(self, value):
+    def b(self, value: int):
         self.arrived["b"].append(value)
 
     @workflow.signal("open")
-    def open(self, _value):
+    def open(self, _value: int):
         self.opens += 1
 
     @workflow.update("add")
