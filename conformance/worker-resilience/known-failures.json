@@ -1,14 +1,3 @@
 {
-  "known_failures": [
-    {
-      "issue": "https://github.com/durable-workflow/sdk-python/issues/824",
-      "sdks": [
-        "python"
-      ],
-      "cases": [
-        "connection/lost-workflow-task",
-        "connection/lost-query-task"
-      ]
-    }
-  ]
+  "known_failures": []
 }
