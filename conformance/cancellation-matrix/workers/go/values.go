@@ -42,7 +42,21 @@ var (
 	valueTaken   = durableworkflow.Update[anyValue, any]("value")
 	valueFails   = durableworkflow.Update[anyValue, any]("fail")
 	valueStream  = durableworkflow.MessageStream[anyValue]("values")
+
+	fitsMap      = durableworkflow.Signal[fitting[map[string]any]]("fits_map")
+	fitsList     = durableworkflow.Signal[fitting[[]any]]("fits_list")
+	fitsOptional = durableworkflow.Signal[fitting[*string]]("fits_optional")
+	fitsFloat    = durableworkflow.Signal[fitting[float64]]("fits_float")
 )
+
+type fitting[T any] struct {
+	Value T `json:"value"`
+}
+
+func awaitFitting[T any](ctx workflow.Context, signal durableworkflow.SignalRef[fitting[T]]) (any, error) {
+	got, err := workflow.AwaitSignal(ctx, signal)
+	return got.Value, err
+}
 
 func raise(message any) error {
 	return &durableworkflow.ApplicationError{Type: "MatrixError", Message: fmt.Sprint(message)}
@@ -73,6 +87,10 @@ func registerValues(registry *worker.Registry) error {
 		}),
 		worker.RegisterQuery(registry, valued, valueTrace, func(workflow.ReadOnlyContext, anyValue) ([]string, error) { return []string{"replayed"}, nil }),
 		worker.RegisterSignal(registry, valued, valueDone, ignore),
+		worker.RegisterSignal(registry, valued, fitsMap, nil),
+		worker.RegisterSignal(registry, valued, fitsList, nil),
+		worker.RegisterSignal(registry, valued, fitsOptional, nil),
+		worker.RegisterSignal(registry, valued, fitsFloat, nil),
 		worker.RegisterSignal(registry, valued, valueArrives, func(ctx workflow.Context, input anyValue) error { update(ctx, input); return nil }),
 		worker.RegisterUpdate(registry, valued, valueTaken, func(ctx workflow.Context, input anyValue) (any, error) {
 			update(ctx, input)
@@ -158,6 +176,14 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 	case "signal":
 		got, err := workflow.AwaitSignal(ctx, valueArrives)
 		return got.Value, err
+	case "fits_map":
+		return awaitFitting(ctx, fitsMap)
+	case "fits_list":
+		return awaitFitting(ctx, fitsList)
+	case "fits_optional":
+		return awaitFitting(ctx, fitsOptional)
+	case "fits_float":
+		return awaitFitting(ctx, fitsFloat)
 	case "message":
 		got, err := workflow.ReceiveMessage(ctx, valueStream)
 		return got.Input.Value, err

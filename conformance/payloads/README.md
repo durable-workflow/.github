@@ -146,6 +146,12 @@ defines the portable event projection. Each `payload` records the exact
 Avro value at the failing event. For `/arguments/0`, place the decoded
 golden Value in a one-element argument list. For `/arguments/0/Value`,
 place it in the string-keyed record `{"Value": value}` in that list.
+
+In `signal_input` the workflow declares the signal's argument as a map, and the
+incompatible worker's code reads it as a long. The signal fits its declaration,
+so it stays, and the run waits. Leave the case out for an SDK in which the
+declaration is the only type. A signal that doesn't fit its declaration is
+rejected instead, and the `unfit.*` programs of the cancellation matrix cover it.
 Encode the containing list or argument field using the adapter's existing
 signal or update wire contract. The fixture's base64 blob encodes the
 projected Value alone. The five cases form the required baseline.

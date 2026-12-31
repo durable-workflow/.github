@@ -74,6 +74,26 @@ final class MatrixValues
     {
     }
 
+    #[Signal('fits_map')]
+    public function fitsMap(array $value): void
+    {
+    }
+
+    #[Signal('fits_list')]
+    public function fitsList(array $value): void
+    {
+    }
+
+    #[Signal('fits_optional')]
+    public function fitsOptional(?string $value): void
+    {
+    }
+
+    #[Signal('fits_float')]
+    public function fitsFloat(float $value): void
+    {
+    }
+
     #[Update('value')]
     public function take(QueryContext $context, mixed $value): mixed
     {
@@ -191,9 +211,14 @@ final class MatrixValues
             case 'child':
                 return $ctx->childWorkflow('matrix.values.child', [$value, false]);
             case 'signal':
-                $ctx->waitCondition(static fn (): bool => $ctx->signals('value') !== [], 'value');
+            case 'fits_map':
+            case 'fits_list':
+            case 'fits_optional':
+            case 'fits_float':
+                $name = $place === 'signal' ? 'value' : $place;
+                $ctx->waitCondition(static fn (): bool => $ctx->signals($name) !== [], 'value');
 
-                return $ctx->signals('value')[0][0];
+                return $ctx->signals($name)[0][0];
             case 'message':
                 return $ctx->messageStream('values')->receive(1)[0]->arguments[0];
             case 'update':

@@ -13,6 +13,12 @@ export function values({ ActivityFailure, ApplicationFailure, CancelledError, de
   const trace = defineQuery<[value: unknown], string[]>('trace');
   const done = defineSignal<[value: unknown]>('done');
   const arrives = defineSignal<[value: unknown]>('value');
+  const fits = {
+    fits_map: defineSignal<[value: Record<string, unknown>]>('fits_map'),
+    fits_list: defineSignal<[value: unknown[]]>('fits_list'),
+    fits_optional: defineSignal<[value: string | null]>('fits_optional'),
+    fits_float: defineSignal<[value: number]>('fits_float'),
+  };
   const take = defineUpdate<[value: unknown], unknown>('value');
   const fails = defineUpdate<[value: unknown], unknown>('fail');
   const echo = defineActivity<[value: unknown], unknown>('matrix.echo');
@@ -97,6 +103,11 @@ export function values({ ActivityFailure, ApplicationFailure, CancelledError, de
             return ctx.child(child, { args: [value, false] });
           case 'signal':
             return (await ctx.waitForSignal(arrives))[0];
+          case 'fits_map':
+          case 'fits_list':
+          case 'fits_optional':
+          case 'fits_float':
+            return (await ctx.waitForSignal(fits[place]))[0];
           case 'message':
             return (await ctx.messageStream('values').receive(1))[0]!.args[0];
           case 'update':
@@ -164,7 +175,7 @@ export function values({ ActivityFailure, ApplicationFailure, CancelledError, de
       await ctx.waitForSignal(done);
       return place === 'workflow_error' ? raise(value) : JSON.stringify(seen);
     },
-    { signals: [done, arrives], queries: [trace], updates: [take, fails] },
+    { signals: [done, arrives, ...Object.values(fits)], queries: [trace], updates: [take, fails] },
   );
   return {
     workflows: [workflow, child],
