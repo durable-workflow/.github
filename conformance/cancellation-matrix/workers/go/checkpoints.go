@@ -77,10 +77,17 @@ func checkpoints(ctx workflow.Context, input checkpointCase) ([]string, error) {
 		steps := []func() error{
 			func() error {
 				held := func(label string) func(workflow.Context) (string, error) {
-					return func(ctx workflow.Context) (string, error) { return workflow.CallLocalActivity(ctx, local, labelled{label}) }
+					return func(ctx workflow.Context) (string, error) {
+						return workflow.CallLocalActivity(ctx, local, labelled{label})
+					}
 				}
 				if input.Step == "locals" {
 					_, err := workflow.Parallel(ctx, held("once"), held("again"))
+					return err
+				}
+				if input.Step == "mixed" {
+					timer := func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, time.Second) }
+					_, err := workflow.Parallel(ctx, timer, held("once"))
 					return err
 				}
 				_, err := held("once")(ctx)

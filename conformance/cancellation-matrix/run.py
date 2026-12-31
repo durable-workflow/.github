@@ -2285,7 +2285,7 @@ class CheckpointRun(StartRun):
         if shown.get("status") != "completed" or shown.get("output") != said:
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
         ran = [line for worker in self.workers for line in worker.output if line.startswith("local ")]
-        if sorted(ran) != {"local": ["local once"], "locals": ["local again", "local once"]}.get(self.case["step"], []):
+        if sorted(ran) != {"local": ["local once"], "mixed": ["local once"], "locals": ["local again", "local once"]}.get(self.case["step"], []):
             wrong.append(f"these local activities ran: {ran}")
         updates = {"own": 1, "update": 2, "signal": 1, "group": 1, "killed": 1, "refused": 0, "undeclared": 0, "asked": 2, "both": 1, "each": 2, "corrected": 2}[by]
         met = (by in ("signal", "group", "killed")) + (self.case["step"] == "condition")

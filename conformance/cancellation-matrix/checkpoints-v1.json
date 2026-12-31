@@ -93,6 +93,7 @@
     {"id": "checkpoints.refused.length", "by": "refused", "wrong": "length", "step": "local", "then": "scope", "cache": 0},
     {"id": "checkpoints.refused.before", "by": "refused", "wrong": "length", "early": true, "step": "local", "then": "scope", "cache": 0},
     {"id": "checkpoints.refused.before.group", "except": ["typescript"], "by": "refused", "wrong": "length", "early": true, "step": "locals", "then": "scope", "cache": 0},
+    {"id": "checkpoints.refused.before.mixed", "except": ["typescript"], "by": "refused", "wrong": "length", "early": true, "step": "mixed", "then": "scope", "cache": 0},
     {"id": "checkpoints.refused.name", "by": "refused", "wrong": "name", "step": "local", "then": "scope", "cache": 0},
     {"id": "checkpoints.undeclared", "by": "undeclared", "step": "local", "then": "scope", "cache": 0, "except": ["python"]},
     {"id": "checkpoints.asked.own.uncached", "by": "asked", "step": "none", "then": "scope", "cache": 0},
