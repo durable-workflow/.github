@@ -74,7 +74,8 @@ def install_sdk(sdk: str, build: Path, source: str = "") -> str:
             (worker / "composer.json").write_text(json.dumps({"repositories": [{"type": "path", "url": source, "options": {"symlink": False}}]}))
             version = "@dev"
         run("composer", "require", "--no-interaction", "--no-progress", f"durable-workflow/sdk:{version}")
-        return f"php {worker / 'worker.php'}"
+        # The runner's PHP has Xdebug, which ends a script whose calls are 512 deep, and so the deepest values.
+        return f"php -d xdebug.mode=off {worker / 'worker.php'}"
     if sdk == "python":
         run(sys.executable, "-m", "venv", "venv")
         run("venv/bin/pip", "install", "--quiet", source or f"durable-workflow=={version}")
