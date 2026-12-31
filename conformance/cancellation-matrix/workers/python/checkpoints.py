@@ -82,6 +82,8 @@ class Checkpoints:
             yield ctx.wait_condition(lambda: True, key="already")
         elif case["step"] == "local":
             yield ctx.local_activity("matrix.held", ["once"])
+        elif case["step"] == "locals":
+            yield [ctx.local_activity("matrix.held", [label]) for label in ("once", "again")]
         if case["by"] == "refused" and not case["early"]:
             yield ctx.upsert_search_attributes(attributes)
         said.append(case["step"])
