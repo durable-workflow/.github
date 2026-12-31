@@ -97,6 +97,19 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         Err(error) if cancelled(&error) => {}
         ended => ended?,
     }
+    let attributes = || {
+        let count = SearchAttributeUpdate::new();
+        let wrong = std::env::var("AFTER").is_ok_and(|name| !name.is_empty());
+        ctx.upsert_search_attributes(match case["wrong"].as_str() {
+            _ if !wrong => count.int("MatrixCount", 3),
+            Some("length") => count.string("MatrixNote", "x".repeat(2049)),
+            Some("name") => count.int("Matrix.Count", 3),
+            _ => count.keyword("MatrixCount", "many"),
+        }?)
+    };
+    if case["by"] == "refused" && case["early"] == true {
+        attributes()?;
+    }
     let step = case["step"].as_str().unwrap_or_default();
     match step {
         "effect" => {
@@ -110,10 +123,8 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
             ctx.local_activity("matrix.held", json!(["once"])).await?;
         }
     }
-    if case["by"] == "refused" {
-        let count = SearchAttributeUpdate::new();
-        let wrong = std::env::var("AFTER").is_ok_and(|name| !name.is_empty());
-        ctx.upsert_search_attributes(if wrong { count.keyword("MatrixCount", "many") } else { count.int("MatrixCount", 3) }?)?;
+    if case["by"] == "refused" && case["early"] != true {
+        attributes()?;
     }
     if case["by"] == "undeclared" {
         ctx.wait_signal("release").await?;
