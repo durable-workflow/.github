@@ -111,6 +111,9 @@ def named() -> list[dict]:
             # The same, and the run is cancelled at the wait after the race.
             steps = [{"op": "race", "names": ["a", "b"]}, wait(), {"op": "activity"}]
             programs.append(finish(f"race-lost-cancelled.{soon}.{late}", steps, sends(f"b a:{soon} a cancel:{late} a:5"), 0, 1200))
+    # The signal for the wait that lost arrives before the task ends that opens a second race, which it wins.
+    steps = [{"op": "race", "names": ["a", "b"]}, {"op": "block", "ms": 300}, {"op": "race", "names": ["b", "a"]}, {"op": "activity"}]
+    programs.append(finish("race-lost-race", steps, sends("b a:100"), 0, 1200, seconds=30))
     # The workflow cancels its scope, and something arrives before that task ends. So the next one delivers the
     # cancellation and has the message, too. The task is held up for that, and with it the worker: these run alone.
     # Without a signal to come, given_up would do nothing.
