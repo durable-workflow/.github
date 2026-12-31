@@ -406,8 +406,9 @@ def run_refused_token(case: RefusedToken, queue: str, server: Server, proxy: Pro
         (refuse_twice if case.when == "twice" else refuse_until_limit)(queue, server, refusal, worker)
     check_error(worker.logs(), case, server.token)
     counts = {kind: len(times) for kind, times in refusal.seen.items()}
-    # A poller that waits up to ten seconds between its requests sends fewer than 15.
-    if max(counts.values()) > max(2 * MOST_REFUSED, 15 * POLLERS.get(worker.sdk, 1)):
+    # A poller that waits up to ten seconds between its requests sends fewer than 15. One that repeats a completion with
+    # random delays of up to four seconds sends 33 on average, and more than 40 in one of a hundred cases.
+    if max(counts.values()) > max(3 * MOST_REFUSED, 15 * POLLERS.get(worker.sdk, 1)):
         raise Failed(f"the worker sent refused requests in a tight loop: {counts}")
     return {"first_run": "goes on" if case.when == "twice" else "stops", "refused_requests": counts}
 
