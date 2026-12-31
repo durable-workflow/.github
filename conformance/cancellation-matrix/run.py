@@ -2110,6 +2110,7 @@ class CheckpointRun(StartRun):
     """A case of checkpoints-v1.json: one task records twice from the same step."""
 
     workflow = "matrix.checkpoints"
+    disturbed = 0
 
     def drive(self) -> list[dict]:
         self.release.touch()  # the local activity ends at once
@@ -2133,6 +2134,11 @@ class CheckpointRun(StartRun):
             return self.ask(value)
         if by == "killed":
             return self.kill_after_checkpoint(value)
+        if "busy" in self.case:
+            # With these, the history has more than one page.
+            for _ in range(12):
+                self.cp.signal(self.id, "go", self.dialect.get("input", []))
+            self.proxy.between_pages = self.disturb
         if by == "held":
             self.wait("both timers", lambda: self.recorded("TimerScheduled", 2))
             poll = self.proxy.gate(r"/workflow-tasks/poll$")
@@ -2152,6 +2158,11 @@ class CheckpointRun(StartRun):
         # After a lost request, a task can wait for the end of its lease of 60 seconds.
         self.wait("the run to close", self.closed, 120 if self.loss else 20)
         return self.events()
+
+    def disturb(self) -> None:
+        """An event arrives between two pages of a history that the worker reads again."""
+        self.disturbed += 1
+        self.cp.signal(self.id, "go", self.dialect.get("input", []))
 
     def ask(self, value: object) -> list[dict]:
         by = self.case["by"]
@@ -2261,6 +2272,8 @@ class CheckpointRun(StartRun):
             pauses = [round(after - before, 1) for before, after in zip(times, times[1:])]
             # Nothing changes until somebody corrects the code, so the Server mustn't ask at the same pace forever.
             return wrong + [f"the pauses between the attempts don't grow: {pauses}"] * (not all(after > before for before, after in zip(pauses, pauses[1:])))
+        if "busy" in self.case and not self.disturbed:
+            wrong.append("the worker read no second page in the middle of a task")
         if self.loss:
             return wrong + ["nothing was lost"] * (not self.loss["seen"])
         wrong.extend(failed_tasks(self))
