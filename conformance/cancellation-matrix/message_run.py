@@ -277,13 +277,17 @@ class Batch:
             results = [self.judge(program, deadline) for program in self.programs]
         finally:
             worker.stop()
-        for program, result in zip(self.programs, results):
+        # What names a program in the worker's output. Some lines have only the ID of a workflow task.
+        names = [{self.id(program), result["run"], *((event["payload"].get("task") or {}).get("id") for event in result.get("history", []))} - {"", None}
+                 for program, result in zip(self.programs, results)]
+        for index, (program, result) in enumerate(zip(self.programs, results)):
             reasons = [str(event["payload"].get("failure_reason")) for event in result.get("history", [])]
             if result["id"].startswith("stopping."):
                 reasons += result["events"]
             # A line that names no program counts for all of them.
-            others = [name for other, its in zip(self.programs, results) if other is not program for name in (self.id(other), its["run"]) if name]
-            refused = unexplained(logged([line for line in worker.output if not any(re.search(rf"\b{re.escape(other)}\b", line) for other in others)]), "held" in program or "stopping" in program)
+            others = set().union(*names[:index], *names[index + 1:]) - names[index]
+            another = re.compile(rf"\b(?:{'|'.join(map(re.escape, others)) or '(?!)'})\b")
+            refused = unexplained(logged([line for line in worker.output if not another.search(line)]), "held" in program or "stopping" in program)
             if "CooperativeCancellationRequested" in result["events"]:
                 # Go's log leaves out that the run was cancelled while the worker had the task.
                 refused = [refusal for refusal in refused if refusal != "log: task_not_leased"]
