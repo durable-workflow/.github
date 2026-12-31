@@ -68,13 +68,38 @@ class Failed(Exception):
     pass
 
 
+WORKERS: set[subprocess.Popen] = set()
+STARTING = threading.RLock()
+
+
+@atexit.register
+def end_workers() -> None:
+    """A worker that outlives this program would talk to whatever gets its port next."""
+    for process in WORKERS:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+
+
+def stopped(number: int, _frame: object) -> None:
+    STARTING.acquire()  # for good, so that no other thread starts one more
+    end_workers()
+    os._exit(128 + number)
+
+
+def end_workers_when_stopped() -> None:
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, stopped)
+
+
 class Worker:
-    def __init__(self, command: list[str], url: str, token: str, queue: str, cache: int, extra: dict[str, str], group: bool = False):
+    def __init__(self, command: list[str], url: str, token: str, queue: str, cache: int, extra: dict[str, str]):
         env = {**os.environ, **extra, "DW_SERVER_URL": url, "DW_AUTH_TOKEN": token, "TASK_QUEUE": queue, "CACHE_SIZE": str(cache)}
         env.pop("GH_TOKEN", None)
         self.output: list[str] = []
         self.stopped = False
-        self.process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=group)
+        with STARTING:
+            self.process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+            WORKERS.add(self.process)
         self.ready = threading.Event()
         threading.Thread(target=self.read, daemon=True).start()
         deadline = time.monotonic() + 60
@@ -141,10 +166,10 @@ class Run:
     # More environment for the workers.
     settings: dict[str, str] = {}
 
-    def start_worker(self, cache: int, group: bool = False, worker_id: str | None = None, after: str | None = None) -> Worker:
+    def start_worker(self, cache: int, worker_id: str | None = None, after: str | None = None) -> Worker:
         env = {"RELEASE": str(self.release)} | self.settings | ({"WORKER_ID": worker_id} if worker_id else {}) | ({"AFTER": after} if after else {})
         # lost_worker.py replaces the workers in the middle of a run.
-        worker = getattr(self.options, "make_worker", Worker)(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, env, group)
+        worker = getattr(self.options, "make_worker", Worker)(self.options.worker, self.proxy.url, self.options.token, self.queue, cache, env)
         self.workers.append(worker)
         return worker
 
@@ -665,7 +690,7 @@ class LocalRun(RaceRun):
     def run_worker(self, worker_id: str | None = None, after: str | None = None) -> Path:
         """Starts a worker that has a release file and a process group of its own."""
         self.release = Path(tempfile.gettempdir()) / f"{self.queue}-release-{len(self.workers)}"
-        self.start_worker(0, group=True, worker_id=worker_id, after=after)
+        self.start_worker(0, worker_id=worker_id, after=after)
         return self.release
 
     def deploy(self, first: Path) -> None:
@@ -1115,7 +1140,7 @@ class RefundRun(Run):
         if "poll" in case:
             self.settings["POLL_SECONDS"] = str(case["poll"])
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [self.asked()])["run_id"]
-        worker = self.start_worker(0, group=True)
+        worker = self.start_worker(0)
         if case.get("silent"):
             self.takes_and_says_nothing()
         else:
@@ -1140,7 +1165,7 @@ class RefundRun(Run):
         if away:
             time.sleep(away)
             self.proxy.open()
-            self.start_worker(0, group=True)
+            self.start_worker(0)
         if refund:
             self.wait("the refund for the open poll", lambda: self.held(refund))
             if case["stopping"] == "killed":
@@ -1150,7 +1175,7 @@ class RefundRun(Run):
                 worker.process.send_signal(signal.SIGTERM)
                 time.sleep(1)
             self.proxy.open()
-            self.start_worker(0, group=True)
+            self.start_worker(0)
         try:
             # The first task after a killed worker can wait for the lease of 60 seconds.
             self.wait("the run to close", lambda: self.closed() or self.refused(), 100 + sum(case["seconds"]) + case.get("cleanup_time", 0))
@@ -1179,7 +1204,7 @@ class RefundRun(Run):
 
         def having(event_type: str) -> int:
             return sum(any(event["event_type"] == event_type for event in self.cp.history(name, run)) for name, run in runs.items())
-        self.start_worker(0, group=True)
+        self.start_worker(0)
         for _ in names:
             self.wait("a silent activity", lambda: silent.poll("activity").get("task"))
         if self.options.sdk == "go":  # as in `takes_and_says_nothing`
@@ -1224,7 +1249,7 @@ class RefundRun(Run):
             parent.complete(first, [child, {"type": "open_signal_wait", "signal_name": "cancel"}])
             self.wait("the child", lambda: self.cp.t.get(f"/workflows/{self.id}", expect=(200, 404))[0] == 200)
             self.run_id = self.cp.describe(self.id)["run_id"]
-            self.start_worker(0, group=True)
+            self.start_worker(0)
             self.wait("the child's timer", lambda: self.recorded("TimerScheduled"))
             self.cp.signal(name, "cancel")
             parent.complete(task(), [{"type": "request_scope_cancellation", "scope_id": scope, "reason": "stop", "cleanup_timeout_seconds": case["cleanup_time"]}])
@@ -1501,7 +1526,7 @@ class OverlapRun(Run):
         # This child takes eight seconds for its own cleanup, in a scope with a shield.
         child = {"by": "client", "where": "inside", "seconds": [8], "time": 0, "timer": 0, "beside": 0, "local": False, "once": False, "outer": False, "silent": ""}
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"by": case["by"], "silent": silent, "time": case.get("cleanup_time", 0), "child": child if case["stops"] == "child" else None}])["run_id"]
-        worker = self.start_worker(100 if case["by"] == "signal" else case.get("cache", 0), group=True)
+        worker = self.start_worker(100 if case["by"] == "signal" else case.get("cache", 0))
         slow = RawWorker(self.cp.t, silent, silent, [], ["matrix.silent"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
         slow.register()
         # A Go scope holds no selection, so its workflow can't cancel the scopes while the activity runs.
@@ -1543,7 +1568,7 @@ class OverlapRun(Run):
             RefundRun.kill(worker)
         self.proxy.set(delivery, False)
         if case.get("takeover"):
-            self.start_worker(0, group=True)
+            self.start_worker(0)
         if case["stops"] == "late" and not alone:
             # After a killed worker, the next one gets the task when the lease of 60 seconds is over. Until then, the
             # Server can have given up on the activity.
@@ -1862,7 +1887,7 @@ class AwaitRun(OverlapRun):
         # Another worker gets a killed worker's task after 60 seconds.
         time_left = {"cleanup_timeout_seconds": 300} if case.get("takeover") else {}
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"step": case["step"], "order": case["order"], "within": case.get("within", ""), "seconds": case.get("seconds", 600), "idle": f"{self.queue}-idle"}])["run_id"]
-        worker = self.start_worker(0, group=True)
+        worker = self.start_worker(0)
         # The step is still open: it's the loser of a race that is over, or a child that has started. Python can only start a step in a race.
         raced = case["step"] != "child" or self.options.sdk == "python"
         self.wait("the step", lambda: self.recorded("SelectionResolved" if raced else "ChildRunStarted"))
@@ -1892,7 +1917,7 @@ class AwaitRun(OverlapRun):
         self.proxy.set(complete, False)
         self.proxy.set(deliver, False)
         if case.get("takeover"):
-            self.start_worker(0, group=True)
+            self.start_worker(0)
         if "seconds" not in case:
             self.wait("the scope's delivery", lambda: self.recorded("CancellationScopeDelivered") or self.closed(), 90)
         self.wait("the run to close", self.closed, 150)
@@ -2127,7 +2152,7 @@ class CheckpointRun(StartRun):
         if self.case["by"] == "undeclared":
             return self.declare_the_signal()
         value, by = self.dialect.get("update", "hello"), self.case["by"]
-        self.start_worker(self.case["cache"], group=True, **({"after": "1"} if by == "corrected" else {}))
+        self.start_worker(self.case["cache"], **({"after": "1"} if by == "corrected" else {}))
         # The Server takes no update before the workflow's first task.
         self.wait("the workflow's first wait", lambda: self.recorded({"own": "TimerScheduled", "update": "TimerScheduled", "signal": "ConditionWaitOpened", "group": "ConditionWaitOpened", "killed": "ConditionWaitOpened", "held": "TimerScheduled", "asked": "TimerScheduled", "both": "TimerScheduled", "each": "TimerScheduled", "corrected": "TimerScheduled"}[by]))
         if by in ("asked", "both", "each", "corrected"):
@@ -2182,7 +2207,7 @@ class CheckpointRun(StartRun):
             self.wait("the request to open the next scope", lambda: self.held(opening))
             RefundRun.kill(self.workers[0])
             self.proxy.set(opening, False)
-            self.start_worker(0, group=True)
+            self.start_worker(0)
         self.wait("the run to close", self.closed, 120 if by == "corrected" else 20)
         return self.events()
 
@@ -2192,20 +2217,20 @@ class CheckpointRun(StartRun):
         except ProtocolError as error:
             if "exists" not in str(error):
                 raise
-        self.start_worker(0, group=True, after=REFUSED_NAME)
+        self.start_worker(0, after=REFUSED_NAME)
         self.excused = 4  # its refused tasks are what the case is about
         self.wait("the Server's fourth refusal", lambda: len(self.refused_at()) >= 4, 60)
         RefundRun.kill(self.workers[0])
-        self.start_worker(0, group=True)
+        self.start_worker(0)
         self.wait("the run to close", self.closed, 120)
         return self.events()
 
     def declare_the_signal(self) -> list[dict]:
-        self.start_worker(0, group=True, after="1")
+        self.start_worker(0, after="1")
         self.excused = 100  # its failed tasks are what the case is about
         self.wait("the second failed task", lambda: len(self.proxy.failures) >= 2, 60)
         RefundRun.kill(self.workers[0])
-        self.start_worker(0, group=True)
+        self.start_worker(0)
 
         def taken() -> bool:
             """The Server refuses the signal until the new worker has declared it."""
@@ -2231,7 +2256,7 @@ class CheckpointRun(StartRun):
         RefundRun.kill(self.workers[0])
         self.proxy.set(opening, False)
         self.cp.update(self.id, "note", [value], wait_for="accepted")
-        self.start_worker(0, group=True)
+        self.start_worker(0)
         # The next worker gets the task when the lease of 60 seconds is over.
         self.wait("the run to close", self.closed, 120)
         return self.events()
@@ -2850,6 +2875,7 @@ def external_storage(options, enabled: bool) -> None:
 
 
 def main() -> int:
+    end_workers_when_stopped()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", default=os.environ.get("DW_SERVER_URL", "http://127.0.0.1:8080"))
     parser.add_argument("--token", default=os.environ.get("DW_AUTH_TOKEN", ""))
