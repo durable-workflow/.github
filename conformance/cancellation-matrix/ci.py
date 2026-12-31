@@ -139,6 +139,19 @@ def remove_server() -> None:
     subprocess.run(["docker", "rm", "-f", "-v", CONTAINER], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def keep_server(folder: Path) -> None:
+    """Keeps the Server's log and state, and says so if it has ended on its own."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / "server.log").open("wb") as file:
+        subprocess.run(["docker", "logs", "--timestamps", CONTAINER], check=False, stdout=file, stderr=subprocess.STDOUT)
+    state = subprocess.run(["docker", "inspect", "--format", "{{json .State}}", CONTAINER], check=False, capture_output=True, text=True).stdout
+    memory = subprocess.run(["free", "-m"], check=False, capture_output=True, text=True).stdout
+    (folder / "server-state.txt").write_text(f"{state}\n{memory}")
+    if state.strip() and not json.loads(state)["Running"]:
+        print(f"The Server ended before the tests did: {state}{memory}The end of its log:", flush=True)
+        subprocess.run(["docker", "logs", "--tail", "40", CONTAINER], check=False, stderr=subprocess.STDOUT)
+
+
 def lost_worker(sdk: str, reports: Path) -> bool:
     """Loses the worker in the middle of each case. Returns whether another one always goes on."""
     source = os.environ.get("MATRIX_SOURCE")
@@ -154,6 +167,7 @@ def lost_worker(sdk: str, reports: Path) -> bool:
         address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
         return subprocess.run([*command, "--server", address], check=False).returncode == 0
     finally:
+        keep_server(reports / "lost-worker")
         remove_server()
 
 
@@ -212,6 +226,7 @@ def main() -> int:
                                   "--worker", worker, "--report", str(reports / f"{name}.json"), *options], check=False)
             failed = failed or run.returncode != 0
     finally:
+        keep_server(reports)
         remove_server()
     return 1 if failed else 0
 
