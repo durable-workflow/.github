@@ -33,8 +33,8 @@ from urllib.parse import quote
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, ChangedValue, Connection, CountedSignals, EmptyServer, FailureBeforeStep, History, Idle, Refused, RefusedCondition, RefusedToken, Signal, Stop, UpdatedCondition, plan  # noqa: E402
-from proxy import Breakage, Fault, Outage, Proxy, TokenRefusal  # noqa: E402
+from cases import CASES, ChangedValue, Connection, CountedSignals, EmptyServer, FailureBeforeStep, History, Idle, LostTask, Refused, RefusedCondition, RefusedToken, Signal, Stop, UpdatedCondition, plan  # noqa: E402
+from proxy import Breakage, Fault, LostAnswer, Outage, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
 KNOWN_FAILURES = HERE / "known-failures.json"
@@ -69,6 +69,9 @@ HISTORY_SIGNALS, HISTORY_SECONDS = 110, 30
 # How long a run may take after its requests lost their connections. The Server hands
 # out a task again when its lease ends, and that can take a minute each time.
 CONNECTION_SECONDS = 180
+# How long the Server can't be reached after the answer with a task got lost, and how soon the worker must
+# have the task then. The leases last 60 seconds, and a worker may wait 10 between two polls.
+LOST_TASK_OUTAGE, LOST_TASK_SECONDS = 3, 25
 # How long a worker may take to register with a new Server and complete a run. Its next
 # heartbeat can be 45 seconds away.
 EMPTY_SERVER_SECONDS = 120
@@ -496,6 +499,36 @@ def run_connection(case: Connection, queue: str, server: Server, proxy: Proxy, w
     return {"run": "completed", "broken": broken}
 
 
+def run_lost_task(case: LostTask, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    if case.kind == "activity":
+        worker.start_with_activity_poll()
+    else:
+        worker.start()
+    complete("first", queue, server, worker)
+    answer, run = proxy.lost_answer, f"{queue}-{'first' if case.kind == 'query' else 'run'}"
+    answer.on = True
+    with ThreadPoolExecutor(1) as pool:
+        if case.kind == "query":
+            query = pool.submit(server.expect, "POST", f"/workflows/{run}/query/state", {})
+        else:
+            server.start(run, queue, case.plan)
+        wait_for(f"poll that brings a {case.kind} task", 30, lambda: answer.lost is not None, worker)
+        wait_for(f"second answer with the lost {case.kind} task", LOST_TASK_OUTAGE + LOST_TASK_SECONDS,
+                 lambda: answer.lost[0] in (task for task, _ in answer.handed_out), worker)
+        if case.kind == "query" and query.result()["result"] != "done":
+            raise Failed(f"the query's answer is {query.result()}")
+    wait_for("completed run", 60, lambda: server.run_status(run) in CLOSED, worker)
+    if server.run_status(run) != "completed":
+        raise Failed(f"the run is {server.run_status(run)}: {', '.join(server.events(run))}")
+    if attempts := {attempt for task, attempt in answer.handed_out if task == answer.lost[0]} - {answer.lost[1]}:
+        raise Failed(f"the worker lost attempt {answer.lost[1]} of the task and got attempt {', '.join(map(str, attempts))}")
+    if case.kind == "activity" and (starts := worker.logs().count("activity starts")) != 1:
+        raise Failed(f"the activity started {starts} times")
+    if not answer.refused:
+        raise Failed("the case proves nothing: the worker didn't poll while the Server couldn't be reached")
+    return {"run": "completed", "refused_requests": answer.refused}
+
+
 def run_empty_server(case: EmptyServer, sdk: str, tag: str, queue: str, token: str, image: str) -> dict:
     """Each worker gets its own Servers, one after the other. The proxy keeps its address."""
     with server_container(f"{queue}-server", token, image) as first:
@@ -672,6 +705,9 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
     if isinstance(case, Connection):
         with Proxy(server.port, breakage=Breakage(case.how)) as own:
             return judge(run_connection, result, tag, queue, case, server, own)
+    if isinstance(case, LostTask):
+        with Proxy(server.port, lost_answer=LostAnswer(case.kind, LOST_TASK_OUTAGE)) as own:
+            return judge(run_lost_task, result, tag, queue, case, server, own)
     if isinstance(case, EmptyServer):
         return run_empty_server(case, sdk, tag, queue, server.token, image)
     judged = {Signal: run_signal, CountedSignals: run_counted_signals, RefusedCondition: run_refused_condition, UpdatedCondition: run_updated_condition,

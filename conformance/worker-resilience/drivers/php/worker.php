@@ -130,6 +130,7 @@ if ($role !== 'activity') {
     $signal = static fn (array $input): mixed => null;
     $worker->declareSignal('resilience.run', 'go', $signal);
     $worker->declareSignal('resilience.run', 'halt', $signal);
+    $worker->registerQuery('resilience.run', 'state', static fn (QueryContext $context): string => 'done');
     $worker->registerUpdate('resilience.run', 'add', static fn (QueryContext $context, array $input): int => 1);
 }
 if ($role !== 'workflow') {

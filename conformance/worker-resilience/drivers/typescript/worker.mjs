@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { ApplicationFailure } from '@durable-workflow/sdk';
 import { Client } from '@durable-workflow/sdk/client';
 import { implementActivity, Worker } from '@durable-workflow/sdk/worker';
-import { CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow } from '@durable-workflow/sdk/workflow';
+import { CancelledError, defineActivity, defineQuery, defineSignal, defineUpdate, defineWorkflow } from '@durable-workflow/sdk/workflow';
 
 const work = defineActivity('resilience.work');
 const echo = defineActivity('resilience.echo');
@@ -14,8 +14,10 @@ const reserve = defineActivity('resilience.reserve');
 const go = defineSignal('go');
 const halt = defineSignal('halt');
 const add = defineUpdate('add');
+const state = defineQuery('state');
 
 const run = defineWorkflow('resilience.run', async (ctx, plan) => {
+  ctx.setQueryHandler(state, () => 'done');
   switch (plan.mode) {
     case 'activity':
       return await ctx.activity(
@@ -121,7 +123,7 @@ const run = defineWorkflow('resilience.run', async (ctx, plan) => {
     }
   }
   return 'done';
-}, { signals: [go, halt], updates: [add] });
+}, { signals: [go, halt], queries: [state], updates: [add] });
 
 // Prints the sequence of each event that the client reads.
 if (process.env.ROLE === 'history') {
