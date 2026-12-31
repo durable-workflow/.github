@@ -402,6 +402,14 @@ class Run:
         worker.stopped = True
         os.killpg(worker.process.pid, signal.SIGKILL)
         worker.process.wait()
+        # PHP's worker has processes of its own, and each of them can hold a request open until it is gone.
+        until = time.monotonic() + 5
+        while time.monotonic() < until:
+            try:
+                os.killpg(worker.process.pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.01)
 
     def closed(self) -> bool:
         return self.cp.describe(self.id).get("status") in CLOSED
