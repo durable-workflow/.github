@@ -143,6 +143,13 @@ export function values({ ActivityFailure, ApplicationFailure, CancelledError, de
           }
           case 'child_error':
             return message(ctx.child(child, { args: [value, true] }));
+          case 'race': {
+            ctx.setSignalHandler(arrives, (given) => { updated.push(given); });
+            const children = (results: unknown[], options = {}) => ctx.all(results.map((result) => ctx.child(child, { args: [result, false], ...options })));
+            const condition = () => ctx.condition('go', () => updated.includes('go'));
+            const open = value.open === 'timer' ? ctx.sleep(600) : value.open === 'condition' ? condition() : children(['late', 'late'], { taskQueue: 'matrix-nowhere' });
+            return (await ctx.race({ open, wins: value.wins === true ? condition() : children(value.wins) })).value;
+          }
           case 'scope_reason':
             try {
               await ctx.cancellationScope(async (scope) => {

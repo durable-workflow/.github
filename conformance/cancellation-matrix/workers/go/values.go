@@ -222,6 +222,8 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 	case "child_error":
 		_, err := workflow.CallChildWorkflow(ctx, valuedChild, valueChild{Value: value, Fails: true})
 		return seenError(err)
+	case "race":
+		return raceOf(ctx, value.(map[string]any), updated)
 	case "scope_reason":
 		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
 			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: text}); err != nil {
@@ -245,6 +247,52 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 		return nil, err
 	}
 	return nil, nil
+}
+
+// raceOf returns what the second member of a race gives while the first one is still open.
+func raceOf(ctx workflow.Context, given map[string]any, updated *[]any) (any, error) {
+	condition, err := workflow.PrepareCondition(workflow.ConditionOptions{Key: "go", Revision: "v1"}, func() bool { return slices.Contains(*updated, "go") })
+	if err != nil {
+		return nil, err
+	}
+	children := func(queue string, results ...any) (*workflow.Future[[]anyValue], error) {
+		var futures []*workflow.Future[anyValue]
+		for _, result := range results {
+			future, err := workflow.PrepareChildWorkflowWithOptions(valuedChild, valueChild{Value: result}, workflow.ChildWorkflowOptions{TaskQueue: queue})
+			if err != nil {
+				return nil, err
+			}
+			futures = append(futures, future)
+		}
+		return workflow.PrepareChildGroup(futures...)
+	}
+	if given["open"] == "group" {
+		group, err := children("matrix-nowhere", "late", "late")
+		if err != nil {
+			return nil, err
+		}
+		if _, err := workflow.Select(ctx, group, condition); err != nil {
+			return nil, err
+		}
+		return condition.Get(ctx)
+	}
+	group, err := children("", given["wins"].([]any)...)
+	if err != nil {
+		return nil, err
+	}
+	var open workflow.Awaitable = condition
+	if given["open"] == "timer" {
+		open = workflow.PrepareTimer(10 * time.Minute)
+	}
+	if _, err := workflow.Select(ctx, open, group); err != nil {
+		return nil, err
+	}
+	seen := []any{}
+	won, err := group.Get(ctx)
+	for _, result := range won {
+		seen = append(seen, result.Value)
+	}
+	return seen, err
 }
 
 // ended waits where the case says until the run is cancelled or its time is over, cleans up and ends as the case says.

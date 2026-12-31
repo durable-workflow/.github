@@ -170,6 +170,14 @@ class Values:
                 yield ctx.local_activity("matrix.fail.typed", [value])
             except ActivityFailed as error:
                 return error.exception_type
+        elif place == "race":
+            def children(results, **options):
+                return [ctx.start_child_workflow("matrix.values.child", [result, False], **options) for result in results]
+            def condition():
+                return ctx.wait_condition(lambda: "go" in self.values, key="go")
+            still_open = {"timer": lambda: ctx.start_timer(600), "condition": condition, "group": lambda: children(["late", "late"], task_queue="matrix-nowhere")}
+            wins = condition() if value["wins"] is True else children(value["wins"])
+            return (yield ctx.select([still_open[value["open"]](), wins])).result()
         elif place == "scope_reason":
             def body(scope):
                 yield scope.cancel(value)
