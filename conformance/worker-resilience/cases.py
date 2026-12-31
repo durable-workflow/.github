@@ -132,6 +132,21 @@ class Connection:
 
 
 @dataclass(frozen=True)
+class LostTask:
+    """The answer that brings a task gets lost, and the Server can't be reached for a moment afterwards.
+
+    Until its lease ends, the Server gives the task again only to a poll with the same ``poll_request_id``.
+    """
+
+    name: str
+    kind: str
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode="activity" if self.kind == "activity" else "none")
+
+
+@dataclass(frozen=True)
 class EmptyServer:
     """The Server is replaced by one with an empty database, so it doesn't know the worker."""
 
@@ -267,6 +282,7 @@ CASES = {case.name: case for case in (
     Stop("stop/hanging-for-3-seconds", hanging=True, seconds=3),
     Stop("stop/hanging-for-good", hanging=True, seconds=None),
     *(Connection(f"connection/{how}") for how in ("reset", "broken-answer", "bad-gateway")),
+    *(LostTask(f"connection/lost-{kind}-task", kind) for kind in ("workflow", "activity", "query")),
     EmptyServer("connection/empty-server"),
     *(Signal(f"signal/{kind}-{when}", f"signal-{kind}", when == "sent-with-start")
       for kind in ("wait", "race") for when in ("sent-with-start", "during-activity")),

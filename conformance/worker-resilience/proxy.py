@@ -1,7 +1,7 @@
 """An HTTP proxy in front of the Server that knows which run a worker request is for.
 
 It passes everything through, except the requests that a case's ``Fault`` or
-``TokenRefusal`` names and those that an ``Outage`` or a ``Breakage`` loses. It also records how long the poll that delivered an activity was open.
+``TokenRefusal`` names and those that an ``Outage``, a ``Breakage`` or a ``LostAnswer`` loses. It also records how long the poll that delivered an activity was open.
 """
 
 from __future__ import annotations
@@ -121,6 +121,47 @@ class Breakage:
 
 
 @dataclass
+class LostAnswer:
+    """Loses the first answer that brings a task of ``kind`` while it is on, and every poll for one in the ``seconds`` after that."""
+
+    kind: str
+    seconds: float
+    on: bool = False
+    lost: tuple[str, int] | None = None
+    until: float = 0.0
+    refused: int = 0
+    handed_out: list[tuple[str, int]] = field(default_factory=list)  # the tasks that arrived later
+
+    def refuses(self, kind: str) -> bool:
+        if self.lost is None or kind != f"{self.kind}-poll" or time.monotonic() >= self.until:
+            return False
+        self.refused += 1
+        return True
+
+    def loses(self, kind: str, answer: Any) -> bool:
+        task = first_task(answer) if self.on and kind == f"{self.kind}-poll" else None
+        if task is None:
+            return False
+        if self.lost is not None:
+            self.handed_out.append(task)
+            return False
+        self.lost, self.until = task, time.monotonic() + self.seconds
+        return True
+
+
+def first_task(answer: Any) -> tuple[str, int] | None:
+    """The ID and the attempt of the first task in a poll's answer."""
+    if isinstance(answer, dict):
+        for name, attempt in (("query_task_id", "query_task_attempt"), ("task_id", "workflow_task_attempt"), ("task_id", "attempt_number")):
+            if name in answer and attempt in answer:
+                return answer[name], answer[attempt]
+        answer = list(answer.values())
+    if isinstance(answer, list):
+        return next((task for item in answer if (task := first_task(item)) is not None), None)
+    return None
+
+
+@dataclass
 class Fault:
     """Answers one operation of one workflow. ``times`` is None for every request."""
 
@@ -135,11 +176,12 @@ class Fault:
 
 class Proxy:
     def __init__(self, server_port: int, token_refusal: TokenRefusal | None = None, outage: Outage | None = None,
-                 breakage: Breakage | None = None):
+                 breakage: Breakage | None = None, lost_answer: LostAnswer | None = None):
         self.server_port = server_port
         self.token_refusal = token_refusal
         self.outage = outage
         self.breakage = breakage
+        self.lost_answer = lost_answer
         self.lock = threading.Lock()
         self.workflows: dict[str, str] = {}  # task ID to workflow ID
         self.faults: list[Fault] = []
@@ -248,6 +290,11 @@ class Proxy:
             reply(request, self.token_refusal.status, {"Content-Type": "application/json"}, json.dumps(answer).encode())
             return
         with self.lock:
+            unreachable = self.lost_answer is not None and self.lost_answer.refuses(request_kind(path, body))
+        if unreachable:
+            reset(request)
+            return
+        with self.lock:
             breaks = self.breakage.how if self.breakage is not None and self.breakage.takes(request_kind(path, body)) else None
         if breaks == "reset":
             reset(request)
@@ -287,10 +334,15 @@ class Proxy:
         # A completion's answer can carry the next task. Other answers, such as
         # history, name activities without handing them out.
         delivers = poll or path.endswith("/complete")
-        self._learn(decode(content, answer.getheader("Content-Encoding")),
-                    time.monotonic() - started if delivers else None)
+        answered = decode(content, answer.getheader("Content-Encoding"))
+        self._learn(answered, time.monotonic() - started if delivers else None)
         self._note(workflow, name, answer.status)
         self._time(arrived, f"{path} {answer.status}")
+        with self.lock:
+            lost = self.lost_answer is not None and self.lost_answer.loses(request_kind(path, body), answered)
+        if lost:
+            reset(request)
+            return
         # The answer to a request from before the outage is lost too.
         if self._loses(request):
             return

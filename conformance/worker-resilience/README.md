@@ -184,6 +184,23 @@ when a connection that they used before is gone, and that hides the fault.
 PHP runs with Guzzle 7, which Laravel applications have. It reports a reset
 connection as another kind of error than Guzzle 8 does.
 
+Three cases lose the answer that brings a task. The Server has handed the task
+out by then. For the next 3 seconds, every poll of the same kind is reset.
+
+| Case | The lost task |
+| --- | --- |
+| `connection/lost-workflow-task` | A workflow task |
+| `connection/lost-activity-task` | An activity |
+| `connection/lost-query-task` | A query |
+
+**Passes when** a poll brings the same attempt of the task within 25 seconds
+after that, and the run completes, or the query is answered. The activity starts
+once. The Server gives a task again only to a poll with the same
+`poll_request_id`, so a worker keeps that ID until it gets an answer. With a new
+ID, a workflow task or a query waits until its lease ends, after a minute. The
+Server holds an activity for only 10 seconds until the worker confirms it, so
+that case doesn't prove that the ID stayed the same.
+
 `connection/empty-server` replaces the Server by one with an empty database, as
 `docker compose down -v` and `up` do. The new Server doesn't know the worker and
 refuses its polls with `worker_not_registered`. The worker has to register again.
@@ -304,7 +321,9 @@ take one plan:
 | `start_to_close`, `heartbeat_timeout` | The activity's timeouts in seconds, 0 for none. In `signal-false-in-race`, `start_to_close` is the condition's own limit. |
 | `signals` | How many `go` signals `signal-count` waits for |
 
-It also registers the activity `resilience.echo`, which returns its input,
+The workflow answers the query `state` with `done`.
+
+The driver also registers the activity `resilience.echo`, which returns its input,
 unless it is the Rust driver, and `resilience.reserve`, which fails with
 "sold out" and isn't retried. The activity `resilience.work` prints `activity starts` and `activity ends`. The settings come
 from the environment: `SERVER_URL`, `TOKEN`, `TASK_QUEUE`, `WORKER_ID`, `MODE`

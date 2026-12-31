@@ -43,6 +43,10 @@ class Run:
     def on_halt(self, _):
         self.signals.add("halt")
 
+    @workflow.query("state")
+    def state(self):
+        return "done"
+
     @workflow.update("add")
     def on_add(self, _):
         self.signals.add("add")

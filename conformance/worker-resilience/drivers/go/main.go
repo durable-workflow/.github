@@ -35,6 +35,7 @@ var (
 	reserve    = dw.Activity[plan, string]("resilience.reserve")
 	signalGo   = dw.Signal[signalInput]("go")
 	signalHalt = dw.Signal[signalInput]("halt")
+	queryState = dw.Query[dw.Unit, string]("state")
 	updateAdd  = dw.Update[signalInput, int]("add")
 )
 
@@ -246,6 +247,7 @@ func main() {
 		worker.RegisterActivity(&registry, reserve, func(context.Context, plan) (string, error) {
 			return "", &dw.ApplicationError{Type: "SoldOut", Message: "sold out", NonRetryable: true}
 		}),
+		worker.RegisterQuery(&registry, runPlan, queryState, func(workflow.ReadOnlyContext, dw.Unit) (string, error) { return "done", nil }),
 		worker.RegisterSignal(&registry, runPlan, signalGo, func(ctx workflow.Context, _ signalInput) error {
 			if received, ok := ctx.Value(receivedKey{}).(*int); ok {
 				*received++
