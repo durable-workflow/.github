@@ -733,6 +733,13 @@ func main() {
 	must(worker.RegisterWorkflow(&registry, child, func(workflow.Context, empty) (string, error) { return "child", nil }))
 	must(worker.RegisterWorkflow(&registry, raced, race))
 	must(worker.RegisterWorkflow(&registry, kept, keep))
+	must(worker.RegisterWorkflow(&registry, unwritable, writes))
+	must(worker.RegisterActivity(&registry, give, giveValue))
+	must(worker.RegisterActivity(&registry, beats, beatOnce))
+	must(worker.RegisterWorkflow(&registry, reports, runReports))
+	must(worker.RegisterActivity(&registry, heavy, reportOnce))
+	must(worker.RegisterUpdate(&registry, reports, answer, answerLarge))
+	must(worker.RegisterQuery(&registry, reports, told, tellLarge))
 	must(worker.RegisterSignal(&registry, raced, open, func(ctx workflow.Context, _ empty) error {
 		*ctx.Value(wentKey{}).(*bool) = true
 		return nil

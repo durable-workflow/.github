@@ -132,6 +132,9 @@ def named() -> list[dict]:
             # The same, and the run is cancelled at the wait after the race.
             steps = [{"op": "race", "names": ["a", "b"]}, wait(), {"op": "activity"}]
             programs.append(finish(f"race-lost-cancelled.{soon}.{late}", steps, sends(f"b a:{soon} a cancel:{late} a:5"), 0, 1200))
+    # The signal for the wait that lost arrives before the task ends that opens a second race, which it wins.
+    steps = [{"op": "race", "names": ["a", "b"]}, {"op": "block", "ms": 300}, {"op": "race", "names": ["b", "a"]}, {"op": "activity"}]
+    programs.append(finish("race-lost-race", steps, sends("b a:100"), 0, 1200, seconds=30))
     # The workflow cancels its scope, and something arrives before that task ends. So the next one delivers the
     # cancellation and has the message, too. The task is held up for that, and with it the worker: these run alone.
     # Without a signal to come, given_up would do nothing.
@@ -172,6 +175,9 @@ def named() -> list[dict]:
         for where in ("plain", "scope"):
             steps = [wait()] if where == "plain" else [{"op": "scope", "steps": [wait()]}]
             programs.append(finish(f"cancelled-update.{where}.{gap}", steps, sends(f"update cancel:{gap}"), 0, 1200))
+    # The run is cancelled while a local activity runs, in a task that also has to answer an update.
+    steps = [wait("b"), {"op": "local", "ms": 600}, wait(), {"op": "side_effect"}, {"op": "local", "ms": 800}, {"op": "condition", "count": 2, "seconds": 1}]
+    programs.append(finish("cancelled-local.update", steps, sends("b update:150 a cancel:850"), 0, 1200))
     # Messages are there before the run's first task, which opens a scope and gives up its wait for one of them. The
     # workflow reads them after the scope. The last
     # message comes when the worker waits again. In `kept-late`, they arrive while the first task is held up.
