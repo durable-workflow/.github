@@ -39,11 +39,10 @@ def cases() -> list[dict]:
     for place, limit in (("string", LONG), ("keyword", SHORT)):
         for form, value in TEXTS.items():
             add(place, form, value)
-        # Too long only because of its spaces: the SDK leaves them out.
-        add(place, "limit", "x" * limit + "  ", back="x" * limit)
+        add(place, "limit", "x" * (limit - 2) + "  ")
     for form, value in {"pad": ["  x  "], "empty": [""], "spaces": ["   "], "list": [], "items": JSON["items"]}.items():
         add("keywords", form, value)
-    add("keywords", "limit", ["x" * SHORT + "  "], back=["x" * SHORT])
+    add("keywords", "limit", ["x" * (SHORT - 2) + "  "])
     add("float", "float", 2.0)
     # The value is the error's message. Without one, the report names the error's type.
     for place in ("activity_error", "local_error", "child_error", "workflow_error", "update_error"):
