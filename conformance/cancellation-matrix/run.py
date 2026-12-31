@@ -2880,6 +2880,11 @@ def explains(entry: dict, case: dict, result: dict) -> bool:
     return any(code in said for code in entry["says"]) and last in entry.get("ends", [last])
 
 
+def fixed(failing: list[dict], results: list[dict]) -> list[str]:
+    """The listed issues that no case shows any more. An entry with `sometimes` says why its fault doesn't show in every run."""
+    return [entry["issue"] for entry in failing if not entry.get("sometimes") and not any(entry["issue"] in result["known"] for result in results)]
+
+
 def external_storage(options, enabled: bool) -> None:
     """Switches the external payload storage of the namespace on or off."""
     body = {"driver": "local", "enabled": enabled, "threshold_bytes": 1024}
@@ -2937,10 +2942,9 @@ def main() -> int:
     listed = sum(bool(result["known"]) for result in results)
     print(f"{len(results) - bad - listed} of {len(results)} cases passed, {listed} failed as known, {sum('refused' in r for r in results)} of the passed ones are refused on purpose")
     if len(cases) == complete:
-        for entry in failing:
-            if not any(entry["issue"] in result["known"] for result in results):
-                print(f"every case of {entry['issue']} passes: remove it from known-failures.json")
-                bad += 1
+        for issue in fixed(failing, results):
+            print(f"every case of {issue} passes: remove it from known-failures.json")
+            bad += 1
     if options.report:
         options.report.write_text(json.dumps(results, indent=1) + "\n")
     return 1 if bad or not results else 0

@@ -133,6 +133,8 @@
    {
     "issue": "https://github.com/durable-workflow/sdk-typescript/issues/334",
     "what": "a cancellation that arrives during a checkpoint isn't noticed before the next renewal, and local activities shorter than a second run on to the end",
+    "version": "0.12.0",
+    "sometimes": "On a slow machine a renewal is due before the activities have ended, and then the worker notices the cancellation.",
     "where": {
      "id": [
       "report.local.results_and_the_cancellation",

@@ -667,5 +667,9 @@ The Go, Python and Rust workers don't have `matrix.case` yet.
 in another way, add it to `DIALECTS` in `run.py`. If it can't do it at all, add the cases to
 `refused` in `known-failures.json`, with the words of the refusal.
 
+If every case of a known failure passes, the run fails until its entry is removed. A fault that depends on timing
+doesn't show in every run: give its entry `sometimes` with the reason, and `version`, the SDK version that has the
+fault. A test then fails as soon as another version is pinned.
+
 The PHP worker needs the SDK's autoloader in `SDK_AUTOLOAD`, the TypeScript worker the
 module's path in `SDK_MODULE`. Both default to the installed package beside the worker.
