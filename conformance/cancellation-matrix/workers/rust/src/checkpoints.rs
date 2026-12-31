@@ -119,6 +119,12 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
             ctx.wait_condition(ConditionWaitOptions::new("already", "v1"), || Ok(true)).await?;
         }
         "none" => {}
+        "locals" => {
+            let members = ["once", "again"].map(|label| ctx.start(ctx.local_activity("matrix.held", json!([label]))));
+            for member in members {
+                member.await?;
+            }
+        }
         _ => {
             ctx.local_activity("matrix.held", json!(["once"])).await?;
         }

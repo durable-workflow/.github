@@ -75,7 +75,17 @@ func checkpoints(ctx workflow.Context, input checkpointCase) ([]string, error) {
 			}[input.Wrong]
 		}
 		steps := []func() error{
-			func() error { _, err := workflow.CallLocalActivity(ctx, local, labelled{"once"}); return err },
+			func() error {
+				held := func(label string) func(workflow.Context) (string, error) {
+					return func(ctx workflow.Context) (string, error) { return workflow.CallLocalActivity(ctx, local, labelled{label}) }
+				}
+				if input.Step == "locals" {
+					_, err := workflow.Parallel(ctx, held("once"), held("again"))
+					return err
+				}
+				_, err := held("once")(ctx)
+				return err
+			},
 			func() error { return workflow.UpsertSearchAttributes(ctx, count) },
 		}
 		if input.Early {

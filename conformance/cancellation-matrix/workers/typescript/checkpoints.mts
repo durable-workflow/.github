@@ -4,7 +4,7 @@ type Sdk = typeof import('@durable-workflow/sdk');
 
 interface Case {
   by: 'asked' | 'both' | 'corrected' | 'each' | 'ended' | 'group' | 'held' | 'killed' | 'own' | 'refused' | 'signal' | 'undeclared' | 'update';
-  step: 'effect' | 'condition' | 'local' | 'none';
+  step: 'effect' | 'condition' | 'local' | 'locals' | 'none';
   then: 'alone' | 'group' | 'race' | 'scope' | 'shield';
   idle: string;
   wrong: keyof typeof wrong;
@@ -92,6 +92,7 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
       if (input.step === 'effect') await ctx.sideEffect(() => 'effect');
       else if (input.step === 'condition') await ctx.condition('already', () => true);
       else if (input.step === 'local') await ctx.localActivity(held, 'once');
+      else if (input.step === 'locals') await ctx.all([ctx.localActivity(held, 'once'), ctx.localActivity(held, 'again')]);
       if (input.by === 'refused' && !input.early) ctx.upsertSearchAttributes(attributes);
       if (input.by === 'undeclared') await ctx.waitForSignal(release);
       said.push(input.step);

@@ -77,6 +77,7 @@ class MatrixCheckpoints
             'effect' => $ctx->sideEffect(static fn (): string => 'effect'),
             'condition' => $ctx->waitCondition(static fn (): bool => true, 'already'),
             'none' => null,
+            'locals' => $ctx->all(array_map(static fn (string $label): Closure => static fn (): mixed => $ctx->localActivity('matrix.held', [$label]), ['once', 'again'])),
             default => $ctx->localActivity('matrix.held', ['once']),
         };
         if ($case['by'] === 'refused' && ! $case['early']) {

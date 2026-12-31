@@ -2257,7 +2257,7 @@ class CheckpointRun(StartRun):
 
     def refused_at(self) -> list[float]:
         # Not a 409: that worker asks once more in the same attempt, after the Server has taken the task back.
-        return [float(line.split()[0]) for line in self.proxy.log if line.endswith("/checkpoint 422")]
+        return [float(line.split()[0]) for line in self.proxy.log if re.search(r"/(checkpoint|checkpoint-group|prepare) 422$", line)]
 
     def kill_after_checkpoint(self, value: object) -> list[dict]:
         opening = self.proxy.gate(ROUTES["open"])
@@ -2285,7 +2285,7 @@ class CheckpointRun(StartRun):
         if shown.get("status") != "completed" or shown.get("output") != said:
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
         ran = [line for worker in self.workers for line in worker.output if line.startswith("local ")]
-        if ran != ["local once"] * (self.case["step"] == "local"):
+        if sorted(ran) != {"local": ["local once"], "locals": ["local again", "local once"]}.get(self.case["step"], []):
             wrong.append(f"these local activities ran: {ran}")
         updates = {"own": 1, "update": 2, "signal": 1, "group": 1, "killed": 1, "refused": 0, "undeclared": 0, "asked": 2, "both": 1, "each": 2, "corrected": 2}[by]
         met = (by in ("signal", "group", "killed")) + (self.case["step"] == "condition")
