@@ -257,10 +257,14 @@ def cancelled_before_a_new_attempt(result: dict) -> str | None:
 def stopped_with_the_next_step(result: dict) -> str | None:
     """The lost worker had the task for a scope's cancellation. The next worker got it after the wait for the next step, and did both in it."""
     events = result["histories"].get("run", [])
-    kinds, tasks = [event["event_type"] for event in events], [(event["payload"].get("task") or {}).get("id") for event in events]
+    kinds = [event["event_type"] for event in events]
     if not result["killed"] or kinds.count("RepairRequested") != 1 or "ScopeCancellationRequested" not in kinds:
         return None
     asked, repaired = kinds.index("ScopeCancellationRequested"), kinds.index("RepairRequested")
+    # The next activity may already start and end while the open member is stopped.
+    following = events[repaired + 1]["payload"].get("activity_execution_id") if events[repaired + 1:] else None
+    events = [event for place, event in enumerate(events) if place <= repaired + 1 or event["payload"].get("activity_execution_id") != following]
+    kinds, tasks = [event["event_type"] for event in events], [(event["payload"].get("task") or {}).get("id") for event in events]
     # One task schedules the next activity and stops the open member, and no other worker's task has come since the request.
     if kinds[asked + 1:repaired] != ["TimerScheduled", "TimerFired"] or tasks[asked] != tasks[asked + 1]:
         return None
