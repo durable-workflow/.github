@@ -20,6 +20,7 @@ import { starts } from './starts.mts';
 import { stepsBefore } from './steps.mts';
 import { messages } from './messages.mts';
 import { unwritable } from './unwritable.mts';
+import { reports } from './reports.mts';
 import { values } from './values.mts';
 
 const sdk = (await import(process.env['SDK_MODULE'] ?? '@durable-workflow/sdk')) as typeof import('@durable-workflow/sdk');
@@ -651,7 +652,8 @@ const refundFlow = defineWorkflow(
 const programs = messages(sdk);
 const valueCases = values(sdk);
 const unwritableCases = unwritable(sdk);
-const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), ...losers(sdk), checkpoints(sdk), conflicts(sdk), stepsBefore(sdk), layers(sdk), nested(sdk), starts(sdk), unwritableCases.workflow, ...valueCases.workflows];
+const reportCases = reports(sdk);
+const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), ...losers(sdk), checkpoints(sdk), conflicts(sdk), stepsBefore(sdk), layers(sdk), nested(sdk), starts(sdk), unwritableCases.workflow, reportCases.workflow, ...valueCases.workflows];
 
 if (process.env['REPLAY']) {
   const { replay_body: body } = JSON.parse(readFileSync(process.env['REPLAY'], 'utf8'));
@@ -673,6 +675,7 @@ const worker = new Worker({
     ...programs.activities,
     ...valueCases.activities,
     ...unwritableCases.activities,
+    reportCases.activity,
     implementActivity(step, async (_context, label) => label),
     implementActivity(cleanupStep, async (_context, label) => label),
     implementActivity(refund, async (_context, label, seconds) => {
