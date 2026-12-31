@@ -544,6 +544,9 @@ The cases of `reports-v1.json` and `stored-v1.json` check the rules that prevent
 - **What isn't recorded yet goes to the Server as a checkpoint in the same task:** before a local activity if it is more than
   2 MB or 1,000 events, when the task fails, and when a value can't be stored. An early completion doesn't do that. The Server
   hands out the next task at once only if nothing else is open, so the cases with `beside` have an open timer.
+- **Steps that are too much only together** fail the workflow task, which names the limit, and the run stays open: 5,100 side
+  effects are more than 5,000 events, and 17 side effects of 2 MB are more than the 32 MB of one request. A local activity
+  before them is recorded and doesn't run again. Many large results of local activities in one group are recorded in parts.
 - **A local activity sends as many heartbeats as it likes.** The Server takes 1,000 for all its attempts, so the newest one
   then takes the place of the last one.
 - **While the storage is away** (`stored-v1.json` with `away`), everything that fits inline goes inline, and only a larger
@@ -663,6 +666,10 @@ The Go, Python and Rust workers don't have `matrix.case` yet.
 `workers/typescript/worker.mts` is the shortest one to read. If an SDK can do something only
 in another way, add it to `DIALECTS` in `run.py`. If it can't do it at all, add the cases to
 `refused` in `known-failures.json`, with the words of the refusal.
+
+If every case of a known failure passes, the run fails until its entry is removed. A fault that depends on timing
+doesn't show in every run: give its entry `sometimes` with the reason, and `version`, the SDK version that has the
+fault. A test then fails as soon as another version is pinned.
 
 The PHP worker needs the SDK's autoloader in `SDK_AUTOLOAD`, the TypeScript worker the
 module's path in `SDK_MODULE`. Both default to the installed package beside the worker.

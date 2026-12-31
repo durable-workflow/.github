@@ -14,6 +14,8 @@ struct Step {
     ticks: usize,
     fails: bool,
     within: String,
+    #[serde(default)]
+    calls: usize,
     takes: usize,
     #[serde(default)]
     text: String,
@@ -48,7 +50,7 @@ pub fn register(worker: &mut Worker) {
         }
         for (number, mut step) in case.plan.into_iter().enumerate() {
             step.text = "x".repeat(step.takes);
-            let (local, within, retry) = (step.local, step.within.clone(), step.retry.clone());
+            let (local, within, calls, retry) = (step.local, step.within.clone(), step.calls, step.retry.clone());
             let (kind, large) = (step.step.clone(), "x".repeat(step.bytes));
             let next = |text| (Case { text, ..Case::default() },);
             let input = ((number, step),);
@@ -66,9 +68,15 @@ pub fn register(worker: &mut Worker) {
                 }
                 _ if !local => ctx.activity("matrix.heavy", input).await,
                 "group" => {
-                    let (heavy, timer) = (ctx.start(ctx.local_activity("matrix.heavy", input)), ctx.start(ctx.sleep(Duration::from_secs(1))));
-                    timer.await?;
-                    heavy.await
+                    let input = json!(input);
+                    let members: Vec<_> = (0..calls.max(1)).map(|_| ctx.start(ctx.local_activity("matrix.heavy", input.clone()))).collect();
+                    if calls == 0 {
+                        ctx.sleep(Duration::from_secs(1)).await?;
+                    }
+                    for member in members {
+                        member.await?;
+                    }
+                    Ok(Value::Null)
                 }
                 "scope" => ctx.cancellation_scope(false, |at| async move { at.local_activity("matrix.heavy", input).await }).await,
                 _ => ctx.local_activity("matrix.heavy", input).await,

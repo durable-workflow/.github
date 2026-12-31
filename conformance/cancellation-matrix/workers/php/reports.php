@@ -61,7 +61,7 @@ final class MatrixReports
                     $step['step'] === 'child' => $ctx->childWorkflow('matrix.reports', [['text' => $large] + $empty]),
                     $step['step'] === 'continue' => $ctx->continueAsNew([['text' => $large] + $empty]),
                     $step['within'] === 'scope' => $ctx->cancellationScope($activity),
-                    $step['within'] === 'group' => $ctx->all([$activity, $ctx->deferTimer(1)]),
+                    $step['within'] === 'group' => $ctx->all($step['calls'] ? array_fill(0, $step['calls'], $activity) : [$activity, $ctx->deferTimer(1)]),
                     default => $activity(),
                 };
             } catch (ActivityFailed $error) {

@@ -56,13 +56,30 @@
  "losers": {},
  "checkpoints": {},
  "reports": {
+  "go": [
+   {
+    "issue": "https://github.com/durable-workflow/.github/issues/1061",
+    "what": "the failure of a task with too many steps doesn't name the limit",
+    "where": {
+     "id": [
+      "report.too_many_steps",
+      "report.local.before_too_many_steps"
+     ]
+    },
+    "says": [
+     "the failed task should name the limit"
+    ]
+   }
+  ],
   "php": [
    {
     "issue": "https://github.com/durable-workflow/.github/issues/1061",
-    "what": "one task with more steps than the Server takes at once ends the run, and the run should stay open",
+    "what": "one task with more than the Server takes at once ends the run, and the run should stay open",
     "where": {
      "id": [
-      "report.too_many_steps"
+      "report.too_many_steps",
+      "report.local.before_too_many_steps",
+      "report.local.before_too_large_steps"
      ]
     },
     "says": [
@@ -76,10 +93,13 @@
   "python": [
    {
     "issue": "https://github.com/durable-workflow/.github/issues/1061",
-    "what": "one task with more steps than the Server takes at once ends the run, and the run should stay open",
+    "what": "one task with more than the Server takes at once ends the run, and the run should stay open",
     "where": {
      "id": [
-      "report.too_many_steps"
+      "report.too_many_steps",
+      "report.local.before_too_many_steps",
+      "report.local.before_too_large_steps",
+      "report.local.group_with_large_results"
      ]
     },
     "says": [
@@ -93,10 +113,12 @@
   "rust": [
    {
     "issue": "https://github.com/durable-workflow/.github/issues/1061",
-    "what": "one task with more steps than the Server takes at once ends the run, and the run should stay open",
+    "what": "one task with more than the Server takes at once ends the run, and the run should stay open",
     "where": {
      "id": [
-      "report.too_many_steps"
+      "report.too_many_steps",
+      "report.local.before_too_many_steps",
+      "report.local.before_too_large_steps"
      ]
     },
     "says": [
@@ -111,6 +133,8 @@
    {
     "issue": "https://github.com/durable-workflow/sdk-typescript/issues/334",
     "what": "a cancellation that arrives during a checkpoint isn't noticed before the next renewal, and local activities shorter than a second run on to the end",
+    "version": "0.12.0",
+    "sometimes": "On a slow machine a renewal is due before the activities have ended, and then the worker notices the cancellation.",
     "where": {
      "id": [
       "report.local.results_and_the_cancellation",
