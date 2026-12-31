@@ -83,10 +83,7 @@ def cases() -> list[dict]:
 
 # A fault of a published SDK that a release will fix: the case, what it says then, and the issue. A case that passes, or
 # fails in another way, isn't excused.
-KNOWN = {sdk: {
-    f"{place}.deepest_{kind}": ("the update's answer has 0 levels" if place == "update" else "it stood still", issue)
-    for place in ("activity", "local", "side_effect", "child", "update") for kind in ("maps", "lists")
-} for sdk, issue in (("go", "https://github.com/durable-workflow/sdk-go/pull/646"), ("python", "https://github.com/durable-workflow/sdk-python/issues/823"))}
+KNOWN = {}
 
 # An SDK may refuse a value with a clear error before it sends anything. The workflow gets that error.
 REFUSES = {"rust": {"string.empty", "string.spaces", "keyword.empty", "keyword.spaces"}}
