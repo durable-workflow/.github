@@ -2423,6 +2423,9 @@ class ReportRun(LocalRun):
         super().__init__(*args, **kwargs)
         plan = [step for step in self.case["plan"] for _ in range(step.get("times", 1))]
         self.case = self.case | {"plan": [{key: value for key, value in step.items() if key != "times"} for step in plan]}
+        self.reason = self.case.get("refuses", {}).get(self.options.sdk)
+        if self.reason:  # the SDK refuses the last step, so what comes before it has run, and the run stays open
+            self.case = self.case | {"fails_task": True, "ends": ["done"] * (len(plan) - 1)}
 
     def drive(self) -> list[dict]:
         self.proxy.storage_away = "away" in self.case
@@ -2503,6 +2506,11 @@ class ReportRun(LocalRun):
             self.proxy.conflicts = [why for why in self.proxy.conflicts if reason not in why]
             if not refused or reason not in str(self.proxy.failures):
                 wrong.append(f"the task should fail because the Server answers {reason}: {self.proxy.failures[:2]}")
+        if self.reason:
+            if not self.proxy.failures or any(self.reason not in str(failure) for failure in self.proxy.failures):
+                wrong.append(f"the task should fail with {self.reason}: {self.proxy.failures[:2]}")
+            if (scheduled := self.trace.count("ActivityScheduled")) != len(expected):
+                wrong.append(f"history has {scheduled} activities, not {len(expected)}")
         activities = [str(number) for number, step in enumerate(self.case["plan"]) if "step" not in step]
         if ran != activities[:len(expected)]:
             wrong.append(f"these activities ran: {ran}")
