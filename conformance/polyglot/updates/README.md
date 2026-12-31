@@ -16,8 +16,8 @@ with the same assignments:
 SDK_UPDATES_COMPOSE_PROJECT_NAME=conformance-update-validators scripts/sdk-updates.sh --validators
 ```
 
-From every Go/PHP/Python/Rust/TypeScript client to the PHP, Python, Rust and
-TypeScript workers, the authored echo validator approves the original input
+From every Go/PHP/Python/Rust/TypeScript client to every worker, the authored
+echo validator approves the original input
 and the handler returns its recorded result. From the PHP, Python and Rust
 clients, a second input must return the SDK's typed pre-acceptance rejection
 for the original run. Its
@@ -64,7 +64,7 @@ adds up its updates would otherwise count one twice.
   The new worker gets all of them with one task. The second handler sees the first update and the first
   signal, the third one sees all before it.
 - **Replay:** the workers are killed and replaced. The answers, the query and the next update still agree.
-- **Validator** (not Go, see above): it refuses an update that expects anything but what the validator
+- **Validator:** it refuses an update that expects anything but what the validator
   sees. The one it accepts returns the same view from its handler.
 
 A result error prints the current run, complete history, API diagnostics and registered workers
@@ -125,13 +125,11 @@ with one `{"request": <workflow ID>}` record. The Go client
 (`POLYGLOT_GO_MODE=update-client`) submits through `client.StartUpdate` with
 the request ID and reads `UpdateHandle.Result`.
 
-The Go client approves updates through the PHP, Python, Rust and TypeScript
-validators.
-These validator cells are not applicable to Go:
+Updates from all five clients go through the Go validator, and the Go client's
+updates through all five validators. This validator cell is not applicable to Go:
 
 | Cell | Reason |
 | --- | --- |
-| Any client to the Go validator | Go SDK v0.35.0 sends query contracts only for protected queries. `polyglot.go.updates` declares the `counter` query without a contract, so Native does not treat its workflow contract as durable. Native then admits `validated-echo` without calling the registered Go validator, and a refused input reaches the handler. |
 | Validator refusal from the Go client | The Go client's `*client.Error` carries the `update_validator_rejected` code and HTTP 422, but not the validator message or the refused update ID that this check compares with the `UpdateRejected` audit event. |
 
 ### TypeScript cells
