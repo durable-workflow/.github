@@ -21,7 +21,7 @@ def finish(name: str, steps: list[dict], sends: list[dict], early: int = 0, firs
     """Numbers the messages of each name and counts them."""
     totals = {"a": 0, "b": 0, "s": 0, "t": 0, "updates": 0}
     for send in sends:
-        key = "updates" if send["kind"] == "update" else send.get("name")
+        key = "updates" if send["kind"] == "update" else send.get("name") if send["kind"] != "unfit" else None
         if key:
             send["value"] = totals[key]
             totals[key] += 1
@@ -31,13 +31,16 @@ def finish(name: str, steps: list[dict], sends: list[dict], early: int = 0, firs
 
 
 def send(what: str, gap_ms: int = 0) -> dict:
+    if what.endswith("?"):
+        return {"gap_ms": gap_ms, "kind": "unfit", "name": what[:-1]}
     what, twice = what.removesuffix("!"), what.endswith("!")
     kind = "signal" if what in SIGNALS else "stream" if what in STREAMS else what
     return {"gap_ms": gap_ms, "kind": kind, **({"name": what} if kind in ("signal", "stream") else {}), **({"twice": True} if twice else {})}
 
 
 def sends(words: str) -> list[dict]:
-    """`s a:700 a!` is a message of the stream s, 700 ms later a signal a, and another one that's sent twice."""
+    """`s a:700 a!` is a message of the stream s, 700 ms later a signal a, and another one that's sent twice.
+    `a?` is a signal a that the workflow can't read."""
     return [send(word.partition(":")[0], int(word.partition(":")[2] or 0)) for word in words.split()]
 
 
@@ -70,6 +73,18 @@ def named() -> list[dict]:
         "race-never": ([wait(), {"op": "race_timer", "seconds": 2}, stream()], "a s:900 a open"),
         "race-lost": ([{"op": "race", "names": ["a", "b"]}, wait(), wait(), wait()], "b a a a"),
     }
+    # A signal that the workflow can't read comes first, and then the ones that it can.
+    unfit = {
+        "wait": ([wait(), wait()], "a? a a"),
+        "wait-both": ([wait(), wait()], "a? a? a a"),
+        "timed": ([{"op": "timed", "name": "a", "seconds": 30}, wait()], "a? a a"),
+        "timed-out": ([{"op": "timed", "name": "a", "seconds": 3}, wait()], "a? a:5000"),
+        "race": ([{"op": "race", "names": ["a", "b"]}, wait()], "a? b a"),
+        "handler": ([opened, wait()], "open? open a"),
+        "between": ([wait(), wait("b"), wait()], "a b? a b"),
+        # The run records a step before the workflow reads the signal.
+        "late": ([sleep, wait(), wait()], "a? a a"),
+    }
     # Something is applied between two unread messages, and then a race or a group ends.
     decided = {
         "race-signals": ({"op": "race", "names": ["a", "b"]}, "open", "a"),
@@ -99,6 +114,12 @@ def named() -> list[dict]:
                     inner = [{"op": "scope", "steps": inner}]
                 messages = sends(words)
                 programs.append(finish(f"{name}.{where}.{moment}", inner, messages, len(messages) if moment in ("before", "early") else 0, 0 if moment in ("before", "early") else 1200))
+    for name, (steps, words) in unfit.items():
+        for where in ("plain", "scope"):
+            # The worker declares its signals, and the Server then refuses what it can read. So the run takes them before.
+            messages = sends(words)
+            early = 1 + max(place for place, one in enumerate(messages) if one["kind"] == "unfit")
+            programs.append(finish(f"unfit.{name}.{where}", steps if where == "plain" else [{"op": "scope", "steps": steps}], messages, early, 1200))
     for moment, early, gap in (("before", 2, 1500), ("after", 0, 1500)):
         programs.append(finish(f"batch.{moment}", [stream(most=10), {"op": "sleep", "seconds": 4}, stream(most=10)], sends(f"s s s:{gap} s s"), early, 800))
     for where in ("plain", "scope"):
@@ -111,6 +132,9 @@ def named() -> list[dict]:
             # The same, and the run is cancelled at the wait after the race.
             steps = [{"op": "race", "names": ["a", "b"]}, wait(), {"op": "activity"}]
             programs.append(finish(f"race-lost-cancelled.{soon}.{late}", steps, sends(f"b a:{soon} a cancel:{late} a:5"), 0, 1200))
+    # The signal for the wait that lost arrives before the task ends that opens a second race, which it wins.
+    steps = [{"op": "race", "names": ["a", "b"]}, {"op": "block", "ms": 300}, {"op": "race", "names": ["b", "a"]}, {"op": "activity"}]
+    programs.append(finish("race-lost-race", steps, sends("b a:100"), 0, 1200, seconds=30))
     # The workflow cancels its scope, and something arrives before that task ends. So the next one delivers the
     # cancellation and has the message, too. The task is held up for that, and with it the worker: these run alone.
     # Without a signal to come, given_up would do nothing.
@@ -151,6 +175,9 @@ def named() -> list[dict]:
         for where in ("plain", "scope"):
             steps = [wait()] if where == "plain" else [{"op": "scope", "steps": [wait()]}]
             programs.append(finish(f"cancelled-update.{where}.{gap}", steps, sends(f"update cancel:{gap}"), 0, 1200))
+    # The run is cancelled while a local activity runs, in a task that also has to answer an update.
+    steps = [wait("b"), {"op": "local", "ms": 600}, wait(), {"op": "side_effect"}, {"op": "local", "ms": 800}, {"op": "condition", "count": 2, "seconds": 1}]
+    programs.append(finish("cancelled-local.update", steps, sends("b update:150 a cancel:850"), 0, 1200))
     # Messages are there before the run's first task, which opens a scope and gives up its wait for one of them. The
     # workflow reads them after the scope. The last
     # message comes when the worker waits again. In `kept-late`, they arrive while the first task is held up.

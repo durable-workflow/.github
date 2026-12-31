@@ -3,9 +3,9 @@
 type Sdk = typeof import('@durable-workflow/sdk');
 
 interface Case {
-  by: 'ended' | 'group' | 'killed' | 'own' | 'refused' | 'signal' | 'update';
+  by: 'asked' | 'both' | 'corrected' | 'each' | 'ended' | 'group' | 'held' | 'killed' | 'own' | 'refused' | 'signal' | 'undeclared' | 'update';
   step: 'effect' | 'condition' | 'local' | 'none';
-  then: 'scope' | 'shield';
+  then: 'alone' | 'group' | 'race' | 'scope' | 'shield';
   idle: string;
 }
 
@@ -15,6 +15,7 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
   const note = defineUpdate<[text: string], string>('note');
   const cancel = defineUpdate<[which: string], string>('cancel');
   const go = defineSignal<[]>('go');
+  const release = defineSignal<[]>('release');
 
   return defineWorkflow(
     'matrix.checkpoints',
@@ -25,15 +26,48 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
       ctx.setSignalHandler(go, () => {
         arrived = true;
       });
+      if (input.by === 'held') {
+        const [first, second] = [ctx.sleep(3), ctx.sleep(3)];
+        second.ignore();
+        await first;
+        const scope = ctx.cancellationScope(async (at) => void at.sleep(1).ignore());
+        const work = ctx.activity(step, 'work');
+        work.ignore();
+        await second;
+        if (input.then === 'race') await ctx.race({ work, limit: ctx.sleep(60) });
+        else if (input.then === 'group') await ctx.all([work, ctx.activity(step, 'beside')]);
+        else await work;
+        await scope;
+        return ['held'];
+      }
       if (input.by === 'own') await ctx.sleep(1);
       try {
         if (input.by === 'killed') await ctx.condition('go', () => arrived);
-        else if (input.by !== 'refused') await ctx.cancellationScope(async (scope) => {
+        else if (input.by !== 'refused' && input.by !== 'undeclared') await ctx.cancellationScope(async (scope) => {
+          let inner: typeof scope | undefined;
           ctx.setUpdateHandler(cancel, () => {
+            inner?.cancel('stop');
             scope.cancel('stop');
             return 'asked';
           });
           if (input.by === 'own') scope.cancel('stop');
+          if (input.by === 'asked' || input.by === 'corrected') {
+            await scope.sleep(3);
+            scope.cancel('stop');
+            return;
+          }
+          if (input.by === 'each') {
+            await scope.cancellationScope(async (within) => {
+              await within.sleep(3);
+              within.cancel('stop');
+            });
+          }
+          if (input.by === 'both') {
+            await scope.cancellationScope(async (within) => {
+              inner = within;
+              await within.sleep(600);
+            });
+          }
           if (input.by === 'signal' || input.by === 'ended') {
             const open = scope.activity(withActivityOptions(step, { taskQueue: input.idle }), 'idle');
             open.ignore();
@@ -47,16 +81,21 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
         });
       } catch (error) {
         if (!(error instanceof CancelledError)) throw error;
-        said.push('cancelled');
+        if (!['asked', 'each', 'corrected'].includes(input.by)) said.push('cancelled');
       }
       if (input.step === 'effect') await ctx.sideEffect(() => 'effect');
       else if (input.step === 'condition') await ctx.condition('already', () => true);
       else if (input.step === 'local') await ctx.localActivity(held, 'once');
       if (input.by === 'refused') ctx.upsertSearchAttributes({ MatrixCount: process.env['AFTER'] ? 'many' : 3 });
+      if (input.by === 'undeclared') await ctx.waitForSignal(release);
       said.push(input.step);
+      if (input.by === 'corrected' && !process.env['AFTER']) {
+        said.push(await ctx.activity(step, 'inner'));
+        return said;
+      }
       await ctx.cancellationScope(async (scope) => said.push(await scope.activity(step, 'inner')), { shieldParent: input.then === 'shield' });
       return said;
     },
-    { signals: [go], updates: [cancel, note] },
+    { signals: process.env['AFTER'] ? [go] : [go, release], updates: [cancel, note] },
   );
 }

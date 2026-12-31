@@ -206,6 +206,24 @@ def only_attempt(result: dict) -> str | None:
     return None
 
 
+def only_local_attempt(result: dict) -> str | None:
+    """The lost worker was doing the only attempt of a local activity that the Server had admitted.
+
+    The attempt is over with its own lease, and the next worker's requests are refused until then. It must not wait longer.
+    """
+    events = result["histories"].get("run", [])
+    began = {event["payload"]["activity_execution_id"]: event for event in events if event["event_type"] == "ActivityStarted"}
+    for event in events:
+        start = began.get(event["payload"].get("activity_execution_id"))
+        if event["event_type"] != "ActivityFailed" or start is None or not event["payload"].get("local_activity"):
+            continue
+        limit = (event["payload"]["activity"].get("retry_policy") or {}).get("max_attempts", 1)
+        started, lease, ended = seconds(start["timestamp"]), seconds(start["payload"]["lease_expires_at"]), seconds(event["timestamp"])
+        if start["payload"]["attempt_number"] == limit and result["killed"] and started <= result["gone_at"] and lease <= ended <= lease + 5:
+            return f"{event['payload']['activity_type']} had {limit} of {limit} attempts. It failed {ended - lease:.1f} s after its lease was over"
+    return None
+
+
 def timed_out_first(result: dict) -> str | None:
     """The run's own time limit passed before the Server gave the lost worker's activity to another one."""
     events = result["histories"].get("run", [])
@@ -261,14 +279,16 @@ def stopped_with_the_next_step(result: dict) -> str | None:
     if not result["killed"] or kinds.count("RepairRequested") != 1 or "ScopeCancellationRequested" not in kinds:
         return None
     asked, repaired = kinds.index("ScopeCancellationRequested"), kinds.index("RepairRequested")
-    # One task schedules the next activity and stops the open member, and no other worker's task has come since the request.
+    # No other worker's task has come since the request.
     if kinds[asked + 1:repaired] != ["TimerScheduled", "TimerFired"] or tasks[asked] != tasks[asked + 1]:
         return None
-    if kinds[repaired + 1:repaired + 3] != ["ActivityScheduled", "CancellationScopeDeliveryPrepared"] or len(set(tasks[repaired:repaired + 3])) != 1:
+    # The repaired task schedules the next activity and stops the open member. That activity may start and end meanwhile, in its own task.
+    did = [place for place in range(repaired + 1, len(events)) if tasks[place] == tasks[repaired]]
+    if [kinds[place] for place in did[:3]] != ["ActivityScheduled", "CancellationScopeDeliveryPrepared", "CancellationScopeDelivered"]:
         return None
-    if not {"ActivityCancelled", "ChildCancellationRequested"} & set(kinds[repaired + 3:]) or "CancellationScopeDelivered" not in kinds[repaired + 3:]:
+    if not {"ActivityCancelled", "ChildCancellationRequested"} & set(kinds[repaired + 1:]):
         return None
-    requested, scheduled = (seconds(events[place]["timestamp"]) for place in (asked, repaired + 1))
+    requested, scheduled = (seconds(events[place]["timestamp"]) for place in (asked, did[0]))
     if not requested <= result["gone_at"] <= scheduled:
         return None
     return f"the scope was cancelled {result['gone_at'] - requested:.2f} s before the loss, and another worker got its task {scheduled - result['gone_at']:.1f} s after it"
@@ -279,6 +299,9 @@ def stopped_with_the_next_step(result: dict) -> str | None:
 REASONS = [
     {"name": "the worker was lost during an activity's only attempt", "rule": only_attempt,
      "says": r"(?s)(shut down or was deregistered before the activity finished|activity_lease_expired).*attempt (\d+) of \2"},
+    {"name": "the worker was lost during a local activity's only attempt", "rule": only_local_attempt,
+     "says": r"^history has ActivityCompleted:matrix\.local \d+ times after the delivery|^the cleanup's activity ran 0 times$"
+             r"|cleanup failed: interrupted: Local activity attempt was interrupted|: local_activity_previous_attempt_live$"},
     {"name": "the run timed out before the lost activity came back", "rule": timed_out_first,
      "says": r"^timed out waiting for the (lead's|step's own) result$"},
     {"name": "the time for the cleanup passed before another worker got the task", "rule": cleaned_up_too_late,
@@ -353,8 +376,8 @@ def main() -> int:
             cases = [case for case in cases if suite != "cases" and (suite != "exits" or "scope_in_shield" in case["id"] and options.sdk not in options.no_shield)]
         if options.case:
             cases = [case for case in cases if any(part in case["id"] for part in options.case)]
-        # These cases lose their worker themselves.
-        cases = [case for case in cases if not any(case.get(own) for own in ("away", "killed", "takeover")) and case.get("by") not in ("killed", "refused") and options.sdk not in case.get("refused", {})]
+        # These cases lose their worker themselves, or start other runs that need it.
+        cases = [case for case in cases if not any(case.get(own) for own in ("away", "killed", "takeover", "silent_runs")) and case.get("by") not in ("killed", "refused") and options.sdk not in case.get("refused", {})]
         if suite == "cases":  # a refused step isn't a run that goes on
             cases = [case for case in cases if not any(matrix.matches(entry, case) for entry in known["refused"].get(options.sdk, []))]
         listed = known["server"] if suite == "cases" else [*known.get(suite, {}).get("server", []), *known.get(suite, {}).get(options.sdk, [])]

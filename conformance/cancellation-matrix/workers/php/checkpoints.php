@@ -11,8 +11,10 @@ use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\WorkflowContext;
 
-final class MatrixCheckpoints
+class MatrixCheckpoints
 {
+    private bool $outerOnly = false;
+
     /**
      * @param array<string, mixed> $case
      *
@@ -22,11 +24,27 @@ final class MatrixCheckpoints
     public function run(WorkflowContext $ctx, array $case): array
     {
         $said = [];
+        $this->outerOnly = $case['by'] === 'each';
         if ($case['by'] === 'own') {
             $ctx->sleep(1);
         }
         try {
-            $case['by'] === 'refused' || $case['by'] === 'killed' && $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'go') || $ctx->cancellationScope(static function (mixed $scope) use ($ctx, $case, &$said): void {
+            in_array($case['by'], ['refused', 'undeclared'], true) || $case['by'] === 'killed' && $ctx->waitCondition(static fn (): bool => $ctx->signals('go') !== [], 'go') || $ctx->cancellationScope(static function (mixed $scope) use ($ctx, $case, &$said): void {
+                if (in_array($case['by'], ['asked', 'corrected'], true)) {
+                    $ctx->sleep(3);
+                    $scope->cancel('stop');
+
+                    return;
+                }
+                if ($case['by'] === 'each') {
+                    $ctx->cancellationScope(static function (mixed $inner) use ($ctx): void {
+                        $ctx->sleep(3);
+                        $inner->cancel('stop');
+                    });
+                }
+                if ($case['by'] === 'both') {
+                    $ctx->cancellationScope(static fn (): mixed => $ctx->sleep(600));
+                }
                 if ($case['by'] === 'own') {
                     $scope->cancel('stop');
                 }
@@ -45,7 +63,7 @@ final class MatrixCheckpoints
                 $ctx->sleep(600);
             });
         } catch (WorkflowCancelled) {
-            $said[] = 'cancelled';
+            $case['by'] === 'each' || $said[] = 'cancelled';
         }
         match ($case['step']) {
             'effect' => $ctx->sideEffect(static fn (): string => 'effect'),
@@ -56,7 +74,15 @@ final class MatrixCheckpoints
         if ($case['by'] === 'refused') {
             $ctx->upsertSearchAttributes(['MatrixCount' => getenv('AFTER') ? 'many' : 3]);
         }
+        if ($case['by'] === 'undeclared') {
+            $ctx->waitCondition(static fn (): bool => $ctx->signals('release') !== [], 'release');
+        }
         $said[] = $case['step'];
+        if ($case['by'] === 'corrected' && !getenv('AFTER')) {
+            $said[] = $ctx->activity('matrix.step', ['inner']);
+
+            return $said;
+        }
         $said[] = $ctx->cancellationScope(static fn (mixed $scope): mixed => $ctx->activity('matrix.step', ['inner']), shieldParent: $case['then'] === 'shield');
 
         return $said;
@@ -65,7 +91,12 @@ final class MatrixCheckpoints
     #[Update('cancel')]
     public function cancel(QueryContext $context, string $which): string
     {
-        $context->requestScopeCancellation($context->events('CancellationScopeOpened')[0]['payload']['scope_id'], 'stop');
+        $scopes = $context->events('CancellationScopeOpened');
+        foreach ($this->outerOnly ? [$scopes[0]] : array_reverse($scopes) as $opened) {
+            if (!$opened['payload']['shield_parent']) {
+                $context->requestScopeCancellation($opened['payload']['scope_id'], 'stop');
+            }
+        }
 
         return 'asked';
     }
@@ -78,6 +109,14 @@ final class MatrixCheckpoints
 
     #[Signal('go')]
     public function go(): void
+    {
+    }
+}
+
+final class MatrixCheckpointsWithRelease extends MatrixCheckpoints
+{
+    #[Signal('release')]
+    public function release(): void
     {
     }
 }

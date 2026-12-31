@@ -2,7 +2,7 @@
 use std::{collections::BTreeMap, time::Duration};
 
 use durable_workflow::{
-    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, Error, Result, SearchAttributeUpdate, Value, Worker,
+    json, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, Error, ParallelOperation, ParallelResult, Result, SearchAttributeUpdate, Value, Worker,
     WorkflowContext,
 };
 
@@ -75,6 +75,11 @@ async fn end(ctx: &WorkflowContext, given: &Value) -> Result<Value> {
     ended.map(|_| Value::Null)
 }
 
+fn children(queue: &str, results: &Value) -> ParallelOperation {
+    let child = |result| ParallelOperation::child_workflow(CHILD, ChildWorkflowOptions::new(queue), json!([result, false]));
+    ParallelOperation::group(results.as_array().into_iter().flatten().map(child).collect())
+}
+
 async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value> {
     let update = SearchAttributeUpdate::new();
     let text = value.as_str().unwrap_or_default();
@@ -104,6 +109,10 @@ async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value>
         }
         "child" => child(ctx, value, false).await?,
         "signal" => ctx.wait_signal("value").await?[0].clone(),
+        "fits_map" => json!(ctx.wait_signal_as::<(BTreeMap<String, Value>,)>(place).await?.0),
+        "fits_list" => json!(ctx.wait_signal_as::<(Vec<Value>,)>(place).await?.0),
+        "fits_optional" => json!(ctx.wait_signal_as::<(Option<String>,)>(place).await?.0),
+        "fits_float" => json!(ctx.wait_signal_as::<(f64,)>(place).await?.0),
         "message" => {
             let received = ctx.message_stream("values")?.receive(1).await?;
             serde_value(&received[0].arguments[0])
@@ -161,6 +170,24 @@ async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value>
             }
         }
         "child_error" => message(child(ctx, value, true).await)?,
+        "race" => {
+            let state = ctx.clone();
+            let condition = || ParallelOperation::condition(ConditionWaitOptions::new("go", "v1"), move || Ok(!state.signals("value")?.is_empty()));
+            let queue = std::env::var("TASK_QUEUE").unwrap_or_default();
+            let members = match value["open"].as_str().unwrap_or_default() {
+                "timer" => vec![ParallelOperation::timer(Duration::from_secs(600)), children(&queue, &value["wins"])],
+                "condition" => vec![condition(), children(&queue, &value["wins"])],
+                _ => vec![children("matrix-nowhere", &json!(["late", "late"])), condition()],
+            };
+            match ctx.select(members).await?.value {
+                Some(ParallelResult::Condition(met)) => json!(met.is_satisfied()),
+                Some(ParallelResult::Group(ended)) => ended.into_iter().map(|child| match child {
+                    ParallelResult::ChildWorkflow(child) => child.result,
+                    other => json!(format!("{other:?}")),
+                }).collect(),
+                other => json!(format!("{other:?}")),
+            }
+        }
         "scope_reason" => {
             let scope = ctx.open_cancellation_scope(false).await?;
             scope.cancel(Some(text))?;
@@ -181,7 +208,7 @@ async fn set(ctx: &WorkflowContext, place: &str, value: &Value) -> Result<Value>
 }
 
 /// A message's argument as JSON.
-fn serde_value(value: &durable_workflow::AvroValue) -> Value {
+pub fn serde_value(value: &durable_workflow::AvroValue) -> Value {
     use durable_workflow::AvroValue::*;
     match value {
         Null => Value::Null,
@@ -216,6 +243,10 @@ pub fn register(worker: &mut Worker) -> Result<()> {
     });
     worker.register_replayed_query(WORKFLOW, "trace", |_, _: std::sync::Arc<()>, _| async move { Ok(json!(["replayed"])) });
     crate::signals::declare(worker, WORKFLOW, &["done", "value"])?;
+    worker.declare_workflow_signal::<(BTreeMap<String, Value>,)>(WORKFLOW, "fits_map")?;
+    worker.declare_workflow_signal::<(Vec<Value>,)>(WORKFLOW, "fits_list")?;
+    worker.declare_workflow_signal::<(Option<String>,)>(WORKFLOW, "fits_optional")?;
+    worker.declare_workflow_signal::<(f64,)>(WORKFLOW, "fits_float")?;
     worker.register_update(WORKFLOW, "value", |_, input| async move { Ok(input[0].clone()) });
     worker.register_update(WORKFLOW, "fail", |_, input| async move { Err::<Value, _>(raise(&input[0])) });
     worker.register_workflow(CHILD, |_, input: Value| async move { if input[1] == true { Err(raise(&input[0])) } else { Ok(input[0].clone()) } });

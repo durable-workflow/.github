@@ -40,10 +40,10 @@ CLEANUP_SECONDS = 600
 # Programs that go wrong every time, by SDK: what the worker says then, the proxy about a held or stopping program, or
 # history as the reason of a failure, and the issue. One that passes, or fails in another way, isn't excused.
 KNOWN: dict[str, dict[str, tuple[str, str]]] = {}
-# Random programs that go wrong only sometimes, by SDK. They're left out until the SDK's next version is pinned.
-LEFT_OUT = {"python": {"r48", "r115"}}  # https://github.com/durable-workflow/sdk-python/issues/805
 # How long a stopping worker is busy with its last activity, and how soon another worker has to go on with the other runs.
 BUSY_SECONDS, SOON_SECONDS = 12, 4
+# The frame of an encrypted value. The Server takes it without opening it.
+ENCRYPTED = "wwELpww/1sMRygIseGNoYWNoYTIwcG9seTEzMDUtaWV0ZgprZXktMTAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 HELD_REQUESTS = {
     "prepare": r"/cancellation-scopes/prepare$", "deliver": r"/cancellation-scopes/deliver$",
     "start": r"/activity-tasks/[^/]+/(admit|complete)$", "result": r"/activity-tasks/[^/]+/complete$",
@@ -73,6 +73,13 @@ class Batch:
         kind = WORKFLOW + ".declared" if self.options.sdk == "go" else WORKFLOW
         self.cp.start(kind, self.id(program), self.queue, self.input(program=text))
 
+    def unfit(self, workflow: str, name: str) -> None:
+        """TypeScript declares only the names of signals, so a wrong type fits. It can't open an encrypted value."""
+        if self.options.sdk == "typescript":
+            self.cp.t.post(f"/workflows/{workflow}/signal/{name}", {"input": {"codec": "avro", "blob": ENCRYPTED}})
+        else:
+            self.cp.signal(workflow, name, self.input(value="not a number"))
+
     def update(self, workflow: str, name: str, value: int) -> None:
         # An update of a run without a worker's first task is refused until then.
         for _ in range(120):
@@ -94,6 +101,8 @@ class Batch:
                 self.send(program, [{key: field for key, field in one.items() if key != "twice"} | {"gap_ms": 0}])
             if kind == "signal":
                 self.cp.signal(workflow, name, self.input(value=value), request_id=f"{name}{value}")
+            elif kind == "unfit":
+                self.unfit(workflow, name)
             elif kind == "stream":
                 self.cp.t.post(f"/workflows/{workflow}/message-streams/{name}/messages", {"message_id": f"{name}{value}", "input": avro.envelope(self.input(value=value))})
             elif kind == "open":
@@ -351,6 +360,10 @@ class Batch:
                 wrong.append(f"the run is {status}")
             if took > program.get("seconds", took):
                 wrong.append(f"the worker took {took:.0f} s, not {program['seconds']}")
+            rejected = [event["payload"]["rejection_reason"] for event in events if event["event_type"] == "SignalRejected"]
+            unfit = sum(one["kind"] == "unfit" for one in program["sends"])
+            if unfit and rejected != ["invalid_signal_arguments"] * unfit:
+                wrong.append(f"rejected signals: {rejected}")
             wrong = wrong or replays_whole(self.cp, self.options.worker, self.queue, workflow, result["run"])
             result["wrong"] = ", ".join(wrong)
         return result
@@ -390,7 +403,6 @@ def main() -> int:
     else:
         programs = json.loads(Path(options.programs).read_text())
     programs = [program for program in programs if re.search(options.only or "", program["id"]) and options.sdk in program.get("only", [options.sdk])]
-    programs = [program for program in programs if program["id"] not in LEFT_OUT.get(options.sdk, ())]
     results, started = [], time.monotonic()
     # A program with a time limit runs alone, so that the others can't slow it down, nor it them.
     alone = [[program] for program in programs if "seconds" in program]
