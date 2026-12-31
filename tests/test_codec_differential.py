@@ -106,6 +106,21 @@ class ReferenceReaderTest(unittest.TestCase):
                 avro_frame.decode_blob(value)
             self.assertEqual(code, refused.exception.code)
 
+    def test_a_decoder_reads_1024_levels_and_a_fixture_can_have_more(self):
+        for kind, opening, innermost in (("array", b"\x0c\x02", b"\x0c\x00"), ("map", b"\x0e\x02\x00", b"\x0e\x00")):
+            for levels in (1024, 1025):
+                with self.subTest(kind=kind, levels=levels):
+                    frame = HEADER + opening * (levels - 1) + innermost + b"\x00" * (levels - 1)
+                    value = avro_frame.read_value(frame)
+                    printed = json.loads(json.dumps(value))
+                    self.assertTrue(avro_frame.canonical_equal(value, printed))
+                    text = base64.b64encode(frame).decode()
+                    self.assertEqual([], validate.check_framing(
+                        corpus.Case("blob-0001", text, [corpus.Location("server", "levels.json", "/a")])))
+                    result = run.reference_result(corpus.Case("blob-0001", text))
+                    self.assertEqual(levels == 1024, result["accepted"])
+                    self.assertEqual(None if levels == 1024 else "invalid_payload_framing", result.get("code"))
+
     def test_map_equality_ignores_order_and_keeps_the_last_duplicate(self):
         left = {"map": [["b", {"long": "1"}], ["a", {"null": None}]]}
         right = {"map": [["a", {"null": None}], ["b", {"long": "1"}]]}
