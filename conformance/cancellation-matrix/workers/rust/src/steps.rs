@@ -150,7 +150,7 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
 
 pub fn register(worker: &mut Worker) -> Result<()> {
     worker.register_workflow("matrix.steps", |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
-    worker.declare_workflow_signals("matrix.steps", &["go", "other"])?;
+    crate::signals::declare(worker, "matrix.steps", &["go", "other"])?;
     worker.register_update("matrix.steps", "cancel", |ctx, input: Value| async move {
         if input[0] == "scope" {
             ctx.request_scope_cancellation(&opened(&ctx, 0)?, Some("stop"))?;

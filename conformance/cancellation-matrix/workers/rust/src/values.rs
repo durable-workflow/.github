@@ -215,7 +215,7 @@ pub fn register(worker: &mut Worker) -> Result<()> {
         Ok(json!(seen.to_string()))
     });
     worker.register_replayed_query(WORKFLOW, "trace", |_, _: std::sync::Arc<()>, _| async move { Ok(json!(["replayed"])) });
-    worker.declare_workflow_signals(WORKFLOW, &["done", "value"])?;
+    crate::signals::declare(worker, WORKFLOW, &["done", "value"])?;
     worker.register_update(WORKFLOW, "value", |_, input| async move { Ok(input[0].clone()) });
     worker.register_update(WORKFLOW, "fail", |_, input| async move { Err::<Value, _>(raise(&input[0])) });
     worker.register_workflow(CHILD, |_, input: Value| async move { if input[1] == true { Err(raise(&input[0])) } else { Ok(input[0].clone()) } });

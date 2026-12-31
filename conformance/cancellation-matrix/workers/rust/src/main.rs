@@ -8,6 +8,7 @@ mod overlaps;
 mod awaits;
 mod kept;
 mod layers;
+mod signals;
 mod starts;
 mod steps;
 mod losers;
@@ -618,14 +619,14 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     worker.register_replayed_query("matrix.exit", "trace", |_, _: std::sync::Arc<()>, _| async move { Ok(json!(["replayed"])) });
     worker.register_replayed_workflow("matrix.race", || (), |ctx, input: Value, _| async move { race(ctx, input[0].clone()).await });
     worker.register_replayed_query("matrix.race", "trace", |_, _: std::sync::Arc<()>, _| async move { Ok(json!(["replayed"])) });
-    worker.declare_workflow_signals("matrix.race", &["go", "arrive", "other"])?;
+    crate::signals::declare(&mut worker, "matrix.race", &["go", "arrive", "other"])?;
     for name in ["matrix.exit", "matrix.refund"] {
         worker.register_update(name, "cancel", |ctx, _| async move {
             ctx.request_scope_cancellation(&opened(&ctx, 0)?, Some("stop"))?;
             Ok(json!("asked"))
         });
     }
-    worker.declare_workflow_signals("matrix.exit", &["go"])?;
+    crate::signals::declare(&mut worker, "matrix.exit", &["go"])?;
     println!("ready");
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     worker
