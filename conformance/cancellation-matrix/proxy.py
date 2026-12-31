@@ -212,8 +212,8 @@ class Proxy:
             handler.end_headers()
             handler.wfile.write(answer)
             return
-        task = re.search(r"/workflow-tasks/([^/]+)/(.+)$", path)
-        if self.between_pages and task and task[2] == "history" and task[1] in self.recorded and json.loads(body).get("next_history_page_token") not in (None, "MA=="):
+        task_id, _, step = path.partition("/workflow-tasks/")[2].partition("/")
+        if self.between_pages and step == "history" and task_id in self.recorded and json.loads(body).get("next_history_page_token") not in (None, "MA=="):
             self.between_pages()
         connection, began = http.client.HTTPConnection(self.host, self.port, timeout=90), time.monotonic()
         try:
@@ -235,8 +235,8 @@ class Proxy:
             return
         finally:
             connection.close()
-        if answer.status < 300 and task and task[2].startswith(("cancellation-scopes/", "local-activities/", "cancellation/")):
-            self.recorded.add(task[1])
+        if answer.status < 300 and step.startswith(("cancellation-scopes/", "local-activities/", "cancellation/")):
+            self.recorded.add(task_id)
         if answer.status < 300:
             with self.lock:
                 for entry in self.losses:
