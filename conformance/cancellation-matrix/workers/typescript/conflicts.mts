@@ -3,7 +3,7 @@
 type Sdk = typeof import('@durable-workflow/sdk');
 
 interface Case {
-  how: 'answered' | 'late_behind' | 'late_limit' | 'late_race' | 'lost_wait';
+  how: 'answered' | 'late_behind' | 'late_limit' | 'late_race' | 'lost_wait' | 'ready';
   idle: string;
 }
 
@@ -38,6 +38,28 @@ export function conflicts({ CancelledError, defineActivity, defineSignal, define
         said.push(await ctx.localActivity(held, 'once'));
         ready = true;
         said.push((await race).key);
+      } else if (input.how === 'ready') {
+        const stopped = async (wait: Promise<unknown>): Promise<void> => {
+          try {
+            await wait;
+          } catch (error) {
+            if (!(error instanceof CancelledError)) throw error;
+            said.push('cancelled');
+          }
+        };
+        await ctx.cancellationScope(async (scope) => {
+          const quick = scope.activity(step, 'quick');
+          await scope.race({ quick, timer: scope.sleep(600) });
+          scope.cancel('stop');
+          await stopped(scope.sleep(600));
+          await quick;
+          said.push('activity');
+          await scope.condition('condition', () => open);
+          said.push('condition');
+          await scope.waitForSignal(arrive);
+          said.push('signal');
+          await stopped(scope.condition('never', () => false));
+        });
       } else {
         try {
           await ctx.cancellationScope(async (scope) => {

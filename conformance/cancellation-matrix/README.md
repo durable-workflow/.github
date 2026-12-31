@@ -23,7 +23,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `nested-v1.json` | A fourteenth suite: a step is awaited in a scope inside the one that it was started in. See below. |
 | `checkpoints-v1.json` | A fifteenth suite: one task records its steps twice before a scope. See below. |
 | `layers-v1.json` | A sixteenth suite: a cancelled scope cleans up, and what is around it is cancelled too. See below. |
-| `conflicts-v1.json` | A seventeenth suite: the workflow saw something first that the Server decides otherwise. See below. |
+| `conflicts-v1.json` | A seventeenth suite: the workflow saw something first that the Server decides otherwise, or waits in a cancelled scope for something that is there. See below. |
 | `steps.py`, `steps-v1.json` | An eighteenth suite: which steps can stand before a local activity or a scope in the same task. See below. |
 | `unwritable-v1.json` | A nineteenth suite: the workflow or an activity makes a value that no payload can hold. See below. |
 | `reports-v1.json`, `stored-v1.json` | The last two suites: values that are too large, and many steps in one task, without and with external payload storage. See below. |
@@ -443,6 +443,9 @@ of its race (`late_race`, `late_behind`), or the end of its time limit (`late_li
 before the condition. In `answered`, an update is answered while an activity acknowledges that it stops. In
 `lost_wait`, two waits for the same signal race in a scope, and the second signal goes to the one that lost.
 
+In `ready`, a scope has received its cancellation, and the workflow waits in it once more. An activity that has ended, a
+condition that is true and a signal that is there let it go on. A condition that is false gives it the cancellation again.
+
 ## Every step before a local activity or a scope
 
 A worker records the steps of a task before a local activity starts and before a scope opens. So each step has to
@@ -508,7 +511,7 @@ until the run's cancellation is in the history, so the order is the same every t
 | `late.*.delivered` | Right after the delivery. |
 | `late.*.run_first` | Before the scope, while a shield holds both back. |
 | `.outer`, `.beside` | As above, but the workflow waits for the step in an outer scope, or in a second one. |
-| `.shield`, `.outer_shield` | While the scope's body is in a shield. Then the body cancels its scope, and the workflow waits for the step in a shield after it. |
+| `.shield`, `.outer_shield` | While the scope's body is in a shield. Then the body cancels its scope, and the workflow waits for the step in a shield after it. The run's cancellation arrives after that shield. Only PHP and Python have the activity and the timer here. |
 | `.own_shield` | As `.shield`. The scope's body started the step in a shield, but that shield has ended. |
 | `.in_shield`, `.run_shield` | The step runs to its end, because a shield around the wait holds the cancellation back: that of the scope while the workflow is still in it, or that of the run. |
 | `.takeover` | The worker is killed before the delivery, or right after it in `delivered`, and another one goes on. |
