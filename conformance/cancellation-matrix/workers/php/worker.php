@@ -46,6 +46,7 @@ require __DIR__ . '/nested.php';
 require __DIR__ . '/starts.php';
 require __DIR__ . '/steps.php';
 require __DIR__ . '/messages.php';
+require __DIR__ . '/unwritable.php';
 require __DIR__ . '/values.php';
 
 final class MatrixCase
@@ -740,6 +741,7 @@ if (getenv('REPLAY')) {
         'matrix.nested' => new MatrixNested(),
         'matrix.starts' => new MatrixStarts(),
         'matrix.steps' => new MatrixSteps(),
+        'matrix.unwritable' => new MatrixUnwritable(),
         'matrix.messages' => new MatrixMessages(),
         'matrix.values' => new MatrixValues(),
     };
@@ -806,6 +808,7 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixNested => new MatrixNested()));
         $worker->register(new WorkflowFactory(static fn (): MatrixLate => new MatrixLate()));
         $worker->register(new WorkflowFactory(static fn (): MatrixStarts => new MatrixStarts()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixUnwritable => new MatrixUnwritable()));
         $worker->register(new WorkflowFactory(static fn (): MatrixSteps => new MatrixSteps()));
         $worker->register(new WorkflowFactory(static fn (): MatrixSleeper => new MatrixSleeper()));
         $worker->register(new WorkflowFactory(static fn (): MatrixMessages => new MatrixMessages()));
@@ -834,6 +837,7 @@ $serve = static function (bool $workflows, int $process): never {
             usleep($ms * 1000);
         });
     } else {
+        $worker->registerActivity('matrix.value', static fn (ActivityContext $ctx): mixed => MatrixUnwritable::value());
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
         $worker->registerActivity('matrix.beating', static function (ActivityContext $ctx, int $ms): string {
             $ctx->heartbeat();

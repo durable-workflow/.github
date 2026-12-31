@@ -146,6 +146,7 @@ name = "cancellation-matrix-worker"
 version = "0.0.0"
 dependencies = [
  "durable-workflow",
+ "serde",
  "tokio",
  "tracing-subscriber",
 ]

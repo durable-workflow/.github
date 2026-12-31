@@ -2339,7 +2339,54 @@ class StepsRun(ConflictRun):
         return wrong + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
 
 
-SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun, "steps": StepsRun}
+class UnwritableRun(LocalRun):
+    """A case of unwritable-v1.json: a value that no payload can hold."""
+
+    workflow = "matrix.unwritable"
+
+    def drive(self) -> list[dict]:
+        self.settings = {"FAULT": self.case["kind"]}
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"place": self.case["place"], "catches": self.case["catches"]}])["run_id"]
+        self.run_worker()
+        if self.case["place"] == "activity":  # nothing to correct: the activity fails
+            self.wait("the run to close", self.closed, 60)
+            return self.events()
+        self.wait("two failed tasks", lambda: self.closed() or self.refused() >= 2, 60)
+        self.early = [event["event_type"] for event in self.events()]
+        if self.closed() or self.early[-1] != "TimerFired":
+            raise Failed(f"history goes on after the timer: {self.early[-4:]}")
+        self.workers[0].stop(35)
+        self.excused = len(self.workers[0].output)  # its failed tasks are what the case is about
+        self.settings = {}
+        self.run_worker()
+        self.wait("the run to close", self.closed, 60)
+        return self.events()
+
+    def refused(self) -> int:
+        return sum(bool(re.search("workflow-tasks/[^/]+/fail 200$", line)) for line in self.proxy.log)
+
+    def check(self, events: list[dict]) -> list[str]:
+        self.trace = kinds = [event["event_type"] for event in events]
+        for worker in self.workers:
+            worker.stop(35)
+        status, wrong = self.cp.describe(self.id).get("status"), []
+        activity, catches = self.case["place"] == "activity", self.case["catches"]
+        expected = "failed" if activity and not catches else "completed"
+        if status != expected:
+            wrong.append(f"the run is {status}, not {expected}")
+        if activity and (kinds.count("ActivityFailed"), "ActivityRetryScheduled" in kinds) != (1, False):
+            wrong.append("the activity should fail once")
+        steps = [self.activity(event) for event in events if event["event_type"] == "ActivityScheduled"]
+        after = 1 if expected == "completed" and self.case["place"] != "result" else 0
+        if steps.count("matrix.step") != after + (self.case["place"] == "argument"):
+            wrong.append(f"these activities ran: {steps}")
+        kind = {"side_effect": "SideEffectRecorded", "signal": "ExternalSignalRequested", "child": "ChildWorkflowScheduled", "memo": "MemoUpserted"}.get(self.case["place"])
+        if kind and kinds.count(kind) != 1:
+            wrong.append(f"history has {kinds.count(kind)} of {kind}, not one")
+        return wrong
+
+
+SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "starts": StartRun, "steps": StepsRun, "unwritable": UnwritableRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:

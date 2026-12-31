@@ -24,6 +24,7 @@ from losers import Late, Losers
 from nested import Nested
 from messages import Messages, beating, busy, report
 from values import ValueChild, Values, echo, fail, fail_typed
+from unwritable import Unwritable, give
 
 RETRY = {"retry_policy": {"max_attempts": 5}}
 REFUSAL = "the card is closed"
@@ -87,7 +88,7 @@ class Refusing:
 
 @workflow.defn(name="matrix.child")
 class Child:
-    def run(self, ctx):
+    def run(self, ctx, *_):
         return "child"
         yield
 
@@ -488,7 +489,7 @@ def kind_of(error):
     return "wrapped" if isinstance(error.__cause__, WorkflowCancelled) else "replaced"
 
 
-WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Checkpoints, Conflicts, Layers, Late, Losers, Nested, Starts, Steps, Refusing, Values, ValueChild]
+WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Checkpoints, Conflicts, Layers, Late, Losers, Nested, Starts, Steps, Unwritable, Refusing, Values, ValueChild]
 
 
 def ends_as_recorded(commands, closing, cancelled):
@@ -528,7 +529,7 @@ async def main():
             client,
             task_queue=os.environ["TASK_QUEUE"],
             workflows=WORKFLOWS,
-            activities=[step, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
+            activities=[step, give, cleanup, local, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
             poll_timeout=float(os.environ.get("POLL_SECONDS", "2")),
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),

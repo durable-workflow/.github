@@ -25,6 +25,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `layers-v1.json` | A sixteenth suite: a cancelled scope cleans up, and what is around it is cancelled too. See below. |
 | `conflicts-v1.json` | A seventeenth suite: the workflow saw something first that the Server decides otherwise. See below. |
 | `steps.py`, `steps-v1.json` | An eighteenth suite: which steps can stand before a local activity or a scope in the same task. See below. |
+| `unwritable-v1.json` | A nineteenth suite: the workflow or an activity makes a value that no payload can hold. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -49,7 +50,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
   the eighth, `--suite handles` the ninth, `--suite starts` the tenth, `--suite kept`
   the eleventh, `--suite awaits` the twelfth, `--suite losers` the thirteenth, `--suite nested`
   the fourteenth, `--suite checkpoints` the fifteenth, `--suite layers` the sixteenth, `--suite conflicts` the
-  seventeenth, `--suite steps` the eighteenth.
+  seventeenth, `--suite steps` the eighteenth, `--suite unwritable` the nineteenth.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -490,6 +491,17 @@ The step is a child, or the loser of a race: an activity or a timer. The scope's
 stop the step, and its cleanup runs once. Then the run's cancellation arrives, with its own cleanup. In plain `run_first` the
 workflow ends after the first cleanup, so the run's cancellation may come too late. Go doesn't run this suite: it can't leave
 a step open in a scope.
+
+## A value that no payload can hold
+
+In `unwritable-v1.json`, the code makes a value that no payload can hold: one that the payload format doesn't know, one with
+1,100 lists inside each other, or a list of 1,100,000 nulls. A worker reads at most 1,024 levels and 1,048,576 values, so if
+an SDK writes more, no worker can read the history again and the run stands still for good.
+
+- **In the workflow** (an activity's argument, a side effect, a signal, a child, a service call, a stream item, the memo or the
+  workflow's own result), that is a mistake in the code. The task has to fail, also if the workflow handles the error, and
+  nothing of it is in history. Then a worker with corrected code takes over, and the run has to complete with every step once.
+- **As an activity's result**, it fails the activity, without another attempt. The workflow gets that error.
 
 ## Another worker goes on
 

@@ -1,0 +1,207 @@
+{
+ "description": "A value that no payload can hold is a mistake in the code. In a workflow it fails the task, whatever the workflow does with the error, and the run goes on with corrected code. As an activity's result it fails the activity. If the SDK sends it all the same, no worker can read the history, and the run stands still for good.",
+ "places": {
+  "argument": "the argument of an activity",
+  "side_effect": "the result of a side effect",
+  "signal": "the input of a signal to another run",
+  "child": "the input of a child workflow",
+  "service": "the input of a service operation without an idempotency key",
+  "stream": "an item of a workflow stream",
+  "memo": "an entry of the memo",
+  "result": "the workflow's own result",
+  "activity": "the result of an activity"
+ },
+ "kinds": {
+  "foreign": "a value that the payload format doesn't know, such as a function",
+  "deep": "1,100 lists or maps inside each other; the limit is 1,024",
+  "wide": "a list of 1,100,000 nulls; the limit is 1,048,576 values"
+ },
+ "cases": [
+  {
+   "id": "unwritable.argument.foreign",
+   "place": "argument",
+   "kind": "foreign",
+   "catches": false
+  },
+  {
+   "id": "unwritable.argument.foreign.caught",
+   "place": "argument",
+   "kind": "foreign",
+   "catches": true
+  },
+  {
+   "id": "unwritable.side_effect.foreign",
+   "place": "side_effect",
+   "kind": "foreign",
+   "catches": false
+  },
+  {
+   "id": "unwritable.side_effect.foreign.caught",
+   "place": "side_effect",
+   "kind": "foreign",
+   "catches": true
+  },
+  {
+   "id": "unwritable.signal.foreign",
+   "place": "signal",
+   "kind": "foreign",
+   "catches": false
+  },
+  {
+   "id": "unwritable.signal.foreign.caught",
+   "place": "signal",
+   "kind": "foreign",
+   "catches": true
+  },
+  {
+   "id": "unwritable.child.foreign",
+   "place": "child",
+   "kind": "foreign",
+   "catches": false
+  },
+  {
+   "id": "unwritable.child.foreign.caught",
+   "place": "child",
+   "kind": "foreign",
+   "catches": true
+  },
+  {
+   "id": "unwritable.service.foreign",
+   "place": "service",
+   "kind": "foreign",
+   "catches": false
+  },
+  {
+   "id": "unwritable.service.foreign.caught",
+   "place": "service",
+   "kind": "foreign",
+   "catches": true
+  },
+  {
+   "id": "unwritable.stream.foreign",
+   "place": "stream",
+   "kind": "foreign",
+   "catches": false
+  },
+  {
+   "id": "unwritable.stream.foreign.caught",
+   "place": "stream",
+   "kind": "foreign",
+   "catches": true
+  },
+  {
+   "id": "unwritable.memo.foreign",
+   "place": "memo",
+   "kind": "foreign",
+   "catches": false
+  },
+  {
+   "id": "unwritable.memo.foreign.caught",
+   "place": "memo",
+   "kind": "foreign",
+   "catches": true
+  },
+  {
+   "id": "unwritable.result.foreign",
+   "place": "result",
+   "kind": "foreign",
+   "catches": false
+  },
+  {
+   "id": "unwritable.activity.foreign",
+   "place": "activity",
+   "kind": "foreign",
+   "catches": false
+  },
+  {
+   "id": "unwritable.activity.foreign.caught",
+   "place": "activity",
+   "kind": "foreign",
+   "catches": true
+  },
+  {
+   "id": "unwritable.argument.deep.caught",
+   "place": "argument",
+   "kind": "deep",
+   "catches": true
+  },
+  {
+   "id": "unwritable.side_effect.deep.caught",
+   "place": "side_effect",
+   "kind": "deep",
+   "catches": true
+  },
+  {
+   "id": "unwritable.signal.deep.caught",
+   "place": "signal",
+   "kind": "deep",
+   "catches": true
+  },
+  {
+   "id": "unwritable.service.deep.caught",
+   "place": "service",
+   "kind": "deep",
+   "catches": true
+  },
+  {
+   "id": "unwritable.stream.deep.caught",
+   "place": "stream",
+   "kind": "deep",
+   "catches": true
+  },
+  {
+   "id": "unwritable.result.deep",
+   "place": "result",
+   "kind": "deep",
+   "catches": false
+  },
+  {
+   "id": "unwritable.activity.deep.caught",
+   "place": "activity",
+   "kind": "deep",
+   "catches": true
+  },
+  {
+   "id": "unwritable.argument.wide.caught",
+   "place": "argument",
+   "kind": "wide",
+   "catches": true
+  },
+  {
+   "id": "unwritable.side_effect.wide.caught",
+   "place": "side_effect",
+   "kind": "wide",
+   "catches": true
+  },
+  {
+   "id": "unwritable.signal.wide.caught",
+   "place": "signal",
+   "kind": "wide",
+   "catches": true
+  },
+  {
+   "id": "unwritable.service.wide.caught",
+   "place": "service",
+   "kind": "wide",
+   "catches": true
+  },
+  {
+   "id": "unwritable.stream.wide.caught",
+   "place": "stream",
+   "kind": "wide",
+   "catches": true
+  },
+  {
+   "id": "unwritable.result.wide",
+   "place": "result",
+   "kind": "wide",
+   "catches": false
+  },
+  {
+   "id": "unwritable.activity.wide.caught",
+   "place": "activity",
+   "kind": "wide",
+   "catches": true
+  }
+ ]
+}
