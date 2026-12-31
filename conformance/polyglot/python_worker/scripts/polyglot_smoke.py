@@ -354,17 +354,9 @@ def php_artifact_versions(probe: dict[str, Any] | None) -> dict[str, str | None]
     return versions
 
 
-def official_avro_packages(probe: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
-    artifacts = probe.get("artifacts") if isinstance(probe, dict) else None
-    php_avro = artifacts.get("apache-avro-php") if isinstance(artifacts, dict) else None
-    php_version = php_avro.get("version") if isinstance(php_avro, dict) else None
+def official_avro_packages() -> dict[str, dict[str, Any]]:
+    """The Avro libraries that SDKs use. The PHP SDK has a codec of its own."""
     return {
-        "php": {
-            "package": "apache/avro",
-            "channel": "Packagist",
-            "version": semantic_version_from_text(php_version if isinstance(php_version, str) else None),
-            "official": True,
-        },
         "python": {
             "package": "fastavro",
             "channel": "PyPI",
@@ -1456,7 +1448,7 @@ def assert_native_binary_evidence(
 
 def official_avro_package_name(runtime: str) -> str:
     return {
-        "php": "apache/avro",
+        "php": "durable-workflow/sdk",
         "python": "fastavro",
         "rust": "apache-avro",
     }[runtime]
@@ -1854,7 +1846,7 @@ async def run_all() -> int:
         php_sdk_worker_error = str(exc)
 
     artifact_versions = resolved_artifact_versions(php_probe, php_sdk_worker_version)
-    avro_packages = official_avro_packages(php_probe)
+    avro_packages = official_avro_packages()
     missing_avro_packages = {
         runtime: package
         for runtime, package in avro_packages.items()

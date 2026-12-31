@@ -106,6 +106,24 @@
      "WorkflowFailed"
     ]
    }
+  ],
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/334",
+    "what": "a cancellation that arrives during a checkpoint isn't noticed before the next renewal, and local activities shorter than a second run on to the end",
+    "where": {
+     "id": [
+      "report.local.results_and_the_cancellation",
+      "report.local.steps_and_the_cancellation"
+     ]
+    },
+    "says": [
+     "the run is completed"
+    ],
+    "ends": [
+     "WorkflowCompleted"
+    ]
+   }
   ]
  }
 }

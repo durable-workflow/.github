@@ -9,6 +9,19 @@ use durable_workflow::{
 const WORKFLOW: &str = "matrix.values";
 const CHILD: &str = "matrix.values.child";
 
+fn nested(kind: &str, levels: u64) -> Value {
+    (0..levels).fold(Value::Null, |inner, _| if kind == "maps" { Value::Object([("k".to_string(), inner)].into_iter().collect()) } else { Value::Array(vec![inner]) })
+}
+
+fn depth(mut value: &Value) -> u64 {
+    let mut levels = 0;
+    while !value.is_null() {
+        value = value.get("k").or_else(|| value.get(0)).unwrap_or(&Value::Null);
+        levels += 1;
+    }
+    levels
+}
+
 fn raise(message: &Value) -> Error {
     ActivityError::new("MatrixError", message.as_str().unwrap_or_default()).into()
 }
@@ -226,7 +239,10 @@ pub fn register(worker: &mut Worker) -> Result<()> {
     worker.register_replayed_workflow(WORKFLOW, || (), |ctx, input: Value, _| async move {
         let case = input[0].as_str().unwrap_or_default().parse::<Value>()?;
         let place = case["place"].as_str().unwrap_or_default();
-        let seen = set(&ctx, place, &case["value"]).await?;
+        let seen = match case["nested"].as_str() {
+            Some(kind) => json!(depth(&set(&ctx, place, &nested(kind, case["levels"].as_u64().unwrap_or_default())).await?)),
+            None => set(&ctx, place, &case["value"]).await?,
+        };
         let live = if place.starts_with("local_") {
             let seen = seen.clone();
             ctx.side_effect(move || seen)?

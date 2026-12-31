@@ -14,7 +14,7 @@ function value(): unknown {
     case 'seventeen':
     case 'thirty':
     case 'deep':
-      return Array.from({ length: { seventeen: 16, thirty: 29, deep: 1_100 }[process.env['FAULT']] }).reduce((inner) => [inner], null);
+      return Array.from({ length: { seventeen: 16, thirty: 29, deep: 1_025 }[process.env['FAULT']] }).reduce((inner) => [inner], null);
     case 'wide':
       return new Array(1_100_000).fill(null);
   }

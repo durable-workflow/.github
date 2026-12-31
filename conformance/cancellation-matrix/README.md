@@ -205,7 +205,8 @@ and then closes with the policy `request_cancellation`, for each kind of wait.
 ## The suite for long local activities
 
 A local activity runs inside a workflow task, and the lease of that task is 60 seconds. The worker has to renew it for
-as long as the activity takes, with default settings and without a heartbeat. Nothing is cancelled here.
+as long as the activity takes, with default settings and without a heartbeat. Between two local activities it has to ask
+the Server whether the run goes on.
 
 | Case | What happens | The activity runs |
 | --- | --- | --- |
@@ -222,6 +223,8 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | `local.stopped_beating` | The same, with an activity that sends heartbeats | once, in the old worker |
 | `local.stopped_late` | The same, but the activity outlasts the time that the old worker has | twice, the second time in the new worker |
 | `local.given_away` | The worker is frozen until another one has the task, and then sends its result | twice, and only the second result counts. Then the first worker, now alone, finishes another run |
+| `local.many_cancelled`, `local.many_terminated` | Twelve of 1.2 seconds, one after the other in one task. After two seconds, the run is cancelled or terminated | at most three start, once each |
+| `local.many_lost` | The same, with a timer after the third. During the fifth, the worker is frozen until another one has the task and has begun its next activity | the first worker starts nothing more, and the first three don't run again |
 | `local.same_id` | Two workers register with the same ID, and a run starts every six seconds for two minutes | An ordinary activity, 5 seconds: once per run. The worker that registered first stops with an error that names the ID, and the other one finishes all runs. One of them can take five minutes: the Server had just reserved its activity for the first worker |
 
 A worker that fails a workflow task has to record the local activities that have completed in it first, with everything
@@ -518,7 +521,7 @@ a step open in a scope.
 ## A value that no payload can hold
 
 In `unwritable-v1.json`, the code makes a value that no payload can hold: one that the payload format doesn't know, one with
-1,100 lists inside each other, or a list of 1,100,000 nulls. A worker reads at most 1,024 levels and 1,048,576 values, so if
+1,025 lists inside each other, or a list of 1,100,000 nulls. A worker reads at most 1,024 levels and 1,048,576 values, so if
 an SDK writes more, no worker can read the history again and the run stands still for good.
 
 - **In the workflow** (an activity's argument, a side effect, a signal, a child, a service call, a stream item, the memo or the
@@ -584,7 +587,8 @@ field, and an error that was raised without a message.
 messages and the reasons of a cancellation) and the forms: spaces at the ends, empty, only spaces, an empty map and
 list, a map with numbers for keys, `2.0`, and a text that's too long only because of its spaces. An error's message also
 has a NUL, NULs or line ends at its ends, a NUL written as `\u0000`, and 70 KB. A local activity also fails with a NUL
-in the error's type and with a type of 300 characters. The workflow `matrix.values` sets one value, sleeps for a second
+in the error's type and with a type of 300 characters. `deepest` has as many maps or lists inside each other as one
+payload may hold: 1,024 with the list of the arguments. The workflow `matrix.values` sets one value, sleeps for a second
 and waits for a signal. Then a new worker takes over, and the run has to finish with the value that was sent. No worker
 keeps runs in memory, so each task replays the run from its start. After that the worker answers a query on the closed
 run, for which it replays the run to its end.
@@ -642,7 +646,7 @@ For the suite of `exits.py` it also registers the workflow `matrix.exit`, which 
 catches an error. For `races-v1.json` it registers `matrix.race`, and the activity
 `matrix.held`, which prints `local` and its argument, and ends once the file named in `RELEASE` exists.
 With the argument `fails` it fails. It also ends once the file `RELEASE-` with its argument exists, for
-`locals-v1.json`, where the race `locals` has two activities, or three with `third`. The activity that `matrix.race` calls at the
+`locals-v1.json`, where the race `locals` has two activities, or `count`. After the one with the number `pause`, it waits for a timer. The activity that `matrix.race` calls at the
 end has the name in `AFTER`, or `matrix.step`.
 `cleanups-v1.json` uses `matrix.race` too, with `wait` instead of `race`, and the local activity `matrix.local`, which
 returns its argument. The activity `matrix.refuse` and the child workflow `matrix.refusing` fail for good with `the

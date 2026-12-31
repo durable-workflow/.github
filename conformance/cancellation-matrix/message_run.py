@@ -31,7 +31,7 @@ from rawproto.http import ProtocolError, Transport  # noqa: E402
 from rawproto.worker import Worker as RawWorker  # noqa: E402
 from proxy import Proxy  # noqa: E402
 from refusals import logged, unexplained  # noqa: E402
-from run import Failed, Worker, replays_whole  # noqa: E402
+from run import Failed, Worker, end_workers_when_stopped, replays_whole  # noqa: E402
 
 WORKFLOW = "matrix.messages"
 OPEN = {"pending", "running", "waiting"}
@@ -383,6 +383,7 @@ def arguments(payload: dict) -> dict:
 
 
 def main() -> int:
+    end_workers_when_stopped()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--server", default=os.environ.get("DW_SERVER_URL", "http://127.0.0.1:8080"))
     parser.add_argument("--token", default=os.environ.get("DW_AUTH_TOKEN", ""))

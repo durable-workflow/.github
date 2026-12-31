@@ -2,4 +2,4 @@ module conformance-go-worker
 
 go 1.26
 
-require go.durable-workflow.com/sdk v1.31.0
+require go.durable-workflow.com/sdk v1.32.0

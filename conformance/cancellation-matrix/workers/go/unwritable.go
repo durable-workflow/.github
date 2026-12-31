@@ -49,7 +49,7 @@ func value() any {
 		return strings.Repeat("x", 3_000_000)
 	case "seventeen", "thirty", "deep":
 		var nested any
-		for range map[string]int{"seventeen": 16, "thirty": 29, "deep": 1_100}[os.Getenv("FAULT")] {
+		for range map[string]int{"seventeen": 16, "thirty": 29, "deep": 1_025}[os.Getenv("FAULT")] {
 			nested = []any{nested}
 		}
 		return nested

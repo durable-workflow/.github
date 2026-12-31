@@ -13,6 +13,8 @@ REPORTS = {**TEXTS, "nul": "before\0after", "nuls": "\0x\0", "lines": "\nx\n", "
 # `gives_up`: the cleanup cancels a scope of its own, and the workflow ends with that cancellation. `wraps`: it ends with
 # an error that wraps the interruption. In Go, that's how an error is passed on, so there it's still the interruption.
 ENDINGS = {"finishes": "completed", "throws": "failed", "gives_up": "failed", "wraps": "failed", "too_late": "expired", "own_error": "failed"}
+# The arrays and maps around each other that a payload can hold.
+DEEPEST = 1024
 # The bytes that the Server takes for a search attribute.
 LONG, SHORT = 2048, 255
 
@@ -27,6 +29,9 @@ def cases() -> list[dict]:
     for place in ("memo", "activity", "local", "side_effect", "child", "signal", "update", "message"):
         for form, value in JSON.items():
             add(place, form, value)
+        if place != "memo":  # the Server takes only small memos
+            for form in ("maps", "lists"):
+                add(place, f"deepest_{form}", None, nested=form)
     # The handler declares its type. A signal that fits it is never withdrawn, however it looks.
     for form, value in {"map.empty": {}, "map.numbers": {"2024": 5, "1": "a"}, "list.empty": [], "optional.null": None, "float.whole": 5}.items():
         kind, _, form = form.partition(".")
@@ -78,10 +83,10 @@ def cases() -> list[dict]:
 
 # A fault of a published SDK that a release will fix: the case, what it says then, and the issue. A case that passes, or
 # fails in another way, isn't excused.
-KNOWN = {"php": {
-    "race.after_timer": ('["two", "three", null] came back', "https://github.com/durable-workflow/sdk-php/pull/986"),
-    "race.after_condition": ('["two", null] came back', "https://github.com/durable-workflow/sdk-php/pull/986"),
-}}
+KNOWN = {sdk: {
+    f"{place}.deepest_{kind}": ("the update's answer has 0 levels" if place == "update" else "it stood still", issue)
+    for place in ("activity", "local", "side_effect", "child", "update") for kind in ("maps", "lists")
+} for sdk, issue in (("go", "https://github.com/durable-workflow/sdk-go/pull/646"), ("python", "https://github.com/durable-workflow/sdk-python/issues/823"))}
 
 # An SDK may refuse a value with a clear error before it sends anything. The workflow gets that error.
 REFUSES = {"rust": {"string.empty", "string.spaces", "keyword.empty", "keyword.spaces"}}

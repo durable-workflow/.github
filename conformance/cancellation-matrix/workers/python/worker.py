@@ -307,8 +307,10 @@ class Race:
             elif case.get("wait"):
                 yield waits[case["wait"]]()
             elif case["race"] in ("local", "locals"):
-                for label in ("1", "2", "3")[: 1 if case["race"] == "local" else 3 if case.get("third") else 2]:
-                    yield ctx.local_activity("matrix.held", [label])
+                for number in range(1, 1 + (1 if case["race"] == "local" else case.get("count", 2))):
+                    yield ctx.local_activity("matrix.held", [str(number)])
+                    if number == case.get("pause"):
+                        yield ctx.start_timer(1)
             elif case["race"] == "local_odd":
                 try:
                     yield ctx.local_activity("matrix.odd", ["odd"], retry_policy={"max_attempts": case["attempts"]})

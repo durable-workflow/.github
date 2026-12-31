@@ -220,8 +220,10 @@ type raceCase struct {
 	// Parent asks for a parent of the case, whose child gets this ID.
 	Parent string `json:"parent"`
 	Ends   string `json:"ends"`
-	// Third asks for a third local activity.
-	Third bool `json:"third"`
+	// Count is the number of local activities of the race "locals", two if it's missing. After the one with the number
+	// Pause, the workflow waits for a timer.
+	Count int `json:"count"`
+	Pause int `json:"pause"`
 	// Attempts limits the activity whose result no payload can hold.
 	Attempts int `json:"attempts"`
 	// Label is what the activity of the race "work" prints.
@@ -463,12 +465,15 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 	case "work":
 		_, err = workflow.CallActivity(ctx, work, labelled{input.Label})
 	case "local", "locals":
-		_, err = workflow.CallLocalActivity(ctx, local, labelled{"1"})
-		if err == nil && input.Race == "locals" {
-			_, err = workflow.CallLocalActivity(ctx, local, labelled{"2"})
+		count := 1
+		if input.Race == "locals" {
+			count = max(input.Count, 2)
 		}
-		if err == nil && input.Third {
-			_, err = workflow.CallLocalActivity(ctx, local, labelled{"3"})
+		for number := 1; number <= count && err == nil; number++ {
+			_, err = workflow.CallLocalActivity(ctx, local, labelled{strconv.Itoa(number)})
+			if err == nil && number == input.Pause {
+				err = workflow.Sleep(ctx, time.Second)
+			}
 		}
 	case "local_odd":
 		policy := &workflow.ActivityRetryPolicy{MaxAttempts: input.Attempts}

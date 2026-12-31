@@ -4,71 +4,8 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "48327aacb81fa4239f1c5c8469d80d91",
+    "content-hash": "fcd239469b5d9336d40ef15e4b5300a5",
     "packages": [
-        {
-            "name": "apache/avro",
-            "version": "1.12.2",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/apache/avro.git",
-                "reference": "8fa2067f70e3012cb3fd9a8839cd97e8c7cc1772"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/apache/avro/zipball/8fa2067f70e3012cb3fd9a8839cd97e8c7cc1772",
-                "reference": "8fa2067f70e3012cb3fd9a8839cd97e8c7cc1772",
-                "shasum": ""
-            },
-            "require": {
-                "php": "^7.1 || ^8.0"
-            },
-            "require-dev": {
-                "ext-curl": "*",
-                "ext-json": "*",
-                "ext-pcntl": "*",
-                "ext-xml": "*",
-                "php-mock/php-mock-phpunit": "^2.10",
-                "phpunit/phpunit": "^7.5 || ^8.5 || ^9.5",
-                "squizlabs/php_codesniffer": "3.*"
-            },
-            "type": "library",
-            "extra": {
-                "branch-alias": {
-                    "dev-master": "1.0.x-dev"
-                }
-            },
-            "autoload": {
-                "psr-4": {
-                    "Apache\\Avro\\": "lang/php/lib/"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "Apache-2.0"
-            ],
-            "authors": [
-                {
-                    "name": "Apache Avro Developers",
-                    "email": "dev@avro.apache.org",
-                    "homepage": "http://avro.apache.org"
-                }
-            ],
-            "description": "Apache Avro™ is a data serialization system.",
-            "homepage": "http://avro.apache.org",
-            "keywords": [
-                "avro",
-                "data",
-                "serialization"
-            ],
-            "support": {
-                "email": "dev@avro.apache.org",
-                "issues": "https://issues.apache.org/jira/browse/AVRO",
-                "source": "https://github.com/apache/avro/tree/release-1.12.2"
-            },
-            "time": "2026-08-07T12:56:37+00:00",
-            "published-time": "2026-08-20T00:45:19+00:00"
-        },
         {
             "name": "carbonphp/carbon-doctrine-types",
             "version": "3.2.1",
@@ -146,26 +83,26 @@
         },
         {
             "name": "durable-workflow/sdk",
-            "version": "3.74.0",
+            "version": "3.75.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/durable-workflow/sdk-php.git",
-                "reference": "8804bd9361fd07442e415c91da539f938521d82f"
+                "reference": "2eb78c1ea7442361257ccd1c084027761b182d01"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/8804bd9361fd07442e415c91da539f938521d82f",
-                "reference": "8804bd9361fd07442e415c91da539f938521d82f",
+                "url": "https://api.github.com/repos/durable-workflow/sdk-php/zipball/2eb78c1ea7442361257ccd1c084027761b182d01",
+                "reference": "2eb78c1ea7442361257ccd1c084027761b182d01",
                 "shasum": ""
             },
             "require": {
-                "apache/avro": "^1.12",
                 "composer-runtime-api": "^2.0",
                 "ext-json": "*",
                 "guzzlehttp/guzzle": "^7.8|^8.0",
                 "nesbot/carbon": "^3.15.2",
                 "pear/http_request2": "^2.8",
                 "php": "^8.1",
+                "php-64bit": "^8.1",
                 "psr/container": "^1.1|^2.0",
                 "psr/http-client": "^1.0",
                 "psr/http-factory": "^1.0",
@@ -178,6 +115,7 @@
                 "pear/pear_exception": "<1.0.2"
             },
             "require-dev": {
+                "apache/avro": "^1.12",
                 "monolog/monolog": "^2.9|^3.0",
                 "open-telemetry/api": "1.10.1",
                 "open-telemetry/sdk": "^1.15",
@@ -208,7 +146,7 @@
                         "laravel": "^12.77.0|^13.46.0",
                         "symfony": "^6.4|^7.0|^8.0"
                     },
-                    "product-train": "3.74.0",
+                    "product-train": "3.75.0",
                     "payload-codecs": [
                         "avro"
                     ],
@@ -269,8 +207,8 @@
                 "issues": "https://github.com/durable-workflow/sdk-php/issues",
                 "source": "https://github.com/durable-workflow/sdk-php"
             },
-            "time": "2026-12-31T12:12:24+00:00",
-            "published-time": "2026-12-31T12:34:07+00:00"
+            "time": "2026-12-31T15:58:59+00:00",
+            "published-time": "2026-12-31T16:18:42+00:00"
         },
         {
             "name": "guzzlehttp/guzzle",

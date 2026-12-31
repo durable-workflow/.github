@@ -58,6 +58,28 @@ func awaitFitting[T any](ctx workflow.Context, signal durableworkflow.SignalRef[
 	return got.Value, err
 }
 
+func nested(kind string, levels int) (value any) {
+	for range levels {
+		if kind == "maps" {
+			value = map[string]any{"k": value}
+		} else {
+			value = []any{value}
+		}
+	}
+	return value
+}
+
+func depth(value any) (levels int) {
+	for ; value != nil; levels++ {
+		if entries, ok := value.(map[string]any); ok {
+			value = entries["k"]
+		} else {
+			value = value.([]any)[0]
+		}
+	}
+	return levels
+}
+
 func raise(message any) error {
 	return &durableworkflow.ApplicationError{Type: "MatrixError", Message: fmt.Sprint(message)}
 }
@@ -110,17 +132,25 @@ func registerValues(registry *worker.Registry) error {
 
 func runValue(ctx workflow.Context, input valueCase) (string, error) {
 	var given struct {
-		Place string `json:"place"`
-		Value any    `json:"value"`
+		Place  string `json:"place"`
+		Value  any    `json:"value"`
+		Nested string `json:"nested"`
+		Levels int    `json:"levels"`
 	}
 	if err := json.Unmarshal([]byte(input.Case), &given); err != nil {
 		return "", err
+	}
+	if given.Nested != "" {
+		given.Value = nested(given.Nested, given.Levels)
 	}
 	updated := &[]any{}
 	ctx = workflow.WithValue(ctx, updatedKey{}, updated)
 	seen, err := setValue(ctx, given.Place, given.Value, updated)
 	if err != nil {
 		return "", err
+	}
+	if given.Nested != "" {
+		seen = depth(seen)
 	}
 	result := map[string]any{"value": seen}
 	if strings.HasPrefix(given.Place, "local_") {

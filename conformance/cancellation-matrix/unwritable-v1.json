@@ -17,7 +17,7 @@
  },
  "kinds": {
   "foreign": "a value that the payload format doesn't know, such as a function",
-  "deep": "1,100 lists or maps inside each other; the limit is 1,024",
+  "deep": "1,025 lists or maps inside each other; the limit is 1,024",
   "wide": "a list of 1,100,000 nulls; the limit is 1,048,576 values",
   "nan": "a float that isn't a number",
   "huge": "a text of 3,000,000 characters. The Server takes at most 2 MiB in one request",

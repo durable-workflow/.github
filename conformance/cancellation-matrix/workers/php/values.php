@@ -28,7 +28,15 @@ final class MatrixValues
     public function run(WorkflowContext $ctx, string $text): string
     {
         $case = json_decode($text, flags: JSON_THROW_ON_ERROR);
-        $seen = $this->set($ctx, $case->place, in_array($case->place, ['ending', 'race'], true) ? $case->value : self::given($case->value));
+        $value = match (true) {
+            isset($case->nested) => self::nested($case->nested, $case->levels),
+            in_array($case->place, ['ending', 'race'], true) => $case->value,
+            default => self::given($case->value),
+        };
+        $seen = $this->set($ctx, $case->place, $value);
+        if (isset($case->nested)) {
+            $seen = self::depth($seen);
+        }
         $live = str_starts_with($case->place, 'local_') ? $ctx->sideEffect(static fn (): mixed => $seen) : null;
         $ctx->sleep(1);
         $ctx->waitCondition(static fn (): bool => $ctx->signals('done') !== [], 'done');
@@ -104,6 +112,20 @@ final class MatrixValues
     public function fail(QueryContext $context, mixed $value): mixed
     {
         throw new RuntimeException($value);
+    }
+
+    private static function nested(string $kind, int $levels): ?array
+    {
+        return array_reduce(range(1, $levels), static fn (?array $inner): array => $kind === 'maps' ? ['k' => $inner] : [$inner]);
+    }
+
+    private static function depth(mixed $value): int
+    {
+        for ($levels = 0; $value !== null; $levels++) {
+            $value = $value['k'] ?? $value[0] ?? null;
+        }
+
+        return $levels;
     }
 
     /** A map of its own type, because an empty PHP array is a list. */

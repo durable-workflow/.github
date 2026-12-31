@@ -145,7 +145,7 @@ class Taken(matrix.Worker):
 
     def __init__(self, switch: Switch, command, *rest):
         self.switch, self.rest, self.left, self.replaced = switch, rest[:5], False, False
-        super().__init__(command, *self.rest, group=True)
+        super().__init__(command, *self.rest)
 
     def leave(self, kill: bool) -> None:
         """Stops the process, unless the case has done that itself."""
@@ -175,7 +175,7 @@ class Taken(matrix.Worker):
             return
         # What the lost worker reported isn't the new one's fault. The names of steps stay, because cases count them.
         before = ["lost: " + line.replace("task failed", "task went wrong") if line.startswith(("error", "warn")) or "failed" in line or "level=ERROR" in line else line for line in self.output]
-        new = matrix.Worker(command, *self.rest, group=True)
+        new = matrix.Worker(command, *self.rest)
         new.output[:0] = [*before, "== the new worker"]
         self.output, self.process = new.output, new.process
         self.stopped = self.left = False
@@ -351,6 +351,7 @@ def run_all(options, jobs: list[tuple[dict, int | None]]) -> list[dict]:
 
 
 def main() -> int:
+    matrix.end_workers_when_stopped()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sdk", required=True)
     parser.add_argument("--server", required=True)

@@ -238,10 +238,9 @@ function echoValue(array $value): array
         'value' => $value,
         'codec' => [
             'codec' => 'avro',
-            'implementation' => 'Apache Avro',
-            'package' => 'apache/avro',
-            'version' => InstalledVersions::getPrettyVersion('apache/avro')
-                ?? InstalledVersions::getVersion('apache/avro'),
+            'implementation' => 'durable-workflow/sdk',
+            'package' => 'durable-workflow/sdk',
+            'version' => InstalledVersions::getPrettyVersion('durable-workflow/sdk'),
             'schema' => 'durable_workflow.protocol.Value',
             'fingerprint' => AvroPayloadCodec::VALUE_SCHEMA_FINGERPRINT_HEX,
             'framing' => 'single_object',

@@ -45,6 +45,11 @@ class Case:
         self.workflow, self.place, self.value = f"{queue}-{case['id']}", case["place"], case["value"]
         self.cp = ControlPlane(Transport(options.server, options.token))
         self.wrong, self.stuck, self.answer, self.run = "", "", None, None
+        if "nested" in case:
+            # The arguments are a list, and Go sends a struct in it. A side effect has only its result.
+            around = (case["place"] != "side_effect") + (options.sdk == "go")
+            self.case = case = {**case, "levels": values.DEEPEST - around}
+            self.value = nested(case["nested"], case["levels"])
         # `too_late` still runs when the time for the cleanup is over.
         self.cleanup = 4 if self.place == "ending" and self.value["how"] == "too_late" else 20
 
@@ -53,7 +58,7 @@ class Case:
         return [{name: value}] if self.options.sdk == "go" else [value]
 
     def start(self) -> None:
-        given, limits = self.input("case", json.dumps({key: self.case[key] for key in ("place", "value")})), {}
+        given, limits = self.input("case", json.dumps({key: self.case[key] for key in ("place", "value", "nested", "levels") if key in self.case})), {}
         if self.place == "ending" and self.value["by"] == "limit":
             limits = {"execution_timeout_seconds": 8 + self.cleanup, "timeout_cleanup_seconds": self.cleanup}
         for _ in range(80):
@@ -161,7 +166,7 @@ class Case:
         """The answer needs the whole run once more, also for a run that ended as it should."""
         if self.wrong:
             return
-        answer = self.cp.query(self.workflow, "trace", self.input("value", ""), timeout=40)[1]
+        answer = self.cp.query(self.workflow, "trace", self.input("value", nested(self.case["nested"], values.DEEPEST - 2) if "nested" in self.case else ""), timeout=40)[1]
         said = answer["result"] if isinstance(answer.get("result"), list) else avro.decode_envelope(answer.get("result_envelope") or answer["result"])
         if said != ["replayed"]:
             self.wrong = f"the query on the closed run answered {json.dumps(said)[:300]}"
@@ -197,6 +202,8 @@ class Case:
             return "" if seen.get("refused") else f"the SDK took it: {seen}"
         if "refused" in seen:
             return f"the SDK refused it: {seen['refused']}"
+        if "nested" in self.case:
+            return self.deepest(seen["value"], events)
         if self.place.endswith(("_error", "_type")):
             if self.place == "update_error":
                 # The client's error quotes the Server's answer, so the text itself is checked in the history.
@@ -221,6 +228,17 @@ class Case:
         if self.place == "update" and (wrong := same(result(self.answer), sent)):
             return f"the update's answer: {wrong}"
         return same(seen["value"], back)
+
+    def deepest(self, levels: int, events: list[dict]) -> str:
+        """The workflow counted the levels that came back. History has to hold the deepest payload there is."""
+        if levels != self.case["levels"]:
+            return f"{levels} levels came back for {self.case['levels']}"
+        if self.place == "update" and (answered := depth(result(self.answer))) != levels:
+            return f"the update's answer has {answered} levels, not {levels}: {json.dumps(self.answer)[:400]}"
+        if self.place == "message":  # The Server keeps a message inside another payload.
+            return ""
+        recorded = {recorded_depth(envelope) for event in events for envelope in envelopes(event["payload"])}
+        return "" if values.DEEPEST in recorded else f"the payloads in history have {sorted(recorded)} levels, none has {values.DEEPEST}"
 
     def clock(self, first: list, again: list, events: list[dict]) -> str:
         """`first` is what the workflow read before the replay: the time before and after the wait, and whether the condition was true."""
@@ -249,6 +267,39 @@ class Case:
         if not least - MILLISECOND <= after <= most + MILLISECOND:
             return f"after the wait it was {after}, not between {least} and {most}"
         return ""
+
+
+def nested(kind: str, levels: int):
+    value = None
+    for _ in range(levels):
+        value = {"k": value} if kind == "maps" else [value]
+    return value
+
+
+def depth(value) -> int:
+    levels, layer = 0, [value]
+    while layer := [entry for entry in layer if isinstance(entry, (list, dict))]:
+        layer, levels = [inner for entry in layer for inner in (entry.values() if isinstance(entry, dict) else entry)], levels + 1
+    return levels
+
+
+def recorded_depth(envelope: dict) -> int:
+    """The Server also keeps a signal's arguments inside a map of its own, one level deeper than the limit."""
+    try:
+        return depth(avro.decode_envelope(envelope))
+    except avro.CodecError:
+        return values.DEEPEST + 1
+
+
+def envelopes(payload) -> list[dict]:
+    found, open_values = [], [payload]
+    while open_values:
+        value = open_values.pop()
+        if isinstance(value, dict) and value.get("codec") == "avro" and "blob" in value:
+            found.append(value)
+        elif isinstance(value, (list, dict)):
+            open_values += value.values() if isinstance(value, dict) else value
+    return found
 
 
 def result(payload: dict):
@@ -286,6 +337,7 @@ def main() -> int:
     parser.add_argument("--only", default="", help="a regular expression for the IDs")
     parser.add_argument("--report", type=Path)
     options = parser.parse_args()
+    sys.setrecursionlimit(20_000)  # for values.DEEPEST
     queue, began = f"values-{options.sdk}-{os.getpid()}", time.monotonic()
     cases = [Case(options, queue, case) for case in values.cases()
              if re.search(options.only, case["id"]) and options.sdk in case.get("sdks", (options.sdk,))]

@@ -7,6 +7,14 @@ const ATTRIBUTES = {
   string: ['MatrixText', 'string'], keyword: ['MatrixKeyword', 'keyword'], keywords: ['MatrixTags', 'keyword_list'], float: ['MatrixRatio', 'float'],
 } as const;
 
+const nested = (kind: string, levels: number): unknown => Array.from({ length: levels }).reduce<unknown>((inner) => (kind === 'maps' ? { k: inner } : [inner]), null);
+
+const depth = (value: unknown): number => {
+  let levels = 0;
+  for (let inner = value as any; inner !== null; inner = Array.isArray(inner) ? inner[0] : inner.k) levels += 1;
+  return levels;
+};
+
 const raise = (message: unknown): never => { throw message === '' ? new RangeError() : new RangeError(String(message)); };
 
 export function values({ ActivityFailure, ApplicationFailure, CancelledError, defineActivity, defineQuery, defineSignal, defineUpdate, defineWorkflow, implementActivity, withActivityOptions }: Sdk) {
@@ -67,7 +75,9 @@ export function values({ ActivityFailure, ApplicationFailure, CancelledError, de
   const workflow = defineWorkflow(
     'matrix.values',
     async (ctx: WorkflowContext, text: string): Promise<string> => {
-      const { place, value } = JSON.parse(text) as { place: string; value: any };
+      const given = JSON.parse(text) as { place: string; value: any; nested?: string; levels: number };
+      const place = given.place;
+      const value = given.nested ? nested(given.nested, given.levels) as any : given.value;
       const updated: unknown[] = [];
       ctx.setQueryHandler(trace, () => ['replayed']);
       ctx.setUpdateHandler(take, (given) => { updated.push(given); return given; });
@@ -176,7 +186,7 @@ export function values({ ActivityFailure, ApplicationFailure, CancelledError, de
             return null;
         }
       };
-      const got = await set();
+      const got = given.nested ? depth(await set()) : await set();
       const seen = place.startsWith('local_') ? { value: got, live: await ctx.sideEffect(() => got) } : { value: got };
       await ctx.sleep(1);
       await ctx.waitForSignal(done);

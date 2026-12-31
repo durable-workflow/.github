@@ -35,7 +35,6 @@ RUN test -n "$DURABLE_WORKFLOW_PHP_SDK_VERSION" \
             "durable-workflow/sdk:${constraint}"; \
     fi \
     && composer show durable-workflow/sdk \
-    && composer show apache/avro \
     && ! composer show durable-workflow/workflow \
     && ! composer show laravel/framework
 

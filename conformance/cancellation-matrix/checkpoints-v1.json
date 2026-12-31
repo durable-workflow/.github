@@ -29,6 +29,7 @@
   },
   "cache": "The size of the worker's workflow cache.",
   "lost": "The answer to the checkpoint that has the outcome of the local activity, or the next request after it, or that request's answer. The local activity runs once, and the Server refuses nothing. TypeScript doesn't read the history again after a checkpoint.",
+  "busy": "The history has several pages. Whenever the worker reads it again in the middle of a task, a signal arrives before each page after the first. The Server then names a later end than on the first page. The reading ends where the first page says, and no task fails.",
   "cases": [
     {"id": "checkpoints.own.effect.scope.uncached", "by": "own", "step": "effect", "then": "scope", "cache": 0},
     {"id": "checkpoints.own.effect.scope.cached", "by": "own", "step": "effect", "then": "scope", "cache": 100},
@@ -106,6 +107,9 @@
     {"id": "checkpoints.held.group.uncached", "by": "held", "step": "none", "then": "group", "cache": 0, "except": ["go", "php", "python"]},
     {"id": "checkpoints.held.group.cached", "by": "held", "step": "none", "then": "group", "cache": 100, "except": ["go", "php", "python"]},
     {"id": "checkpoints.held.alone.uncached", "by": "held", "step": "none", "then": "alone", "cache": 0, "except": ["go", "php", "python"]},
-    {"id": "checkpoints.held.alone.cached", "by": "held", "step": "none", "then": "alone", "cache": 100, "except": ["go", "php", "python"]}
+    {"id": "checkpoints.held.alone.cached", "by": "held", "step": "none", "then": "alone", "cache": 100, "except": ["go", "php", "python"]},
+    {"id": "checkpoints.own.local.scope.uncached.busy", "by": "own", "step": "local", "then": "scope", "cache": 0, "busy": true},
+    {"id": "checkpoints.own.local.scope.cached.busy", "by": "own", "step": "local", "then": "scope", "cache": 100, "busy": true},
+    {"id": "checkpoints.update.effect.scope.uncached.busy", "by": "update", "step": "effect", "then": "scope", "cache": 0, "busy": true}
   ]
 }
