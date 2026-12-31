@@ -10,6 +10,8 @@ def value():
     match os.environ.get("FAULT"):
         case "foreign":
             return object()
+        case "nan":
+            return float("nan")
         case "deep":
             nested = None
             for _ in range(1_100):
@@ -25,6 +27,21 @@ def give():
     return value()
 
 
+@activity.defn(name="matrix.beats")
+async def beats(catches):
+    context, good = activity.context(), {"at": "good"}
+    if context.last_heartbeat_details() == good:
+        return "beat"
+    await context.heartbeat(good)
+    try:
+        await context.heartbeat({"at": value()})
+    except Exception as error:
+        print("the activity caught", type(error).__name__, str(error)[:200], flush=True)
+        if not catches:
+            raise
+    raise RuntimeError("the next attempt reads the good details")
+
+
 @workflow.defn(name="matrix.unwritable")
 class Unwritable:
     def run(self, ctx, case):
@@ -32,6 +49,8 @@ class Unwritable:
         place = case["place"]
         if place == "result":
             return value()
+        if place == "heartbeat":
+            yield ctx.schedule_activity("matrix.beats", [case["catches"]])
         try:
             if place == "argument":
                 yield ctx.schedule_activity("matrix.step", [value()])

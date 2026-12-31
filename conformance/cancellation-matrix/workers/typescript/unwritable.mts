@@ -7,6 +7,8 @@ function value(): unknown {
   switch (process.env['FAULT']) {
     case 'foreign':
       return () => null;
+    case 'nan':
+      return NaN;
     case 'deep':
       return Array.from({ length: 1_100 }).reduce((inner) => [inner], null);
     case 'wide':
@@ -18,12 +20,14 @@ function value(): unknown {
 export function unwritable({ defineActivity, defineServiceOperation, defineSignal, defineWorkflow, implementActivity }: Sdk) {
   const step = defineActivity<[label: unknown], string>('matrix.step');
   const give = defineActivity<[], unknown>('matrix.value');
+  const beats = defineActivity<[catches: boolean], string>('matrix.beats');
   const note = defineSignal<[label: unknown]>('note');
   const nothing = defineServiceOperation('nowhere', 'nothing', 'none');
 
   const workflow = defineWorkflow('matrix.unwritable', async (ctx, { place, catches }: { place: string; catches: boolean }): Promise<unknown> => {
     await ctx.sleep(1);
     if (place === 'result') return value();
+    if (place === 'heartbeat') await ctx.activity(beats, catches);
     try {
       if (place === 'argument') await ctx.activity(step, value());
       if (place === 'side_effect') await ctx.sideEffect(value);
@@ -41,5 +45,16 @@ export function unwritable({ defineActivity, defineServiceOperation, defineSigna
     await ctx.activity(step, 'after');
     return 'done';
   });
-  return { workflow, activity: implementActivity(give, async () => value()) };
+  const beat = implementActivity(beats, async (context, catches) => {
+    if ((context.lastHeartbeatCheckpoint()?.details() as { at?: string } | undefined)?.at === 'good') return 'beat';
+    await context.heartbeat({ details: { at: 'good' } });
+    try {
+      await context.heartbeat({ details: { at: value() } as never });
+    } catch (error) {
+      console.log('the activity caught', String(error).slice(0, 200));
+      if (!catches) throw error;
+    }
+    throw new Error('the next attempt reads the good details');
+  });
+  return { workflow, activities: [beat, implementActivity(give, async () => value())] };
 }

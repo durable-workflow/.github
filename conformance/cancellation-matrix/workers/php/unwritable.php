@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 use DurableWorkflow\Attribute\Workflow;
 use DurableWorkflow\Model\WorkflowStreamAppendItem;
+use DurableWorkflow\Worker\ActivityContext;
 use DurableWorkflow\Worker\WorkflowContext;
 
 final class MatrixUnwritable
@@ -15,10 +16,30 @@ final class MatrixUnwritable
     {
         return match (getenv('FAULT')) {
             'foreign' => static fn (): null => null,
+            'nan' => NAN,
             'deep' => array_reduce(range(1, 1_100), static fn (?array $inner): array => [$inner]),
             'wide' => array_fill(0, 1_100_000, null),
             default => 'fine',
         };
+    }
+
+    public static function beat(ActivityContext $ctx, bool $catches): string
+    {
+        $good = ['at' => 'good'];
+        if ($ctx->lastHeartbeatDetails() === $good) {
+            return 'beat';
+        }
+        $ctx->heartbeat($good);
+        try {
+            $ctx->heartbeat(['at' => self::value()]);
+        } catch (Throwable $error) {
+            echo 'the activity caught ', $error::class, ' ', substr($error->getMessage(), 0, 200), "\n";
+            if (!$catches) {
+                throw $error;
+            }
+        }
+
+        throw new RuntimeException('the next attempt reads the good details');
     }
 
     /** @param array<string, mixed> $case */
@@ -30,8 +51,12 @@ final class MatrixUnwritable
         if ($place === 'result') {
             return self::value();
         }
+        if ($place === 'heartbeat') {
+            $ctx->activity('matrix.beats', [$case['catches']]);
+        }
         try {
             match ($place) {
+                'heartbeat' => null,
                 'argument' => $ctx->activity('matrix.step', [self::value()]),
                 'side_effect' => $ctx->sideEffect(self::value(...)),
                 'child' => $ctx->startChildWorkflow('matrix.child', [self::value()]),

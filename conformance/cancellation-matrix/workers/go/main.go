@@ -693,6 +693,7 @@ func main() {
 	must(worker.RegisterWorkflow(&registry, kept, keep))
 	must(worker.RegisterWorkflow(&registry, unwritable, writes))
 	must(worker.RegisterActivity(&registry, give, giveValue))
+	must(worker.RegisterActivity(&registry, beats, beatOnce))
 	must(worker.RegisterSignal(&registry, raced, open, func(ctx workflow.Context, _ empty) error {
 		*ctx.Value(wentKey{}).(*bool) = true
 		return nil

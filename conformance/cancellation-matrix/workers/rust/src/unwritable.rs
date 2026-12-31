@@ -1,7 +1,7 @@
 //! The workflow of ../../../unwritable-v1.json: a value that no payload can hold.
 use std::{collections::BTreeMap, env, time::Duration};
 
-use durable_workflow::{json, ChildWorkflowOptions, Result, Value, Worker, WorkflowContext, WorkflowStreamAppendItem};
+use durable_workflow::{json, ChildWorkflowOptions, Error, Result, Value, Worker, WorkflowContext, WorkflowStreamAppendItem};
 use serde::{de::IgnoredAny, ser::Error as _, Deserialize, Deserializer, Serialize, Serializer};
 
 /// What the case asks for, or a value that fits once the code is corrected.
@@ -11,6 +11,7 @@ impl Serialize for Given {
     fn serialize<S: Serializer>(&self, to: S) -> std::result::Result<S::Ok, S::Error> {
         match env::var("FAULT").as_deref() {
             Ok("foreign") => Err(S::Error::custom("no payload can hold it")),
+            Ok("nan") => to.serialize_f64(f64::NAN),
             Ok("deep") => Nested(1_100).serialize(to),
             Ok("wide") => vec![(); 1_100_000].serialize(to),
             _ => to.serialize_str("fine"),
@@ -42,8 +43,9 @@ struct Case {
     catches: bool,
 }
 
-async fn step(ctx: &WorkflowContext, place: &str) -> Result<()> {
+async fn step(ctx: &WorkflowContext, place: &str, catches: bool) -> Result<()> {
     match place {
+        "heartbeat" => ctx.activity("matrix.beats", (catches,)).await.map(drop),
         "argument" => ctx.activity("matrix.step", (Given,)).await.map(drop),
         "side_effect" => ctx.side_effect(|| Given).map(drop),
         "child" => {
@@ -64,7 +66,7 @@ pub fn register(worker: &mut Worker) {
         if case.place == "result" {
             return Ok(Some(Given));
         }
-        if let Err(error) = step(&ctx, &case.place).await {
+        if let Err(error) = step(&ctx, &case.place, case.catches).await {
             println!("caught {error:.200}");
             // Once the code is corrected, the signal and the service still have no receiver.
             let unanswered = env::var("FAULT").is_err() && ["signal", "service"].contains(&case.place.as_str());
@@ -74,6 +76,20 @@ pub fn register(worker: &mut Worker) {
         }
         ctx.activity("matrix.step", ("after",)).await?;
         Ok(None)
+    });
+    worker.register_typed_activity("matrix.beats", |ctx, catches: bool| async move {
+        let good = json!({"at": "good"});
+        if matches!(ctx.last_heartbeat_details(), Ok(Some(details)) if *details == good) {
+            return Ok("beat".to_string());
+        }
+        ctx.heartbeat(good).await?;
+        if let Err(error) = ctx.heartbeat(BTreeMap::from([("at", Given)])).await {
+            println!("the activity caught {error:.200}");
+            if !catches {
+                return Err(error);
+            }
+        }
+        Err(Error::WorkerLoop("the next attempt reads the good details".into()))
     });
     worker.register_typed_activity("matrix.value", |_, _: Value| async move { Ok(Given) });
 }

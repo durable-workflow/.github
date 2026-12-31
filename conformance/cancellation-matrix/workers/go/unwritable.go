@@ -1,12 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"os"
 	"time"
 
 	durableworkflow "go.durable-workflow.com/sdk"
+	"go.durable-workflow.com/sdk/worker"
 	"go.durable-workflow.com/sdk/workflow"
 )
 
@@ -17,6 +22,10 @@ type unwritableCase struct {
 	Catches bool   `json:"catches"`
 }
 
+type beatCase struct {
+	Catches bool `json:"catches"`
+}
+
 type anything struct {
 	Label any `json:"label"`
 }
@@ -24,6 +33,7 @@ type anything struct {
 var (
 	unwritable = durableworkflow.Workflow[unwritableCase, any]("matrix.unwritable")
 	give       = durableworkflow.Activity[empty, any]("matrix.value")
+	beats      = durableworkflow.Activity[beatCase, string]("matrix.beats")
 	takes      = durableworkflow.Activity[anything, string]("matrix.step")
 	childOfAny = durableworkflow.Workflow[anything, string]("matrix.child")
 	note       = durableworkflow.Signal[anything]("note")
@@ -35,6 +45,8 @@ func value() any {
 	switch os.Getenv("FAULT") {
 	case "foreign":
 		return func() {}
+	case "nan":
+		return math.NaN()
 	case "deep":
 		var nested any
 		for range 1_100 {
@@ -49,6 +61,32 @@ func value() any {
 
 func giveValue(context.Context, empty) (any, error) { return value(), nil }
 
+// beatOnce sends details that no JSON can hold as text that isn't JSON: the SDK takes details that are encoded already.
+func beatOnce(ctx context.Context, input beatCase) (string, error) {
+	good := json.RawMessage(`{"at":"good"}`)
+	last, err := worker.LastActivityHeartbeat(ctx)
+	if err != nil {
+		return "", err
+	}
+	if last != nil && bytes.Equal(last.Details, good) {
+		return "beat", nil
+	}
+	if err := worker.RecordActivityHeartbeat(ctx, worker.ActivityProgress{Details: good}); err != nil {
+		return "", err
+	}
+	details, err := json.Marshal([]any{value()})
+	if err != nil {
+		details = []byte("[NaN]")
+	}
+	if err := worker.RecordActivityHeartbeat(ctx, worker.ActivityProgress{Details: details}); err != nil {
+		fmt.Printf("the activity caught %.200s\n", err)
+		if !input.Catches {
+			return "", err
+		}
+	}
+	return "", errors.New("the next attempt reads the good details")
+}
+
 func writes(ctx workflow.Context, input unwritableCase) (any, error) {
 	if err := workflow.Sleep(ctx, time.Second); err != nil {
 		return nil, err
@@ -57,6 +95,8 @@ func writes(ctx workflow.Context, input unwritableCase) (any, error) {
 	switch input.Place {
 	case "result":
 		return value(), nil
+	case "heartbeat":
+		_, err = workflow.CallActivity(ctx, beats, beatCase{input.Catches})
 	case "argument":
 		_, err = workflow.CallActivity(ctx, takes, anything{value()})
 	case "side_effect":

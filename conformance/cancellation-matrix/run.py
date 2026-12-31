@@ -2348,7 +2348,7 @@ class UnwritableRun(LocalRun):
         self.settings = {"FAULT": self.case["kind"]}
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"place": self.case["place"], "catches": self.case["catches"]}])["run_id"]
         self.run_worker()
-        if self.case["place"] == "activity":  # nothing to correct: the activity fails
+        if self.case["place"] in ("activity", "heartbeat"):  # nothing to correct: the activity fails, or handles it
             self.wait("the run to close", self.closed, 60)
             return self.events()
         self.wait("two failed tasks", lambda: self.closed() or self.refused() >= 2, 60)
@@ -2370,17 +2370,22 @@ class UnwritableRun(LocalRun):
         for worker in self.workers:
             worker.stop(35)
         status, wrong = self.cp.describe(self.id).get("status"), []
-        activity, catches = self.case["place"] == "activity", self.case["catches"]
-        expected = "failed" if activity and not catches else "completed"
+        place, catches = self.case["place"], self.case["catches"]
+        expected = "failed" if place in ("activity", "heartbeat") and not catches else "completed"
         if status != expected:
             wrong.append(f"the run is {status}, not {expected}")
-        if activity and (kinds.count("ActivityFailed"), "ActivityRetryScheduled" in kinds) != (1, False):
-            wrong.append("the activity should fail once")
+        fails = place == "activity" or place == "heartbeat" and not catches
+        retries = place == "heartbeat" and catches
+        if (kinds.count("ActivityFailed"), kinds.count("ActivityRetryScheduled")) != (int(fails), int(retries)):
+            wrong.append(f"the activity should {'fail once' if fails else 'not fail'}, after {int(retries)} retries")
+        beats = [line for line in self.proxy.log if re.search("activity-tasks/[^/]+/heartbeat ", line)]
+        if place == "heartbeat" and (len(beats) != 1 or not beats[0].endswith(" 200")):
+            wrong.append(f"only the heartbeat with good details should be sent: {beats}")
         steps = [self.activity(event) for event in events if event["event_type"] == "ActivityScheduled"]
-        after = 1 if expected == "completed" and self.case["place"] != "result" else 0
-        if steps.count("matrix.step") != after + (self.case["place"] == "argument"):
+        after = 1 if expected == "completed" and place != "result" else 0
+        if steps.count("matrix.step") != after + (place == "argument"):
             wrong.append(f"these activities ran: {steps}")
-        kind = {"side_effect": "SideEffectRecorded", "signal": "ExternalSignalRequested", "child": "ChildWorkflowScheduled", "memo": "MemoUpserted"}.get(self.case["place"])
+        kind = {"side_effect": "SideEffectRecorded", "signal": "ExternalSignalRequested", "child": "ChildWorkflowScheduled", "memo": "MemoUpserted"}.get(place)
         if kind and kinds.count(kind) != 1:
             wrong.append(f"history has {kinds.count(kind)} of {kind}, not one")
         return wrong

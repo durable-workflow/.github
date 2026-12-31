@@ -502,6 +502,8 @@ an SDK writes more, no worker can read the history again and the run stands stil
   workflow's own result), that is a mistake in the code. The task has to fail, also if the workflow handles the error, and
   nothing of it is in history. Then a worker with corrected code takes over, and the run has to complete with every step once.
 - **As an activity's result**, it fails the activity, without another attempt. The workflow gets that error.
+- **In a heartbeat's details**, the call fails before anything is sent. If the activity handles the error, it goes on,
+  and the last good details stay its checkpoint. Otherwise it fails, without another attempt.
 
 ## Another worker goes on
 

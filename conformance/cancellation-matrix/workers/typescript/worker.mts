@@ -672,7 +672,7 @@ const worker = new Worker({
   activities: [
     ...programs.activities,
     ...valueCases.activities,
-    unwritableCases.activity,
+    ...unwritableCases.activities,
     implementActivity(step, async (_context, label) => label),
     implementActivity(cleanupStep, async (_context, label) => label),
     implementActivity(refund, async (_context, label, seconds) => {

@@ -837,6 +837,7 @@ $serve = static function (bool $workflows, int $process): never {
             usleep($ms * 1000);
         });
     } else {
+        $worker->registerActivity('matrix.beats', MatrixUnwritable::beat(...));
         $worker->registerActivity('matrix.value', static fn (ActivityContext $ctx): mixed => MatrixUnwritable::value());
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
         $worker->registerActivity('matrix.beating', static function (ActivityContext $ctx, int $ms): string {

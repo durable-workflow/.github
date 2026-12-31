@@ -9,12 +9,14 @@
   "stream": "an item of a workflow stream",
   "memo": "an entry of the memo",
   "result": "the workflow's own result",
-  "activity": "the result of an activity"
+  "activity": "the result of an activity",
+  "heartbeat": "the details of an activity's second heartbeat; the first one has good details. In a `caught` case the activity handles the error and then fails with an ordinary one, so the next attempt has to find the good details. Otherwise it fails with the error"
  },
  "kinds": {
   "foreign": "a value that the payload format doesn't know, such as a function",
   "deep": "1,100 lists or maps inside each other; the limit is 1,024",
-  "wide": "a list of 1,100,000 nulls; the limit is 1,048,576 values"
+  "wide": "a list of 1,100,000 nulls; the limit is 1,048,576 values",
+  "nan": "a float that isn't a number"
  },
  "cases": [
   {
@@ -200,6 +202,54 @@
   {
    "id": "unwritable.activity.wide.caught",
    "place": "activity",
+   "kind": "wide",
+   "catches": true
+  },
+  {
+   "id": "unwritable.heartbeat.foreign",
+   "place": "heartbeat",
+   "kind": "foreign",
+   "catches": false
+  },
+  {
+   "id": "unwritable.heartbeat.foreign.caught",
+   "place": "heartbeat",
+   "kind": "foreign",
+   "catches": true
+  },
+  {
+   "id": "unwritable.heartbeat.nan",
+   "place": "heartbeat",
+   "kind": "nan",
+   "catches": false
+  },
+  {
+   "id": "unwritable.heartbeat.nan.caught",
+   "place": "heartbeat",
+   "kind": "nan",
+   "catches": true
+  },
+  {
+   "id": "unwritable.heartbeat.deep",
+   "place": "heartbeat",
+   "kind": "deep",
+   "catches": false
+  },
+  {
+   "id": "unwritable.heartbeat.deep.caught",
+   "place": "heartbeat",
+   "kind": "deep",
+   "catches": true
+  },
+  {
+   "id": "unwritable.heartbeat.wide",
+   "place": "heartbeat",
+   "kind": "wide",
+   "catches": false
+  },
+  {
+   "id": "unwritable.heartbeat.wide.caught",
+   "place": "heartbeat",
    "kind": "wide",
    "catches": true
   }
