@@ -9,13 +9,16 @@ Each participating repository declares guarded implementation paths and
 checked-in fixture locations in `regression-corpus-policy.json`. The validator:
 
 - inventories individual semantic cases rather than test methods;
-- rejects duplicate identities and duplicate evidence;
+- rejects duplicate identities;
 - prevents existing evidence from being changed or moved, and codec evidence
   from being removed;
-- requires a replay or codec corpus count to grow when guarded implementation
-  behavior changes, except when replay cases are retired with their code, and
-  for the Server review distinction below; and
-- permits an equal count only when the change is unrelated to that category.
+- requires each case added with a change to guarded code to fail without that
+  change and to pass with it, so a copy of an older case is refused; and
+- names the guarded files when they change without a new case.
+
+A fix brings a case that failed before. A cleanup of the same code can't bring
+one, so its pull request explains why recorded runs and payloads still behave
+the same. The recorded cases run in the normal test suite either way.
 
 A running workflow survives the step from the previous release to the next, and
 nothing older is carried forward. So a recorded replay case may be removed,
@@ -28,10 +31,8 @@ until it is retired by the rule above. `protocol_version` always
 names the worker protocol (or codec version) the evidence was recorded under;
 never raise it to label a fixture. A superseding fixture either declares a
 different protocol version or keeps the same one and declares a higher
-`fixture_revision` (an integer, 1 when absent). The one permitted edit of an
-existing fixture file corrects a mislabelled `protocol_version` together with a
-higher `fixture_revision`; every other field must stay byte-for-byte equal in
-meaning.
+`fixture_revision` (an integer, 1 when absent). A fixture with a wrong
+`protocol_version` isn't corrected in place: a new one supersedes it.
 
 ## Fixture choice
 
