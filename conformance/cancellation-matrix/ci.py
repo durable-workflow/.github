@@ -152,6 +152,32 @@ def keep_server(folder: Path) -> None:
         subprocess.run(["docker", "logs", "--tail", "40", CONTAINER], check=False, stderr=subprocess.STDOUT)
 
 
+def watch_network(folder: Path) -> None:
+    import threading
+    folder.mkdir(parents=True, exist_ok=True)
+    def out(*command: str) -> str:
+        return subprocess.run(command, check=False, capture_output=True, text=True).stdout
+    def watch() -> None:
+        with (folder / "server-net.txt").open("w") as file:
+            print(out("sysctl", "net.ipv4.ip_local_port_range", "net.ipv4.tcp_max_tw_buckets", "net.netfilter.nf_conntrack_max", "net.core.somaxconn", "net.ipv4.tcp_tw_reuse"), file=file)
+            print(out("bash", "-c", "ps aux | grep [d]ocker-proxy"), file=file, flush=True)
+            while True:
+                rows = [line.split() for line in out("ss", "-Htan").splitlines()]
+                held: dict[str, int] = {}
+                for row in rows:
+                    if row[0] != "LISTEN":
+                        key = f"{row[0]}>{row[4]}" if row[4].endswith(":8080") or row[4].endswith(ADDRESS[0]) else f"{row[0]} other"
+                        held[key] = held.get(key, 0) + 1
+                counters = [line.strip() for line in out("nstat", "-asz").splitlines() if any(k in line for k in ("ListenOverflows", "ListenDrops", "TWRecycled", "TimeWaitOverflow", "OutRsts", "EstabResets", "AttemptFails"))]
+                track = out("sysctl", "-n", "net.netfilter.nf_conntrack_count").strip()
+                print(time.strftime("%T"), dict(sorted(held.items(), key=lambda one: -one[1])[:6]), "track", track, " ".join(" ".join(line.split()[:2]) for line in counters), file=file, flush=True)
+                time.sleep(2)
+    threading.Thread(target=watch, daemon=True).start()
+
+
+ADDRESS = ["?"]
+
+
 def lost_worker(sdk: str, reports: Path) -> bool:
     """Loses the worker in the middle of each case. Returns whether another one always goes on."""
     source = os.environ.get("MATRIX_SOURCE")
@@ -165,6 +191,8 @@ def lost_worker(sdk: str, reports: Path) -> bool:
     command += ["--stop"] if os.environ.get("MATRIX_STOP") == "true" else []
     try:
         address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"])
+        ADDRESS[0] = address.rsplit(":", 1)[1]
+        watch_network(reports / "lost-worker")
         return subprocess.run([*command, "--server", address], check=False).returncode == 0
     finally:
         keep_server(reports / "lost-worker")
