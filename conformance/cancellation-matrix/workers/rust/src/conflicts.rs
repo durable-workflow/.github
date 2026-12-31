@@ -72,7 +72,7 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
 
 pub fn register(worker: &mut Worker) -> Result<()> {
     worker.register_workflow("matrix.conflicts", |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
-    worker.declare_workflow_signals("matrix.conflicts", &["arrive", "go", "other"])?;
+    crate::signals::declare(worker, "matrix.conflicts", &["arrive", "go", "other"])?;
     worker.register_update("matrix.conflicts", "note", |_, _| async move { Ok(json!("noted")) });
     worker.register_update("matrix.conflicts", "cancel", |ctx, _| async move {
         ctx.request_scope_cancellation(&opened(&ctx, 0)?, Some("stop"))?;

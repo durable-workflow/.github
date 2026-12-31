@@ -98,6 +98,6 @@ pub fn register(worker: &mut Worker) -> Result<()> {
         ctx.sleep(Duration::from_secs(input[0]["seconds"].as_u64().unwrap_or_default())).await?;
         if input[0]["fails"] == true { Err(Error::WorkerLoop("late".into())) } else { Ok(json!("late")) }
     });
-    worker.declare_workflow_signals("matrix.losers", &["never"])?;
+    crate::signals::declare(worker, "matrix.losers", &["never"])?;
     Ok(())
 }

@@ -5,8 +5,13 @@ edition = "2021"
 publish = false
 
 [dependencies]
-durable-workflow = "=6.20.0"
+durable-workflow = "=6.21.0"
+serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [workspace]
+
+# Without optimization, a value with 1,000 levels needs more stack than a thread of tokio has.
+[profile.dev]
+opt-level = 1

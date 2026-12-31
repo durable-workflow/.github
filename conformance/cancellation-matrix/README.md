@@ -25,6 +25,8 @@ the proxy are shared. Each SDK adds only a small worker.
 | `layers-v1.json` | A sixteenth suite: a cancelled scope cleans up, and what is around it is cancelled too. See below. |
 | `conflicts-v1.json` | A seventeenth suite: the workflow saw something first that the Server decides otherwise. See below. |
 | `steps.py`, `steps-v1.json` | An eighteenth suite: which steps can stand before a local activity or a scope in the same task. See below. |
+| `unwritable-v1.json` | A nineteenth suite: the workflow or an activity makes a value that no payload can hold. See below. |
+| `reports-v1.json`, `stored-v1.json` | The last two suites: values that are too large, and many steps in one task, without and with external payload storage. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
@@ -49,7 +51,8 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
   the eighth, `--suite handles` the ninth, `--suite starts` the tenth, `--suite kept`
   the eleventh, `--suite awaits` the twelfth, `--suite losers` the thirteenth, `--suite nested`
   the fourteenth, `--suite checkpoints` the fifteenth, `--suite layers` the sixteenth, `--suite conflicts` the
-  seventeenth, `--suite steps` the eighteenth.
+  seventeenth, `--suite steps` the eighteenth, `--suite unwritable` the nineteenth, `--suite reports` and
+  `--suite stored` the last two.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -209,6 +212,10 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | `local.long` | It takes 90 seconds | once |
 | `local.three` | Three of 30 seconds each, one after the other in one task | once each |
 | `local.refused` | The step after it has a name that is too long, so the Server refuses the task's answer. 20 seconds later, a worker with the right name takes over | once, and history has its outcome while the step is still refused |
+| `local.failing.*` | The task fails after two activities because of a mistake in the workflow's code. 20 seconds later, a worker with corrected code takes over | once each, however often the task fails |
+| `local.failing.unread` | The same, and the failing task has read a message after the activities. The corrected code continues as new without reading it | once each, and the new run gets the message |
+| `local.failing.unwritable_result` | As `unread`, but the only activity returns a value that no payload can hold, with one attempt. The workflow handles its failure | once, and history has the failure with a reason, however often the task fails |
+| `local.failing.unwritable_before` | The same, but the mistake is in a step that the workflow calls before the activities | not at all while the task fails, then once each |
 | `local.killed` | The worker is killed, and another one gets the task when the lease is over | twice |
 | `local.stopped_in_time` | A deployment: the worker gets `SIGTERM`, and a new one starts. The activity ends 3 seconds later | once, in the old worker |
 | `local.stopped_next` | The same, and then the workflow runs a second activity in the same task | once each, in the old worker |
@@ -216,6 +223,18 @@ as long as the activity takes, with default settings and without a heartbeat. No
 | `local.stopped_late` | The same, but the activity outlasts the time that the old worker has | twice, the second time in the new worker |
 | `local.given_away` | The worker is frozen until another one has the task, and then sends its result | twice, and only the second result counts. Then the first worker, now alone, finishes another run |
 | `local.same_id` | Two workers register with the same ID, and a run starts every six seconds for two minutes | An ordinary activity, 5 seconds: once per run. The worker that registered first stops with an error that names the ID, and the other one finishes all runs. One of them can take five minutes: the Server had just reserved its activity for the first worker |
+
+A worker that fails a workflow task has to record the local activities that have completed in it first, with everything
+that came before them. The variable `FAULT` names the mistake that the worker's `matrix.race` makes instead of its last
+activity: it waits for a signal that the worker doesn't declare (`undeclared`), ends without awaiting a timer
+(`unawaited`), passes an argument that no payload can hold (`unwritable`), or leaves an error behind that nothing handles
+(`left`). With `unwritable_before` it calls that step first and runs the local activities before it awaits it. Their
+outcome couldn't be recorded behind such a step, so the worker has to find the mistake before it starts them.
+
+With `unread`, the input has `reads`: the workflow reads a message of the stream `inbox` before the activities and
+another one after them, and then makes one of the other mistakes. The corrected code doesn't read the second message: it
+continues as new with `"reads": "last"`, and the new run reads one message and returns its `label`. That has to be the
+second one, because what a failed task read after its last local activity isn't recorded. An SDK runs the cases whose `only` names it. Leave out a mistake that can't be made in its language.
 
 The run completes, history has each outcome once and nothing that was cancelled or failed, and a new worker can replay
 it. In the cases with `SIGTERM`, the worker gets `SHUTDOWN=default` and has to stop as its SDK does by default: Go waits
@@ -241,6 +260,7 @@ their default settings, and nobody sets a cleanup time, unless a case below has 
 | `refund.run.member` | Only for TypeScript: in a shield, the refund is started with the scope's own context. The shield holds back the cancellation for it, too. |
 | `refund.scope.*` | The same if the workflow cancels the scope itself. Then it goes on after the cleanup. |
 | `refund.scope.silent` | The scope waits until its activity has stopped, and the activity's worker never says so. The run goes on when the cleanup time is over, and still does its cleanup. |
+| `refund.scope.beside_silent` | 30 runs wait like that, which is more than the workflow tasks a worker runs at once by default. Another run starts and has to finish while they wait. |
 | `refund.scope.inside.*` | The scope has a cleanup time of 5 seconds, and the cleanup inside it takes longer: with activities, a timer or a local activity. No step may be stopped or refused for that. |
 | `refund.scope.inside.beside`, `refund.scope.inside.outer` | A refund in the cleanup inside the scope runs at the same time as a timer, or the cancelled scope is inside another one that stays open. Go refuses a parallel group in a scope, so it doesn't run the first of the two (durable-workflow/sdk-go#595). |
 | `refund.child.*` | The run is a child in a scope that its parent cancels. It gets the whole cleanup time of the scope, also if it's asked only when that time is over, as after an outage (`.late`, `.interrupted`), and no more (`.over`). The driver is the parent, so every SDK is asked at the same moments. |
@@ -305,6 +325,7 @@ workflow hears of it, the outer scope or the run is cancelled, too.
 | `overlap.run.*`, `overlap.scope.*` | An update cancels the inner scope. Then a client cancels the run, or another update the outer scope. |
 | `.requested`, `.prepared` | The second cancellation comes when the first is only requested, or when the Server already waits for the activity to stop. |
 | `.takeover` | The worker is killed after both requests, and another one goes on. |
+| `overlap.scope.prepared.child` | In place of the activity, a child has lost a race and runs on. The inner scope is cancelled during a shield, so its cancellation is prepared at a step that isn't scheduled yet. The Server can't take the outer scope's request before the child has stopped, which takes eight seconds. The worker must leave that update open. Go has no race in a scope. |
 | `overlap.workflow.*` | The workflow cancels both scopes itself. With `.never`, the activity's worker never says that it stopped. Go has no race in a scope, so its workflow does it without the activity, and without `.never`. |
 | `overlap.signal.*` | The run is cancelled, and right after that a signal cancels the inner scope. Both reach the worker in one workflow task, after a signal that led to no step. Only in TypeScript a signal's handler can cancel a scope, so the others use an update. |
 | `overlap.later*` | The workflow cancels the outer scope and does the first cleanup in a shield. Then it opens the inner scope and cancels it, too, while its activity runs. Go, PHP and Python can't start an activity without waiting for it, so they cancel first and then wait. |
@@ -394,6 +415,9 @@ Before a task opens a scope or delivers its cancellation, the worker records the
 | Cases | What happens |
 | --- | --- |
 | `checkpoints.own.*`, `.update.*`, `.signal.*`, `.group.*` | How the first checkpoint comes about. The second one has a side effect, a condition that is already true or a local activity. |
+| `checkpoints.asked.*` | Who cancelled a scope: the workflow itself, in a task that also answers an update, or the update's handler, two scopes at once, or each of them one scope in the same task (`each`). With `.late`, the update comes after the timer that wakes the workflow. In `corrected`, the worker is killed after it recorded the workflow's request, and the next one has corrected code. |
+| `checkpoints.undeclared` | The workflow runs a local activity and waits for a signal that its worker doesn't declare. The task has to fail with the signal's name, and the run goes on with a worker that declares it. In Python, a workflow can't read a signal without declaring it. |
+| `checkpoints.held.*` | Two timers end in one task. Between the two waits, the workflow starts a scope and an activity behind it, which then joins a race or a group. The scope can't open before the workflow has seen both ends, and the activity has to start once. Go, PHP and Python can't start a step without waiting for it. |
 | `checkpoints.killed.*` | The worker is killed between the first checkpoint and the scope, and an update arrives before another worker gets the task. |
 | `checkpoints.lost.*` | The answer to the checkpoint with the local activity's outcome is lost, or the next request, or its answer. |
 | `checkpoints.refused` | The Server refuses the checkpoint until a worker with corrected code comes, after four attempts with growing pauses. The local activity before it has ended and mustn't run again. |
@@ -491,6 +515,37 @@ stop the step, and its cleanup runs once. Then the run's cancellation arrives, w
 workflow ends after the first cleanup, so the run's cancellation may come too late. Go doesn't run this suite: it can't leave
 a step open in a scope.
 
+## A value that no payload can hold
+
+In `unwritable-v1.json`, the code makes a value that no payload can hold: one that the payload format doesn't know, one with
+1,100 lists inside each other, or a list of 1,100,000 nulls. A worker reads at most 1,024 levels and 1,048,576 values, so if
+an SDK writes more, no worker can read the history again and the run stands still for good.
+
+- **In the workflow** (an activity's argument, a side effect, a signal, a child, a service call, a stream item, the memo or the
+  workflow's own result), that is a mistake in the code. The task has to fail, also if the workflow handles the error, and
+  nothing of it is in history. Then a worker with corrected code takes over, and the run has to complete with every step once.
+- **As an activity's result**, it fails the activity, without another attempt. The workflow gets that error.
+- **In a heartbeat's details**, the call fails before anything is sent, also with more than 16 levels. If the activity
+  handles the error, it goes on, and the last good details stay its checkpoint. Otherwise it fails, without another
+  attempt. The same goes for details above the Server's payload limit.
+- **In the details of an activity's failure**, only the details are left out.
+
+## Values that are too large, and many steps in one task
+
+The Server takes 2 MB for one encoded payload and 5,000 events at once, if it isn't configured otherwise. A worker that sends
+more is refused, and if it then runs the same task again, the run stands still and its local activities run again and again.
+The cases of `reports-v1.json` and `stored-v1.json` check the rules that prevent this. No activity's code may run twice.
+
+- **A result that is too large** fails its activity once, with `ActivityResultTooLarge`. The answer to an update fails the
+  update, and a query gets an error. Any other value fails the workflow task, which names the size and the limit.
+- **What isn't recorded yet goes to the Server as a checkpoint in the same task:** before a local activity if it is more than
+  2 MB or 1,000 events, when the task fails, and when a value can't be stored. An early completion doesn't do that. The Server
+  hands out the next task at once only if nothing else is open, so the cases with `beside` have an open timer.
+- **A local activity sends as many heartbeats as it likes.** The Server takes 1,000 for all its attempts, so the newest one
+  then takes the place of the last one.
+- **While the storage is away** (`stored-v1.json` with `away`), everything that fits inline goes inline, and only a larger
+  value waits for the storage.
+
 ## Another worker goes on
 
 `lost_worker.py` runs the cases that CI runs for an SDK (see `ci.py` above), kills the worker in the middle, and starts
@@ -544,13 +599,16 @@ python3 conformance/cancellation-matrix/value_run.py --server http://127.0.0.1:8
   --sdk python --worker "python conformance/cancellation-matrix/workers/python/worker.py" --only '^keyword'
 ```
 
-Three places aren't about a value:
+Four places aren't about a value that the workflow sets:
 - `clock`: the time that the workflow reads after a condition. A signal, an update or the time limit ends the wait, or
   all three arrive together. The workflow records what it read, and the replay has to read the same. A time after a
   true condition lies between the signal or update that made it true and the end of the wait. After a time limit it is
   the time when the timer fired, not the time from before the wait.
 - `open_wait`: a wait for a signal, a condition or a message is still open when the workflow opens a cancellation
   scope. The activity in the scope has to run before anything ends the wait. Only Rust and TypeScript can write that.
+- `race`: the second member of a race wins while the first one is still open. Its result has to be whole and its own: a
+  worker that looked for a group's results in the wrong place returned `[null, "one"]` instead of `["one", "two"]`,
+  without an error.
 - `ending`: how history says that a cleanup ended. The run is cancelled (`cancel`) or reaches its time limit (`limit`)
   while it waits outside a scope (`root`), in a scope (`scope`), or in a child workflow (`child`). Then the cleanup
   `finishes`, `throws` an error, `gives_up` by cancelling a scope of its own, `wraps` the cancellation in another
@@ -584,7 +642,7 @@ For the suite of `exits.py` it also registers the workflow `matrix.exit`, which 
 catches an error. For `races-v1.json` it registers `matrix.race`, and the activity
 `matrix.held`, which prints `local` and its argument, and ends once the file named in `RELEASE` exists.
 With the argument `fails` it fails. It also ends once the file `RELEASE-` with its argument exists, for
-`locals-v1.json`, where the race `locals` with `third` has three activities. The activity that `matrix.race` calls at the
+`locals-v1.json`, where the race `locals` has two activities, or three with `third`. The activity that `matrix.race` calls at the
 end has the name in `AFTER`, or `matrix.step`.
 `cleanups-v1.json` uses `matrix.race` too, with `wait` instead of `race`, and the local activity `matrix.local`, which
 returns its argument. The activity `matrix.refuse` and the child workflow `matrix.refusing` fail for good with `the

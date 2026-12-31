@@ -27,6 +27,12 @@ class Overlap:
 
         def inner(scope, around):
             self.scopes["inner"] = scope.scope_id
+            if case["child"]:
+                child = ctx.start_child_workflow("matrix.refund", [case["child"]], cancellation_policy="wait_cancellation_completed")
+                yield ctx.select([child, ctx.start_timer(1)])
+                with ctx.cancellation_shield():
+                    yield ctx.start_timer(4)
+                yield ctx.start_timer(600)
             silent = ctx.schedule_activity("matrix.silent", [], queue=case["silent"], start_to_close_timeout=600,
                                            cancellation_policy="try_cancel" if case["by"] == "later" else "wait_cancellation_completed", retry_policy={"max_attempts": 1})
             if case["by"] == "later":

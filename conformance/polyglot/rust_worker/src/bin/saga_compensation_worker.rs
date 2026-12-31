@@ -134,7 +134,7 @@ async fn main() -> Result<()> {
                 }
             },
         );
-        worker.declare_workflow_signals(&workflow_type, &[RESTART_SIGNAL])?;
+        worker.declare_workflow_signal::<Vec<durable_workflow::Value>>(&workflow_type, RESTART_SIGNAL)?;
     }
 
     worker.run().await
