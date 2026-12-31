@@ -2659,7 +2659,7 @@ class UnwritableRun(LocalRun):
         return wrong
 
 
-STEP = {"local": True, "step": "activity", "within": "", "takes": 0, "bytes": 0, "beats": 0, "ticks": 0, "fails": False, "retry": None}
+STEP = {"local": True, "step": "activity", "within": "", "takes": 0, "bytes": 0, "beats": 0, "ticks": 0, "fails": False, "calls": 0, "retry": None}
 
 
 class ReportRun(LocalRun):
@@ -2719,7 +2719,7 @@ class ReportRun(LocalRun):
 
     def replays_whole(self) -> list[str]:
         """An offline replay reads no values from the storage, no run with an open task, and at most 64 MB."""
-        return [] if self.options.suite == "stored" or "fails_task" in self.case or len(self.case["plan"]) > 10 else super().replays_whole()
+        return [] if self.options.suite == "stored" or "fails_task" in self.case or sum(step.get("calls", 1) for step in self.case["plan"]) > 10 else super().replays_whole()
 
     def check(self, events: list[dict]) -> list[str]:
         self.trace = [event["event_type"] for event in events]
@@ -2745,7 +2745,7 @@ class ReportRun(LocalRun):
         if isinstance(expected, dict):
             expected = expected.get(self.options.sdk, expected["default"])
         if isinstance(expected, str):  # all of them end so
-            expected = [expected] * sum("step" not in step for step in self.case["plan"])
+            expected = [expected] * sum(step.get("calls", 1) for step in self.case["plan"] if "step" not in step)
         if ends != expected:
             wrong.append(f"the activities ended with {ends}, not {expected}")
         ran = [line.split()[2] for worker in self.workers for line in worker.output if line.startswith("report activity ")]
@@ -2761,7 +2761,7 @@ class ReportRun(LocalRun):
                 wrong.append(f"the task should fail with {self.reason}: {self.proxy.failures[:2]}")
             if (scheduled := self.trace.count("ActivityScheduled")) != len(expected):
                 wrong.append(f"history has {scheduled} activities, not {len(expected)}")
-        activities = [str(number) for number, step in enumerate(self.case["plan"]) if "step" not in step]
+        activities = [str(number) for number, step in enumerate(self.case["plan"]) if "step" not in step for _ in range(step.get("calls", 1))]
         if ran != activities[:len(expected)]:
             wrong.append(f"these activities ran: {ran}")
         return wrong

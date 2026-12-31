@@ -59,7 +59,7 @@ class Reports:
                 elif step["within"] == "scope":
                     yield from ctx.cancellation_scope(in_scope)
                 elif step["within"] == "group":
-                    yield [ctx.local_activity("matrix.heavy", [number, step]), ctx.start_timer(1)]
+                    yield [ctx.local_activity("matrix.heavy", [number, step]) for _ in range(step["calls"] or 1)] + ([] if step["calls"] else [ctx.start_timer(1)])
                 else:
                     yield begin("matrix.heavy", [number, step], **options)
             except ActivityFailed as error:
