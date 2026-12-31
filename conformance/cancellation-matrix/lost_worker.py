@@ -206,6 +206,24 @@ def only_attempt(result: dict) -> str | None:
     return None
 
 
+def only_local_attempt(result: dict) -> str | None:
+    """The lost worker was doing the only attempt of a local activity that the Server had admitted.
+
+    The attempt is over with its own lease, and the next worker's requests are refused until then. It must not wait longer.
+    """
+    events = result["histories"].get("run", [])
+    began = {event["payload"]["activity_execution_id"]: event for event in events if event["event_type"] == "ActivityStarted"}
+    for event in events:
+        start = began.get(event["payload"].get("activity_execution_id"))
+        if event["event_type"] != "ActivityFailed" or start is None or not event["payload"].get("local_activity"):
+            continue
+        limit = (event["payload"]["activity"].get("retry_policy") or {}).get("max_attempts", 1)
+        started, lease, ended = seconds(start["timestamp"]), seconds(start["payload"]["lease_expires_at"]), seconds(event["timestamp"])
+        if start["payload"]["attempt_number"] == limit and result["killed"] and started <= result["gone_at"] and lease <= ended <= lease + 5:
+            return f"{event['payload']['activity_type']} had {limit} of {limit} attempts. It failed {ended - lease:.1f} s after its lease was over"
+    return None
+
+
 def timed_out_first(result: dict) -> str | None:
     """The run's own time limit passed before the Server gave the lost worker's activity to another one."""
     events = result["histories"].get("run", [])
@@ -281,6 +299,9 @@ def stopped_with_the_next_step(result: dict) -> str | None:
 REASONS = [
     {"name": "the worker was lost during an activity's only attempt", "rule": only_attempt,
      "says": r"(?s)(shut down or was deregistered before the activity finished|activity_lease_expired).*attempt (\d+) of \2"},
+    {"name": "the worker was lost during a local activity's only attempt", "rule": only_local_attempt,
+     "says": r"^history has ActivityCompleted:matrix\.local \d+ times after the delivery|^the cleanup's activity ran 0 times$"
+             r"|cleanup failed: interrupted: Local activity attempt was interrupted|: local_activity_previous_attempt_live$"},
     {"name": "the run timed out before the lost activity came back", "rule": timed_out_first,
      "says": r"^timed out waiting for the (lead's|step's own) result$"},
     {"name": "the time for the cleanup passed before another worker got the task", "rule": cleaned_up_too_late,

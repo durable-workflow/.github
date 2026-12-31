@@ -35,5 +35,25 @@ class StoppedWithTheNextStep(unittest.TestCase):
         self.assertFalse(explained(BEFORE[0], "WorkflowTaskCompleted:other", *BEFORE[1:], PREPARED, *AFTER), "another worker had a task before")
 
 
+class OnlyLocalAttempt(unittest.TestCase):
+    def known(self, *, attempts: int = 1, waited: float = 0.5, began: int = 0) -> bool:
+        """The worker is gone after a second, and the attempt's lease ends after 40."""
+        at = "2026-12-31T14:18:{:09.6f}Z".format
+        activity = {"activity_execution_id": "a", "activity_type": "matrix.local", "local_activity": True}
+        history = [{"event_type": "ActivityStarted", "timestamp": at(began), "payload": {**activity, "attempt_number": 1, "lease_expires_at": at(40)}},
+                   {"event_type": "ActivityFailed", "timestamp": at(40 + waited), "payload": {**activity, "activity": {"retry_policy": {"max_attempts": attempts}}}}]
+        wrong = ["the cleanup's activity ran 0 times", "the Server refused workflow-tasks/*/local-activities/recover: local_activity_previous_attempt_live"]
+        return lost_worker.reason({"killed": True, "gone_at": lost_worker.seconds(at(1)), "histories": {"run": history}, "wrong": wrong}) is not None
+
+    def test_it_fails_when_its_lease_is_over(self) -> None:
+        self.assertTrue(self.known())
+
+    def test_other_failures_stay_unexplained(self) -> None:
+        self.assertFalse(self.known(attempts=2), "it had another attempt")
+        self.assertFalse(self.known(waited=12), "the next worker waited longer than the lease")
+        self.assertFalse(self.known(waited=-5), "the Server ended it before its lease was over")
+        self.assertFalse(self.known(began=2), "it began after the loss")
+
+
 if __name__ == "__main__":
     unittest.main()
