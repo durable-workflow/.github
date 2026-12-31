@@ -94,5 +94,25 @@ class KnownPrograms(unittest.TestCase):
             self.assertEqual(again, self.result(again, "", "go", program, "lease_expired")["wrong"])
 
 
+class RefusedRequests(unittest.TestCase):
+    """A refusal in the worker's log belongs to the program that the line names."""
+
+    def wrong(self, line: str) -> list[str]:
+        batch = message_run.Batch(SimpleNamespace(sdk="rust", server="http://127.0.0.1:1", token="", cache=0, wait=1), [{"id": "r1"}, {"id": "r12"}], 0)
+        batch.judge = lambda program, _: {"id": program["id"], "wrong": "", "run": f"run-{program['id']}", "events": [], "history": [
+            {"event_type": "UpdateApplied", "payload": {"task": {"id": f"task-{program['id']}"}}}]}
+        worker = SimpleNamespace(output=[f"{line} HTTP 409 (update_not_answered)"], stop=lambda: None)
+        return [result["wrong"] for result in batch.until_closed(worker, lambda _: None)]
+
+    def test_a_line_counts_for_the_program_it_names(self):
+        refused = "the Server refused log: update_not_answered"
+        for name in ("run-r12", "task-r12"):
+            self.assertEqual(["", refused], self.wrong(name))
+        self.assertEqual([refused, ""], self.wrong("task-r1."))
+
+    def test_a_line_that_names_none_counts_for_all(self):
+        self.assertEqual(["the Server refused log: update_not_answered"] * 2, self.wrong("task-r3"))
+
+
 if __name__ == "__main__":
     unittest.main()
