@@ -10,6 +10,7 @@ framing. It follows the published contract rather than any SDK's code:
   CRC-64-AVRO fingerprint, and exactly one datum, with no bytes after it;
 * the plain Value datum has the fixed ``durable_workflow.protocol.Value``
   branches; doubles are finite and strings and map keys are valid UTF-8;
+* a decoder reads arrays and maps nested up to 1,024 levels and refuses more;
 * a protected Value frame is a complete ``ProtectedValue`` record. A plain
   decoder refuses it with ``payload_envelope_unsupported``.
 
@@ -26,6 +27,7 @@ import binascii
 import math
 import re
 import struct
+import sys
 from dataclasses import dataclass
 from typing import Any
 
@@ -41,6 +43,11 @@ TRUNCATED = "truncated Avro datum"
 UNSUPPORTED_SCHEMA = "unsupported_payload_schema"
 ENVELOPE_UNSUPPORTED = "payload_envelope_unsupported"
 BLOCK_COUNT = "avro_block_count_exceeds_input"
+
+# The most levels of arrays and maps that an SDK's decoder reads.
+MAX_LEVELS = 1024
+# Reading and comparing a Value takes up to three Python frames for each level.
+sys.setrecursionlimit(max(sys.getrecursionlimit(), 10_000))
 
 BRANCHES = ("null", "boolean", "long", "double", "bytes", "string", "array", "map")
 _BASE64 = re.compile(r"[A-Za-z0-9+/]*={0,2}")
@@ -96,14 +103,22 @@ def decode_blob(blob: str) -> dict[str, Any]:
     if frame_kind(frame) == "protected":
         read_protected(frame)
         raise FrameError(ENVELOPE_UNSUPPORTED, "protected Value frames are not plain Values")
-    return read_value(frame)
+    value, levels = _read(frame)
+    if levels > MAX_LEVELS:
+        raise FrameError(FRAMING, f"Avro Value nesting exceeds {MAX_LEVELS} levels")
+    return value
 
 
 def read_value(frame: bytes) -> dict[str, Any]:
+    """Read a complete Value frame, also one with more levels than a decoder reads."""
+    return _read(frame)[0]
+
+
+def _read(frame: bytes) -> tuple[dict[str, Any], int]:
     reader = _Reader(frame, HEADER_LENGTH)
     value = reader.value()
     reader.end()
-    return value
+    return value, reader.levels
 
 
 def read_protected(frame: bytes) -> Protected:
@@ -133,6 +148,7 @@ class _Reader:
     def __init__(self, data: bytes, pos: int) -> None:
         self.data = data
         self.pos = pos
+        self.levels = 0
 
     def remaining(self) -> int:
         return len(self.data) - self.pos
@@ -200,7 +216,7 @@ class _Reader:
             if size is not None and self.pos - start != size:
                 raise FrameError(FRAMING, f"Avro block declared {size} bytes but its items used {self.pos - start}")
 
-    def value(self) -> dict[str, Any]:
+    def value(self, level: int = 1) -> dict[str, Any]:
         branch = self.long()
         if not 0 <= branch < len(BRANCHES):
             raise FrameError(FRAMING, f"invalid Value union branch {branch}")
@@ -226,9 +242,10 @@ class _Reader:
             return {"bytes": self.raw_bytes().hex()}
         if name == "string":
             return {"string": self.text()}
+        self.levels = max(self.levels, level)
         if name == "array":
-            return {"array": self.blocks(self.value)}
-        return {"map": self.blocks(lambda: [self.text(), self.value()])}
+            return {"array": self.blocks(lambda: self.value(level + 1))}
+        return {"map": self.blocks(lambda: [self.text(), self.value(level + 1)])}
 
 
 def canonical_equal(left: Any, right: Any) -> bool:

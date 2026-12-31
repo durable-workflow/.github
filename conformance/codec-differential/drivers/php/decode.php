@@ -90,4 +90,6 @@ foreach ($corpus['cases'] as $case) {
 echo json_encode(
     ['sdk' => 'php', 'results' => $results],
     JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION,
+    // A Value can have 1,024 levels, each of them up to three in JSON.
+    4096,
 ), "\n";
