@@ -19,6 +19,20 @@ async fn in_scope(at: &WorkflowContext, case: &Value) -> Result<()> {
             .cancellation_policy(CancellationPolicy::WaitCancellationCompleted);
         return at.activity_with_options("matrix.step", options, json!(["idle"])).await.map(|_| ());
     }
+    if case["how"] == "decided" {
+        this_scope(at).ok_or_else(|| Error::WorkerLoop("the code isn't in a scope".into()))?.cancel(Some("stop"))?;
+        let holds = case["true"] == true;
+        let options = ConditionWaitOptions::new("decided", "v1");
+        let options = if holds { options } else { options.timeout(Duration::ZERO) };
+        if case["race"] == "alone" {
+            return at.wait_condition(options, move || Ok(holds)).await.map(|_| ());
+        }
+        let mut members = vec![ParallelOperation::condition(options, move || Ok(holds)), ParallelOperation::timer(Duration::from_secs(600))];
+        if case["race"] == "second" {
+            members.reverse();
+        }
+        return at.select(members).await.map(|_| ());
+    }
     at.select(vec![ParallelOperation::signal("arrive"), ParallelOperation::signal("arrive")]).await?;
     at.wait_signal("other").await?;
     this_scope(at).ok_or_else(|| Error::WorkerLoop("the code isn't in a scope".into()))?.cancel(Some("stop"))?;
@@ -91,7 +105,12 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
                 }
                 said.push(json!("cancelled"));
             }
-            ended => ended?,
+            ended => {
+                ended?;
+                if how == "decided" {
+                    said.push(json!("went on"));
+                }
+            }
         }
     }
     said.push(ctx.activity("matrix.step", json!(["after"])).await?);

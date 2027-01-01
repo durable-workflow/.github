@@ -21,8 +21,13 @@ final class MatrixOutside
         $said = [];
         $start = static function () use ($ctx, $case, &$step): void {
             $child = ['matrix.sleeper', [['seconds' => $case['seconds']]]];
-            $step = $case['step'] === 'child' ? $ctx->startChildWorkflow(...$child)
-                : $ctx->select(['step' => $ctx->deferChildWorkflow(...$child), 'first' => $ctx->deferTimer(1)])->handles['step'];
+            $step = match ($case['step']) {
+                // The Server only takes a race of different kinds of steps.
+                'activity' => $ctx->select(['step' => $ctx->deferActivity('matrix.work', ['work']), 'first' => $ctx->deferTimer(1)])->handles['step'],
+                'timer' => $ctx->select(['step' => $ctx->deferTimer($case['seconds']), 'first' => $ctx->deferActivity('matrix.step', ['first'])])->handles['step'],
+                'child' => $ctx->startChildWorkflow(...$child),
+                'loser' => $ctx->select(['step' => $ctx->deferChildWorkflow(...$child), 'first' => $ctx->deferTimer(1)])->handles['step'],
+            };
         };
         $see = static function () use (&$step, &$said): void {
             try {
@@ -58,7 +63,22 @@ final class MatrixOutside
             $case['from'] === 'around' ? $ctx->cancellationScope(static fn (): array => [$start(), $cancelled()]) : $cancelled();
             $after();
         };
-        if ($case['run'] === '') {
+        // A shielded scope that nobody cancels: what comes from outside waits until it has ended.
+        $held = static function (?CancellationScope $scope = null) use ($ctx, $start, $pause, $after): void {
+            $start();
+            $scope?->cancel('stop');
+            $ctx->cancellationScope(static fn (): array => [$pause(), $after()], shieldParent: true);
+            $ctx->sleep(600);
+        };
+        if ($case['by'] === 'around') {
+            try {
+                $ctx->cancellationScope($held);
+                throw new LogicException("The scope wasn't cancelled.");
+            } catch (WorkflowCancelled) {
+            }
+        } elseif ($case['run'] === 'shielded') {
+            $held();
+        } elseif ($case['run'] === '') {
             $body();
         } elseif ($case['run'] === 'first') {
             $start();

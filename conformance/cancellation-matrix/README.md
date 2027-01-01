@@ -27,7 +27,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `steps.py`, `steps-v1.json` | An eighteenth suite: which steps can stand before a local activity or a scope in the same task. See below. |
 | `unwritable-v1.json` | A nineteenth suite: the workflow or an activity makes a value that no payload can hold. See below. |
 | `misread-v1.json` | A twentieth suite: a worker can't read a recorded value the way its code asks for it. See below. |
-| `outside-v1.json` | A suite for a step that was started outside of the cancelled scope in which the workflow awaits it. See below. |
+| `outside-v1.json` | A suite for a step that was started outside of the cancelled or shielded scope in which the workflow awaits it. See below. |
 | `together-v1.json` | A suite for SDKs that say in advance where the workflow waits, which is PHP: the cancellation comes with its request. See below. |
 | `reports-v1.json`, `stored-v1.json` | The last two suites: values that are too large, and many steps in one task, without and with external payload storage. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
@@ -442,12 +442,15 @@ cleanup, in a shield, and after the scope. Both give the child's own result. `gi
 | `*.cleanup.shield`, `*.cleanup.scope` | The run was cancelled before, and all this is its cleanup: in a shield, or in a scope that is shielded from its parent. In `cleanup.again`, the run is cancelled a second time. |
 | `*.held.shield`, `*.held.scope` | The run is cancelled while the shield or the shielded scope around all this holds that back. The scope's cancellation comes first, and the run's after the shield. |
 | `*.run_first` | The run's cancellation is due at the same await, without a shield. It comes first and stops the child, so all three awaits give a cancellation. |
+| `*.shielded.run`, `*.shielded.around` | Nobody cancels the scope, and it's shielded from its parent. While the workflow is in it, the run is cancelled, or the scope around it. The one await gives the step's own result, an activity after it runs, and the cancellation arrives after the scope. |
 
 **The shielded scope is easy to miss.** A worker that lets any cancellation of the run go first passes the cases with a
-plain shield and fails those with a shielded scope.
+plain shield and fails those with a shielded scope. The same goes for a worker that asks only where the step was started:
+then the cancellation arrives in the middle of a cleanup, and the steps after it are lost.
 
 In `child.*`, the workflow started the child without waiting for it, and in `loser.*`, the child lost a race. In Python a
-step can only stay open in a race, and in Rust a started call can be awaited only once, so they run `loser.*`. Go doesn't
+step can only stay open in a race, and in Rust a started call can be awaited only once, so they run `loser.*`, and Rust
+also runs the cases with one await. In `activity.*` and `timer.*`, PHP and Python let the step lose a race. Go doesn't
 run this suite: a step starts where the workflow awaits it, and `Get` on the loser of a race gives `ErrSelectionLost`.
 
 ## Two checkpoints of one task
@@ -485,6 +488,10 @@ before the condition. In `answered`, an update is answered while an activity ack
 
 In `ready`, a scope has received its cancellation, and the workflow waits in it once more. An activity that has ended, a
 condition that is true and a signal that is there let it go on. A condition that is false gives it the cancellation again.
+
+In `decided`, the workflow cancels its scope and then waits in it for a condition that is over at once, alone or in a race
+with a timer. With a limit of 0, as after a deadline has passed, the workflow gets the scope's cancellation there. With a
+condition that is already true, it goes on. Whether it raced the condition makes no difference.
 
 ## Every step before a local activity or a scope
 

@@ -74,14 +74,82 @@
    }
   ]
  },
+ "conflicts": {
+  "php": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-php/issues/1049",
+    "what": "a race with a condition without time in a cancelled scope: every task of the run fails",
+    "where": {
+     "how": [
+      "decided"
+     ],
+     "true": [
+      false
+     ],
+     "race": [
+      "first",
+      "second"
+     ]
+    },
+    "says": [
+     "the same task fails again and again while waiting for the run to close: error task failed worker.handler_failed Pending scope delivery changed its original prepared call."
+    ]
+   }
+  ],
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/359",
+    "what": "a race with a condition without time in a cancelled scope: the workflow goes on instead of getting the cancellation",
+    "where": {
+     "how": [
+      "decided"
+     ],
+     "true": [
+      false
+     ],
+     "race": [
+      "first",
+      "second"
+     ]
+    },
+    "says": [
+     "the run is completed with ['went on', 'after'], not completed with ['cancelled', 'after']"
+    ]
+   }
+  ]
+ },
  "outside": {
   "php": [
    {
     "issue": "https://github.com/durable-workflow/sdk-php/pull/1047",
     "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
-    "where": {},
+    "where": {
+     "by": [
+      "workflow",
+      "update"
+     ]
+    },
     "says": [
      "the awaits gave"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-php/issues/1052",
+    "what": "the run's cancellation arrives at a child that is awaited in a shielded scope",
+    "where": {
+     "step": [
+      "child"
+     ],
+     "run": [
+      "shielded"
+     ],
+     "by": [
+      ""
+     ]
+    },
+    "says": [
+     "the awaits gave",
+     "only a cancellation of the run may stop the step"
     ]
    }
   ],
@@ -89,7 +157,24 @@
    {
     "issue": "https://github.com/durable-workflow/sdk-python/issues/883",
     "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
-    "where": {},
+    "where": {
+     "by": [
+      "workflow",
+      "update"
+     ]
+    },
+    "says": [
+     "the awaits gave"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/issues/883",
+    "what": "the cancellation of a scope around a shielded one arrives in it, at a step that was started before it",
+    "where": {
+     "by": [
+      "around"
+     ]
+    },
     "says": [
      "the awaits gave"
     ]
@@ -99,7 +184,25 @@
    {
     "issue": "https://github.com/durable-workflow/sdk-rust/issues/843",
     "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
-    "where": {},
+    "where": {
+     "by": [
+      "workflow",
+      "update"
+     ]
+    },
+    "says": [
+     "the awaits gave"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-rust/pull/847",
+    "what": "a cancellation from outside a shielded scope arrives in it, at a step that was started before it",
+    "where": {
+     "by": [
+      "",
+      "around"
+     ]
+    },
     "says": [
      "the awaits gave"
     ]
@@ -109,7 +212,25 @@
    {
     "issue": "https://github.com/durable-workflow/sdk-typescript/issues/361",
     "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
-    "where": {},
+    "where": {
+     "by": [
+      "workflow",
+      "update"
+     ]
+    },
+    "says": [
+     "the awaits gave"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/361",
+    "what": "a cancellation from outside a shielded scope arrives in it, at a step that was started before it",
+    "where": {
+     "by": [
+      "",
+      "around"
+     ]
+    },
     "says": [
      "the awaits gave"
     ]
