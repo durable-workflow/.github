@@ -4,8 +4,8 @@ name: Release suites
 #
 #   gh workflow run release-suites.yml -R durable-workflow/.github -f sdk=go -f sdk_source=COMMIT
 #
-# The result is red if a suite fails or doesn't run. It also lists the known failures that this version no longer has,
-# for the change that moves the pin after the release.
+# The result is red if a suite fails or doesn't run, or if a job tested another version. It also lists the known
+# failures that this version no longer has, for the change that moves the pin after the release.
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
         type: choice
         options: [go, php, python, rust, typescript]
       sdk_source:
-        description: The commit that gets the tag, or RUN:SHA256 of its package. See conformance/use_sdk.py
+        description: The commit that gets the tag (not `main`, which can move during the run), or RUN:SHA256 of its package. See conformance/use_sdk.py
         required: true
         type: string
 

@@ -38,6 +38,8 @@ MANIFESTS = {
     "rust": ("Cargo.toml", r'(?m)^durable-workflow = "=?(VERSION)"$'),
     "typescript": ("package.json", r'(?m)^ *"@durable-workflow/sdk": "(VERSION)",?$'),
 }
+# Each job says this, and release_suites.py compares it.
+IN_USE = "SDK in use"
 PUBLISHED = re.compile(r"\d+\.\d+\.\d+")
 COMMIT = re.compile(r"[0-9a-f]{40}|main")
 PACKAGE = re.compile(r"(\d+):([0-9a-f]{64})")
@@ -149,6 +151,15 @@ def python(source: str, manifests: list[Path], pattern: str) -> str:
     return version
 
 
+def npm_package(source: str, folder: Path) -> Path:
+    if PACKAGE.fullmatch(source):
+        return download("typescript", source, "release-candidate-*", folder)
+    checkout("typescript", source, folder)
+    for command in (["ci", "--ignore-scripts", "--no-audit", "--no-fund"], ["run", "build"], ["pack", "--ignore-scripts", "--silent"]):
+        run("npm", *command, cwd=folder)
+    return next(folder.glob("*.tgz"))
+
+
 def typescript(source: str, manifests: list[Path], pattern: str) -> str:
     with tempfile.TemporaryDirectory() as folder:
         if PUBLISHED.fullmatch(source):
@@ -156,13 +167,7 @@ def typescript(source: str, manifests: list[Path], pattern: str) -> str:
             tarball, version = None, about["version"]
             resolved, integrity = about["dist"]["tarball"], about["dist"]["integrity"]
         else:
-            if PACKAGE.fullmatch(source):
-                tarball = download("typescript", source, "release-candidate-*", Path(folder))
-            else:
-                checkout("typescript", source, Path(folder))
-                for command in (["ci", "--ignore-scripts", "--no-audit", "--no-fund"], ["run", "build"], ["pack", "--ignore-scripts", "--silent"]):
-                    run("npm", *command, cwd=Path(folder))
-                tarball = next(Path(folder).glob("*.tgz"))
+            tarball = npm_package(source, Path(folder))
             version = json.loads(run("tar", "-xzOf", str(tarball), "package/package.json", cwd=ROOT))["version"]
             resolved = f"file:{tarball.name}"
             integrity = "sha512-" + base64.b64encode(hashlib.sha512(tarball.read_bytes()).digest()).decode()
@@ -196,6 +201,8 @@ def main() -> None:
     sdk, source = sys.argv[1:]
     if not any(form.fullmatch(source) for form in (PUBLISHED, COMMIT, *([PACKAGE] if sdk in ("python", "typescript") else []))):
         raise SystemExit(f"{source} is no source for the {sdk} SDK\n{__doc__}")
+    if source == "main" and os.environ.get("GITHUB_WORKFLOW") == "Release suites":
+        raise SystemExit("give the commit: each job would look up main for itself, and they could test different ones")
     pins = json.loads(TUPLE.read_text())
     manifests, pattern = manifests_of(sdk, pins["artifacts"][f"sdk-{sdk}"])
     if not manifests:
@@ -207,7 +214,7 @@ def main() -> None:
     if not PUBLISHED.fullmatch(source):
         pins["unpublished"] = sdk
     TUPLE.write_text(json.dumps(pins, indent=2) + "\n")
-    print(f"SDK {sdk} {version} from {source}, in:")
+    print((f"::notice title={IN_USE}::" if "GITHUB_ACTIONS" in os.environ else "") + f"{sdk} {version} from {source}")
     for manifest in manifests:
         print(f"  {manifest.relative_to(ROOT)}")
 

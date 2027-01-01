@@ -38,6 +38,8 @@ gh workflow run release-suites.yml -R durable-workflow/.github -f sdk=go -f sdk_
 For Python and TypeScript, the source can also be `<run>:<SHA-256>`: the package with that checksum from a
 release-candidate run of the SDK's repository. Every single check takes the same two inputs.
 
+Each job names the version and the source that it installed. The result is red unless all of them name this one.
+
 A known failure that the new version no longer has isn't an error. The result lists it, and its entry goes together
 with the change of the pin. To move the pin after the release, or to run a check locally with another version, use
 [`use_sdk.py`](use_sdk.py):
