@@ -76,7 +76,7 @@ func (l *layer) inner(ctx workflow.Context, scope *workflow.CancellationScope) e
 	}
 	var wait error
 	if l.input.Waits == "condition" {
-		_, wait = workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
+		wait = workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
 	} else {
 		wait = workflow.Sleep(ctx, 600*time.Second)
 	}

@@ -76,10 +76,7 @@ func runReports(ctx workflow.Context, input reportCase) (string, error) {
 		}
 	}
 	if input.Beside > 0 {
-		first, err := workflow.PrepareActivity(step, labelled{"first"})
-		if err != nil {
-			return "", err
-		}
+		first := workflow.PrepareActivity(step, labelled{"first"})
 		if _, err := workflow.Select(ctx, first, workflow.PrepareTimer(time.Duration(input.Beside)*time.Second)); err != nil {
 			return "", err
 		}

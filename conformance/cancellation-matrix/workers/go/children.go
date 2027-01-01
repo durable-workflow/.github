@@ -106,11 +106,8 @@ func waitForChild(ctx workflow.Context, input childrenCase) (string, error) {
 			})
 			return err
 		case "race":
-			one, err := workflow.PrepareChildWorkflowWithOptions(sleeper, sleeping{input.Seconds}, options)
-			if err != nil {
-				return err
-			}
-			_, err = workflow.Select(ctx, one, workflow.PrepareTimer(600*time.Second))
+			one := workflow.PrepareChildWorkflowWithOptions(sleeper, sleeping{input.Seconds}, options)
+			_, err := workflow.Select(ctx, one, workflow.PrepareTimer(600*time.Second))
 			return err
 		case "fails":
 			failing := func(ctx workflow.Context) (string, error) { return workflow.CallChildWorkflow(ctx, refusing, empty{}) }

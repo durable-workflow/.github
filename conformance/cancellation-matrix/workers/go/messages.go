@@ -65,12 +65,12 @@ var aloneInScope = map[string]string{
 
 func (p *program) left(name string) int { return p.Totals[name] - len(p.Read[name]) }
 
-func (p *program) opened(count int, seconds int) (workflow.ConditionOptions, func() bool) {
-	return workflow.ConditionOptions{Key: fmt.Sprintf("opens-%d", count), Revision: "v1", Timeout: time.Duration(seconds) * time.Second}, func() bool { return p.Opens >= count }
+func (p *program) opened(count int) (workflow.ConditionOptions, func() bool) {
+	return workflow.ConditionOptions{Key: fmt.Sprintf("opens-%d", count), Revision: "v1"}, func() bool { return p.Opens >= count }
 }
 
-func (p *program) updated(count int, seconds int) (workflow.ConditionOptions, func() bool) {
-	return workflow.ConditionOptions{Key: fmt.Sprintf("updates-%d", count), Revision: "v1", Timeout: time.Duration(seconds) * time.Second}, func() bool { return p.Updates >= count }
+func (p *program) updated(count int) (workflow.ConditionOptions, func() bool) {
+	return workflow.ConditionOptions{Key: fmt.Sprintf("updates-%d", count), Revision: "v1"}, func() bool { return p.Updates >= count }
 }
 
 func (p *program) wait(ctx workflow.Context, name string) error {
@@ -90,14 +90,8 @@ func (p *program) take(ctx workflow.Context, name string, most int) error {
 }
 
 func (p *program) race(ctx workflow.Context, names []string) error {
-	first, err := workflow.PrepareSignal(durableworkflow.Signal[number](names[0]))
-	if err != nil {
-		return err
-	}
-	second, err := workflow.PrepareSignal(durableworkflow.Signal[number](names[1]))
-	if err != nil {
-		return err
-	}
+	first := workflow.PrepareSignal(durableworkflow.Signal[number](names[0]))
+	second := workflow.PrepareSignal(durableworkflow.Signal[number](names[1]))
 	won, err := workflow.Select(ctx, first, second)
 	if err != nil {
 		return err
@@ -110,10 +104,8 @@ func (p *program) race(ctx workflow.Context, names []string) error {
 }
 
 // against races a condition or an activity with a timer.
-func against(ctx workflow.Context, first workflow.Awaitable, err error, seconds int) error {
-	if err == nil {
-		_, err = workflow.Select(ctx, first, workflow.PrepareTimer(time.Duration(seconds)*time.Second))
-	}
+func against(ctx workflow.Context, first workflow.Awaitable, seconds int) error {
+	_, err := workflow.Select(ctx, first, workflow.PrepareTimer(time.Duration(seconds)*time.Second))
 	return err
 }
 
@@ -140,6 +132,14 @@ func (p *program) step(ctx workflow.Context, s programStep) (err error) {
 		return workflow.Sleep(ctx, time.Duration(seconds)*time.Second)
 	}
 	call := func(ctx workflow.Context) (string, error) { return workflow.CallActivity(ctx, step, labelled{"step"}) }
+	// A program without a time limit has 0 seconds.
+	met := func(options workflow.ConditionOptions, isTrue func() bool) error {
+		if s.Seconds == 0 {
+			return workflow.AwaitCondition(ctx, options, isTrue)
+		}
+		_, err := workflow.AwaitConditionFor(ctx, time.Duration(s.Seconds)*time.Second, options, isTrue)
+		return err
+	}
 	together := func(seconds int) error {
 		_, err := workflow.Parallel(ctx, call, func(ctx workflow.Context) (string, error) { return "", sleep(ctx, seconds) })
 		return err
@@ -201,33 +201,24 @@ func (p *program) step(ctx workflow.Context, s programStep) (err error) {
 	case "side_effect":
 		_, err = workflow.SideEffect(ctx, func() (int, error) { return 1, nil })
 	case "condition":
-		options, isTrue := p.opened(s.Count, s.Seconds)
-		_, err = workflow.AwaitCondition(ctx, options, isTrue)
+		err = met(p.opened(s.Count))
 	case "wait_update", "group_update": // A Go group can't mix a condition with a timer, so the condition stands alone.
-		options, isTrue := p.updated(s.Count, s.Seconds)
-		_, err = workflow.AwaitCondition(ctx, options, isTrue)
+		err = met(p.updated(s.Count))
 	case "group_open":
-		options, isTrue := p.opened(s.Count, s.Seconds)
-		_, err = workflow.AwaitCondition(ctx, options, isTrue)
+		err = met(p.opened(s.Count))
 	case "race_open":
-		condition, failed := workflow.PrepareCondition(p.opened(s.Count, 0))
-		return against(ctx, condition, failed, s.Seconds)
+		return against(ctx, workflow.PrepareCondition(p.opened(s.Count)), s.Seconds)
 	case "race_update":
-		condition, failed := workflow.PrepareCondition(p.updated(s.Count, 0))
-		return against(ctx, condition, failed, s.Seconds)
+		return against(ctx, workflow.PrepareCondition(p.updated(s.Count)), s.Seconds)
 	case "race_timer":
-		condition, failed := workflow.PrepareCondition(workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
-		if failed != nil {
-			return failed
-		}
+		condition := workflow.PrepareCondition(workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
 		won, err := workflow.Select(ctx, condition, workflow.PrepareTimer(time.Duration(s.Seconds)*time.Second))
 		if err == nil && won.Index() == 0 {
 			err = errors.New("a condition that's never true won the race")
 		}
 		return err
 	case "race_activity":
-		activity, failed := workflow.PrepareActivity(step, labelled{"race"})
-		return against(ctx, activity, failed, 600)
+		return against(ctx, workflow.PrepareActivity(step, labelled{"race"}), 600)
 	case "group_activity":
 		return together(1)
 	case "group_timer":
@@ -260,8 +251,8 @@ func (p *program) rest(ctx workflow.Context, cancelled bool) (string, error) {
 		}
 	}
 	if !cancelled {
-		options, isTrue := p.updated(p.Totals["updates"], 0)
-		if _, err := workflow.AwaitCondition(ctx, options, isTrue); err != nil {
+		options, isTrue := p.updated(p.Totals["updates"])
+		if err := workflow.AwaitCondition(ctx, options, isTrue); err != nil {
 			return "", err
 		}
 	}
