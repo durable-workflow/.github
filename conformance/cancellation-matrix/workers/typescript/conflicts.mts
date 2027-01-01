@@ -3,8 +3,10 @@
 type Sdk = typeof import('@durable-workflow/sdk');
 
 interface Case {
-  how: 'answered' | 'late_behind' | 'late_limit' | 'late_race' | 'lost_wait' | 'ready';
+  how: 'answered' | 'decided' | 'late_behind' | 'late_limit' | 'late_race' | 'lost_wait' | 'ready';
   idle: string;
+  race?: 'alone' | 'first' | 'second';
+  true?: boolean;
 }
 
 export function conflicts({ CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow, withActivityOptions }: Sdk) {
@@ -69,6 +71,14 @@ export function conflicts({ CancelledError, defineActivity, defineSignal, define
             });
             if (input.how === 'answered') {
               await scope.activity(withActivityOptions(step, { taskQueue: input.idle, startToCloseTimeout: 600, cancellationPolicy: 'wait_cancellation_completed' }), 'idle');
+              return;
+            }
+            if (input.how === 'decided') {
+              scope.cancel('stop');
+              const wait = () => scope.condition('decided', () => input.true === true, input.true ? {} : { timeout: 0 });
+              if (input.race === 'alone') await wait();
+              else await scope.race(input.race === 'first' ? { wait: wait(), timer: scope.sleep(600) } : { timer: scope.sleep(600), wait: wait() });
+              said.push('went on');
               return;
             }
             await scope.race({ a: scope.waitForSignal(arrive), b: scope.waitForSignal(arrive) });
