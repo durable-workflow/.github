@@ -21,9 +21,10 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol")]
+sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parent / "raw-protocol")]
 
 from cases import STEPS, STOPPING  # noqa: E402
+from no_longer_fails import is_mistake  # noqa: E402
 from proxy import Proxy  # noqa: E402
 from rawproto import avro  # noqa: E402
 from rawproto.client import ControlPlane  # noqa: E402
@@ -2988,8 +2989,7 @@ def main() -> int:
     print(f"{len(results) - bad - listed} of {len(results)} cases passed, {listed} failed as known, {sum('refused' in r for r in results)} of the passed ones are refused on purpose")
     if len(cases) == complete:
         for issue in fixed(failing, results):
-            print(f"every case of {issue} passes: remove it from known-failures.json")
-            bad += 1
+            bad += is_mistake(options.sdk, f"every case of {issue} in the suite {options.suite}")
     if options.report:
         options.report.write_text(json.dumps(results, indent=1) + "\n")
     return 1 if bad or not results else 0

@@ -12,12 +12,23 @@ on:
       - .github/workflows/sdk-updates.yml
       - conformance/polyglot/**
   workflow_dispatch:
+    inputs: &inputs
+      sdk:
+        description: An SDK to test in another version than the pinned one. go, php, python, rust or typescript
+        required: false
+        type: string
+      sdk_source:
+        description: Its commit, or RUN:SHA256 of its package. See conformance/use_sdk.py
+        required: false
+        type: string
+  workflow_call:
+    inputs: *inputs
 
 permissions:
   contents: read
 
 concurrency:
-  group: sdk-updates-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: sdk-updates-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}-${{ inputs.sdk }}-${{ inputs.sdk_source }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -30,6 +41,12 @@ jobs:
       SDK_UPDATES_FINISH_RACE_REPETITIONS: '10'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/use-sdk # local
+        if: inputs.sdk_source
+        with:
+          sdk: ${{ inputs.sdk }}
+          source: ${{ inputs.sdk_source }}
 
       - name: Check out the accepted central build source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

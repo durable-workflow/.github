@@ -26,6 +26,28 @@ scripts use the versions in
 CI runs the checks on pull requests that change them. A release that doesn't pass yet is listed as a
 known failure, with the issue that fixes it.
 
+## Check an SDK before its release
+
+[`release-suites.yml`](../.github/workflows/release-suites.yml) runs every check that an SDK version has to pass, and
+ends with one result. Start it with the commit that gets the tag:
+
+```bash
+gh workflow run release-suites.yml -R durable-workflow/.github -f sdk=go -f sdk_source=<commit>
+```
+
+For Python and TypeScript, the source can also be `<run>:<SHA-256>`: the package with that checksum from a
+release-candidate run of the SDK's repository. Every single check takes the same two inputs.
+
+Each job names the version and the source that it installed. The result is red unless all of them name this one.
+
+A known failure that the new version no longer has isn't an error. The result lists it, and its entry goes together
+with the change of the pin. To move the pin after the release, or to run a check locally with another version, use
+[`use_sdk.py`](use_sdk.py):
+
+```bash
+python3 -I conformance/use_sdk.py go 1.35.0
+```
+
 ## Cases for the tests of an SDK
 
 These folders hold cases as JSON files. The SDKs use them in their own tests.

@@ -9,7 +9,7 @@ FROM node:24@sha256:4263982f73a031278ff65ad6b3ddcc9d1c636d841d09cc827b291030995d
 
 ENV NODE_ENV=production
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json *.tgz ./
 RUN set -eu; \
     npm ci --ignore-scripts --no-audit --no-fund --omit=dev --registry https://registry.npmjs.org/; \
     node -e ' \

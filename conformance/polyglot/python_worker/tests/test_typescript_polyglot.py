@@ -47,7 +47,7 @@ class TypescriptSdkPinTest(unittest.TestCase):
         dockerfile = (TYPESCRIPT / "Dockerfile").read_text()
         self.assertEqual(1, len(NODE_PARENT.findall(dockerfile)))
         for expected in (
-            "COPY package.json package-lock.json ./",
+            "COPY package.json package-lock.json *.tgz ./",
             "npm ci --ignore-scripts --no-audit --no-fund --omit=dev --registry https://registry.npmjs.org/",
             "the installed SDK is not the pinned npm version",
         ):

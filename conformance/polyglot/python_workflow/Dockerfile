@@ -8,10 +8,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN set -eux; \
-    test -n "$DURABLE_WORKFLOW_PYTHON_SDK_VERSION"; \
-    pip install --no-cache-dir \
-        "durable-workflow==${DURABLE_WORKFLOW_PYTHON_SDK_VERSION}"
+COPY requirements.txt *.whl ./
+RUN pip install --no-cache-dir --requirement requirements.txt
 
 COPY workflow.py ./workflow.py
 COPY child_workflows.py ./child_workflows.py

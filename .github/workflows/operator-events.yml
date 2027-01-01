@@ -9,11 +9,12 @@ on:
     branches: [main]
     paths:
       - .github/workflows/operator-events.yml
+      - conformance/install_worker.py
       - conformance/operator-events/**
   schedule:
     - cron: '41 1 * * *'
   workflow_dispatch:
-    inputs:
+    inputs: &inputs
       image:
         description: Server image (tag or digest), empty for the qualified one
         required: false
@@ -22,8 +23,12 @@ on:
         description: Branch or commit of the Server to build and test instead of an image
         required: false
         type: string
-      ref:
-        description: Branch, tag or commit of the SDKs, empty for the published releases
+      sdk:
+        description: An SDK to test in another version than the pinned one. go, php, python, rust or typescript
+        required: false
+        type: string
+      sdk_source:
+        description: Its commit, or RUN:SHA256 of its package. See conformance/use_sdk.py
         required: false
         type: string
       minutes:
@@ -35,12 +40,14 @@ on:
         description: Another seed gives other runs and moments, empty for the date
         required: false
         type: string
+  workflow_call:
+    inputs: *inputs
 
 permissions:
   contents: read
 
 concurrency:
-  group: operator-events-${{ github.event_name }}-${{ github.ref }}-${{ inputs.server_ref || inputs.image || 'default' }}-${{ inputs.ref || 'published' }}-${{ inputs.seed || 'date' }}
+  group: operator-events-${{ github.event_name }}-${{ github.ref }}-${{ inputs.server_ref || inputs.image || 'default' }}-${{ inputs.sdk }}-${{ inputs.sdk_source || 'pinned' }}-${{ inputs.seed || 'date' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -72,7 +79,7 @@ jobs:
           if-no-files-found: error
 
   events:
-    name: ${{ matrix.name }}, ${{ matrix.part.name }}
+    name: ${{ matrix.sdk }}, ${{ matrix.part.name }}
     needs: server
     if: ${{ !cancelled() && needs.server.result != 'failure' }}
     runs-on: ubuntu-latest
@@ -80,31 +87,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sdk: [go, php, python, rust, typescript]
+        sdk: ${{ fromJSON(inputs.sdk && format('["{0}"]', inputs.sdk) || '["go","php","python","rust","typescript"]') }}
         part: >-
           ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"name": "nothing disturbed", "id": "quiet", "scenarios": "quiet"}]'
           || '[{"name": "replaced workers", "id": "replaced", "scenarios": "quiet rolling together"},
           {"name": "Server and database away", "id": "away", "scenarios": "server database"},
           {"name": "frozen or killed worker", "id": "frozen", "scenarios": "frozen frozen-long killed"}]') }}
-        include:
-          - { sdk: go, name: Go }
-          - { sdk: php, name: PHP }
-          - { sdk: python, name: Python }
-          - { sdk: rust, name: Rust }
-          - { sdk: typescript, name: TypeScript }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.ref
+      - uses: ./.github/actions/use-sdk # local
+        if: inputs.sdk_source
         with:
-          repository: durable-workflow/sdk-${{ matrix.sdk }}
-          ref: ${{ inputs.ref }}
-          path: build/sdk
-          persist-credentials: false
+          sdk: ${{ matrix.sdk }}
+          source: ${{ inputs.sdk_source }}
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: matrix.sdk == 'typescript'
@@ -128,7 +127,6 @@ jobs:
           EVENTS_SCENARIOS: ${{ matrix.part.scenarios }}
           EVENTS_SDK: ${{ matrix.sdk }}
           EVENTS_SEED: ${{ inputs.seed }}
-          EVENTS_SOURCE: ${{ inputs.ref && 'build/sdk' || '' }}
         run: python3 -I conformance/operator-events/ci.py
 
       - name: Keep the reports

@@ -31,9 +31,10 @@ from typing import Any
 from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parent)]
 
 from cases import CASES, HISTORY_SIGNALS, ChangedValue, Connection, CountedSignals, EmptyServer, FailureBeforeStep, History, HistoryPages, Idle, LostTask, Refused, RefusedCondition, RefusedToken, Signal, Stop, UpdatedCondition, plan  # noqa: E402
+from no_longer_fails import is_mistake  # noqa: E402
 from proxy import Breakage, Fault, LostAnswer, Outage, Pages, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
@@ -862,8 +863,7 @@ def main(argv: list[str] | None = None) -> int:
     unexpected, stale = classify(results, known)
     for result in unexpected:
         print(f"\n--- {result['sdk']} {result['case']}: {result['failure']}\n{result['requests']}\n" + "\n".join(result['times']) + f"\n{result['log']}")
-    for result in stale:
-        print(f"{result['sdk']} {result['case']} passes: remove it from known-failures.json")
+    mistakes = [result for result in stale if is_mistake(result["sdk"], f"the case {result['case']} of worker resilience")]
     text = summary(results, known, versions, args.image)
     print(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -872,7 +872,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps({"image": args.image, "versions": versions, "results": results}, indent=2) + "\n")
-    return 1 if unexpected or stale else 0
+    return 1 if unexpected or mistakes else 0
 
 
 if __name__ == "__main__":

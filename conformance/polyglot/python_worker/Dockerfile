@@ -15,6 +15,7 @@ COPY .central-apt-source/docker/apt/require-fixed-bookworm-apt.sh /usr/local/sha
 COPY .central-apt-source/.github/actions/bootstrap-patched-pip/export-trust.py /usr/local/share/sample-app/python/export_trust.py
 COPY docker/python /usr/local/share/sample-app/python
 COPY docker/verify-python-trust.py /usr/local/share/sample-app/verify-python-trust.py
+COPY python_worker/requirements.txt python_worker/*.whl ./
 
 RUN set -eux; \
     /bin/sh /usr/local/share/sample-app/require-fixed-bookworm-apt.sh; \
@@ -40,7 +41,7 @@ RUN set -eux; \
     python3 -I -c 'import json, platform, pip; from importlib.metadata import version; from pip._vendor import urllib3; print(json.dumps({"python": platform.python_version(), "pip": pip.__version__, "urllib3": urllib3.__version__, "setuptools": version("setuptools")}))'; \
     python3 -I -m pip --isolated --disable-pip-version-check install \
         --cert "$SSL_CERT_FILE" --no-cache-dir \
-        "durable-workflow==${DURABLE_WORKFLOW_PYTHON_SDK_VERSION}"; \
+        --requirement requirements.txt; \
     python3 /usr/local/share/sample-app/verify-python-trust.py; \
     /bin/sh /usr/local/share/sample-app/require-fixed-bookworm-apt.sh; \
     apt-get purge -y --auto-remove git; \

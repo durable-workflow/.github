@@ -52,7 +52,7 @@ class PolyglotTopologyTest(unittest.TestCase):
 
     def test_resolver_rejects_prerelease_overrides(self) -> None:
         with self.assertRaises(subprocess.CalledProcessError) as refused:
-            resolved_artifacts(SAMPLE_APP_RUST_SDK_VERSION="5.0.0-rc.1")
+            resolved_artifacts(SAMPLE_APP_CLI_VERSION="5.0.0-rc.1")
         self.assertIn("must be a stable", refused.exception.stderr)
 
     def test_native_server_runs_without_published_ports_or_helper_processes(self) -> None:

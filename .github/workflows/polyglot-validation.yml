@@ -12,11 +12,21 @@ on:
       - .github/workflows/polyglot-validation.yml
       - conformance/polyglot/**
   workflow_dispatch:
-    inputs:
+    inputs: &inputs
+      sdk:
+        description: An SDK to test in another version than the pinned one. go, php, python, rust or typescript
+        required: false
+        type: string
+      sdk_source:
+        description: Its commit, or RUN:SHA256 of its package. See conformance/use_sdk.py
+        required: false
+        type: string
       full_runtime_matrix:
         description: Run the broader workflow, activity, signal and query diagnostic
         type: boolean
         default: false
+  workflow_call:
+    inputs: *inputs
 
 permissions:
   contents: read
@@ -30,6 +40,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/use-sdk # local
+        if: inputs.sdk_source
+        with:
+          sdk: ${{ inputs.sdk }}
+          source: ${{ inputs.sdk_source }}
+
       - name: Test the framework-neutral PHP worker against the published SDK
         run: python3 -I conformance/polyglot/scripts/ci.py php-contracts
 
@@ -41,6 +58,12 @@ jobs:
       POLYGLOT_COMPOSE_PROJECT_NAME: conformance-polyglot-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/use-sdk # local
+        if: inputs.sdk_source
+        with:
+          sdk: ${{ inputs.sdk }}
+          source: ${{ inputs.sdk_source }}
 
       - name: Check out the accepted central build source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
