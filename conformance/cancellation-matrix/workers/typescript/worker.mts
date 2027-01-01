@@ -17,6 +17,7 @@ import { checkpoints } from './checkpoints.mts';
 import { conflicts } from './conflicts.mts';
 import { longs, misread } from './misread.mts';
 import { nested } from './nested.mts';
+import { outside } from './outside.mts';
 import { starts } from './starts.mts';
 import { stepsBefore } from './steps.mts';
 import { messages } from './messages.mts';
@@ -697,7 +698,7 @@ const valueCases = values(sdk);
 const unwritableCases = unwritable(sdk);
 const reportCases = reports(sdk);
 const misreadCases = misread(sdk);
-const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), ...losers(sdk), checkpoints(sdk), conflicts(sdk), stepsBefore(sdk), layers(sdk), nested(sdk), starts(sdk), unwritableCases.workflow, reportCases.workflow, ...valueCases.workflows, ...misreadCases.workflows];
+const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), ...losers(sdk), checkpoints(sdk), conflicts(sdk), stepsBefore(sdk), layers(sdk), nested(sdk), outside(sdk), starts(sdk), unwritableCases.workflow, reportCases.workflow, ...valueCases.workflows, ...misreadCases.workflows];
 
 if (process.env['REPLAY']) {
   const { replay_body: body } = JSON.parse(readFileSync(process.env['REPLAY'], 'utf8'));

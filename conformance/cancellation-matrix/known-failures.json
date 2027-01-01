@@ -1,6 +1,6 @@
 {
  "schema": "durable-workflow.cancellation-matrix-known-failures/v1",
- "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart, if the failure has one of the words in `says` and the history ends with one of the rows in `ends`. With `logged`, a worker also has to log that line, and nothing else may be wrong. An entry with `version` goes with the next version of the SDK, and a test fails until it does. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, `cleanups` for cleanups-v1.json, `locals` for locals-v1.json, `refunds` for refunds-v1.json, `children` for children-v1.json, `handles` for handles-v1.json, `awaits` for awaits-v1.json, all by SDK or under `server` for all of them.",
+ "description": "Cases that fail today, by the values they have and what the failure says. The driver runs them and reports them apart, if the failure has one of the words in `says` and the history ends with one of the rows in `ends`. With `logged`, a worker also has to log that line, and nothing else may be wrong. An entry with `version` goes with the next version of the SDK, and a test fails until it does. Once every case of an entry passes, the entry has to go. `server` and `refused` are for cases.py, `exits` for exits.py by SDK, `races` for races-v1.json, `cleanups` for cleanups-v1.json, `locals` for locals-v1.json, `refunds` for refunds-v1.json, `children` for children-v1.json, `handles` for handles-v1.json, `awaits` for awaits-v1.json, `nested` for nested-v1.json, `outside` for outside-v1.json, all by SDK or under `server` for all of them.",
  "server": [],
  "refused": {
   "typescript": [
@@ -70,6 +70,128 @@
     },
     "says": [
      "the workflow got a cancellation at the step"
+    ]
+   }
+  ]
+ },
+ "outside": {
+  "go": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-go/issues/674",
+    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
+    "where": {},
+    "says": [
+     "the awaits gave"
+    ]
+   }
+  ],
+  "php": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-php/pull/1047",
+    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
+    "where": {},
+    "says": [
+     "the awaits gave"
+    ]
+   }
+  ],
+  "python": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/issues/883",
+    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
+    "where": {},
+    "says": [
+     "the awaits gave"
+    ]
+   }
+  ],
+  "rust": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-rust/issues/843",
+    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
+    "where": {},
+    "says": [
+     "the awaits gave"
+    ]
+   }
+  ],
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/361",
+    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
+    "where": {},
+    "says": [
+     "the awaits gave"
+    ]
+   }
+  ]
+ },
+ "nested": {
+  "php": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-php/pull/1047",
+    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
+    "where": {
+     "start": [
+      "root"
+     ],
+     "ends": [
+      "scope"
+     ]
+    },
+    "says": [
+     "timed out waiting for the run to close"
+    ]
+   }
+  ],
+  "python": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/issues/883",
+    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
+    "where": {
+     "start": [
+      "root"
+     ],
+     "ends": [
+      "scope"
+     ]
+    },
+    "says": [
+     "timed out waiting for the run to close"
+    ]
+   }
+  ],
+  "rust": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-rust/issues/843",
+    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
+    "where": {
+     "start": [
+      "root"
+     ],
+     "ends": [
+      "scope"
+     ]
+    },
+    "says": [
+     "timed out waiting for the run to close"
+    ]
+   }
+  ],
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/361",
+    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
+    "where": {
+     "start": [
+      "root"
+     ],
+     "ends": [
+      "scope"
+     ]
+    },
+    "says": [
+     "timed out waiting for the run to close"
     ]
    }
   ]
