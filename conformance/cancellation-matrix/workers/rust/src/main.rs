@@ -13,6 +13,7 @@ mod starts;
 mod steps;
 mod losers;
 mod nested;
+mod outside;
 mod messages;
 mod misread;
 mod reports;
@@ -597,6 +598,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         misread::register(environment.worker_mut())?;
         layers::register(environment.worker_mut());
         environment.register_workflow("matrix.nested", |ctx, input: Value| async move { nested::run(ctx, input[0].clone()).await });
+        environment.register_workflow("matrix.outside", |ctx, input: Value| async move { outside::run(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.losers", |ctx, input: Value| async move { losers::run(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.starts", |ctx, input: Value| async move { starts::run(ctx, input[0].clone()).await });
         let export: Value = std::fs::read_to_string(file)?.parse()?;
@@ -639,6 +641,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     kept::register(&mut worker);
     losers::register(&mut worker)?;
     nested::register(&mut worker)?;
+    outside::register(&mut worker);
     starts::register(&mut worker);
     unwritable::register(&mut worker);
     reports::register(&mut worker);
