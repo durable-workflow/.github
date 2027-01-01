@@ -94,7 +94,7 @@ fn activity(step: &Value) -> ActivityOptions {
         options = options.schedule_to_close_timeout(seconds(&step["within"]));
     }
     if let Some(attempts) = step["attempts"].as_u64() {
-        options = options.retry_policy(ActivityRetryPolicy::new(attempts as u32).backoff_intervals([1, 2].map(Duration::from_secs)));
+        options = options.retry_policy(ActivityRetryPolicy::new(attempts as u32).backoff_intervals([1, 2].map(Duration::from_secs).into_iter().take(attempts as usize - 1)));
     }
     options
 }
@@ -163,7 +163,7 @@ fn worked(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> ActivityCall {
         options = options.heartbeat_timeout(seconds(&step["heartbeat"]));
     }
     if let Some(attempts) = step["attempts"].as_u64() {
-        options = options.retry_policy(ActivityRetryPolicy::new(attempts as u32).backoff_intervals([1, 2].map(Duration::from_secs)));
+        options = options.retry_policy(ActivityRetryPolicy::new(attempts as u32).backoff_intervals([1, 2].map(Duration::from_secs).into_iter().take(attempts as usize - 1)));
     }
     ctx.local_activity_with_options(WORK, options, input)
 }

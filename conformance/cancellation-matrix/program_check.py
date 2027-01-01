@@ -62,7 +62,7 @@ class History:
 
 class Check:
     def __init__(self, report: dict):
-        self.report, self.counts, self.faults = report, Counter(), []
+        self.report, self.counts, self.faults, self.known = report, Counter(), [], []
         self.workers = {worker["name"]: worker for worker in report["workers"]}
         self.histories: dict[str, History] = {}
         self.parents: dict[str, str] = {}  # the program's ID for each run
@@ -96,11 +96,10 @@ class Check:
         self.effects()
         for run in self.report["runs"]:
             self.run(run)
-        for known in KNOWN:
-            for program in {run["program"]["id"] for run in self.report["runs"] if self.report.get("sdk") in known["sdks"] and re.fullmatch(known["program"], run["program"]["id"])}:
-                mine = [fault for fault in self.faults if fault["program"] == program and re.search(known["faults"], fault["kind"])]
-                self.faults = [fault for fault in self.faults if fault not in mine]
-                self.counts[f"known until {known['until']}: {program}"] += len(mine)
+        for known in KNOWN if self.report.get("sdk") else ():
+            mine = [fault for fault in self.faults if self.report["sdk"] in known["sdks"] and re.fullmatch(known["program"], fault["program"] or "") and re.search(known["faults"], fault["kind"])]
+            self.faults = [fault for fault in self.faults if fault not in mine]
+            self.known += [fault | {"until": known["until"]} for fault in mine]
 
     # The workers.
 
@@ -226,6 +225,11 @@ class Check:
             return "a race had ended during the task" if races and races[-1][0] > claimed - 0.2 else None
         return "a condition had ended" if reason == "condition_wait_ended" else None
 
+    def overdue(self, run: str, step: str, call: dict) -> bool:
+        """Whether a local activity was stopped because it ran longer than its time limit. Its `call` isn't the attempt's ID."""
+        limit = self.steps.get((run, step), {}).get("limit")
+        return bool(limit and call.get("local") and call["how"] == "stopped" and limit - 0.2 < call["ended"] - call["at"])
+
     def activities(self) -> None:
         """Each start of an activity has an end, and a second one has a reason."""
         starts: dict[tuple, list[dict]] = {}
@@ -246,12 +250,14 @@ class Check:
             for call, again in zip(calls, [*calls[1:], None]):
                 lost = self.lost(call["worker"], call["at"], call["ended"] or (again or {}).get("at") or float("inf"))
                 stops = call["worker"]["told"] is not None and (call["ended"] or float("inf")) > call["worker"]["told"]
+                if call["attempt"] > self.steps.get((run, step), {}).get("attempts", float("inf")):
+                    self.fault("an activity has more attempts than it may", f"step {step}: attempt {call['attempt']} in {call['worker']['name']}", run)
                 if call["ended"] is None and not lost and not stops:
                     self.fault("an activity never stops", f"step {step}, attempt {call['attempt']}, in {call['worker']['name']} since {call['at']:.3f}", run)
                 if again is None:
                     continue
                 why = ("its worker was lost" if lost else "it failed" if call["how"] == "failed" else "its worker stopped" if stops and call["how"] != "returned" else
-                       "its time was over" if call["call"] in timed_out else
+                       "its time was over" if call["call"] in timed_out or self.overdue(run, step, call) else
                        self.ran_again(run, call["worker"], call["at"], again["worker"], again["at"]) if call.get("local") else None)
                 self.counts[f"again, {why or 'WITHOUT A REASON'}: activity"] += 1
                 if why is None:
@@ -624,6 +630,8 @@ def main(arguments: list[str]) -> int:
             print(f"{times:6} {what}")
         for fault in found.faults:
             print(f"FAULT {fault['program'] or ''} {fault['kind']}\n      {fault['text'][:700]}")
+        for (program, kind, until), times in sorted(Counter((fault["program"], fault["kind"], fault["until"]) for fault in found.known).items()):
+            print(f"KNOWN {program} {kind}: {times} times, until {until}")
         faults += len(found.faults)
     print(f"FAULTS {faults}")
     return 1 if faults else 0
