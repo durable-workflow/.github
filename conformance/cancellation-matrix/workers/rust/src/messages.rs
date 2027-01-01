@@ -88,10 +88,17 @@ impl Program {
     fn follow<'a>(&'a self, ctx: &'a WorkflowContext, steps: &'a [Value]) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
             for step in steps {
-                self.step(ctx, step).await?;
+                self.follow_one(ctx, step).await?;
             }
             Ok(())
         })
+    }
+
+    async fn follow_one(&self, ctx: &WorkflowContext, step: &Value) -> Result<()> {
+        let mut done = Done(None);
+        let ended = self.step(ctx, step).await;
+        done.0 = step["op"].as_str();
+        ended
     }
 
     async fn step(&self, ctx: &WorkflowContext, step: &Value) -> Result<()> {
@@ -198,9 +205,21 @@ impl Program {
                 next["updates"] = json!(self.arrived(ctx, "updates")?);
                 return ctx.continue_as_new(json!([next.to_string()]));
             }
-            self.step(ctx, step).await?;
+            self.follow_one(ctx, step).await?;
         }
         self.rest(ctx, false).await
+    }
+}
+
+/// Panics if the worker drops the run while it waits for the step. No other run may notice.
+struct Done<'a>(Option<&'a str>);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        // A second panic at once would end the process, whoever caught the first.
+        if !std::thread::panicking() {
+            self.0.expect("the step has ended");
+        }
     }
 }
 

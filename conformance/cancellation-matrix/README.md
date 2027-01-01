@@ -26,6 +26,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `conflicts-v1.json` | A seventeenth suite: the workflow saw something first that the Server decides otherwise, or waits in a cancelled scope for something that is there. See below. |
 | `steps.py`, `steps-v1.json` | An eighteenth suite: which steps can stand before a local activity or a scope in the same task. See below. |
 | `unwritable-v1.json` | A nineteenth suite: the workflow or an activity makes a value that no payload can hold. See below. |
+| `misread-v1.json` | A twentieth suite: a worker can't read a recorded value the way its code asks for it. See below. |
 | `together-v1.json` | A suite for SDKs that say in advance where the workflow waits, which is PHP: the cancellation comes with its request. See below. |
 | `reports-v1.json`, `stored-v1.json` | The last two suites: values that are too large, and many steps in one task, without and with external payload storage. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
@@ -37,7 +38,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all of them except `together-v1.json`, which only PHP runs. The other SDKs run the last sixteen (Go leaves no step open in a scope, so it skips the tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all of them except `together-v1.json`, which only PHP runs. The other SDKs run the last seventeen (Go leaves no step open in a scope, so it skips the tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -53,8 +54,8 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
   the eighth, `--suite handles` the ninth, `--suite starts` the tenth, `--suite kept`
   the eleventh, `--suite awaits` the twelfth, `--suite losers` the thirteenth, `--suite nested`
   the fourteenth, `--suite checkpoints` the fifteenth, `--suite layers` the sixteenth, `--suite conflicts` the
-  seventeenth, `--suite steps` the eighteenth, `--suite unwritable` the nineteenth, `--suite reports` and
-  `--suite stored` the last two. `--suite together` runs the one for PHP.
+  seventeenth, `--suite steps` the eighteenth, `--suite unwritable` the nineteenth, `--suite misread`
+  the twentieth, `--suite reports` and `--suite stored` the last two. `--suite together` runs the one for PHP.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -329,6 +330,7 @@ workflow hears of it, the outer scope or the run is cancelled, too.
 | --- | --- |
 | `overlap.run.*`, `overlap.scope.*` | An update cancels the inner scope. Then a client cancels the run, or another update the outer scope. |
 | `.requested`, `.prepared` | The second cancellation comes when the first is only requested, or when the Server already waits for the activity to stop. |
+| `overlap.ended.*` | The workflow waits for a timer in place of the activity. The timer fires between the two cancellations, and the only worker is killed before it can deliver the first one. In `.outer_first`, the outer scope is cancelled first. |
 | `.takeover` | The worker is killed after both requests, and another one goes on. |
 | `overlap.scope.prepared.child` | In place of the activity, a child has lost a race and runs on. The inner scope is cancelled during a shield, so its cancellation is prepared at a step that isn't scheduled yet. The Server can't take the outer scope's request before the child has stopped, which takes eight seconds. The worker must leave that update open. Go has no race in a scope. |
 | `overlap.workflow.*` | The workflow cancels both scopes itself. With `.never`, the activity's worker never says that it stopped. Go has no race in a scope, so its workflow does it without the activity, and without `.never`. |
@@ -336,8 +338,9 @@ workflow hears of it, the outer scope or the run is cancelled, too.
 | `overlap.later*` | The workflow cancels the outer scope and does the first cleanup in a shield. Then it opens the inner scope and cancels it, too, while its activity runs. Go, PHP and Python can't start an activity without waiting for it, so they cancel first and then wait. |
 
 The workflow has to do both cleanups once, the inner one first, and then the run ends. History has a delivery for each
-scope, the inner one first, and in `overlap.run.*` then the run's. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
-both.** PHP delivers to each scope, the other four once for both.
+scope, the inner one first, and in `overlap.run.*` then the run's. **If a worker hears of both cancellations at once, in
+`overlap.workflow.*` and `overlap.ended.*`, the outer scope's delivery may count for both.** The workflow's code sees no
+difference: the inner scope's error still has that scope's own reason and deadline, and each cleanup runs once.
 In `overlap.signal.*` and `overlap.later*`, how many deliveries history has is up to the SDK.
 
 ## A cancellation that comes with its request
@@ -548,6 +551,17 @@ an SDK writes more, no worker can read the history again and the run stands stil
   handles the error, it goes on, and the last good details stay its checkpoint. Otherwise it fails, without another
   attempt. The same goes for details above the Server's payload limit.
 - **In the details of an activity's failure**, only the details are left out.
+
+## A recorded value that the worker can't read
+
+In `misread-v1.json`, a worker reads a recorded value with the wrong type: the result of an activity or of a child workflow,
+or the argument of an update that has been answered. In `misread.stored`, the value lies in the external payload storage, and
+the proxy changes a byte of it on its way to a worker that doesn't know it yet. TypeScript has no types for these values at
+runtime. There, the worker reads an integer above 2^53 - 1 as a `number`.
+
+The workflow catches the error and would go on with another activity. That activity must not start: the task has to fail, and
+it fails again with growing pauses, while history stays as it is and `task_attention` says what is wrong. Then a worker that
+reads the value right takes over. It has to complete the run, and the activity, the child and the update's handler have run once.
 
 ## Values that are too large, and many steps in one task
 

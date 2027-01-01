@@ -6,6 +6,7 @@ interface Case {
   by: 'client' | 'later' | 'signal' | 'update' | 'workflow';
   silent: string;
   child: unknown;
+  timer: boolean;
   time: number;
 }
 
@@ -40,6 +41,10 @@ export function overlaps({ CancelledError, defineActivity, defineSignal, defineU
                 return 'asked';
               });
               ctx.setSignalHandler(cancelScope, (which) => (which === 'outer' ? outer : inner).cancel('stop'));
+              if (input.timer) {
+                await inner.sleep(8);
+                await inner.sleep(600);
+              }
               if (input.child) {
                 const child = inner.child('matrix.refund', { args: [input.child], cancellationPolicy: 'wait_cancellation_completed' });
                 await inner.race({ child, timer: inner.sleep(1) });

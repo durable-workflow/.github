@@ -16,6 +16,7 @@ import { layers } from './layers.mts';
 import { losers } from './losers.mts';
 import { checkpoints } from './checkpoints.mts';
 import { conflicts } from './conflicts.mts';
+import { longs, misread } from './misread.mts';
 import { nested } from './nested.mts';
 import { starts } from './starts.mts';
 import { stepsBefore } from './steps.mts';
@@ -36,6 +37,7 @@ const {
   defineSignal,
   defineUpdate,
   defineWorkflow,
+  fromEnvelope,
   implementActivity,
   replay,
   ServiceOperationFailure,
@@ -696,12 +698,13 @@ const random = randomPrograms(sdk);
 const valueCases = values(sdk);
 const unwritableCases = unwritable(sdk);
 const reportCases = reports(sdk);
-const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, random.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), ...losers(sdk), checkpoints(sdk), conflicts(sdk), stepsBefore(sdk), layers(sdk), nested(sdk), starts(sdk), unwritableCases.workflow, reportCases.workflow, ...valueCases.workflows];
+const misreadCases = misread(sdk);
+const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, random.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), ...losers(sdk), checkpoints(sdk), conflicts(sdk), stepsBefore(sdk), layers(sdk), nested(sdk), starts(sdk), unwritableCases.workflow, reportCases.workflow, ...valueCases.workflows, ...misreadCases.workflows];
 
 if (process.env['REPLAY']) {
   const { replay_body: body } = JSON.parse(readFileSync(process.env['REPLAY'], 'utf8'));
   const recorded = workflows.find((one) => one.name === body.workflow.workflow_type);
-  const { outcome, nondeterminism } = await replay(recorded as typeof raceFlow, body);
+  const { outcome, nondeterminism } = await replay(recorded as typeof raceFlow, body, recorded?.name === 'matrix.misread' ? { decodePayload: (payload) => fromEnvelope(payload, { longs: 'bigint' }) } : {});
   console.log(`replayed to ${outcome}`, nondeterminism ?? '');
   if (outcome !== 'nondeterminism') console.log('replay ok');
   process.exit(outcome === 'nondeterminism' ? 1 : 0);
@@ -720,6 +723,7 @@ const worker = new Worker({
     ...valueCases.activities,
     ...unwritableCases.activities,
     reportCases.activity,
+    ...misreadCases.activities,
     implementActivity(step, async (_context, label) => label),
     implementActivity(cleanupStep, async (_context, label) => label),
     implementActivity(refund, async (_context, label, seconds) => {
@@ -755,6 +759,7 @@ const worker = new Worker({
     }),
   ],
   stickyCacheSize: cache,
+  ...(process.env['READS'] ? { longs } : {}),
   pollTimeoutSeconds: Number(process.env['POLL_SECONDS'] ?? 2),
   ...(process.env['SHUTDOWN'] === 'default' ? {} : { activityShutdownGraceMs: 0 }),
   logger: {

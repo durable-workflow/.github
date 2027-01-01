@@ -27,6 +27,9 @@ class Overlap:
 
         def inner(scope, around):
             self.scopes["inner"] = scope.scope_id
+            if case["timer"]:
+                yield ctx.start_timer(8)
+                yield ctx.start_timer(600)
             if case["child"]:
                 child = ctx.start_child_workflow("matrix.refund", [case["child"]], cancellation_policy="wait_cancellation_completed")
                 yield ctx.select([child, ctx.start_timer(1)])

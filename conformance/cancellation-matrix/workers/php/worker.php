@@ -51,6 +51,7 @@ require __DIR__ . '/steps.php';
 require __DIR__ . '/messages.php';
 require __DIR__ . '/reports.php';
 require __DIR__ . '/unwritable.php';
+require __DIR__ . '/misread.php';
 require __DIR__ . '/values.php';
 
 final class MatrixCase
@@ -787,6 +788,7 @@ if (getenv('REPLAY')) {
         'matrix.starts' => new MatrixStarts(),
         'matrix.steps' => new MatrixSteps(),
         'matrix.unwritable' => new MatrixUnwritable(),
+        'matrix.misread' => new MatrixMisread(),
         'matrix.reports' => new MatrixReports(),
         'matrix.messages' => new MatrixMessages(),
         'matrix.values' => new MatrixValues(),
@@ -857,6 +859,8 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixLate => new MatrixLate()));
         $worker->register(new WorkflowFactory(static fn (): MatrixStarts => new MatrixStarts()));
         $worker->register(new WorkflowFactory(static fn (): MatrixUnwritable => new MatrixUnwritable()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixMisread => new MatrixMisread()));
+        $worker->registerWorkflow('matrix.misread.child', static fn (WorkflowContext $ctx): int => MatrixMisread::EXACT);
         $worker->register(new WorkflowFactory(static fn (): MatrixReports => new MatrixReports()));
         $worker->registerActivity('matrix.heavy.local', MatrixReports::heavy(...));
         $worker->registerActivity('matrix.beats.local', MatrixUnwritable::beat(...));
@@ -897,6 +901,8 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->registerActivity('matrix.beats', MatrixUnwritable::beat(...));
         $worker->registerActivity('matrix.heavy', MatrixReports::heavy(...));
         $worker->registerActivity('matrix.value', static fn (ActivityContext $ctx): mixed => MatrixUnwritable::value());
+        $worker->registerActivity('matrix.number', static fn (ActivityContext $ctx): int => MatrixMisread::EXACT);
+        $worker->registerActivity('matrix.text', static fn (ActivityContext $ctx): string => str_repeat('x', 5000));
         $worker->registerActivity('matrix.step', static fn (ActivityContext $ctx, string $label): string => $label);
         $worker->registerActivity('matrix.beating', static function (ActivityContext $ctx, int $ms): string {
             $ctx->heartbeat();

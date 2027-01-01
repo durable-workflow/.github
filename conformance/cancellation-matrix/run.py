@@ -1565,12 +1565,14 @@ class OverlapRun(Run):
 
     def drive(self) -> list[dict]:
         case, silent = self.case, f"{self.queue}-silent"
-        delivery = self.proxy.gate(DELIVERY, closed=case["moment"] == "requested")
+        delivery = self.proxy.gate(DELIVERY, closed=case["moment"] in ("requested", "ended"))
         answer = self.proxy.gate(r"/workflow-tasks/[^/]+/(complete|fail)$", closed=False)
         # This child takes eight seconds for its own cleanup, in a scope with a shield.
         child = {"by": "client", "where": "inside", "seconds": [8], "time": 0, "timer": 0, "beside": 0, "local": False, "once": False, "outer": False, "silent": ""}
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"by": case["by"], "silent": silent, "time": case.get("cleanup_time", 0), "child": child if case["stops"] == "child" else None}])["run_id"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"by": case["by"], "silent": silent, "time": case.get("cleanup_time", 0), "timer": case["stops"] == "timer", "child": child if case["stops"] == "child" else None}])["run_id"]
         worker = self.start_worker(100 if case["by"] == "signal" else case.get("cache", 0))
+        if case["moment"] == "ended":
+            return self.around_the_timer(worker, delivery)
         slow = RawWorker(self.cp.t, silent, silent, [], ["matrix.silent"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
         slow.register()
         # A Go scope holds no selection, so its workflow can't cancel the scopes while the activity runs.
@@ -1627,6 +1629,21 @@ class OverlapRun(Run):
         self.wait("the run to close", self.closed, 200)
         return self.events()
 
+    def around_the_timer(self, worker: Worker, delivery) -> list[dict]:
+        """One cancellation before the timer fires and one after it. The worker that could deliver the first one is killed."""
+        first = self.case.get("first", "inner")
+        self.wait("the timer", lambda: self.recorded("TimerScheduled"))
+        self.cancel(first)
+        self.wait("the delivery", lambda: self.held(delivery))
+        RefundRun.kill(worker)
+        self.proxy.set(delivery, False)
+        self.wait("the end of the timer", lambda: self.recorded("TimerFired"))
+        self.cancel("inner" if first == "outer" else "outer")
+        self.start_worker(0)
+        # It gets the task when the lease of 60 seconds is over.
+        self.wait("the run to close", self.closed, 200)
+        return self.events()
+
     def check(self, events: list[dict]) -> list[str]:
         wrong, opened = [], [e["payload"]["scope_id"] for e in events if e["event_type"] == "CancellationScopeOpened"]
         names = dict(zip(("outer", "inner"), opened))
@@ -1643,14 +1660,14 @@ class OverlapRun(Run):
                  if e["event_type"] == "ActivityCompleted" and e["payload"].get("activity_type") == "matrix.refund"]
         ran = order if sorted(ran) == sorted(order) else ran
         self.trace = [*story, *ran, *(e["event_type"] for e in events)]
-        # The rule for a workflow that cancels both itself: the outer scope's delivery may count for both, or each
-        # scope gets its own, the inner one first. Both cleanups run once, in this order.
+        # The rule if the worker hears of both at once: the outer scope's delivery may
+        # count for both, or each scope gets its own, the inner one first. Both cleanups run once, in this order.
         if self.case["by"] in ("signal", "later"):
             story = []  # how often the workflow hears of the two is up to the SDK
         expected = [["inner delivered", "outer delivered"]]
         if self.case["by"] == "client":  # The outer scope's error leaves it, and the run's cancellation comes with it.
             expected[0].append("run delivered")
-        elif self.case["by"] == "workflow":
+        elif self.case["by"] == "workflow" or self.case["moment"] == "ended":
             expected.append(["outer delivered"])
         elif self.case["by"] in ("signal", "later"):
             expected = [[]]
@@ -2713,6 +2730,75 @@ class UnwritableRun(LocalRun):
         return wrong
 
 
+class MisreadRun(LocalRun):
+    """A case of misread-v1.json: the worker can't read a recorded value, and the workflow catches that."""
+
+    workflow = "matrix.misread"
+    exact = 9007199254740993  # 2^53 + 1
+
+    def drive(self) -> list[dict]:
+        reads = self.case["reads"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"reads": reads}])["run_id"]
+        if reads == "update":  # a worker that reads the value right has answered it
+            self.settings = {"READS": "right"}
+            self.run_worker()
+            self.wait("the condition", lambda: self.recorded("ConditionWaitOpened"))
+            self.cp.update(self.id, "number", [{"value": self.exact} if self.options.sdk == "go" else self.exact], wait_for="completed")
+            self.workers[-1].stop(35)
+            self.cp.signal(self.id, "go", self.dialect.get("input", []))
+        elif reads == "stored":  # the worker that stored the value may still know it
+            result = self.proxy.gate(r"/activity-tasks/[^/]+/complete$")
+            self.run_worker()
+            self.wait("the activity", lambda: self.held(result))
+            polls = self.proxy.gate(r"/workflow-tasks/poll$")
+            self.drained(polls)
+            self.proxy.set(result, False)
+            self.wait("the result", lambda: self.recorded("ActivityCompleted"))
+            self.workers[-1].stop(35)
+            self.proxy.set(polls, False)
+        self.settings, self.proxy.storage_lies = {"READS": "wrong"}, reads == "stored"
+        self.excused = 1000  # its failed tasks are what the case is about
+        self.run_worker()
+        self.wait("the first failed task", lambda: self.closed() or self.proxy.failures, 60)
+        self.early = self.events()
+        self.wait("the fourth failed task", lambda: self.closed() or len(self.proxy.failures) >= 4, 60)
+        self.attention, self.later = self.cp.describe(self.id).get("task_attention") or {}, self.events()
+        self.tries = [float(line.split()[0]) for line in self.proxy.log if re.search(r" workflow-tasks/[^/]+/fail 200$", line)]
+        self.workers[-1].stop(35)
+        self.settings, self.proxy.storage_lies = {"READS": "right"}, False
+        self.run_worker()
+        self.wait("the run to close", self.closed, 120)
+        return self.events()
+
+    def replays_whole(self) -> list[str]:
+        """An offline replay reads no values from the storage."""
+        return [] if self.case["reads"] == "stored" else super().replays_whole()
+
+    def check(self, events: list[dict]) -> list[str]:
+        self.trace = [event["event_type"] for event in events]
+        for worker in self.workers:
+            worker.stop(35)
+        shown, wrong, reads = self.cp.describe(self.id), [], self.case["reads"]
+        expected = "5000" if reads == "stored" else str(self.exact)
+        if (shown.get("status"), shown.get("output")) != ("completed", expected):
+            wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {expected!r}")
+        if [event["event_type"] for event in self.later] != [event["event_type"] for event in self.early]:
+            wrong.append(f"the history went on while the tasks failed: {[event['event_type'] for event in self.later[len(self.early):]]}")
+        ran = [self.activity(event) for event in events if event["event_type"] == "ActivityScheduled"]
+        if ran != {"activity": ["matrix.number"], "stored": ["matrix.text"]}.get(reads, []):
+            wrong.append(f"these activities ran: {ran}")
+        counts = self.trace.count("ChildWorkflowScheduled"), self.trace.count("UpdateCompleted")
+        if counts != (int(reads == "child"), int(reads == "update")):
+            wrong.append(f"history has {counts[0]} child workflows and {counts[1]} answered updates")
+        pauses = [round(after - before, 1) for before, after in zip(self.tries, self.tries[1:])][:3]
+        if len(pauses) < 3 or not all(after > before for before, after in zip(pauses, pauses[1:])):
+            wrong.append(f"the pauses between the attempts don't grow: {pauses}")
+        # Each SDK has its own words, and all of them name the place in the history or the activity.
+        if not self.attention.get("message") or reads != "stored" and (self.attention.get("reason") != "workflow_replay_blocked" or not re.search(r"sequence \d|matrix\.number", self.attention["message"])):
+            wrong.append(f"the run doesn't say what is wrong with it: {self.attention}")
+        return wrong
+
+
 STEP = {"local": True, "step": "activity", "within": "", "takes": 0, "bytes": 0, "beats": 0, "ticks": 0, "fails": False, "calls": 0, "retry": None}
 
 
@@ -2821,7 +2907,7 @@ class ReportRun(LocalRun):
         return wrong
 
 
-SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "reports": ReportRun, "starts": StartRun, "steps": StepsRun, "stored": ReportRun, "unwritable": UnwritableRun, "together": TogetherRun}
+SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "misread": MisreadRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "reports": ReportRun, "starts": StartRun, "steps": StepsRun, "stored": ReportRun, "unwritable": UnwritableRun, "together": TogetherRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
@@ -2967,7 +3053,7 @@ def main() -> int:
     else:
         failing, refused = known["server"], known["refused"].get(options.sdk, [])
     results = []
-    if options.suite == "stored":
+    if options.suite in ("misread", "stored"):
         external_storage(options, True)
         atexit.register(external_storage, options, False)
     with ThreadPoolExecutor(options.parallel) as pool:
