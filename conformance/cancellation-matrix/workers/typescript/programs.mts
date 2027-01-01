@@ -100,7 +100,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
               heartbeatTimeout: step.heartbeat,
               scheduleToCloseTimeout: step.within as number | undefined,
               retryPolicy: step.attempts ? { maxAttempts: step.attempts, backoffSeconds: [1, 2] } : undefined,
-            })), step);
+            })), { seen: seen.slice(-1), ...step } as Step);
           case 'child':
             return at.child('matrix.program', { args: [step], ...defined({ cancellationPolicy: step.on_cancel, parentClosePolicy: step.on_close }) });
           case 'timer':
@@ -172,6 +172,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
             await follow(scope, step.steps);
           } catch (error) {
             if (!cancelled(error)) throw error;
+            see(step, 'interrupted');
             if (step.within) await ctx.cancellationShield(() => clean(scope, step.clean!));
             throw step.wrap ? new Error('wrapped', { cause: error }) : error;
           } finally {
@@ -243,6 +244,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
       } catch (error) {
         if (!cancelled(error)) throw error;
         if (!ctx.signal.aborted) throw new Error('FAULT the cancellation of a scope left it', { cause: String(error) });
+        see({ op: 'run' } as Step, 'interrupted');
         await clean(ctx, program.clean!);
         await clean(ctx, [{ op: 'activity', id: 'cleaned', ms: 0, seen } as unknown as Step]);
         throw error;

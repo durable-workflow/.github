@@ -69,6 +69,7 @@ class Program:
         except WorkflowCancelled as cancelled:
             if not ctx.is_cancellation_requested:
                 raise Fault("the cancellation of a scope left it") from cancelled
+            self.see({"op": "run"}, "interrupted")
             yield from self.clean(program["clean"])
             yield from self.clean([{"op": "activity", "id": "cleaned", "ms": 0, "seen": self.seen}])
             raise
@@ -109,7 +110,7 @@ class Program:
         ctx, op = self.ctx, step["op"]
         if op == "activity":
             retries = {"retry_policy": {"max_attempts": step["attempts"], "backoff_seconds": [1, 2]}} if "attempts" in step else {}
-            return ctx.schedule_activity("matrix.program.work", [step], cancellation_policy=step.get("on_cancel"), heartbeat_timeout=step.get("heartbeat"),
+            return ctx.schedule_activity("matrix.program.work", [{"seen": self.seen[-1:], **step}], cancellation_policy=step.get("on_cancel"), heartbeat_timeout=step.get("heartbeat"),
                                          schedule_to_close_timeout=step.get("within"), **retries)
         if op == "child":
             return ctx.start_child_workflow("matrix.program", [step], cancellation_policy=step.get("on_cancel"), parent_close_policy=step.get("on_close"))
@@ -207,6 +208,7 @@ class Program:
             try:
                 yield from self.steps(step["steps"])
             except WorkflowCancelled as cancelled:
+                self.see(step, "interrupted")
                 if step.get("within"):
                     with self.ctx.cancellation_shield():
                         yield from self.clean(step["clean"])

@@ -115,6 +115,14 @@ func (run *programRun) see(ctx workflow.Context, step randomStep, what string) e
 	return nil
 }
 
+// noted is an activity's argument. With what the workflow saw last, a replay that sees something else doesn't fit its history.
+func (run *programRun) noted(step randomStep) randomStep {
+	if step.Seen == nil {
+		step.Seen = run.seen[max(0, len(run.seen)-1):]
+	}
+	return step
+}
+
 func (run *programRun) steps(ctx workflow.Context, steps []randomStep) error {
 	for _, step := range steps {
 		text, err := run.step(ctx, step)
@@ -133,7 +141,7 @@ func (run *programRun) steps(ctx workflow.Context, steps []randomStep) error {
 func (run *programRun) step(ctx workflow.Context, step randomStep) (string, error) {
 	switch step.Op {
 	case "activity":
-		return workflow.CallActivityWithOptions(ctx, programWork, step, step.activity())
+		return workflow.CallActivityWithOptions(ctx, programWork, run.noted(step), step.activity())
 	case "child":
 		return said(workflow.CallChildWorkflowWithOptions(ctx, randomProgram, step, step.child()))
 	case "timer":
@@ -178,7 +186,7 @@ func shielded(ctx workflow.Context, body func(workflow.Context) error) error {
 func (run *programRun) future(step randomStep) (workflow.Awaitable, func(workflow.Context) (string, error), error) {
 	switch step.Op {
 	case "activity":
-		future, err := workflow.PrepareActivityWithOptions(programWork, step, step.activity())
+		future, err := workflow.PrepareActivityWithOptions(programWork, run.noted(step), step.activity())
 		return future, func(ctx workflow.Context) (string, error) { return future.Get(ctx) }, err
 	case "timer":
 		future := workflow.PrepareTimer(time.Duration(step.Seconds) * time.Second)
@@ -261,6 +269,9 @@ func (run *programRun) scope(ctx workflow.Context, step randomStep) (string, err
 		tell("opened", map[string]any{"run": key.run, "scope": step.ID, "name": whichScope{step.ID}})
 		err := run.steps(workflow.WithValue(ctx, opened{}, key), step.Steps)
 		if stopped(err) != nil {
+			if err := run.see(ctx, step, "interrupted"); err != nil {
+				return err
+			}
 			if step.Within == true {
 				if err := run.clean(ctx, step.Clean); err != nil {
 					return err
@@ -301,6 +312,9 @@ func runProgram(ctx workflow.Context, program randomStep) ([][2]string, error) {
 			return nil, errors.New("FAULT the cancellation of a scope left it")
 		}
 		run.cancelled = true
+		if err := run.see(ctx, randomStep{Op: "run"}, "interrupted"); err != nil {
+			return nil, err
+		}
 		if err := run.clean(ctx, program.Clean); err != nil {
 			return nil, err
 		}

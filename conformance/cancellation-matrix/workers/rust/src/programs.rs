@@ -30,10 +30,12 @@ enum Kept {
     Started(Arc<Mutex<Option<Later<'static, String>>>>),
 }
 
+/// What the workflow saw, and when.
+type Seen = Mutex<Vec<(String, String)>>;
+
 #[derive(Default)]
 struct Program {
-    /// What the workflow saw, and when.
-    seen: Mutex<Vec<(String, String)>>,
+    seen: Seen,
     kept: Mutex<HashMap<String, Kept>>,
     cleaning: AtomicUsize,
     /// The IDs of the scopes that the workflow is in.
@@ -105,20 +107,29 @@ fn condition(ctx: &WorkflowContext, step: &Value) -> (ConditionWaitOptions, impl
     (options, move || Ok(ctx.signals("go")?.len() >= count))
 }
 
-fn members(ctx: &WorkflowContext, step: &Value) -> Vec<ParallelOperation> {
-    list(&step["members"]).iter().map(|one| member(ctx, one)).collect()
+/// An activity's argument. With what the workflow saw last, a replay that sees something else doesn't fit its history.
+fn noted(step: &Value, seen: &Seen) -> Value {
+    let mut step = step.clone();
+    if step["seen"].is_null() {
+        step["seen"] = json!(seen.lock().unwrap().last());
+    }
+    step
 }
 
-fn member(ctx: &WorkflowContext, step: &Value) -> ParallelOperation {
+fn members(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> Vec<ParallelOperation> {
+    list(&step["members"]).iter().map(|one| member(ctx, one, seen)).collect()
+}
+
+fn member(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> ParallelOperation {
     match step["op"].as_str().unwrap_or_default() {
-        "activity" => ParallelOperation::activity_with_options(WORK, activity(step), json!([step])),
+        "activity" => ParallelOperation::activity_with_options(WORK, activity(step), json!([noted(step, seen)])),
         "child" => ParallelOperation::child_workflow(WORKFLOW, child(step), json!([step])),
         "timer" => ParallelOperation::timer(seconds(&step["seconds"])),
         "condition" => {
             let (options, is_true) = condition(ctx, step);
             ParallelOperation::condition(options, is_true)
         }
-        _ => ParallelOperation::group(members(ctx, step)),
+        _ => ParallelOperation::group(members(ctx, step, seen)),
     }
 }
 
@@ -127,9 +138,9 @@ async fn said<T: Debug>(step: impl Future<Output = Result<T>>) -> Result<String>
 }
 
 /// The call of one step, which hasn't started yet.
-fn call(ctx: &WorkflowContext, step: &Value) -> Later<'static, String> {
+fn call(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> Later<'static, String> {
     match step["op"].as_str().unwrap_or_default() {
-        "activity" => Box::pin(said(ctx.start(ctx.activity_with_options(WORK, activity(step), json!([step]))))),
+        "activity" => Box::pin(said(ctx.start(ctx.activity_with_options(WORK, activity(step), json!([noted(step, seen)]))))),
         "child" => Box::pin(said(ctx.start(ctx.start_child_workflow(WORKFLOW, child(step), json!([step]))))),
         "timer" => Box::pin(said(ctx.start(ctx.sleep(seconds(&step["seconds"]))))),
         "condition" => {
@@ -137,9 +148,9 @@ fn call(ctx: &WorkflowContext, step: &Value) -> Later<'static, String> {
             Box::pin(said(ctx.start(ctx.wait_condition(options, is_true))))
         }
         _ => match step["policy"].as_str() {
-            Some("settle") => Box::pin(said(ctx.start(ctx.parallel_settled(members(ctx, step))))),
-            Some(_) => Box::pin(said(ctx.start(ctx.parallel_cancel_remaining(members(ctx, step))))),
-            None => Box::pin(said(ctx.start(ctx.parallel(members(ctx, step))))),
+            Some("settle") => Box::pin(said(ctx.start(ctx.parallel_settled(members(ctx, step, seen))))),
+            Some(_) => Box::pin(said(ctx.start(ctx.parallel_cancel_remaining(members(ctx, step, seen))))),
+            None => Box::pin(said(ctx.start(ctx.parallel(members(ctx, step, seen))))),
         },
     }
 }
@@ -193,7 +204,7 @@ impl Program {
             "race" => self.race(ctx, step).await,
             "start" => {
                 // It starts here, and the workflow goes on.
-                self.kept.lock().unwrap().insert(text(&step["keep"]), Kept::Started(Arc::new(Mutex::new(Some(call(ctx, &step["step"]))))));
+                self.kept.lock().unwrap().insert(text(&step["keep"]), Kept::Started(Arc::new(Mutex::new(Some(call(ctx, &step["step"], &self.seen))))));
                 Ok("started".into())
             }
             "join" => self.join(ctx, step).await,
@@ -216,7 +227,7 @@ impl Program {
             }
             _ => {
                 let mut waiting = Waiting(step["finally"] == true);
-                let ended = call(ctx, step).await;
+                let ended = call(ctx, step, &self.seen).await;
                 waiting.0 = false;
                 ended
             }
@@ -224,7 +235,7 @@ impl Program {
     }
 
     async fn race(&self, ctx: &WorkflowContext, step: &Value) -> Result<String> {
-        let first = ctx.select(members(ctx, step)).await?;
+        let first = ctx.select(members(ctx, step, &self.seen)).await?;
         self.see(ctx, step, &format!("won by {}", first.index))?;
         if step["winner"] == true {
             let again = said(first.handles[first.index].clone().await_result()).await?;
@@ -286,6 +297,9 @@ impl Program {
                 // An update's handler has no access to the workflow's scope. It takes the scope's ID.
                 println!("program {}", json!({ "what": "opened", "run": run, "scope": step["id"], "name": scope.id() }));
                 let ended = self.steps(&at, list(&step["steps"])).await;
+                if ended.as_ref().is_err_and(cancelled) {
+                    self.see(&at, step, "interrupted")?;
+                }
                 if within && ended.as_ref().is_err_and(cancelled) {
                     let _shield = at.cancellation_shield()?;
                     self.clean(&at, list(&step["clean"])).await?;
@@ -318,6 +332,7 @@ pub async fn run(ctx: WorkflowContext, program: Value) -> Result<Value> {
         if !ctx.is_cancellation_requested()? {
             return Err(fault("the cancellation of a scope left it"));
         }
+        made.see(&ctx, &json!({ "op": "run" }), "interrupted")?;
         made.clean(&ctx, list(&program["clean"])).await?;
         let seen = made.seen.lock().unwrap().clone();
         made.clean(&ctx, &[json!({ "op": "activity", "id": "cleaned", "ms": 0, "seen": seen })]).await?;

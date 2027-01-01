@@ -47,6 +47,7 @@ final class MatrixProgram
             if (!$ctx->isCancellationRequested()) {
                 throw new LogicException('FAULT the cancellation of a scope left it');
             }
+            $this->see(['op' => 'run'], 'interrupted');
             $this->clean($program['clean']);
             $this->clean([['op' => 'activity', 'id' => 'cleaned', 'ms' => 0, 'seen' => $this->seen]]);
 
@@ -131,7 +132,7 @@ final class MatrixProgram
         $ctx = $this->ctx;
 
         return match ($step['op']) {
-            'activity' => $ctx->deferActivity('matrix.program.work', [$step], array_filter([
+            'activity' => $ctx->deferActivity('matrix.program.work', [$step + ['seen' => array_slice($this->seen, -1)]], array_filter([
                 'cancellation_policy' => $step['on_cancel'] ?? null, 'heartbeat_timeout' => $step['heartbeat'] ?? null, 'schedule_to_close_timeout' => $step['within'] ?? null,
                 'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => [1, 2]] : null,
             ])),
@@ -255,6 +256,7 @@ final class MatrixProgram
                 try {
                     $this->steps($step['steps']);
                 } catch (WorkflowCancelled $cancelled) {
+                    $this->see($step, 'interrupted');
                     if ($within) {
                         $cleanup();
                     }
