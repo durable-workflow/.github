@@ -82,8 +82,7 @@ func conflicts(ctx workflow.Context, input conflictCase) ([]string, error) {
 			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"}); err != nil {
 				return err
 			}
-			_, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "decided", Revision: "v1"}, func() bool { return true })
-			return err
+			return workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "decided", Revision: "v1"}, func() bool { return true })
 		})
 		if err != nil {
 			return nil, err
