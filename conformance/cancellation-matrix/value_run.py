@@ -304,6 +304,8 @@ def envelopes(payload) -> list[dict]:
 
 def result(payload: dict):
     value = payload.get("output", payload.get("result"))
+    if value is None:  # The Server shows a value that nests deeper than readers of JSON go only in its envelope.
+        value = payload.get("result_envelope")
     return avro.decode_envelope(value) if isinstance(value, dict) and "blob" in value else value
 
 
