@@ -77,24 +77,6 @@
   ]
  },
  "stored": {
-  "php": [
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2341",
-    "what": "a large argument for a child workflow or the next run isn't handed on by reference: the worker refuses it, and the run waits",
-    "where": {
-     "id": [
-      "stored.child.large",
-      "stored.continue.large"
-     ]
-    },
-    "says": [
-     "payload_encode_failed"
-    ],
-    "ends": [
-     "WorkflowStarted"
-    ]
-   }
-  ],
   "rust": [
    {
     "issue": "https://github.com/durable-workflow/server/issues/2341",
