@@ -344,10 +344,16 @@ class Check:
                 payload.get("delay_seconds") == max(0, math.ceil(step["seconds"])) if step["op"] == "timer" else line_of(payload) == str(step["id"]))), None)
             if sequence is None or not any(re.match(rf"scope {scope} .?left", line) for line in saw):
                 continue
-            asked, inside = set(), {payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"}) if payload["sequence"] > sequence}
+            asked, arriving, inside = set(), set(), {payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"}) if payload["sequence"] > sequence}
             for at, kind, payload in history.events:
                 if kind == "CancellationScopeRequested":
                     asked.add(payload["scope_id"])
+                elif kind == "CancellationScopeDeliveryPrepared":
+                    arriving.add(payload["scope_id"])
+                elif kind == "CancellationScopeDelivered":
+                    arriving.discard(payload["scope_id"])
+                elif arriving:
+                    continue  # The workflow waits for the end of another step, whose cancellation comes first.
                 elif payload.get("sequence") == sequence and kind in ENDED_BY_ITSELF and at >= self.opened.get((run["run"], scope), math.inf) and asked & inside - told:
                     self.fault("a scope waited for a step although it was cancelled", f"scope {scope} waited for sequence {sequence}", run["run"])
                     break

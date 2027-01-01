@@ -132,6 +132,9 @@ class Check(unittest.TestCase):
         opened = lambda at: [{"at": at, "what": "opened", "run": RUN, "scope": 2}]  # noqa: E731
         self.assertIn(kind, found(history=[*began, ended, left], program=program, lines=opened(2)))
         self.assertNotIn(kind, found(history=[*began, told, ended, left], program=program, lines=opened(2)))
+        # It ended while the workflow still waited in another cancelled scope for a step that had to stop first.
+        other = event(5, "CancellationScopeDeliveryPrepared", scope_id="t", sequence=4), event(8, "CancellationScopeDelivered", scope_id="t", sequence=4)
+        self.assertNotIn(kind, found(history=[*began, other[0], ended, other[1], left], program=program, lines=opened(2)))
         # The step ended first, and the workflow had left the cancelled scope.
         self.assertNotIn(kind, found(history=[*began, ended, left], program=program, lines=opened(8)))
 
