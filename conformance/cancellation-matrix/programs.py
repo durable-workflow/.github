@@ -368,7 +368,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + retried(sdk) + short(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -487,6 +487,12 @@ def answered(sdk: str) -> list[dict]:
             if "scoped local" not in CANNOT[sdk] and not (form == "group" and "scoped group" in CANNOT[sdk]):
                 made.append({"id": f"{name}.scope", "steps": [{"op": "scope", "id": 2, "steps": [{"op": "cancel"}, *steps], "clean": clean}], "clean": [], "outside": [{"ms": 2400, "cancel": notes}]})
     return made
+
+
+def refused(sdk: str) -> list[dict]:
+    """A local activity in a group with a failure policy, which the Server doesn't take. The SDK refuses the call, and the run waits for other code. Rust can't write it."""
+    members = [{"op": "activity", "local": True, "id": 5, "ms": 50}, {"op": "timer", "id": 6, "seconds": 1}]
+    return [] if sdk == "rust" else [{"id": "refused.policy", "waits": "local activit", "steps": [{"op": "activity", "id": 1, "ms": 50}, {"op": "group", "id": 4, "policy": "cancel_remaining", "members": members}], "clean": [], "outside": []}]
 
 
 def retried(sdk: str) -> list[dict]:
