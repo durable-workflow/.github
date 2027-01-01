@@ -760,7 +760,6 @@ func main() {
 	must(registerChildren(&registry))
 	must(registerHandles(&registry))
 	must(registerLosers(&registry))
-	must(registerOutside(&registry))
 	must(registerCheckpoints(&registry))
 	must(registerConflicts(&registry))
 	must(registerSteps(&registry))

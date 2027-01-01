@@ -38,7 +38,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all of them except `together-v1.json`, which only PHP runs. The other SDKs run `outside-v1.json` and the last seventeen (Go leaves no step open in a scope, so it skips the tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all of them except `together-v1.json`, which only PHP runs. The other SDKs run `outside-v1.json` and the last seventeen (Go leaves no step open in a scope, so it skips `outside-v1.json`, the tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -445,9 +445,9 @@ cleanup, in a shield, and after the scope. Both give the child's own result. `gi
 **The shielded scope is easy to miss.** A worker that lets any cancellation of the run go first passes the cases with a
 plain shield and fails those with a shielded scope.
 
-In `child.*`, the workflow started the child without waiting for it, and in `loser.*`, the child lost a race. In Go and
-Python a step can only stay open in a race, and in Rust a started call can be awaited only once, so they run `loser.*`. Go
-leaves out the cases that need a race in a scope, and those with a plain shield, which it doesn't have.
+In `child.*`, the workflow started the child without waiting for it, and in `loser.*`, the child lost a race. In Python a
+step can only stay open in a race, and in Rust a started call can be awaited only once, so they run `loser.*`. Go doesn't
+run this suite: a step starts where the workflow awaits it, and `Get` on the loser of a race gives `ErrSelectionLost`.
 
 ## Two checkpoints of one task
 

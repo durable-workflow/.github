@@ -75,16 +75,6 @@
   ]
  },
  "outside": {
-  "go": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-go/issues/674",
-    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
-    "where": {},
-    "says": [
-     "the awaits gave"
-    ]
-   }
-  ],
   "php": [
    {
     "issue": "https://github.com/durable-workflow/sdk-php/pull/1047",
