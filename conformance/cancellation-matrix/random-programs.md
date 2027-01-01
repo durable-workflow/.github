@@ -37,11 +37,11 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 139 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. |
-| PHP | 348 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
-| Python | 294 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
-| Rust | 278 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
-| TypeScript | 292 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
+| Go | 141 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. |
+| PHP | 350 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
+| Python | 296 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
+| Rust | 279 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
+| TypeScript | 293 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
 
 The Server takes only some pairs in a race. An activity can race only a timer, and a local activity nothing.
 
