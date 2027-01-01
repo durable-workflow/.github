@@ -21,7 +21,7 @@
     "run": "it doesn't end, and the workflow cancels no scope: a client cancels the run while the workflow waits. The run's cancellation has to arrive at once, and the cleanup after the scope has to run",
     "behind": "a worker has the inner activity. It ends just before the worker prepares the delivery of the outer scope's cancellation, if the worker does that before the activity ends",
     "asked": "like `behind`, but the workflow doesn't cancel the outer scope. An update does, once a worker has the inner activity",
-    "scope": "only with `root`: an update cancels the scope, and the step ends ten seconds later. The step belongs to the workflow, so it goes on, and the run completes with it"
+    "scope": "only with `root`: an update cancels the scope. That cancellation has to arrive at once. The step belongs to the workflow, so it goes on. `outside-v1.json` has more of this"
   },
 "cases": [
   {"id": "nested.never.uncached", "start": "outer", "open": "activity", "ends": "never", "cache": 0, "except": ["go"]},
