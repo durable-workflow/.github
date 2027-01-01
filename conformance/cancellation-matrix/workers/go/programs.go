@@ -59,6 +59,7 @@ var (
 	programWork   = durableworkflow.Activity[randomStep, string]("matrix.program.work")
 	// The open scopes of each run, for the update.
 	programScopes sync.Map
+	blocked       sync.Map // the steps that have taken their time, by run
 )
 
 type programRun struct {
@@ -205,6 +206,12 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 			tell("effect", map[string]any{"run": ctx.RunID(), "id": step.ID})
 			return fmt.Sprint(time.Now().UnixNano()), nil
 		})
+	case "block":
+		// The workflow's code takes long, but only once. A replay is quick, so what ended meanwhile comes before the next step in the history.
+		if _, done := blocked.LoadOrStore(opened{ctx.RunID(), fmt.Sprint(step.ID)}, true); !done {
+			time.Sleep(time.Duration(step.Ms) * time.Millisecond)
+		}
+		return "blocked", nil
 	case "fail":
 		return "", fmt.Errorf("%v meant to fail%s", step.ID, step.odd())
 	}
