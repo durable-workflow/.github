@@ -119,7 +119,8 @@ class Maker:
         return step
 
     def limits(self, program: list) -> None:
-        """Some activities get a time limit, and end well before it, shortly before it, or after it. At last, because their times depend on it."""
+        """Some activities get a time limit, and end well before it, shortly before it, or after it. At last, because their times depend on it.
+        Some local ones wait longer for their next attempt than their worker has the task of the run without asking for more time."""
         for step in every_activity(program):
             if step["ms"] < 900 and "fails" not in step and self.chance(25):
                 limit = self.random.randint(1, 3)
@@ -128,6 +129,8 @@ class Maker:
                 step |= {"limit": limit, "ms": ms, "fails": 0, "attempts": 1 if step.get("local") else self.random.choice((1, 2))}
                 # A heartbeat's time limit can't be longer.
                 step.pop("heartbeat", None)
+            elif step.get("local") and step.get("fails") and step["attempts"] > 1 and self.chance(20):
+                step |= {"backoff": 12, "fails": 1}
 
     def child(self, member: bool = False, long: int = 0) -> dict:
         step = {"op": "child", "id": self.id(), "clean": [self.timer(1)] if self.chance(50) else []}
@@ -553,6 +556,8 @@ def retried(sdk: str) -> list[dict]:
     later = {"op": "activity", "local": True, "id": 5, "ms": 100, "fails": 1, "attempts": 2, "backoff": 20}
     for form, step in (("plain", later), *([] if "local member" in CANNOT[sdk] else [("group", {"op": "group", "id": 4, "members": [later, {"op": "timer", "id": 6, "seconds": 1}]})])):
         made.append({"id": f"retried.waits.{form}", "steps": [step, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": [{"ms": 3000, "cancel": ["nothing"]}]})
+        # Or it arrives while the first attempt runs.
+        made.append({"id": f"retried.meets.{form}", "steps": [step | ({"ms": 2000, "backoff": 5} if form == "plain" else {"members": [later | {"ms": 2000, "backoff": 5}, *step["members"][1:]]}), {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": [{"ms": 1000, "cancel": ["nothing"]}]})
     # It ends in time, though not by much.
     for ms, limit in ((300, 1), (1200, 2), (2400, 3)):
         in_time = overdue | {"ms": ms, "limit": limit, "attempts": 2}

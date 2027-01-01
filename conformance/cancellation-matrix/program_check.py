@@ -254,9 +254,9 @@ class Check:
                 self.counts["a time limit, and the right end"] += 1
 
     def overdue(self, run: str, step: str, call: dict) -> bool:
-        """Whether a local activity was stopped because it ran longer than its time limit. Its `call` isn't the attempt's ID."""
+        """Whether a local activity has another attempt because it ran longer than its time limit. Its `call` isn't the attempt's ID."""
         limit = self.steps.get((run, step), {}).get("limit")
-        return bool(limit and call.get("local") and call["how"] == "stopped" and limit - 0.2 < call["ended"] - call["at"])
+        return bool(limit and call.get("local") and call["ended"] is not None and limit - 0.2 < call["ended"] - call["at"])
 
     def activities(self) -> None:
         """Each start of an activity has an end, and a second one has a reason."""
@@ -286,7 +286,7 @@ class Check:
                     self.fault("an activity never stops", f"step {step}, attempt {call['attempt']}, in {call['worker']['name']} since {call['at']:.3f}", run)
                 if again is None:
                     continue
-                why = ("its worker was lost" if lost else "it failed" if call["how"] == "failed" else "its worker stopped" if stops and call["how"] != "returned" else
+                why = ("its worker was lost" if lost else "it failed" if call["how"] == "failed" and again["attempt"] > call["attempt"] else "its worker stopped" if stops and call["how"] != "returned" else
                        "its time was over" if call["call"] in timed_out or self.overdue(run, step, call) else
                        self.ran_again(run, call["worker"], call["at"], again["worker"], again["at"]) if call.get("local") else None)
                 self.counts[f"again, {why or 'WITHOUT A REASON'}: activity"] += 1
@@ -298,7 +298,8 @@ class Check:
         def refused(who: dict, since: float, until: float) -> bool:
             # It ran in the last task of the run that this worker had got by then.
             task = next((call["task"] for call in reversed(who["calls"]) if call["route"] == "poll" and call["kind"] == "workflow" and call["run_id"] == run and call["at"] <= since), None)
-            return any(call["task"] == task and call["status"] >= 400 and since - 1 <= call["at"] <= until for call in who["calls"])
+            # A worker that isn't lost keeps its lease.
+            return any(call["task"] == task and call["status"] >= 400 and not str((call.get("answer") or {}).get("reason")).startswith("lease_") and since - 1 <= call["at"] <= until for call in who["calls"])
         return ("its worker was lost" if self.lost(worker, at, again) else "the Server had refused its task" if refused(worker, at, again) else
                 "another worker had got the second one's task" if other is not worker and refused(other, again, again + 2) else
                 "its worker stopped" if worker["told"] and at > worker["told"] - 1 else None)
@@ -397,7 +398,7 @@ class Check:
             elif kind == "start":
                 due[payload["call"]] = at + self.steps.get((program, str(payload["id"])), {}).get("ms", 0) / 1000
             elif kind == "end":
-                due[payload["call"]] = at + 2  # the longest wait before a retry
+                due[payload["call"]] = at + self.steps.get((program, str(payload["id"])), {}).get("backoff", 2)  # the longest wait before a retry
             ready = max([at, *due.values()])
             if then - ready > IDLE and not any(ready - 30 < trouble < then for trouble in troubles):
                 self.fault("a run waits for nothing", f"{then - ready:.1f} seconds from {ready:.3f}, after {kind}#{payload.get('sequence', '')} until {following}", run)
@@ -482,6 +483,15 @@ class Check:
             self.counts["wrong calls in an update"] += bool(wrong)
         self.slow_answers(run, history, key)
 
+    def paused(self, run: str, since: float, until: float) -> float:
+        """For how many seconds between these a local activity of the run waited for its next attempt."""
+        told = sorted(((at, told) for worker in self.report["workers"] for at, line in worker["lines"] if (told := json.loads(line)).get("local") and told["run"] == run), key=lambda one: one[0])
+        total = 0.0
+        for step in {told["id"] for _, told in told}:
+            mine = [(at, told["what"]) for at, told in told if told["id"] == step]
+            total += sum(max(0.0, min(again, until) - max(at, since)) for (at, what), (again, _) in zip(mine, mine[1:]) if what == "end")
+        return total
+
     def busy(self, run: str, since: float, until: float) -> float:
         """For how many seconds between these a local activity of the run ran, or a worker that had a task of it couldn't do anything because of a `block`."""
         spans = []
@@ -508,9 +518,13 @@ class Check:
         cancelled = next((at for at, _ in history.of({"CooperativeCancellationRequested"})), float("inf"))
         for at, payload in history.of({"UpdateCompleted"}):
             since = accepted.get(payload["update_id"], at)
-            if at > cancelled or at - since - self.busy(key, since, at) < 10:
+            took = at - since - self.busy(key, since, at)
+            if at > cancelled or took < 10:
                 continue
-            lost = any(self.lost(worker, since - 15, at) for worker in self.report["workers"] for call in worker["calls"] if call["route"] == "poll" and call["run_id"] == key and since - 15 < call["at"] < at)
+            if took - self.paused(key, since, at) < 10:
+                self.known.append({"program": self.parents.get(key), "kind": "an update waited for the next attempt of a local activity", "until": "Server 3.86.0"})
+                continue
+            lost = any(self.lost(worker, since - 15, at, 1) for worker in self.report["workers"] for call in worker["calls"] if call["route"] == "poll" and call["run_id"] == key and since - 15 < call["at"] < at)
             self.counts[f"an answer to an update after 10 seconds, {'a worker was lost' if lost else 'NO WORKER WAS LOST'}"] += 1
             if not lost:
                 self.fault("an update got its answer late", f"{payload['update_id']} after {at - since:.1f} seconds", key)
