@@ -164,6 +164,8 @@ class Maker:
         return self.kept[-1]
 
     def start(self, step: dict) -> dict:
+        if step["op"] == "timer":  # Python starts it in a race. TODO(durable-workflow/server#2400): 0 here too once Server 3.85.0 is out.
+            step["seconds"] = max(1, step["seconds"])
         return {"op": "start", "step": step, "keep": self.name()}
 
     def scope(self, steps: list[dict], depth: int = 0, **more) -> dict:

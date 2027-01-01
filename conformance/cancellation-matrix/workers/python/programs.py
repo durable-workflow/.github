@@ -74,7 +74,7 @@ class Program:
         return "asked"
 
     def run(self, ctx, program):
-        self.ctx, self.notes = ctx, int((re.findall(r"\d+", program["id"]) or [0])[0])
+        self.ctx, self.notes = ctx, int((re.findall(r"\d+", str(program["id"])) or [0])[0])
         self.see({"op": "run"}, "started")
         try:
             yield from self.steps(program["steps"])
