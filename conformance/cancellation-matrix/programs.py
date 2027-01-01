@@ -472,7 +472,7 @@ def updated(sdk: str) -> list[dict]:
 def answered(sdk: str) -> list[dict]:
     """An update ends the wait before a local activity, so its answer stands in the same task behind the activity's call. A shield may have held a cancellation back, which then takes the activity's place.
 
-    All of it arrives while a task is busy, so the next one gets it at once. The Server delivers no update any more once the workflow has seen the run's cancellation."""
+    All of it arrives while a task is busy, so the next one gets it at once. Later, the Server would hold the updates back (durable-workflow/server#2390)."""
     local = {"op": "activity", "local": True, "id": 5, "ms": 300}
     forms = {"alone": local} | ({} if "local member" in CANNOT[sdk] else {"group": {"op": "group", "id": 4, "members": [local, {"op": "timer", "id": 6, "seconds": 1}]}})
     made = []
@@ -481,7 +481,7 @@ def answered(sdk: str) -> list[dict]:
             shield = {"op": "shield", "steps": [{"op": "timer", "id": 1, "seconds": 1}, {"op": "block", "id": 3, "ms": 2500}, {"op": "condition", "id": 7, "signals": 0, "notes": count}]}
             steps, clean, notes = [shield, step, {"op": "activity", "id": 9, "ms": 50}], [{"op": "activity", "id": 11, "ms": 50}], ["nothing"] * count
             made += [{"id": f"answered.{form}.{name}{end}", "steps": steps, "clean": clean, "outside": [{"ms": 2400, "cancel": cancel + notes}]} for end, cancel in (("", []), (".run", ["run"]))]
-            if "scoped local" not in CANNOT[sdk]:
+            if "scoped local" not in CANNOT[sdk] and not (form == "group" and "scoped group" in CANNOT[sdk]):
                 made.append({"id": f"answered.{form}.{name}.scope", "steps": [{"op": "scope", "id": 2, "steps": [{"op": "cancel"}, *steps], "clean": clean}], "clean": [], "outside": [{"ms": 2400, "cancel": notes}]})
     return made
 
