@@ -955,7 +955,7 @@ pcntl_signal(SIGTERM, static function () use (&$children, &$stopping): void {
     array_map(static fn (int $pid): bool => posix_kill($pid, SIGTERM), array_keys($children));
     // An activity whose answer the driver still holds would end only with its lease.
     if (getenv('SHUTDOWN') !== 'default') {
-        pcntl_alarm(3);
+        pcntl_alarm(10);
     }
 }, false);
 pcntl_signal(SIGALRM, static function () use (&$children): void {

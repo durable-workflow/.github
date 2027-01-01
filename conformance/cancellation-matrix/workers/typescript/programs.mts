@@ -17,6 +17,7 @@ interface Step {
   step: Step;
   seconds?: number;
   signals: number;
+  notes?: number;
   policy?: 'settle' | 'cancel_remaining';
   loser?: 'leave' | 'await' | 'cancel';
   winner?: boolean;
@@ -63,10 +64,11 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
       const seen: [when: string, what: string][] = [];
       const kept = new Map<string, DurablePromise>();
       const scopes = new Map<number | string, ScopeContext>();
-      let [signals, cleaning, notes] = [0, 0, Number(/\d+/.exec(String((program as { id?: string }).id))?.[0] ?? 0)];
+      let [signals, noted, cleaning, notes] = [0, 0, 0, Number(/\d+/.exec(String((program as { id?: string }).id))?.[0] ?? 0)];
       ctx.setSignalHandler(go, () => { signals += 1; });
       // program_check.py knows which ones make a wrong call. Only the update may fail.
       ctx.setUpdateHandler(note, async () => {
+        noted += 1;
         const kind = notes++ % 3;
         if (kind === 2) await null;
         if (kind > 0) void ctx.sleep(Number.NaN);
@@ -122,7 +124,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
           case 'timer':
             return at.sleep(step.seconds!);
           case 'condition':
-            return at.condition(`signals-${step.id}`, () => signals >= step.signals, defined({ timeout: step.seconds }));
+            return at.condition(`signals-${step.id}`, () => signals >= step.signals && noted >= (step.notes ?? 0), defined({ timeout: step.seconds }));
           case 'group': {
             const members = step.members.map((member) => start(at, member));
             return step.policy === 'settle' ? at.allSettled(members) : at.all(members, defined({ onFailure: step.policy as 'cancel_remaining' | undefined }));

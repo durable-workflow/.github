@@ -112,10 +112,11 @@ fn child(step: &Value) -> ChildWorkflowOptions {
 }
 
 fn condition(ctx: &WorkflowContext, step: &Value) -> (ConditionWaitOptions, impl Fn() -> Result<bool> + Send + Sync + 'static) {
-    let (ctx, count) = (ctx.clone(), step["signals"].as_u64().unwrap_or_default() as usize);
+    let (ctx, count) = (ctx.clone(), |what: &str| step[what].as_u64().unwrap_or_default() as usize);
+    let (signals, notes) = (count("signals"), count("notes"));
     let options = ConditionWaitOptions::new(format!("signals-{}", step["id"]), "v1");
     let options = if step["seconds"].is_number() { options.timeout(seconds(&step["seconds"])) } else { options };
-    (options, move || Ok(ctx.signals("go")?.len() >= count))
+    (options, move || Ok(ctx.signals("go")?.len() >= signals && ctx.updates("note")?.len() >= notes))
 }
 
 /// An activity's argument. With what the workflow saw last, a replay that sees something else doesn't fit its history.
