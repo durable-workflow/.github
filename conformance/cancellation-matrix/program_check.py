@@ -193,6 +193,8 @@ class Check:
             attempt = call["answer"].get("activity_attempt_id") or call.get("activity_attempt_id")
             ended = history.ids(ACTIVITY_ENDS | {"ActivityRetryScheduled"}, "activity_attempt_id", at + 0.2)
             return "the Server had ended this attempt" if attempt in ended or history.of(ENDS, at + 0.2) else None
+        if activity and reason in ("start_to_close_timeout", "schedule_to_close_timeout"):
+            return "the attempt's time was up" if call.get("activity_attempt_id") in history.ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id", at + 0.2) else None
         if activity and reason == "run_terminated":
             # Its workflow was a child that ends with its parent. The worker hears of it with its next heartbeat.
             closed = datetime.fromisoformat(call["answer"]["run_closed_at"]).timestamp()
@@ -298,6 +300,8 @@ class Check:
                 if again is None:
                     continue
                 why = ("its worker was lost" if lost else "it failed" if call["how"] == "failed" and again["attempt"] > call["attempt"] else "its worker stopped" if stops and call["how"] != "returned" else
+                       # Between two attempts of a local activity that runs alone. The next worker begins with the first one (durable-workflow/.github#1111).
+                       "its worker stopped" if call.get("local") and call["worker"]["told"] and call["ended"] and call["ended"] < call["worker"]["told"] < again["at"] else
                        "its time was over" if call["call"] in timed_out or self.overdue(run, step, call) else
                        self.ran_again(run, call["worker"], call["at"], again["worker"], again["at"]) if call.get("local") else None)
                 self.counts[f"again, {why or 'WITHOUT A REASON'}: activity"] += 1
@@ -614,6 +618,11 @@ class Check:
         last = next((avro.decode_envelope(payload["arguments"] if "arguments" in payload else payload["activity"]["arguments"])[0] for payload in self.scheduled(history) if line_of(payload) == "cleaned"), {})
         return [line[1] for line in (avro.decode_envelope(output) if output else last.get("seen")) or [] if isinstance(line, list)]
 
+    def ended_before_the_await(self, history: History, sequence: int) -> bool:
+        """Whether another step ended after this one before the workflow began a new one: it waited for that one."""
+        after = itertools.dropwhile(lambda event: not (event[1] in ENDED_BY_ITSELF and event[2].get("sequence") == sequence), history.events)
+        return next((kind in ENDED_BY_ITSELF for _, kind, payload in itertools.islice(after, 1, None) if kind in ENDED_BY_ITSELF or kind.endswith(("Scheduled", "Opened")) or kind in ("SideEffectRecorded", *ENDS)), False)
+
     def unheard(self, run: dict, history: History) -> None:
         """The workflow waits in a scope for a step from outside it. When the scope is cancelled, the workflow gets that at once."""
         saw = self.saw(history)
@@ -623,6 +632,8 @@ class Check:
             if sequence is None or not any(re.match(rf"scope {scope} .?left", line) for line in saw):
                 continue
             asked, arriving, inside = set(), set(), {payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"}) if payload["sequence"] > sequence}
+            if self.report.get("sdk") == "typescript" and self.ended_before_the_await(history, sequence):
+                continue  # A promise that is settled already is no wait, so nothing arrives there.
             for at, kind, payload in history.events:
                 if kind == "CancellationScopeRequested":
                     asked.add(payload["scope_id"])

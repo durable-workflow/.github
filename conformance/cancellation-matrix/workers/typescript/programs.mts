@@ -210,7 +210,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
           if (!cancelled(cause)) throw error;
           if (step.clean && !step.within) await cleanScope(at, step);
           // It can have come from further out. Then it goes on.
-          if (ctx.signal.aborted && !before) throw cause;
+          if (ctx.signal.aborted && !before) throw ctx.signal.reason;
           return 'cancelled';
         }
       };
