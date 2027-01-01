@@ -21,14 +21,25 @@ final class MatrixAwait
         $step = null;
         $within = $case['within'];
         $shielded = str_ends_with($within, 'shield');
-        $begin = static function (CancellationScope $scope) use ($ctx, $case, $shielded, &$step): void {
+        $begin = static function (CancellationScope $scope) use ($ctx, $case, $within, $shielded, &$step): void {
             // The Server only takes a race of different kinds of steps.
             $child = static fn (): mixed => $ctx->startChildWorkflow('matrix.sleeper', [['seconds' => $case['seconds']]], ['cancellation_policy' => 'try_cancel']);
-            $step = match ($case['step']) {
+            $start = static fn (): mixed => match ($case['step']) {
                 'child' => $case['within'] === 'own_shield' ? $ctx->cancellationShield($child) : $child(),
                 'activity' => $ctx->select(['first' => $ctx->deferTimer(1), 'step' => $ctx->deferActivity('matrix.step', ['idle'], ['queue' => $case['idle']])])->handles['step'],
-                'timer' => $ctx->select(['first' => $ctx->deferActivity('matrix.step', ['first']), 'step' => $ctx->deferTimer(600)])->handles['step'],
+                'timer' => $ctx->select(['first' => $ctx->deferActivity('matrix.step', ['first']), 'step' => $ctx->deferTimer($case['seconds'])])->handles['step'],
             };
+            if ($within === 'cleanup') {
+                $scope->cancel('stop');
+                try {
+                    $ctx->sleep(600);
+                } catch (WorkflowCancelled) {
+                    $step = $ctx->cancellationShield($start);
+                }
+
+                return;
+            }
+            $step = $start();
             if ($shielded && $case['within'] !== 'run_shield') {
                 $ctx->cancellationShield(static fn (): mixed => $ctx->sleep(4));
                 $scope->cancel('stop');

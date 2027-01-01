@@ -1941,6 +1941,20 @@ class AwaitRun(OverlapRun):
             worker.stop()
         return wrong + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
 
+    def check_cleanup(self, kinds: list[str], events: list[dict]) -> list[str]:
+        """The cancellation was there before the step began. So the workflow waits for its end, and gets its result."""
+        ended = {"child": "ChildRunCompleted", "timer": "TimerFired"}[self.case["step"]]
+        wrong, status = [] if ended in kinds else ["the step of the cleanup was stopped"], self.cp.describe(self.id).get("status")
+        if kinds.count("CancellationScopeDelivered") != 1:
+            wrong.append(f"history has {kinds.count('CancellationScopeDelivered')} deliveries, not 1")
+        if order := self.refunds(events):
+            wrong.append(f"the workflow got a cancellation at the step, and these cleanups ran: {order}")
+        if status != "completed":
+            wrong.append(f"the run is {status}, not completed")
+        for worker in self.workers:
+            worker.stop()
+        return wrong + [f"the worker logged {line[:300]}" for line in self.errors()[:1]]
+
     def drive(self) -> list[dict]:
         case = self.case
         prepare = self.proxy.gate(r"/workflow-tasks/[^/]+/cancellation-scopes/prepare$", closed=case["order"] == "prepare")
@@ -1958,7 +1972,7 @@ class AwaitRun(OverlapRun):
         if case["order"] == "run_first":
             self.wait("the shield", lambda: any(event["event_type"] == "TimerScheduled" and event["payload"].get("delay_seconds") == 4 for event in self.events()))
             self.cp.cancel(self.id, REASON, **time_left)
-        if "shield" not in case.get("within", ""):
+        if case.get("within") != "cleanup" and "shield" not in case.get("within", ""):
             self.cancel("second" if case.get("within") == "outer" else "first")
         prepared = lambda: self.recorded("CancellationScopeDeliveryPrepared")  # noqa: E731
         if case["order"] == "prepare":
@@ -1992,6 +2006,8 @@ class AwaitRun(OverlapRun):
         self.trace = kinds
         if self.case.get("within") in ("in_shield", "run_shield"):
             return self.check_protected(kinds, events)
+        if self.case.get("within") == "cleanup":
+            return self.check_cleanup(kinds, events)
         within = self.case.get("within")
         alone = self.case["order"] == "alone"
         first = self.case["order"] == "run_first" and not within or alone
