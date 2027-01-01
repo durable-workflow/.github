@@ -138,13 +138,7 @@ def replays_whole(cp: ControlPlane, worker: list[str], queue: str, workflow: str
         except subprocess.TimeoutExpired:
             return ["the replay of the exported history doesn't end"]
     if done.returncode or "replay ok" not in done.stdout.splitlines():
-        # Go's replayer takes the last event for the end: https://github.com/durable-workflow/sdk-go/issues/621
         last = export["replay_body"]["history_events"][-1]["type"]
-        if last in ("UpdateCompleted", "MessageCursorAdvanced") and "workflow history export has an unsupported run outcome" in done.stdout:
-            return []
-        # Nor does it know a run that completed after a cancellation was requested, and before it was delivered.
-        if last == "WorkflowCompleted" and '"CooperativeCancellationRequested" is unsupported by sequential replay' in done.stdout:
-            return []
         return [f"the exported history, which ends with {last}, can't be replayed: {(done.stdout + done.stderr).strip()[-300:]}"]
     return []
 
