@@ -94,45 +94,6 @@
      "WorkflowFailed"
     ]
    }
-  ],
-  "typescript": [
-   {
-    "issue": "https://github.com/durable-workflow/.github/issues/1089",
-    "what": "a local activity behind a step that the Server refuses runs again on every try",
-    "where": {
-     "id": [
-      "checkpoints.refused.before"
-     ]
-    },
-    "says": [
-     "these local activities ran: ['local once', 'local"
-    ],
-    "ends": [
-     "WorkflowCompleted"
-    ]
-   }
-  ]
- },
- "reports": {
-  "typescript": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/334",
-    "what": "a cancellation that arrives during a checkpoint isn't noticed before the next renewal, and local activities shorter than a second run on to the end",
-    "version": "0.12.0",
-    "sometimes": "On a slow machine a renewal is due before the activities have ended, and then the worker notices the cancellation.",
-    "where": {
-     "id": [
-      "report.local.results_and_the_cancellation",
-      "report.local.steps_and_the_cancellation"
-     ]
-    },
-    "says": [
-     "the run is completed"
-    ],
-    "ends": [
-     "WorkflowCompleted"
-    ]
-   }
   ]
  },
  "stored": {
@@ -173,24 +134,6 @@
    }
   ],
   "rust": [
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2341",
-    "what": "a large argument for a child workflow or the next run isn't handed on by reference: the worker refuses it, and the run waits",
-    "where": {
-     "id": [
-      "stored.child.large",
-      "stored.continue.large"
-     ]
-    },
-    "says": [
-     "payload_encode_failed"
-    ],
-    "ends": [
-     "WorkflowStarted"
-    ]
-   }
-  ],
-  "typescript": [
    {
     "issue": "https://github.com/durable-workflow/server/issues/2341",
     "what": "a large argument for a child workflow or the next run isn't handed on by reference: the worker refuses it, and the run waits",
