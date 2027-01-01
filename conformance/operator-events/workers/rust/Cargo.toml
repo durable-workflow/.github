@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-durable-workflow = "=6.22.0"
+durable-workflow = "=6.24.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 
 [workspace]

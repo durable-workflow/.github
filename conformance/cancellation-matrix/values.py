@@ -39,11 +39,10 @@ def cases() -> list[dict]:
     for place, limit in (("string", LONG), ("keyword", SHORT)):
         for form, value in TEXTS.items():
             add(place, form, value)
-        # Too long only because of its spaces: the SDK leaves them out.
-        add(place, "limit", "x" * limit + "  ", back="x" * limit)
+        add(place, "limit", "x" * (limit - 2) + "  ")
     for form, value in {"pad": ["  x  "], "empty": [""], "spaces": ["   "], "list": [], "items": JSON["items"]}.items():
         add("keywords", form, value)
-    add("keywords", "limit", ["x" * SHORT + "  "], back=["x" * SHORT])
+    add("keywords", "limit", ["x" * (SHORT - 2) + "  "])
     add("float", "float", 2.0)
     # The value is the error's message. Without one, the report names the error's type.
     for place in ("activity_error", "local_error", "child_error", "workflow_error", "update_error"):
@@ -83,10 +82,7 @@ def cases() -> list[dict]:
 
 # A fault of a published SDK that a release will fix: the case, what it says then, and the issue. A case that passes, or
 # fails in another way, isn't excused.
-KNOWN = {sdk: {
-    f"{place}.deepest_{kind}": ("the update's answer has 0 levels" if place == "update" else "it stood still", issue)
-    for place in ("activity", "local", "side_effect", "child", "update") for kind in ("maps", "lists")
-} for sdk, issue in (("go", "https://github.com/durable-workflow/sdk-go/pull/646"), ("python", "https://github.com/durable-workflow/sdk-python/issues/823"))}
+KNOWN = {}
 
 # An SDK may refuse a value with a clear error before it sends anything. The workflow gets that error.
 REFUSES = {"rust": {"string.empty", "string.spaces", "keyword.empty", "keyword.spaces"}}

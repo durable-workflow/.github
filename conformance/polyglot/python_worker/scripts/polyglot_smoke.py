@@ -127,7 +127,6 @@ SIGNAL_NAME = "polyglot-signal"
 RUST_QUEUE = os.environ.get("POLYGLOT_RUST_TASK_QUEUE", "polyglot-rust")
 TO_RUST_QUEUE = os.environ.get("POLYGLOT_TO_RUST_TASK_QUEUE", "polyglot-to-rust")
 RUST_AVRO_VERSION = required_env_version("DURABLE_WORKFLOW_RUST_AVRO_VERSION")
-PYTHON_FASTAVRO_VERSION = required_env_version("DURABLE_WORKFLOW_PYTHON_FASTAVRO_VERSION")
 
 PHP_REQUIRED_RUNTIME_CELLS = {
     "workflow": (
@@ -355,15 +354,8 @@ def php_artifact_versions(probe: dict[str, Any] | None) -> dict[str, str | None]
 
 
 def official_avro_packages() -> dict[str, dict[str, Any]]:
-    """The Avro libraries that SDKs use. The PHP SDK has a codec of its own."""
+    """The Avro libraries that SDKs use. The PHP and Python SDKs have codecs of their own."""
     return {
-        "python": {
-            "package": "fastavro",
-            "channel": "PyPI",
-            "version": installed_distribution_version("fastavro"),
-            "required_version": PYTHON_FASTAVRO_VERSION,
-            "official": True,
-        },
         "rust": {
             "package": "apache-avro",
             "channel": "crates.io",
@@ -1449,7 +1441,7 @@ def assert_native_binary_evidence(
 def official_avro_package_name(runtime: str) -> str:
     return {
         "php": "durable-workflow/sdk",
-        "python": "fastavro",
+        "python": "durable-workflow",
         "rust": "apache-avro",
     }[runtime]
 

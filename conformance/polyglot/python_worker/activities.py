@@ -140,9 +140,9 @@ def _native_binary_evidence(value: dict[str, Any]) -> dict[str, Any]:
 def _avro_observation() -> dict[str, str]:
     return {
         "codec": "avro",
-        "implementation": "fastavro",
-        "package": "fastavro",
-        "version": importlib.metadata.version("fastavro"),
+        "implementation": "durable-workflow",
+        "package": "durable-workflow",
+        "version": importlib.metadata.version("durable-workflow"),
         "schema": "durable_workflow.protocol.Value",
         "fingerprint": "e2a33dff55802237",
         "framing": "single_object",
