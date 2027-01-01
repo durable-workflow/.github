@@ -411,6 +411,12 @@ def guards() -> list[dict]:
             else:
                 outside.append({"after": 1, "ms": 2500, "cancel": [1]})
             made.append({"id": f"guarded.{form}.shield.{held}", "steps": [*steps, last], "clean": [], "outside": outside, "awaits": {"step": 51, "scope": 1, "gives": "cancelled", "own": True}})
+        # The step's own scope, or the run, is cancelled while the workflow is in the shielded scope. That awaits the step at once or a little later.
+        for name, target in (("outer", 2), ("run", "run")):
+            for later in (False, True):
+                guard = {"op": "scope", "id": 1, "shield": True, "steps": [*([{"op": "activity", "id": 56, "ms": 2500}] if later else []), {"op": "join", "keep": "k"}, more]}
+                made.append({"id": f"guarded.{form}.held.{name}{'.later' if later else ''}", "steps": [{"op": "scope", "id": 2, "steps": [begin, guard, {"op": "timer", "id": 55, "seconds": LONG}]}, last], "clean": [],
+                             "outside": [{"after": 1, "ms": 800, "cancel": [target]}], "awaits": {"step": 51, "scope": 1, "gives": "did 51"}})
         guard = {"op": "scope", "id": 1, "shield": True, "steps": [{"op": "join", "keep": "k"}, more]}
         made.append({"id": f"guarded.{form}.run.before", "steps": [begin, {"op": "scope", "id": 2, "steps": [{"op": "activity", "id": 54, "ms": 0}]}, {"op": "timer", "id": 55, "seconds": LONG}, last],
                      "clean": [guard], "outside": [{"after": 2, "ms": 2000, "cancel": ["run"]}], "awaits": {"step": 51, "scope": 1, "gives": "cancelled"}})

@@ -185,7 +185,7 @@ class Check:
             requests = history.of(RUN_CANCELLED, at + 0.2)
             return "the run was cancelled during the task" if requests and requests[-1][0] > at - 30 else None
         if reason == "local_activity_retry_not_due":
-            # TODO: server#2410. Another step ended during the last attempt, and the Server gives a task for that too early.
+            # Another step ended meanwhile, and the Server gave a task for that. The worker gives it back and waits (durable-workflow/server#2410).
             return "the next attempt isn't due yet" if history.of({"ActivityRetryScheduled"}, at) else None
         if reason == "local_activity_previous_attempt_live":
             # Another worker had the task before. It was frozen for a while and gave the task back, and its attempt still counts.
