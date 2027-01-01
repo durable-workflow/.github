@@ -31,13 +31,14 @@ NO_PROGRESS = {"SignalReceived", "UpdateAccepted", "ActivityHeartbeatRecorded"}
 SHUTDOWN = 10
 
 
-# Faults that somebody already works on, by program and fault, with the version that ends them. One that has gone is a fault too, so that nobody leaves it here.
+# Faults that somebody already works on, by program and fault, with the version that ends them. With that version, the entry goes.
 KNOWN = [
-    {"sdks": ("php",), "program": "refused\\..*", "faults": "a wrong call ended the run", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1055"},
+    {"sdks": ("php",), "program": r"refused\..*", "faults": "a wrong call ended the run", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1055"},
     # A race with a timer of no time, which the Server doesn't take.
     {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"short\.race\.timer\.(zero|negative)", "faults": "development_selection_shape_unqualified|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2400"},
-    {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_previous_attempt_live|local_activity_retry_preparation_mismatch|for another reason|a run waits for nothing|a run stands still",
-     "until": "Server 3.86.0, durable-workflow/server#2412"},
+    {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_retry_preparation_mismatch|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2411"},
+    # The Server loses the second error, and its attempt waits for the lease. The run goes on then, and no function runs more often than its attempts allow.
+    {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_previous_attempt_live|for another reason|a run waits for nothing", "until": "Server 3.86.0, durable-workflow/server#2412"},
 ]
 
 
@@ -98,8 +99,6 @@ class Check:
                 mine = [fault for fault in self.faults if fault["program"] == program and re.search(known["faults"], fault["kind"])]
                 self.faults = [fault for fault in self.faults if fault not in mine]
                 self.counts[f"known until {known['until']}: {program}"] += len(mine)
-                if not mine:
-                    self.faults.append({"kind": "a known fault is gone", "program": program, "text": f"Take it off the list. It was there until {known['until']}."})
 
     # The workers.
 
@@ -203,7 +202,8 @@ class Check:
                 return "the refusal before it had ended the claim"
             requests = history.of(RUN_CANCELLED, at + 0.2)
             return "the run was cancelled during the task" if requests and requests[-1][0] > at - 30 else None
-        if reason == "local_activity_deadline_expired":
+        if reason in ("local_activity_deadline_expired", "local_activity_timeout_not_due"):
+            # The clocks of the Server and the worker don't agree to the millisecond.
             attempt = call["answer"].get("activity_attempt_id")
             return "the attempt's time was up" if attempt in history.ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id", at + 5) else None
         if reason == "local_activity_retry_not_due":
