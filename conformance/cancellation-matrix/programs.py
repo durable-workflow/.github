@@ -155,6 +155,9 @@ class Maker:
     def group(self, policy: str | None = None) -> dict:
         policy = policy or self.random.choice((None, None, "cancel_remaining", "settle"))
         members = self.members(self.random.randint(2, 4), policy)
+        for again in [member for member in members if member.get("local") and "fails" in member][1:]:
+            # Two local activities of a list that both get another attempt. TODO(durable-workflow/server#2412): both once Server 3.86.0 is out.
+            again["attempts"] = 1
         works = [member for member in members if member["op"] == "activity" and "local" not in member]
         if len(works) > 1 and works[0]["id"] % 3 == 0:
             # Two members fail, and the later one first. A third may end after that.
@@ -213,6 +216,19 @@ class Maker:
         if self.in_cleanup:
             return
         self.outside.append({"after": targets[0], "ms": self.random.randrange(2500), "cancel": targets} | ({"down": True} if self.chance(30) else {}) | more)
+
+    def listed(self) -> dict:
+        """A group in which a local activity runs for a while, and meanwhile others end and some fail."""
+        def fails() -> dict:
+            return self.random.choice((lambda: self.child(True) | {"clean": [], "steps": [{"op": "fail", "id": self.last}]},
+                                       lambda: self.activity(True) | {"ms": self.random.randrange(600), "fails": 1, "attempts": 1},
+                                       lambda: self.local(True) | {"ms": self.random.randrange(600), "fails": 1, "attempts": self.random.choice((1, 2, 3))}))()
+
+        members = [self.local(True) | {"ms": self.random.randint(1000, 4000), "fails": 0, "attempts": self.random.choice((1, 3))}]
+        members += [fails()] if self.chance(70) else []
+        members += [self.random.choice((lambda: self.timer(self.random.randint(1, 5)), lambda: self.child(True), lambda: self.activity(True)))() for _ in range(self.random.randint(1, 2))]
+        self.random.shuffle(members)
+        return {"op": "group", "id": self.id(), "members": members}
 
     # Shapes that chance alone hardly ever makes.
 
@@ -411,6 +427,12 @@ def guards() -> list[dict]:
             else:
                 outside.append({"after": 1, "ms": 2500, "cancel": [1]})
             made.append({"id": f"guarded.{form}.shield.{held}", "steps": [*steps, last], "clean": [], "outside": outside, "awaits": {"step": 51, "scope": 1, "gives": "cancelled", "own": True}})
+        # The step's own scope, or the run, is cancelled while the workflow is in the shielded scope. That awaits the step at once or a little later.
+        for name, target in (("outer", 2), ("run", "run")):
+            for later in (False, True):
+                guard = {"op": "scope", "id": 1, "shield": True, "steps": [*([{"op": "activity", "id": 56, "ms": 2500}] if later else []), {"op": "join", "keep": "k"}, more]}
+                made.append({"id": f"guarded.{form}.held.{name}{'.later' if later else ''}", "steps": [{"op": "scope", "id": 2, "steps": [begin, guard, {"op": "timer", "id": 55, "seconds": LONG}]}, last], "clean": [],
+                             "outside": [{"after": 1, "ms": 800, "cancel": [target]}], "awaits": {"step": 51, "scope": 1, "gives": "did 51"}})
         guard = {"op": "scope", "id": 1, "shield": True, "steps": [{"op": "join", "keep": "k"}, more]}
         made.append({"id": f"guarded.{form}.run.before", "steps": [begin, {"op": "scope", "id": 2, "steps": [{"op": "activity", "id": 54, "ms": 0}]}, {"op": "timer", "id": 55, "seconds": LONG}, last],
                      "clean": [guard], "outside": [{"after": 2, "ms": 2000, "cancel": ["run"]}], "awaits": {"step": 51, "scope": 1, "gives": "cancelled"}})
@@ -467,7 +489,17 @@ def retried(sdk: str) -> list[dict]:
         made += [{"id": f"retried.update.{place}.{name}", "clean": [], "outside": [{"after": 2, "ms": 1200, "cancel": [target]}], "steps": [{"op": "activity", "id": 7, "ms": 50}, {"op": "scope", "id": 1, "steps": [
             {"op": "scope", "id": 2, "steps": [{"op": "shield", "steps": [local]} if place == "shield" else local]}, {"op": "activity", "id": 8, "ms": 50}]}, {"op": "activity", "id": 9, "ms": 50}]}
             for place in ("scope", "shield") for name, target in (("own", 2), ("around", 1), ("nothing", "nothing"))]
-    return made
+    if "local member" not in CANNOT[sdk]:
+        # A group ends with its first failure. The run is cancelled while a local activity of it runs or waits for its next attempt.
+        failed = {"op": "group", "id": 4, "members": [local, local | {"id": 7, "ms": 300, "fails": 0}, {"op": "child", "id": 8, "clean": [], "steps": [{"op": "fail", "id": 9}]}]}
+        made += [{"id": f"retried.failed.{ms}", "steps": [failed, {"op": "timer", "id": 10, "seconds": 2}], "clean": [{"op": "activity", "id": 11, "ms": 50}], "outside": [{"ms": ms, "cancel": ["run"]}]} for ms in (900, 1700, 2400)]
+        # One runs for a while. Meanwhile another one fails on its last attempt, or with one left, or a child does, and then the run may be cancelled.
+        long = {"op": "activity", "local": True, "id": 5, "ms": 3000, "fails": 0, "attempts": 1}
+        for name, other in (("final", local | {"id": 7, "ms": 100, "fails": 1, "attempts": 1}), ("retry", local | {"id": 7, "ms": 100, "fails": 1, "attempts": 2}), ("child", {"op": "child", "id": 8, "clean": [], "steps": [{"op": "fail", "id": 9}]})):
+            made += [{"id": f"retried.beside.{name}.{end}", "steps": [{"op": "group", "id": 4, "members": [long, other, {"op": "timer", "id": 6, "seconds": 1}]}, {"op": "timer", "id": 10, "seconds": 2}], "clean": [{"op": "activity", "id": 11, "ms": 50}], "outside": outside}
+                     for end, outside in (("ends", []), ("cancelled", [{"ms": 2000, "cancel": ["run"]}]))]
+    # Right behind an attempt whose error nobody can store as it is, a scope opens.
+    return made + [{"id": f"retried.odd.{odd}", "steps": [local | {"ms": 50, "fails": 1, "odd": odd}, {"op": "scope", "id": 1, "steps": [{"op": "activity", "id": 9, "ms": 50}]}], "clean": [], "outside": []} for odd in ("half", "nul")]
 
 
 def short(sdk: str) -> list[dict]:
@@ -485,7 +517,8 @@ def short(sdk: str) -> list[dict]:
 def program(seed: int, sdk: str) -> dict:
     made = Maker(seed, sdk)
     # program_check.py looks at the last step: a run that was cancelled before it ended can't complete.
-    steps = [*made.steps(2, 4, 10), {"op": "activity", "id": made.id(), "ms": 50}]
+    listed = "local member" not in made.cannot and made.chance(30)
+    steps = [*([made.listed()] if listed else []), *made.steps(2, 4, 10), {"op": "activity", "id": made.id(), "ms": 50}]
     made.in_cleanup = True
     shielded = made.chance(30)
     made.scopes = int(shielded)
@@ -493,7 +526,7 @@ def program(seed: int, sdk: str) -> dict:
     if shielded:
         clean = [{"op": "scope", "id": made.id(), "shield": True, "steps": clean}]
     if made.run_cancelled:
-        made.outside.append({"ms": made.random.randrange(20_000), "cancel": ["run"]})
+        made.outside.append({"ms": made.random.randrange(4000 if listed else 20_000), "cancel": ["run"]})
     made.outside += [{"ms": made.random.randrange(20_000), "cancel": ["nothing"]} for _ in range(made.random.randrange(3))]
     return {"id": f"r{seed}", "steps": steps, "clean": clean, "outside": made.outside}
 
