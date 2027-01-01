@@ -78,94 +78,107 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
       };
       const follow = async (at: Context, steps: Step[]): Promise<void> => {
         for (const one of steps) {
-          switch (one.op) {
-            case 'wait':
-              if (left(one.name) > 0) await wait(at, one.name);
-              break;
-            case 'timed': {
-              const args = await at.waitForSignal(signals[one.name]!, { timeout: one.seconds });
-              if (args !== null) read[one.name]!.push(args[0]);
-              break;
-            }
-            case 'race':
-            case 'any':
-              if (left('a') + left('b') > 0) {
-                const members = { first: at.waitForSignal(signals[one.names[0]]!), second: at.waitForSignal(signals[one.names[1]]!) };
-                const won = await (one.op === 'race' ? at.race(members) : at.any(members));
-                read[one.names[won.key === 'first' ? 0 : 1]]!.push(won.value[0]);
-              }
-              break;
-            case 'stream':
-              if (left(one.name) > 0) await take(at, one.name, one.max);
-              break;
-            case 'given_up':
-              if (left(one.name) > 0) await givenUp((scope) => wait(scope, one.name));
-              break;
-            case 'given_up_stream':
-              if (left(one.name) > 0) await givenUp((scope) => take(scope, one.name, 1));
-              break;
-            case 'block':
-              block(one.ms);
-              break;
-            case 'stoppable':
-              if (left(one.name) > 0) await givenUp((scope) => (one.name in signals ? wait(scope, one.name) : take(scope, one.name, 1)), true);
-              break;
-            case 'sleep':
-              await at.sleep(one.seconds);
-              break;
-            case 'activity':
-              await at.activity(step, 'step');
-              break;
-            case 'beating':
-              await at.activity(beating, one.ms);
-              break;
-            case 'local':
-              await (hasScopes ? at.activity(step, 'step') : at.localActivity(busy, one.ms));
-              break;
-            case 'side_effect':
-              await ctx.sideEffect(() => 1);
-              break;
-            case 'condition':
-              await opened(at, one.count, one.seconds);
-              break;
-            case 'wait_update':
-              await updated(at, one.count, one.seconds);
-              break;
-            case 'race_open':
-              await at.race({ open: opened(at, one.count), late: at.sleep(one.seconds) });
-              break;
-            case 'race_update':
-              await at.race({ updates: updated(at, one.count), late: at.sleep(one.seconds) });
-              break;
-            case 'race_timer':
-              if ((await at.race({ never: at.condition('never', () => false), late: at.sleep(one.seconds) })).key === 'never') {
-                throw new Error("a condition that's never true won the race");
-              }
-              break;
-            case 'race_activity':
-              await at.race({ step: at.activity(step, 'race'), late: at.sleep(600) });
-              break;
-            case 'group_open':
-              await at.all([opened(at, one.count, one.seconds), at.sleep(1)]);
-              break;
-            case 'group_update':
-              await at.all([updated(at, one.count, one.seconds), at.sleep(1)]);
-              break;
-            case 'group_activity':
-            case 'group_timer':
-              await at.all([at.activity(step, 'group'), at.sleep(one.seconds ?? 1)]);
-              break;
-            case 'scope':
-              await at.cancellationScope((scope) => follow(scope, one.steps));
-              break;
-            case 'shield':
-              await ctx.cancellationShield(() => follow(at, one.steps));
-              break;
-            case 'again': // The top level continues as new.
-              break;
-            default:
-              throw new Error(`unknown step ${one.op}`);
+          let done: Step | undefined;
+          try {
+            await takeStep(at, one);
+            done = one;
+          } catch (error) {
+            done = one;
+            throw error;
+          } finally {
+            // Fails if the worker drops the run while it waits here. No other run may notice.
+            done!.op;
           }
+        }
+      };
+      const takeStep = async (at: Context, one: Step): Promise<void> => {
+        switch (one.op) {
+          case 'wait':
+            if (left(one.name) > 0) await wait(at, one.name);
+            break;
+          case 'timed': {
+            const args = await at.waitForSignal(signals[one.name]!, { timeout: one.seconds });
+            if (args !== null) read[one.name]!.push(args[0]);
+            break;
+          }
+          case 'race':
+          case 'any':
+            if (left('a') + left('b') > 0) {
+              const members = { first: at.waitForSignal(signals[one.names[0]]!), second: at.waitForSignal(signals[one.names[1]]!) };
+              const won = await (one.op === 'race' ? at.race(members) : at.any(members));
+              read[one.names[won.key === 'first' ? 0 : 1]]!.push(won.value[0]);
+            }
+            break;
+          case 'stream':
+            if (left(one.name) > 0) await take(at, one.name, one.max);
+            break;
+          case 'given_up':
+            if (left(one.name) > 0) await givenUp((scope) => wait(scope, one.name));
+            break;
+          case 'given_up_stream':
+            if (left(one.name) > 0) await givenUp((scope) => take(scope, one.name, 1));
+            break;
+          case 'block':
+            block(one.ms);
+            break;
+          case 'stoppable':
+            if (left(one.name) > 0) await givenUp((scope) => (one.name in signals ? wait(scope, one.name) : take(scope, one.name, 1)), true);
+            break;
+          case 'sleep':
+            await at.sleep(one.seconds);
+            break;
+          case 'activity':
+            await at.activity(step, 'step');
+            break;
+          case 'beating':
+            await at.activity(beating, one.ms);
+            break;
+          case 'local':
+            await (hasScopes ? at.activity(step, 'step') : at.localActivity(busy, one.ms));
+            break;
+          case 'side_effect':
+            await ctx.sideEffect(() => 1);
+            break;
+          case 'condition':
+            await opened(at, one.count, one.seconds);
+            break;
+          case 'wait_update':
+            await updated(at, one.count, one.seconds);
+            break;
+          case 'race_open':
+            await at.race({ open: opened(at, one.count), late: at.sleep(one.seconds) });
+            break;
+          case 'race_update':
+            await at.race({ updates: updated(at, one.count), late: at.sleep(one.seconds) });
+            break;
+          case 'race_timer':
+            if ((await at.race({ never: at.condition('never', () => false), late: at.sleep(one.seconds) })).key === 'never') {
+              throw new Error("a condition that's never true won the race");
+            }
+            break;
+          case 'race_activity':
+            await at.race({ step: at.activity(step, 'race'), late: at.sleep(600) });
+            break;
+          case 'group_open':
+            await at.all([opened(at, one.count, one.seconds), at.sleep(1)]);
+            break;
+          case 'group_update':
+            await at.all([updated(at, one.count, one.seconds), at.sleep(1)]);
+            break;
+          case 'group_activity':
+          case 'group_timer':
+            await at.all([at.activity(step, 'group'), at.sleep(one.seconds ?? 1)]);
+            break;
+          case 'scope':
+            await at.cancellationScope((scope) => follow(scope, one.steps));
+            break;
+          case 'shield':
+            await ctx.cancellationShield(() => follow(at, one.steps));
+            break;
+          case 'again': // The top level continues as new.
+            break;
+          default:
+            throw new Error(`unknown step ${one.op}`);
         }
       };
       const rest = async (cancelled: boolean): Promise<string> => {

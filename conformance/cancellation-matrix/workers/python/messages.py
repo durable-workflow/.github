@@ -115,64 +115,76 @@ class Messages:
 
         def follow(steps):
             for one in steps:
-                op, name, seconds, count = one["op"], one.get("name"), one.get("seconds"), one.get("count")
-                if op == "wait":
-                    if left(name):
-                        yield from wait(name)
-                elif op == "timed":
-                    if (yield ctx.wait_condition(lambda: there(name), key=f"timed-{name}", timeout=seconds)):
-                        take(name)
-                elif op in ("race", "any"):
-                    if left("a") + left("b"):
-                        yield arrived(*one["names"])  # The Server takes no race of two conditions.
-                        take(next(name for name in one["names"] if there(name)))
-                elif op == "stream":
-                    if left(name):
-                        yield from receive(name, one["max"])
-                elif op == "given_up":
-                    if left(name):
-                        yield from given_up(wait(name))
-                elif op == "stoppable":
-                    if left(name):
-                        yield from given_up(wait(name) if name in "ab" else receive(name, 1), by_update=True)
-                elif op == "given_up_stream":
-                    if left(name):
-                        yield from given_up(receive(name, 1))
-                elif op == "block":
-                    time.sleep(one["ms"] / 1000)
-                elif op == "sleep":
-                    yield ctx.start_timer(seconds)
-                elif op == "local" and not has_scopes:
-                    yield ctx.local_activity("matrix.busy", [one["ms"]])
-                elif op == "beating":
-                    yield ctx.schedule_activity("matrix.beating", [one["ms"]])
-                elif op in ("activity", "local"):
-                    yield step()
-                elif op == "side_effect":
-                    yield ctx.side_effect(lambda: 1)
-                elif op in ("condition", "group_open"):  # A Python group holds no condition, so it stands alone.
-                    yield opened(count, seconds)
-                elif op in ("wait_update", "group_update"):
-                    yield updated(count, seconds)
-                elif op == "race_open":
-                    yield ctx.select([opened(count), ctx.start_timer(seconds)])
-                elif op == "race_update":
-                    yield ctx.select([updated(count), ctx.start_timer(seconds)])
-                elif op == "race_timer":
-                    won = yield ctx.select([ctx.wait_condition(lambda: False, key="never"), ctx.start_timer(seconds)])
-                    if won.index == 0:
-                        raise ValueError("a condition that's never true won the race")
-                elif op == "race_activity":
-                    yield ctx.select([step(), ctx.start_timer(600)])
-                elif op in ("group_activity", "group_timer"):
-                    yield [step(), ctx.start_timer(seconds or 1)]
-                elif op == "scope":
-                    yield from ctx.cancellation_scope(lambda _scope, steps=one["steps"]: follow(steps))
-                elif op == "shield":
-                    with ctx.cancellation_shield():
-                        yield from follow(one["steps"])
-                elif op != "again":
-                    raise ValueError(f"unknown step {op}")
+                done = None
+                try:
+                    yield from take_step(one)
+                    done = one
+                except (Exception, WorkflowCancelled):
+                    done = one
+                    raise
+                finally:
+                    # Fails if the worker drops the run while it waits here. No other run may notice.
+                    done["op"]
+
+        def take_step(one):
+            op, name, seconds, count = one["op"], one.get("name"), one.get("seconds"), one.get("count")
+            if op == "wait":
+                if left(name):
+                    yield from wait(name)
+            elif op == "timed":
+                if (yield ctx.wait_condition(lambda: there(name), key=f"timed-{name}", timeout=seconds)):
+                    take(name)
+            elif op in ("race", "any"):
+                if left("a") + left("b"):
+                    yield arrived(*one["names"])  # The Server takes no race of two conditions.
+                    take(next(name for name in one["names"] if there(name)))
+            elif op == "stream":
+                if left(name):
+                    yield from receive(name, one["max"])
+            elif op == "given_up":
+                if left(name):
+                    yield from given_up(wait(name))
+            elif op == "stoppable":
+                if left(name):
+                    yield from given_up(wait(name) if name in "ab" else receive(name, 1), by_update=True)
+            elif op == "given_up_stream":
+                if left(name):
+                    yield from given_up(receive(name, 1))
+            elif op == "block":
+                time.sleep(one["ms"] / 1000)
+            elif op == "sleep":
+                yield ctx.start_timer(seconds)
+            elif op == "local" and not has_scopes:
+                yield ctx.local_activity("matrix.busy", [one["ms"]])
+            elif op == "beating":
+                yield ctx.schedule_activity("matrix.beating", [one["ms"]])
+            elif op in ("activity", "local"):
+                yield step()
+            elif op == "side_effect":
+                yield ctx.side_effect(lambda: 1)
+            elif op in ("condition", "group_open"):  # A Python group holds no condition, so it stands alone.
+                yield opened(count, seconds)
+            elif op in ("wait_update", "group_update"):
+                yield updated(count, seconds)
+            elif op == "race_open":
+                yield ctx.select([opened(count), ctx.start_timer(seconds)])
+            elif op == "race_update":
+                yield ctx.select([updated(count), ctx.start_timer(seconds)])
+            elif op == "race_timer":
+                won = yield ctx.select([ctx.wait_condition(lambda: False, key="never"), ctx.start_timer(seconds)])
+                if won.index == 0:
+                    raise ValueError("a condition that's never true won the race")
+            elif op == "race_activity":
+                yield ctx.select([step(), ctx.start_timer(600)])
+            elif op in ("group_activity", "group_timer"):
+                yield [step(), ctx.start_timer(seconds or 1)]
+            elif op == "scope":
+                yield from ctx.cancellation_scope(lambda _scope, steps=one["steps"]: follow(steps))
+            elif op == "shield":
+                with ctx.cancellation_shield():
+                    yield from follow(one["steps"])
+            elif op != "again":
+                raise ValueError(f"unknown step {op}")
 
         def rest(cancelled):
             for name in "st":
