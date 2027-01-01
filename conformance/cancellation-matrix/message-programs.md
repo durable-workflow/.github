@@ -29,6 +29,8 @@ The workflow gets the program as JSON text. After it has continued as new, the t
 
 ## Steps
 
+In Python and TypeScript, each step stands in a `try` whose `finally` block fails if the step hasn't ended. So it fails if the worker drops the run while it waits there, and nothing of that may reach another run.
+
 The workflow keeps a list of what it has read for each name. It leaves out a step marked * if nothing is left to read, because that step would wait for ever.
 
 | `op` | What it does |
