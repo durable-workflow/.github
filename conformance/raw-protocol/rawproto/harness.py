@@ -222,6 +222,15 @@ class Env:
                     f"{task.get('resume_source_kind')} {task.get('workflow_wait_kind')}"
                 )
 
+    def idle_turns(self, worker: Worker, wid: str, seconds: float) -> None:
+        """Answer this run's workflow tasks as waiting: for these seconds the workflow has nothing new to do."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            task = worker.poll_workflow(1)
+            if task is not None:
+                self.check(task.get("workflow_id") == wid, f"expected a task for {wid}, leased one for {task.get('workflow_id')}")
+                Turn(self, worker, task).finish()
+
     def activity(self, worker: Worker, timeout: float = 15.0, wid: str | None = None) -> dict:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:

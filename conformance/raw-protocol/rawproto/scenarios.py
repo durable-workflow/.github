@@ -671,7 +671,8 @@ def _group_run(env: Env, policy: str, order: list[str], fail: str | None) -> Non
         w.complete_activity(task, name.upper())
         finished.append(name)
         if len(finished) < 3:
-            env.no_turn(w, 1.0)
+            # The end of one member can wake the workflow, which still waits for the others.
+            env.idle_turns(w, wid, 1.0)
     t = env.turn(w, wid)
     h = t.history
     if fail is None:

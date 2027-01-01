@@ -1,5 +1,5 @@
 {
     "require": {
-        "durable-workflow/sdk": "3.78.0"
+        "durable-workflow/sdk": "3.79.0"
     }
 }
