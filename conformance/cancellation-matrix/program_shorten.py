@@ -30,7 +30,7 @@ def lists(value: object) -> Iterator[list[dict]]:
 
 
 def ids(program: dict) -> set:
-    return {step.get("id") for steps in lists(program) for step in steps} | {"run"}
+    return {step.get("id") for steps in lists(program) for step in steps} | {"run", "nothing"}
 
 
 def fitting(program: dict) -> bool:

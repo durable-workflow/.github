@@ -325,6 +325,7 @@ impl Program {
 
 pub async fn run(ctx: WorkflowContext, program: Value) -> Result<Value> {
     let made = Program::default();
+    made.see(&ctx, &json!({ "op": "run" }), "started")?;
     if let Err(error) = made.steps(&ctx, list(&program["steps"])).await {
         if !cancelled(&error) {
             return Err(error);
@@ -368,6 +369,7 @@ async fn work(ctx: ActivityContext, step: Value) -> Result<Value> {
 pub fn register(worker: &mut Worker) -> Result<()> {
     worker.register_workflow(WORKFLOW, |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
     worker.declare_workflow_signal::<Vec<Value>>(WORKFLOW, "go")?;
+    worker.register_update(WORKFLOW, "note", |_, _: Value| async move { Ok(json!("noted")) });
     worker.register_update(WORKFLOW, "cancel", |ctx, input: Value| async move {
         ctx.request_scope_cancellation_with_cleanup_timeout(input[0].as_str().unwrap_or_default(), Some("outside"), Duration::from_secs(600))?;
         Ok(json!("asked"))

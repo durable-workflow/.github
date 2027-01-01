@@ -16,8 +16,8 @@ BLOCKS = ("scope",) * 4 + ("shield",) * 2
 SHAPES = ("undo", "undo", "cut", "cut", "left", "left", "inner", "nested", "stopped_group", "waited_again")
 PAIRS = ("timer activity", "timer child", "timer condition", "child condition", "timer group", "group condition")
 # What an SDK can't write: a group with a condition in it, a group or race with a child while a scope is open, any group or race there,
-# a step that goes on while the workflow does, such as the loser of a race, or a child beside other kinds in a group with a policy.
-CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step"}, "php": {"scoped child member"}, "python": {"condition member"}, "rust": {"child member with a policy"}, "typescript": set()}
+# a step that goes on while the workflow does, such as the loser of a race, a child beside other kinds in a group with a policy, or a group in a group.
+CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step"}, "php": {"scoped child member"}, "python": {"condition member"}, "rust": {"child member with a policy"}, "typescript": {"nested group"}}
 
 
 class Maker:
@@ -128,7 +128,7 @@ class Maker:
     def group(self, policy: str | None = None) -> dict:
         policy = policy or self.random.choice((None, None, "cancel_remaining", "settle"))
         members = self.members(self.random.randint(2, 4), policy)
-        if policy is None and self.chance(20):
+        if "nested group" not in self.cannot and policy is None and self.chance(20):
             members.append({"op": "group", "id": self.id(), "members": self.members(2)})
         return {"op": "group", "id": self.id(), "members": members} | ({"policy": policy} if policy else {})
 
@@ -294,6 +294,7 @@ def program(seed: int, sdk: str) -> dict:
     clean = made.steps(1, 1, 3, True)
     if made.run_cancelled:
         made.outside.append({"ms": made.random.randrange(20_000), "cancel": ["run"]})
+    made.outside += [{"ms": made.random.randrange(20_000), "cancel": ["nothing"]} for _ in range(made.random.randrange(3))]
     return {"id": f"r{seed}", "steps": steps, "clean": clean, "outside": made.outside}
 
 

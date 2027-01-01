@@ -28,7 +28,7 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 | `cancel` | Cancels the scope that the workflow is in. |
 | `fail` | Fails. Only children do that. |
 
-`outside` lists what the driver cancels: `cancel` names scopes by their IDs, or `run`. It does so `ms` after the scope `after` has opened, or after the start of the run. With `down`, all workers are frozen meanwhile. Once a run has its cancellation, the Server gives its workers no more updates, and the driver cancels a scope with an update. So it leaves the scopes in `clean` alone, and if it cancels the run, every step ends by itself.
+`outside` lists what the driver cancels: `cancel` names scopes by their IDs, or `run`. With `nothing`, the driver only sends an update, which the workflow answers in the middle of whatever it waits for. It does so `ms` after the scope `after` has opened, or after the start of the run. With `down`, all workers are frozen meanwhile. Once a run has its cancellation, the Server gives its workers no more updates, and the driver cancels a scope with an update. So it leaves the scopes in `clean` alone, and if it cancels the run, every step ends by itself.
 
 ## What an SDK can't write
 
@@ -40,7 +40,7 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 | PHP | 144 | A child workflow in a group or a race in a scope. |
 | Python | 108 | A condition in a group. |
 | Rust | 132 | A child workflow beside other kinds in a group with a failure policy. |
-| TypeScript | 144 | Nothing. |
+| TypeScript | 144 | A group in a group. |
 
 The Server takes only some pairs in a race. An activity can race only a timer.
 

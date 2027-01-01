@@ -306,6 +306,9 @@ func (run *programRun) scope(ctx workflow.Context, step randomStep) (string, err
 func runProgram(ctx workflow.Context, program randomStep) ([][2]string, error) {
 	run := &programRun{}
 	ctx = workflow.WithValue(ctx, programRunKey{}, run) // for the signal
+	if err := run.see(ctx, randomStep{Op: "run"}, "started"); err != nil {
+		return nil, err
+	}
 	err := run.steps(ctx, program.Steps)
 	if cancelled := stopped(err); cancelled != nil {
 		if !cancelled.RunCancelled {
@@ -361,6 +364,7 @@ func registerPrograms(registry *worker.Registry) error {
 			ctx.Value(programRunKey{}).(*programRun).signals++
 			return nil
 		}),
+		worker.RegisterUpdate(registry, randomProgram, durableworkflow.Update[empty, string]("note"), func(workflow.Context, empty) (string, error) { return "noted", nil }),
 		worker.RegisterUpdate(registry, randomProgram, durableworkflow.Update[whichScope, string]("cancel"), func(ctx workflow.Context, which whichScope) (string, error) {
 			found, _ := programScopes.Load(opened{ctx.RunID(), fmt.Sprint(which.Scope)})
 			scope, ok := found.(*workflow.CancellationScope)

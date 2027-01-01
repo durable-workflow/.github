@@ -57,6 +57,10 @@ class Program:
     def go(self, *_):
         self.signals += 1
 
+    @workflow.update("note")
+    def note(self):
+        return "noted"
+
     @workflow.update("cancel")
     def cancel_from_outside(self, which):
         self.ctx.request_scope_cancellation(self.scopes[which], "outside", cleanup_timeout_seconds=600)
@@ -64,6 +68,7 @@ class Program:
 
     def run(self, ctx, program):
         self.ctx = ctx
+        self.see({"op": "run"}, "started")
         try:
             yield from self.steps(program["steps"])
         except WorkflowCancelled as cancelled:

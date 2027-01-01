@@ -42,6 +42,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
   const work = defineActivity<[step: Step], string>('matrix.program.work');
   const go = defineSignal<unknown[]>('go');
   const cancel = defineUpdate<[scope: number], string>('cancel');
+  const note = defineUpdate<[], string>('note');
 
   /** A step failed, or the workflow cancelled it alone. The program goes on after that. */
   const failed = (error: unknown) =>
@@ -56,6 +57,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
       const scopes = new Map<number | string, ScopeContext>();
       let [signals, cleaning] = [0, 0];
       ctx.setSignalHandler(go, () => { signals += 1; });
+      ctx.setUpdateHandler(note, () => 'noted');
       ctx.setUpdateHandler(cancel, (which) => {
         const scope = scopes.get(which);
         if (!scope) throw new Error('no such scope is open');
@@ -239,6 +241,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
         }
       };
 
+      see({ op: 'run' } as Step, 'started');
       try {
         await follow(ctx, program.steps);
       } catch (error) {

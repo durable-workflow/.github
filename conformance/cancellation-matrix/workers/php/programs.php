@@ -10,10 +10,10 @@ use DurableWorkflow\Attribute\Workflow;
 use DurableWorkflow\Exception\ActivityFailed;
 use DurableWorkflow\Exception\ChildWorkflowFailed;
 use DurableWorkflow\Exception\DurableOperationCancelled;
-use DurableWorkflow\Exception\ReplayClockUnavailable;
 use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Worker\ActivityContext;
 use DurableWorkflow\Worker\CancellationScope;
+use DurableWorkflow\Worker\ParallelOutcome;
 use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\ScopedCancellationContext;
 use DurableWorkflow\Worker\WorkflowContext;
@@ -41,6 +41,7 @@ final class MatrixProgram
     public function run(WorkflowContext $ctx, array $program): array
     {
         $this->ctx = $ctx;
+        $this->see(['op' => 'run'], 'started');
         try {
             $this->steps($program['steps']);
         } catch (WorkflowCancelled $cancelled) {
@@ -60,6 +61,12 @@ final class MatrixProgram
     #[Signal('go')]
     public function go(): void
     {
+    }
+
+    #[Update('note')]
+    public function note(): string
+    {
+        return 'noted';
     }
 
     #[Update('cancel')]
@@ -87,12 +94,7 @@ final class MatrixProgram
     private function see(array $step, string $text): void
     {
         $last = $this->seen === [] ? '' : $this->seen[array_key_last($this->seen)][0];
-        try {
-            // Once the run has its cancellation, the SDK gives no time.
-            $now = $this->ctx->isCancellationRequested() ? $last : $this->ctx->replayNow()->format('Y-m-d\TH:i:s.u');
-        } catch (ReplayClockUnavailable) {
-            $now = $last;
-        }
+        $now = $this->ctx->replayNow()->format('Y-m-d\TH:i:s.u');
         if ($now < $last) {
             throw new LogicException("FAULT the clock went back from $last to $now");
         }
@@ -103,7 +105,10 @@ final class MatrixProgram
     {
         foreach ($steps as $step) {
             try {
-                $this->see($step, json_encode($this->step($step), JSON_THROW_ON_ERROR));
+                $value = $this->step($step);
+                // Of a group that goes on after a failure: the values. The failures have details that only the Server's first answer has.
+                $value = is_array($value) ? array_map(static fn (mixed $one): mixed => $one instanceof ParallelOutcome ? $one->value : $one, $value) : $value;
+                $this->see($step, json_encode($value, JSON_THROW_ON_ERROR));
             } catch (ActivityFailed|ChildWorkflowFailed|DurableOperationCancelled $failed) {
                 $this->see($step, $failed::class);
             }

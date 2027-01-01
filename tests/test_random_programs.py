@@ -38,7 +38,7 @@ class Programs(unittest.TestCase):
     def test_each_cancellation_from_outside_has_its_scope(self):
         for seed in range(400):
             program = programs.program(seed, "typescript")
-            during = {step.get("id") for step in steps(program["steps"])} | {"run"}
+            during = {step.get("id") for step in steps(program["steps"])} | {"run", "nothing"}
             for act in program["outside"]:
                 self.assertLessEqual({*act["cancel"], act.get("after", "run")}, during)
 

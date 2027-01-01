@@ -210,6 +210,8 @@ class Driver:
             for target in act["cancel"]:
                 if target == "run":
                     self.cancel_run(run["id"])
+                elif target == "nothing":
+                    self.quietly("note", run["id"], lambda: self.cp.update(run["id"], "note", [], wait_for="accepted", timeout=10))
                 else:
                     name = self.opened.get((run["run"], target), [0, target])[1]
                     self.quietly("cancel scope", run["id"], lambda name=name: self.cp.update(run["id"], "cancel", [name], wait_for="accepted", timeout=10), scope=target)
