@@ -150,6 +150,9 @@ class Maker:
         make = {"timer": lambda _member: self.timer(self.random.randint(1, 2)), "activity": self.activity, "child": self.child, "condition": self.condition,
                 "group": lambda _member: {"op": "group", "id": self.id(), "members": [self.child(True), self.child(True)]}}
         step = {"op": "race", "id": self.id(), "members": [make[kind](True) for kind in kinds]}
+        for member in step["members"]:
+            if "group" in kinds and member["op"] == "condition" and member.get("seconds", 1) <= 0:
+                member["seconds"] = 3  # TODO(durable-workflow/server#2400): 0 here too once Server 3.85.0 is out.
         # `cancel` stops only a timer that lost.
         loser = self.random.choice(("leave", "cancel") if "open step" in self.cannot else ("leave", "await", "await", "cancel", "keep"))
         if "open step" not in self.cannot and self.chance(33):
