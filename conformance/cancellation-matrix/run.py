@@ -109,10 +109,11 @@ class Worker:
             raise Failed(f"the worker didn't start: {self.output[-5:]}")
 
     def read(self) -> None:
-        for line in self.process.stdout:
-            self.output.append(line.rstrip())
-            if line.strip() == "ready":
-                self.ready.set()
+        with self.process.stdout as lines:
+            for line in lines:
+                self.output.append(line.rstrip())
+                if line.strip() == "ready":
+                    self.ready.set()
 
     def stop(self, wait: float = 15) -> None:
         self.stopped = True
