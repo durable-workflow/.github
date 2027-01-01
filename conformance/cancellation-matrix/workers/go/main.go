@@ -764,6 +764,7 @@ func main() {
 	must(registerSteps(&registry))
 	must(registerLayers(&registry))
 	must(registerOverlaps(&registry))
+	must(registerPrograms(&registry))
 	must(registerValues(&registry))
 	must(worker.RegisterWorkflow(&registry, refunded, refundFlow))
 	must(worker.RegisterActivity(&registry, refund, func(_ context.Context, input refunding) (string, error) {

@@ -1,0 +1,332 @@
+//! The interpreter of the random programs: ../../../random-programs.md has the format.
+use std::{
+    collections::HashMap,
+    env,
+    fmt::Debug,
+    future::Future,
+    pin::Pin,
+    sync::{atomic::{AtomicUsize, Ordering}, Mutex},
+    time::{Duration, Instant},
+};
+
+use durable_workflow::{
+    json, ActivityContext, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, DurableOperationHandle, Error, ParallelOperation,
+    ParentClosePolicy, Result, Value, Worker, WorkflowContext,
+};
+
+use crate::cancelled;
+
+const WORKFLOW: &str = "matrix.program";
+const WORK: &str = "matrix.program.work";
+
+type Later<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
+
+enum Kept {
+    Loser(DurableOperationHandle),
+    Started(Later<'static, String>),
+}
+
+#[derive(Default)]
+struct Program {
+    seen: Mutex<Vec<String>>,
+    kept: Mutex<HashMap<String, Kept>>,
+    cleaning: AtomicUsize,
+    /// The IDs of the scopes that the workflow is in.
+    open: Mutex<Vec<String>>,
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().map_or_else(|| value.to_string(), str::to_string)
+}
+
+fn seconds(value: &Value) -> Duration {
+    Duration::from_secs(value.as_u64().unwrap_or_default())
+}
+
+fn list(value: &Value) -> &[Value] {
+    value.as_array().map_or(&[], Vec::as_slice)
+}
+
+/// A step failed, which the program goes on after. Any other error is the workflow's end.
+fn failed(error: &Error) -> bool {
+    matches!(error, Error::ActivityFailed(_) | Error::ChildWorkflowFailed(_) | Error::ParallelFailed(_) | Error::DurableOperationCancelled(_))
+}
+
+fn fault(what: &str) -> Error {
+    Error::WorkerLoop(format!("FAULT {what}"))
+}
+
+fn policy(step: &Value) -> CancellationPolicy {
+    match step["on_cancel"].as_str() {
+        Some("wait_cancellation_completed") => CancellationPolicy::WaitCancellationCompleted,
+        Some("abandon") => CancellationPolicy::Abandon,
+        _ => CancellationPolicy::TryCancel,
+    }
+}
+
+fn activity(step: &Value) -> ActivityOptions {
+    let mut options = ActivityOptions::new();
+    if step["on_cancel"].is_string() {
+        options = options.cancellation_policy(policy(step));
+    }
+    if step["heartbeat"].is_u64() {
+        options = options.heartbeat_timeout(seconds(&step["heartbeat"]));
+    }
+    if step["within"].is_u64() {
+        options = options.schedule_to_close_timeout(seconds(&step["within"]));
+    }
+    if let Some(attempts) = step["attempts"].as_u64() {
+        options = options.retry_policy(ActivityRetryPolicy::new(attempts as u32).backoff_intervals([1, 2].map(Duration::from_secs)));
+    }
+    options
+}
+
+fn child(step: &Value) -> ChildWorkflowOptions {
+    let mut options = ChildWorkflowOptions::new(env::var("TASK_QUEUE").unwrap_or_default());
+    if step["on_cancel"].is_string() {
+        options = options.cancellation_policy(policy(step));
+    }
+    match step["on_close"].as_str() {
+        Some("terminate") => options.parent_close_policy(ParentClosePolicy::Terminate),
+        Some(_) => options.parent_close_policy(ParentClosePolicy::RequestCancellation),
+        None => options,
+    }
+}
+
+fn condition(ctx: &WorkflowContext, step: &Value) -> (ConditionWaitOptions, impl Fn() -> Result<bool> + Send + Sync + 'static) {
+    let (ctx, count) = (ctx.clone(), step["signals"].as_u64().unwrap_or_default() as usize);
+    let options = ConditionWaitOptions::new(format!("signals-{}", step["id"]), "v1");
+    let options = if step["seconds"].is_u64() { options.timeout(seconds(&step["seconds"])) } else { options };
+    (options, move || Ok(ctx.signals("go")?.len() >= count))
+}
+
+fn members(ctx: &WorkflowContext, step: &Value) -> Vec<ParallelOperation> {
+    list(&step["members"]).iter().map(|one| member(ctx, one)).collect()
+}
+
+fn member(ctx: &WorkflowContext, step: &Value) -> ParallelOperation {
+    match step["op"].as_str().unwrap_or_default() {
+        "activity" => ParallelOperation::activity_with_options(WORK, activity(step), json!([step])),
+        "child" => ParallelOperation::child_workflow(WORKFLOW, child(step), json!([step])),
+        "timer" => ParallelOperation::timer(seconds(&step["seconds"])),
+        "condition" => {
+            let (options, is_true) = condition(ctx, step);
+            ParallelOperation::condition(options, is_true)
+        }
+        _ => ParallelOperation::group(members(ctx, step)),
+    }
+}
+
+async fn said<T: Debug>(step: impl Future<Output = Result<T>>) -> Result<String> {
+    step.await.map(|value| format!("{value:?}"))
+}
+
+/// The call of one step, which hasn't started yet.
+fn call(ctx: &WorkflowContext, step: &Value) -> Later<'static, String> {
+    match step["op"].as_str().unwrap_or_default() {
+        "activity" => Box::pin(said(ctx.start(ctx.activity_with_options(WORK, activity(step), json!([step]))))),
+        "child" => Box::pin(said(ctx.start(ctx.start_child_workflow(WORKFLOW, child(step), json!([step]))))),
+        "timer" => Box::pin(said(ctx.start(ctx.sleep(seconds(&step["seconds"]))))),
+        "condition" => {
+            let (options, is_true) = condition(ctx, step);
+            Box::pin(said(ctx.start(ctx.wait_condition(options, is_true))))
+        }
+        _ => match step["policy"].as_str() {
+            Some("settle") => Box::pin(said(ctx.start(ctx.parallel_settled(members(ctx, step))))),
+            Some(_) => Box::pin(said(ctx.start(ctx.parallel_cancel_remaining(members(ctx, step))))),
+            None => Box::pin(said(ctx.start(ctx.parallel(members(ctx, step))))),
+        },
+    }
+}
+
+/// Panics if the worker drops the run while it waits for the step. No other run may notice.
+struct Waiting(bool);
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        // A second panic at once would end the process, whoever caught the first.
+        assert!(!self.0 || std::thread::panicking(), "the step hasn't ended");
+    }
+}
+
+impl Program {
+    fn see(&self, step: &Value, what: &str) {
+        let name = if step["id"].is_null() { &step["keep"] } else { &step["id"] };
+        self.seen.lock().unwrap().push(format!("{} {} {what}", text(&step["op"]), text(name)));
+    }
+
+    fn steps<'a>(&'a self, ctx: &'a WorkflowContext, steps: &'a [Value]) -> Later<'a, ()> {
+        Box::pin(async move {
+            for step in steps {
+                match self.step(ctx, step).await {
+                    Ok(what) => self.see(step, &what),
+                    Err(error) if failed(&error) => self.see(step, &format!("failed {error}")),
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Nothing may interrupt a cleanup.
+    async fn clean(&self, ctx: &WorkflowContext, steps: &[Value]) -> Result<()> {
+        self.cleaning.fetch_add(1, Ordering::SeqCst);
+        let ended = self.steps(ctx, steps).await;
+        self.cleaning.fetch_sub(1, Ordering::SeqCst);
+        ended.map_err(|error| if cancelled(&error) { fault("a cleanup was cancelled") } else { error })
+    }
+
+    async fn step(&self, ctx: &WorkflowContext, step: &Value) -> Result<String> {
+        match step["op"].as_str().unwrap_or_default() {
+            "race" => self.race(ctx, step).await,
+            "start" => {
+                // It starts here, and the workflow goes on.
+                self.kept.lock().unwrap().insert(text(&step["keep"]), Kept::Started(call(ctx, &step["step"])));
+                Ok("started".into())
+            }
+            "join" => self.join(ctx, step).await,
+            "scope" => self.scope(ctx, step).await,
+            "shield" => {
+                let _shield = ctx.cancellation_shield()?;
+                self.steps(ctx, list(&step["steps"])).await.map(|()| "done".into())
+            }
+            "cancel" => {
+                let scope = ctx.current_cancellation_scope().ok_or_else(|| fault("the code isn't in a scope"))?;
+                scope.cancel_with_cleanup_timeout(Some("inside"), Duration::from_secs(600)).map(|()| "asked".into())
+            }
+            "fail" => Err(Error::WorkerLoop("meant to fail".into())),
+            _ => {
+                let mut waiting = Waiting(step["finally"] == true);
+                let ended = call(ctx, step).await;
+                waiting.0 = false;
+                ended
+            }
+        }
+    }
+
+    async fn race(&self, ctx: &WorkflowContext, step: &Value) -> Result<String> {
+        let first = ctx.select(members(ctx, step)).await?;
+        self.see(step, &format!("won by {}", first.index));
+        let loser = first.handles[1 - first.index].clone();
+        if step["keep"].is_string() {
+            self.kept.lock().unwrap().insert(text(&step["keep"]), Kept::Loser(loser));
+        } else if step["loser"] == "await" {
+            match loser.await_result().await {
+                Ok(value) => self.see(step, &format!("lost {value:?}")),
+                Err(error) if failed(&error) => self.see(step, &format!("lost {error}")),
+                Err(error) => return Err(error),
+            }
+        } else if step["loser"] == "cancel" && step["members"][1 - first.index]["op"] == "timer" {
+            loser.cancel().await?;
+        }
+        match first.failure {
+            Some(error) => Err(error),
+            None => Ok(format!("{:?}", first.value)),
+        }
+    }
+
+    async fn join(&self, ctx: &WorkflowContext, step: &Value) -> Result<String> {
+        let kept = self.kept.lock().unwrap().remove(&text(&step["keep"]));
+        let ended = match kept {
+            None => return Ok("nothing".into()),
+            Some(Kept::Loser(loser)) => said(loser.await_result()).await,
+            Some(Kept::Started(step)) => step.await,
+        };
+        match ended {
+            // The step was cancelled with its own scope, which the workflow has left.
+            Err(Error::CancellationScopeRequested(stopped)) => {
+                let in_it = self.open.lock().unwrap().iter().any(|id| id == stopped.context.scope_id());
+                if self.cleaning.load(Ordering::SeqCst) == 0 && (in_it || ctx.is_cancellation_requested()?) {
+                    return Err(Error::CancellationScopeRequested(stopped));
+                }
+                Ok("cancelled".into())
+            }
+            ended => ended,
+        }
+    }
+
+    async fn scope(&self, ctx: &WorkflowContext, step: &Value) -> Result<String> {
+        let before = ctx.is_cancellation_requested()?;
+        let within = step["within"] == true;
+        let run = ctx.workflow_identity()?.run_id;
+        let left = ctx
+            .cancellation_scope(step["shield"] == true, |at| async move {
+                let scope = at.current_cancellation_scope().ok_or_else(|| fault("the code isn't in a scope"))?;
+                self.open.lock().unwrap().push(scope.id().to_string());
+                // An update's handler has no access to the workflow's scope. It takes the scope's ID.
+                println!("program {}", json!({ "what": "opened", "run": run, "scope": step["id"], "name": scope.id() }));
+                let ended = self.steps(&at, list(&step["steps"])).await;
+                if within && ended.as_ref().is_err_and(cancelled) {
+                    let _shield = at.cancellation_shield()?;
+                    self.clean(&at, list(&step["clean"])).await?;
+                }
+                self.open.lock().unwrap().pop();
+                ended
+            })
+            .await;
+        match left {
+            Ok(()) => Ok("left".into()),
+            Err(error) if cancelled(&error) => {
+                if !within {
+                    let _shield = ctx.cancellation_shield()?;
+                    self.clean(ctx, list(&step["clean"])).await?;
+                }
+                // It can have come from further out. Then it goes on.
+                if ctx.is_cancellation_requested()? && !before { Err(error) } else { Ok("cancelled".into()) }
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
+pub async fn run(ctx: WorkflowContext, program: Value) -> Result<Value> {
+    let made = Program::default();
+    if let Err(error) = made.steps(&ctx, list(&program["steps"])).await {
+        if !cancelled(&error) {
+            return Err(error);
+        }
+        if !ctx.is_cancellation_requested()? {
+            return Err(fault("the cancellation of a scope left it"));
+        }
+        let mut clean = list(&program["clean"]).to_vec();
+        clean.push(json!({ "op": "activity", "id": "cleaned", "ms": 0 }));
+        made.clean(&ctx, &clean).await?;
+        return Err(error);
+    }
+    let seen = made.seen.lock().unwrap().clone();
+    Ok(json!(seen))
+}
+
+async fn work(ctx: ActivityContext, step: Value) -> Result<Value> {
+    let say = |what: &str, how: &str| {
+        println!("program {}", json!({ "what": what, "run": ctx.run_id(), "id": step["id"], "attempt": ctx.attempt_number, "call": ctx.activity_attempt_id, "how": how }));
+    };
+    say("start", "");
+    let ends = Instant::now() + Duration::from_millis(step["ms"].as_u64().unwrap_or_default());
+    while let Some(left) = ends.checked_duration_since(Instant::now()).filter(|left| !left.is_zero()) {
+        if step["silent"] != true {
+            if let Err(error) = ctx.heartbeat(json!({})).await {
+                say("end", "stopped");
+                return Err(error);
+            }
+        }
+        tokio::time::sleep(left.min(Duration::from_millis(300))).await;
+    }
+    if ctx.attempt_number <= step["fails"].as_u64().unwrap_or_default() {
+        say("end", "failed");
+        return Err(Error::WorkerLoop("unlucky".into()));
+    }
+    say("end", "returned");
+    Ok(json!(format!("did {}", text(&step["id"]))))
+}
+
+pub fn register(worker: &mut Worker) -> Result<()> {
+    worker.register_workflow(WORKFLOW, |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
+    worker.declare_workflow_signal::<Vec<Value>>(WORKFLOW, "go")?;
+    worker.register_update(WORKFLOW, "cancel", |ctx, input: Value| async move {
+        ctx.request_scope_cancellation_with_cleanup_timeout(input[0].as_str().unwrap_or_default(), Some("outside"), Duration::from_secs(600))?;
+        Ok(json!("asked"))
+    });
+    worker.register_activity(WORK, |ctx, input: Value| work(ctx, input[0].clone()));
+    Ok(())
+}

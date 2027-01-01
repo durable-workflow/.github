@@ -11,13 +11,16 @@ MATRIX_PART   `messages` runs values.py, its errors also on PostgreSQL and MySQL
               instead: always the named ones and 120 random ones,
               the same each time. Unless MATRIX_SMALL is `true`, also 600 random ones that are new each day.
               `lost-worker` kills the worker in the middle of each case and starts another one (lost_worker.py).
+              `programs` runs random programs while their workers are stopped, killed and frozen (program_run.py).
 MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
-MATRIX_SOURCE  for `lost-worker`, a checkout of the SDK in place of the pinned release.
+MATRIX_SOURCE  for `lost-worker` and `programs`, a checkout of the SDK in place of the pinned release.
 MATRIX_SUITES  for `lost-worker`, a comma-separated part of its suites. Empty for all.
 MATRIX_CASES   for `lost-worker`, only the cases whose ID contains one of these, separated by commas. Empty for all.
 MATRIX_POINTS  for `lost-worker`, `middle` (default) or `all`: where the worker is lost.
 MATRIX_STOP    for `lost-worker`, `true` asks the worker to stop in place of killing it.
+MATRIX_PROGRAMS  for `programs`, `named` or FROM:COUNT. 40 of them run at a time.
+MATRIX_CACHE   for `programs`, how many runs a worker keeps in memory.
 MATRIX_SMALL  `true` runs the small set of cases.py. The other suites always run whole.
 """
 import json
@@ -115,12 +118,12 @@ def remove_database() -> None:
     subprocess.run(["docker", "network", "rm", DATABASE], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def start_server(image: str, database: list[str] | None = None) -> str:
+def start_server(image: str, database: list[str] | None = None, *more: str) -> str:
     """Starts the Server on a free port and returns its address once it is ready."""
     print(f"Server {image}", flush=True)
     # With small pages most histories come in several, also when a worker reads one again after a checkpoint.
     # A Server that isn't a release needs the last one. It changes nothing in a release.
-    settings = ["-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DW_HISTORY_PAGE_SIZE_MAX=10", "-e", "DW_RUST_EXPERIMENTAL=1"]
+    settings = ["-e", "DW_AUTH_DRIVER=token", "-e", f"DW_AUTH_TOKEN={TOKEN}", "-e", "DW_HISTORY_PAGE_SIZE_MAX=10", "-e", "DW_RUST_EXPERIMENTAL=1", *more]
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
     if database:
@@ -178,6 +181,30 @@ def lost_worker(sdk: str, reports: Path) -> bool:
         remove_server()
 
 
+def random_programs(sdk: str, reports: Path) -> bool:
+    """Runs random programs while their workers are disturbed. Returns whether nothing was wrong."""
+    source = os.environ.get("MATRIX_SOURCE")
+    worker = install_sdk(sdk, reports / "workers", str(Path(source).resolve()) if source else "")
+    chosen, cache = os.environ.get("MATRIX_PROGRAMS") or "named", os.environ.get("MATRIX_CACHE") or "0"
+    parts = [chosen]
+    if chosen != "named":
+        first, count = map(int, chosen.split(":"))
+        parts = [f"{start}:{min(40, first + count - start)}" for start in range(first, first + count, 40)]
+    failed = False
+    try:
+        # With short leases, another worker soon gets the tasks of one that is gone.
+        address = start_server(os.environ.get("MATRIX_IMAGE") or PINS["serverImage"], None, "-e", "DW_WORKFLOW_TASK_TIMEOUT=10", "-e", "DW_ACTIVITY_TASK_TIMEOUT=8")
+        for part in parts:
+            print(f"\n== programs: {part}, cache {cache}", flush=True)
+            run = subprocess.run([sys.executable, str(HERE / "program_run.py"), "--server", address, "--token", TOKEN, "--sdk", sdk, "--worker", worker,
+                                  "--programs", part, "--cache", cache, "--report", str(reports / f"programs-{part.replace(':', '-')}-{cache}.json")], check=False)
+            failed = failed or run.returncode != 0
+    finally:
+        keep_server(reports)
+        remove_server()
+    return not failed
+
+
 def main() -> int:
     sdk = os.environ.get("MATRIX_SDK") or "typescript"
     for generator in ("cases.py", "cleanups.py", "exits.py", "steps.py"):
@@ -186,6 +213,8 @@ def main() -> int:
     reports.mkdir(parents=True, exist_ok=True)
     if os.environ.get("MATRIX_PART") == "lost-worker":
         return 0 if lost_worker(sdk, reports) else 1
+    if os.environ.get("MATRIX_PART") == "programs":
+        return 0 if random_programs(sdk, reports) else 1
     worker = install_sdk(sdk, reports / "workers")
     failed = False
     try:

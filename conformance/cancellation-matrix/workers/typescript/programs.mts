@@ -1,0 +1,253 @@
+// The interpreter of the random programs: ../../random-programs.md has the format.
+
+type Sdk = typeof import('@durable-workflow/sdk');
+type WorkflowContext = import('@durable-workflow/sdk').WorkflowContext;
+type ScopeContext = import('@durable-workflow/sdk').ScopeContext;
+type DurablePromise = import('@durable-workflow/sdk').DurablePromise<unknown>;
+type ActivityOptions = import('@durable-workflow/sdk').ActivityOptions;
+type ChildWorkflowOptions = import('@durable-workflow/sdk').ChildWorkflowOptions;
+
+interface Step {
+  op: string;
+  id: number | string;
+  keep: string;
+  steps: Step[];
+  clean?: Step[];
+  members: Step[];
+  step: Step;
+  seconds?: number;
+  signals: number;
+  policy?: 'settle' | 'cancel_remaining';
+  loser?: 'leave' | 'await' | 'cancel';
+  ms: number;
+  fails?: number;
+  attempts?: number;
+  heartbeat?: number;
+  silent?: boolean;
+  within?: number | boolean;
+  on_cancel?: ActivityOptions['cancellationPolicy'];
+  on_close?: ChildWorkflowOptions['parentClosePolicy'];
+  finally?: boolean;
+  shield?: boolean;
+  wrap?: boolean;
+}
+
+const say = (what: string, about: object) => console.log(`program ${JSON.stringify({ what, ...about })}`);
+const defined = <T extends object>(options: T) => Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
+
+export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure, defineActivity, defineSignal, defineUpdate, defineWorkflow, implementActivity, withActivityOptions }: Sdk) {
+  const work = defineActivity<[step: Step], string>('matrix.program.work');
+  const go = defineSignal<unknown[]>('go');
+  const cancel = defineUpdate<[scope: number], string>('cancel');
+
+  /** A step failed, or the workflow cancelled it alone. The program goes on after that. */
+  const failed = (error: unknown) =>
+    error instanceof ActivityFailure || error instanceof ChildWorkflowFailure || (error instanceof CancelledError && error.scopeId === null && error.cancellationCause === null);
+  const cancelled = (error: unknown) => error instanceof CancelledError && !failed(error);
+
+  const workflow = defineWorkflow(
+    'matrix.program',
+    async (ctx: WorkflowContext, program: Step): Promise<string[]> => {
+      const seen: string[] = [];
+      const kept = new Map<string, DurablePromise>();
+      const scopes = new Map<number | string, ScopeContext>();
+      let [signals, cleaning] = [0, 0];
+      ctx.setSignalHandler(go, () => { signals += 1; });
+      ctx.setUpdateHandler(cancel, (which) => {
+        const scope = scopes.get(which);
+        if (!scope) throw new Error('no such scope is open');
+        scope.cancel('outside', { cleanupTimeoutSeconds: 600 });
+        return 'asked';
+      });
+
+      const see = (step: Step, text: string) => { seen.push(`${step.op} ${step.id ?? step.keep ?? ''} ${text}`); };
+      const follow = async (at: WorkflowContext, steps: Step[]): Promise<void> => {
+        for (const step of steps) {
+          try {
+            see(step, JSON.stringify(await take(at, step)) ?? 'done');
+          } catch (error) {
+            if (!failed(error)) throw error;
+            see(step, (error as Error).name);
+          }
+        }
+      };
+      /** Nothing may interrupt a cleanup. */
+      const clean = async (at: WorkflowContext, steps: Step[]) => {
+        cleaning += 1;
+        try {
+          await follow(at, steps);
+        } catch (error) {
+          throw cancelled(error) ? new Error('FAULT a cleanup was cancelled', { cause: String(error) }) : error;
+        } finally {
+          cleaning -= 1;
+        }
+      };
+
+      /** A step that can also be a member of a group or a race. It starts here. */
+      const start = (at: WorkflowContext, step: Step): DurablePromise => {
+        switch (step.op) {
+          case 'activity':
+            return at.activity(withActivityOptions(work, defined({
+              cancellationPolicy: step.on_cancel,
+              heartbeatTimeout: step.heartbeat,
+              scheduleToCloseTimeout: step.within as number | undefined,
+              retryPolicy: step.attempts ? { maxAttempts: step.attempts, backoffSeconds: [1, 2] } : undefined,
+            })), step);
+          case 'child':
+            return at.child('matrix.program', { args: [step], ...defined({ cancellationPolicy: step.on_cancel, parentClosePolicy: step.on_close }) });
+          case 'timer':
+            return at.sleep(step.seconds!);
+          case 'condition':
+            return at.condition(`signals-${step.id}`, () => signals >= step.signals, defined({ timeout: step.seconds }));
+          case 'group': {
+            const members = step.members.map((member) => start(at, member));
+            return step.policy === 'settle' ? at.allSettled(members) : at.all(members, defined({ onFailure: step.policy as 'cancel_remaining' | undefined }));
+          }
+          default:
+            throw new Error(`unknown step ${step.op}`);
+        }
+      };
+
+      const race = async (at: WorkflowContext, step: Step) => {
+        const members = step.members.map((member) => start(at, member)) as [DurablePromise, DurablePromise];
+        let [won, failure]: [Awaited<ReturnType<typeof at.race>> | undefined, unknown] = [undefined, undefined];
+        try {
+          won = await at.race({ first: members[0], second: members[1] });
+        } catch (error) {
+          if (!failed(error)) throw error;
+          failure = error;
+        }
+        // Of each pair, only one can fail.
+        const winner = won ? Number(won.key === 'second') : step.members.findIndex(({ op }) => op !== 'timer' && op !== 'condition');
+        see(step, `won by ${winner}`);
+        const loser = members[1 - winner]!;
+        if (step.keep) kept.set(step.keep, loser);
+        else if (step.loser === 'await') {
+          try {
+            see(step, `lost ${JSON.stringify(await loser)}`);
+          } catch (error) {
+            if (!failed(error)) throw error;
+            see(step, `lost ${(error as Error).name}`);
+          }
+        } else if (step.loser === 'cancel' && step.members[1 - winner]!.op === 'timer') await won?.cancelLosers();
+        if (!won) throw failure;
+        return won.value;
+      };
+
+      const join = async (step: Step) => {
+        const open = kept.get(step.keep);
+        kept.delete(step.keep);
+        try {
+          return open ? await open : 'nothing';
+        } catch (error) {
+          if (!(error instanceof CancelledError) || failed(error)) throw error;
+          // The step was cancelled with its own scope, which the workflow has left.
+          const inIt = [...scopes.values()].some(({ scopeId }) => scopeId === error.scopeId);
+          if (!cleaning && (inIt || ctx.signal.aborted)) throw error;
+          return 'cancelled';
+        }
+      };
+
+      const enter = async (at: WorkflowContext, step: Step) => {
+        const before = ctx.signal.aborted;
+        const body = async (scope: ScopeContext) => {
+          scopes.set(step.id, scope);
+          say('opened', { run: ctx.runId, scope: step.id });
+          try {
+            await follow(scope, step.steps);
+          } catch (error) {
+            if (!cancelled(error)) throw error;
+            if (step.within) await ctx.cancellationShield(() => clean(scope, step.clean!));
+            throw step.wrap ? new Error('wrapped', { cause: error }) : error;
+          } finally {
+            scopes.delete(step.id);
+          }
+        };
+        try {
+          await at.cancellationScope(body, { shieldParent: step.shield ?? false });
+          return 'left';
+        } catch (error) {
+          const cause = error instanceof Error && error.message === 'wrapped' ? error.cause : error;
+          if (!cancelled(cause)) throw error;
+          if (step.clean && !step.within) await ctx.cancellationShield(() => clean(at, step.clean!));
+          // It can have come from further out. Then it goes on.
+          if (ctx.signal.aborted && !before) throw cause;
+          return 'cancelled';
+        }
+      };
+
+      const take = async (at: WorkflowContext, step: Step): Promise<unknown> => {
+        switch (step.op) {
+          case 'race':
+            return race(at, step);
+          case 'start': {
+            const open = start(at, step.step);
+            open.ignore();
+            kept.set(step.keep, open);
+            return 'started';
+          }
+          case 'join':
+            return join(step);
+          case 'scope':
+            return enter(at, step);
+          case 'shield':
+            return ctx.cancellationShield(() => follow(at, step.steps));
+          case 'cancel':
+            return (at as ScopeContext).cancel('inside', { cleanupTimeoutSeconds: 600 });
+          case 'fail':
+            throw new Error('meant to fail');
+          default: {
+            if (!step.finally) return start(at, step);
+            let done: Step | undefined;
+            try {
+              const value = await start(at, step);
+              done = step;
+              return value;
+            } catch (error) {
+              done = step;
+              throw error;
+            } finally {
+              // Fails if the worker drops the run while it waits here. No other run may notice.
+              done!.op;
+            }
+          }
+        }
+      };
+
+      try {
+        await follow(ctx, program.steps);
+      } catch (error) {
+        if (!cancelled(error)) throw error;
+        if (!ctx.signal.aborted) throw new Error('FAULT the cancellation of a scope left it', { cause: String(error) });
+        await clean(ctx, [...program.clean!, { op: 'activity', id: 'cleaned', ms: 0 } as Step]);
+        throw error;
+      }
+      return seen;
+    },
+    { signals: [go], updates: [cancel] },
+  );
+
+  const activity = implementActivity(work, async (context, step) => {
+    const { runId, attemptNumber, activityAttemptId } = context.info;
+    const about = { run: runId, id: step.id, attempt: attemptNumber, call: activityAttemptId };
+    say('start', about);
+    let how = 'stopped';
+    try {
+      const ends = performance.now() + step.ms;
+      for (let left = step.ms; left > 0; left = ends - performance.now()) {
+        if (!step.silent) {
+          await context.heartbeat();
+          context.signal.throwIfAborted();
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(left, 300)));
+      }
+      how = attemptNumber <= (step.fails ?? 0) ? 'failed' : 'returned';
+      if (how === 'failed') throw new Error('unlucky');
+      return `did ${step.id}`;
+    } finally {
+      say('end', { how, ...about });
+    }
+  });
+
+  return { workflow, activity };
+}

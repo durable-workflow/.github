@@ -1,0 +1,265 @@
+"""Makes random workflow programs as data. The same seed always gives the same program.
+
+A program spells out every choice, so that the interpreter of each SDK (workers/<sdk>/programs.*) only translates it.
+random-programs.md has the format.
+"""
+from __future__ import annotations
+
+import json
+import random
+import sys
+
+# Only a cancellation ends such a step, so a run that stands still doesn't end by chance.
+LONG = 3600
+STEPS = ("activity",) * 3 + ("child", "timer", "condition") + ("group",) * 2 + ("race",) * 3 + ("start",) * 2 + ("join",) * 2
+BLOCKS = ("scope",) * 4 + ("shield",) * 2
+SHAPES = ("undo", "undo", "cut", "cut", "left", "left", "inner", "nested", "stopped_group")
+PAIRS = ("timer activity", "timer child", "timer condition", "child condition", "timer group", "group condition")
+# What an SDK can't write: a group with a condition in it, a group or race with a child while a scope is open, any group or race there,
+# a step that goes on while the workflow does, such as the loser of a race, or a child beside other kinds in a group with a policy.
+CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step"}, "php": {"scoped child member"}, "python": {"condition member"}, "rust": {"child member with a policy"}, "typescript": set()}
+
+
+class Maker:
+    def __init__(self, seed: int, sdk: str):
+        self.random, self.cannot = random.Random(seed), CANNOT[sdk]
+        self.last = 0
+        self.outside: list[dict] = []
+        self.kept: list[str] = []
+        self.scopes = 0  # how many are open at this place
+        # Once a run has its cancellation, the Server holds back updates, and they are how the driver cancels a scope.
+        # So in such a run each step ends by itself, and the driver leaves the scopes of its cleanup alone.
+        self.run_cancelled, self.in_cleanup = self.chance(30), False
+        self.driver_ends = 20 if self.run_cancelled else LONG
+
+    def id(self) -> int:
+        self.last += 1
+        return self.last
+
+    def chance(self, percent: int) -> bool:
+        return self.random.randrange(100) < percent
+
+    def steps(self, depth: int, least: int, most: int, cleanup: bool = False) -> list[dict]:
+        return [step for _ in range(self.random.randint(least, most)) for step in self.step(depth, cleanup)]
+
+    def step(self, depth: int, cleanup: bool) -> list[dict]:
+        kind = self.random.choice(STEPS + (BLOCKS + SHAPES if depth else ()))
+        if kind in SHAPES:
+            return getattr(self, kind)(depth - 1, cleanup)
+        if kind in BLOCKS:
+            return [self.scope(self.steps(depth - 1, 1, 3, cleanup), depth - 1) if kind == "scope" else {"op": "shield", "steps": self.steps(depth - 1, 1, 2, cleanup)}]
+        if kind == "join":
+            # A name that no step was kept under gives nothing to wait for.
+            return [self.shielded({"op": "join", "keep": self.kept.pop(self.random.randrange(len(self.kept)))}, 25)] if self.kept else [self.activity()]
+        if kind == "start":
+            return [self.shielded(self.start(self.random.choice((self.activity, self.child, self.timer))()), 25)]
+        # A cleanup waits for no signal, so that it ends in its time.
+        return [self.timer() if cleanup and kind == "condition" else getattr(self, kind)()]
+
+    def shielded(self, step: dict, percent: int) -> dict:
+        return {"op": "shield", "steps": [step]} if self.chance(percent) else step
+
+    def activity(self, member: bool = False, long: int = 0) -> dict:
+        step = {"op": "activity", "id": self.id(), "ms": self.random.randrange(900)}
+        if long:
+            return step | {"ms": long * 1000, "heartbeat": 4}
+        if self.chance(25):
+            # How many attempts fail, and how many there are.
+            step |= {"fails": self.random.randint(1, 3), "attempts": 3}
+        if self.chance(5):
+            # Without a heartbeat the Server may give it to another worker.
+            step |= {"ms": step["ms"] + 3000, "silent": True}
+        elif self.chance(30):
+            step["heartbeat"] = self.random.choice((4, 5))
+        if not member:
+            if policy := self.random.choice((None, None, "try_cancel", "wait_cancellation_completed", "wait_cancellation_completed", "abandon")):
+                step |= {"on_cancel": policy} | ({"within": LONG} if policy == "abandon" else {})  # It needs an end of its own.
+            if self.chance(33):
+                step["finally"] = True
+        return step
+
+    def child(self, member: bool = False, long: int = 0) -> dict:
+        step = {"op": "child", "id": self.id(), "clean": [self.timer(1)] if self.chance(50) else []}
+        ends = long or self.random.choice((0, 0, 1, 1, 3, 20))
+        step["steps"] = [self.timer(ends)] if ends else []
+        if not long and self.chance(15):
+            step["steps"].append({"op": "fail"})
+        if not member:
+            policies = (None, None, "wait_cancellation_completed") if long else (None, None, "wait_cancellation_completed", "abandon")
+            if policy := self.random.choice(policies):
+                step["on_cancel"] = policy
+            if policy := self.random.choice((None, None, "request_cancellation", "terminate")):
+                step["on_close"] = policy
+        return step
+
+    def timer(self, seconds: int | None = None) -> dict:
+        return {"op": "timer", "id": self.id(), "seconds": seconds or self.random.randint(1, 2)}
+
+    def condition(self, _member: bool = False) -> dict:
+        step = {"op": "condition", "id": self.id(), "signals": self.random.randint(1, 3)}
+        return step | ({"seconds": 3} if self.chance(50) else {})
+
+    def members(self, count: int, policy: str | None = None) -> list[dict]:
+        kinds = [self.activity, self.activity, self.child, lambda _member: self.timer(), self.condition]
+        if self.scopes and "scoped child member" in self.cannot or policy and "child member with a policy" in self.cannot:
+            kinds.remove(self.child)
+        if "condition member" in self.cannot:
+            kinds.remove(self.condition)
+        return [self.random.choice(kinds)(True) for _ in range(count)]
+
+    def group(self, policy: str | None = None) -> dict:
+        policy = policy or self.random.choice((None, None, "cancel_remaining", "settle"))
+        members = self.members(self.random.randint(2, 4), policy)
+        if policy is None and self.chance(20):
+            members.append({"op": "group", "id": self.id(), "members": self.members(2)})
+        return {"op": "group", "id": self.id(), "members": members} | ({"policy": policy} if policy else {})
+
+    def race(self) -> dict:
+        kinds = self.random.choice(PAIRS).split()
+        if self.scopes and "scoped child member" in self.cannot and {"child", "group"} & set(kinds):
+            kinds = ["timer", "activity"]
+        self.random.shuffle(kinds)
+        make = {"timer": lambda _member: self.timer(), "activity": self.activity, "child": self.child, "condition": self.condition,
+                "group": lambda _member: {"op": "group", "id": self.id(), "members": [self.child(True), self.child(True)]}}
+        step = {"op": "race", "id": self.id(), "members": [make[kind](True) for kind in kinds]}
+        # `cancel` stops only a timer that lost.
+        loser = self.random.choice(("leave", "await", "await", "cancel", "keep"))
+        return step | ({"keep": self.name()} if loser == "keep" else {"loser": loser})
+
+    def name(self) -> str:
+        self.kept.append(f"k{self.id()}")
+        return self.kept[-1]
+
+    def start(self, step: dict) -> dict:
+        return {"op": "start", "step": step, "keep": self.name()}
+
+    def scope(self, steps: list[dict], depth: int = 0, **more) -> dict:
+        """A scope that only the driver cancels, and sometimes with a cleanup around it."""
+        scope = {"op": "scope", "id": self.id(), "steps": steps} | more
+        if self.chance(50):
+            scope["clean"] = self.steps(0, 1, 3, True)
+            if self.chance(30):
+                scope["within"] = True  # The cleanup is in the scope itself, in a shield.
+            if self.chance(30):
+                scope["wrap"] = True  # Another error carries the cancellation out of the scope.
+        if self.chance(20) and depth:
+            scope["shield"] = True
+        if "outside" not in more and self.chance(35):
+            self.cancel([scope["id"]])
+        scope.pop("outside", None)
+        return scope
+
+    def cancel(self, targets: list, **more) -> None:
+        """The driver cancels these, one after the other, some time after the first of them has opened."""
+        if self.in_cleanup:
+            return
+        self.outside.append({"after": targets[0], "ms": self.random.randrange(2500), "cancel": targets} | ({"down": True} if self.chance(30) else {}) | more)
+
+    # Shapes that chance alone hardly ever makes.
+
+    def undo(self, depth: int, cleanup: bool) -> list[dict]:
+        """The workflow cancels the scope that it's in, and goes on in a shield."""
+        first = [self.activity()] if self.chance(50) else []
+        return [self.scope([*first, {"op": "cancel"}, {"op": "shield", "steps": self.steps(depth, 1, 2, cleanup)}, *self.steps(depth, 1, 2, cleanup)], outside=False)]
+
+    def cut(self, _depth: int, _cleanup: bool) -> list[dict]:
+        """A scope that is cancelled before its next step."""
+        if self.chance(20):
+            start = self.start(self.child(long=LONG))
+            steps = [start, {"op": "cancel"}, {"op": "join", "keep": self.kept.pop()}]
+            self.random.shuffle(steps)
+            steps.sort(key=lambda step: step["op"] == "join")
+        else:
+            steps = [{"op": "cancel"}, self.random.choice((self.activity, self.child, self.group, self.race))()]
+        return [self.scope(steps, outside=False), *([self.activity()] if self.chance(50) else [])]
+
+    def left(self, _depth: int, _cleanup: bool) -> list[dict]:
+        """Steps still run when the workflow cancels their scope and leaves it."""
+        steps = [self.start(self.random.choice((self.activity, self.child))(long=LONG)) for _ in range(self.random.randint(1, 2))]
+        names = [step["keep"] for step in steps]
+        if self.chance(50):
+            steps.append(self.timer(1))
+        scope = self.scope([*steps, {"op": "cancel"}], outside=False)
+        # Their cancellation may still be on its way.
+        self.kept = [name for name in self.kept if name not in names]
+        return [scope, *(self.shielded({"op": "join", "keep": name}, 33) for name in names if self.chance(60))]
+
+    def inner(self, _depth: int, _cleanup: bool) -> list[dict]:
+        """The workflow awaits an open step in a scope inside the step's own one."""
+        start = self.start(self.random.choice((self.activity, self.child))(long=self.driver_ends))
+        self.kept.remove(start["keep"])
+        inside = self.scope([{"op": "join", "keep": start["keep"]}], outside=False)
+        outer = self.scope([start, inside, self.activity()], outside=False)
+        self.cancel([inside["id"], outer["id"]] if self.chance(50) else [outer["id"]], after=inside["id"])
+        return [outer]
+
+    def nested(self, depth: int, cleanup: bool) -> list[dict]:
+        """Two scopes, one in the other, are cancelled from outside before a worker knows of either."""
+        inside = self.scope([*self.steps(depth, 0, 1, cleanup), self.timer(self.driver_ends)], outside=False)
+        outer = self.scope([*self.steps(depth, 0, 1, cleanup), inside, self.activity()], outside=False)
+        targets = [outer["id"], inside["id"]]
+        self.random.shuffle(targets)
+        self.cancel(targets, after=inside["id"], down=self.chance(75))
+        return [outer]
+
+    def stopped_group(self, _depth: int, _cleanup: bool) -> list[dict]:
+        """A group has failed while another member runs, and then its scope is cancelled."""
+        fails = self.activity(member=True) | {"ms": 0, "fails": 1, "attempts": 1}
+        others = [self.activity(True, long=LONG), self.timer(LONG)]
+        if "scoped child member" not in self.cannot:
+            others.append(self.child(True, long=LONG))
+        group = {"op": "group", "id": self.id(), "members": [fails, self.random.choice(others)]}
+        self.random.shuffle(group["members"])
+        ends = [{"op": "cancel"}] + ([self.activity()] if self.chance(50) else [])
+        return [self.scope([group, *([self.timer(1)] if self.chance(50) else []), *ends], outside=False)]
+
+
+def named(sdk: str) -> list[dict]:
+    """Small programs around faults that random ones have found: a cleanup in which something still runs, and ends later."""
+    def act(number: int, ms: int) -> dict:
+        return {"op": "activity", "id": number, "ms": ms}
+
+    def timer(number: int, seconds: int) -> dict:
+        return {"op": "timer", "id": number, "seconds": seconds}
+
+    def child(number: int, seconds: int) -> dict:
+        return {"op": "child", "id": number, "clean": [], "steps": [timer(number + 1, seconds)]}
+
+    # What wins or ends first, and what ends about a second later.
+    late = {"timer": (act(51, 0), timer(52, 1)), "activity": (timer(51, 1), act(52, 2000)), "child": (act(51, 0), child(52, 1)),
+            "condition": (act(51, 0), {"op": "condition", "id": 52, "signals": 1}), "short": (act(51, 0), {"op": "condition", "id": 52, "signals": 99, "seconds": 1})}
+    # The Server takes only some pairs in a race, and an activity only against a timer.
+    races = late | {"child": (timer(51, 1), child(52, 2)), "condition": (timer(51, 1), {"op": "condition", "id": 52, "signals": 1}),
+                    "short": (timer(51, 1), {"op": "condition", "id": 52, "signals": 99, "seconds": 2})}
+    made = []
+    for place in ("around",) if "scoped group" in CANNOT[sdk] else ("around", "within", "inner"):
+        for cancelled in ("scope", "run"):
+            for kind, members in late.items():
+                steps = {form: [{"op": "race", "id": 50, "loser": loser, "members": list(races[kind])}] for form, loser in (("race", "leave"), ("await", "await"))}
+                for policy in ("", "settle", "cancel_remaining"):
+                    steps[f"group{policy and '_' + policy}"] = [{"op": "group", "id": 50, "members": list(members)} | ({"policy": policy} if policy else {})]
+                for form, first in steps.items():
+                    if form == "await" and (kind == "condition" or "open step" in CANNOT[sdk]) or form.startswith("group") and kind in ("condition", "short") and "condition member" in CANNOT[sdk] \
+                            or form.startswith("group_") and kind == "child" and "child member with a policy" in CANNOT[sdk]:
+                        continue
+                    # The steps after it still run when the late one has ended. After the scope the run gets a cancellation that waited.
+                    clean = [*first, act(60, 2000), act(61, 0)]
+                    scope = {"op": "scope", "id": 2, "steps": [act(3, 0), timer(4, LONG)], "clean": clean} | ({"within": True} if place == "within" else {})
+                    if place == "inner":
+                        scope = {"op": "scope", "id": 1, "steps": [scope]}
+                    made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]})
+    return made
+
+
+def program(seed: int, sdk: str) -> dict:
+    made = Maker(seed, sdk)
+    steps = made.steps(2, 4, 10)
+    made.in_cleanup = True
+    clean = made.steps(1, 1, 3, True)
+    if made.run_cancelled:
+        made.outside.append({"ms": made.random.randrange(20_000), "cancel": ["run"]})
+    return {"id": f"r{seed}", "steps": steps, "clean": clean, "outside": made.outside}
+
+
+if __name__ == "__main__":
+    print(json.dumps(program(int(sys.argv[2]), sys.argv[1]), indent=1))

@@ -1,0 +1,332 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"go.durable-workflow.com/sdk/worker"
+	"go.durable-workflow.com/sdk/workflow"
+
+	durableworkflow "go.durable-workflow.com/sdk"
+)
+
+// The interpreter of the random programs: ../../random-programs.md has the format.
+
+type randomStep struct {
+	Op       string       `json:"op,omitempty"`
+	ID       any          `json:"id,omitempty"`
+	Steps    []randomStep `json:"steps,omitempty"`
+	Clean    []randomStep `json:"clean,omitempty"`
+	Members  []randomStep `json:"members,omitempty"`
+	Seconds  int          `json:"seconds,omitempty"`
+	Signals  int          `json:"signals,omitempty"`
+	Policy   string       `json:"policy,omitempty"`
+	Loser    string       `json:"loser,omitempty"`
+	Ms       int          `json:"ms,omitempty"`
+	Fails    int          `json:"fails,omitempty"`
+	Attempts int          `json:"attempts,omitempty"`
+	Beats    int          `json:"heartbeat,omitempty"`
+	Silent   bool         `json:"silent,omitempty"`
+	Within   any          `json:"within,omitempty"` // an activity's seconds, or whether a scope's cleanup is in it
+	OnCancel string       `json:"on_cancel,omitempty"`
+	OnClose  string       `json:"on_close,omitempty"`
+	Shield   bool         `json:"shield,omitempty"`
+	Wrap     bool         `json:"wrap,omitempty"`
+}
+
+// A Go update takes a struct.
+type whichScope struct {
+	Scope any `json:"scope"`
+}
+
+type opened struct {
+	run   string
+	scope string
+}
+
+var (
+	randomProgram = durableworkflow.Workflow[randomStep, []string]("matrix.program")
+	programWork   = durableworkflow.Activity[randomStep, string]("matrix.program.work")
+	// The open scopes of each run, for the update.
+	programScopes sync.Map
+)
+
+type programRun struct {
+	seen      []string
+	signals   int
+	cancelled bool // the run's cancellation has reached the workflow
+}
+
+type programRunKey struct{}
+
+func tell(what string, about map[string]any) {
+	about["what"] = what
+	text, _ := json.Marshal(about)
+	fmt.Println("program", string(text))
+}
+
+// failed says that a step failed, and the program goes on after that. Any other error ends the workflow or suspends it.
+func failed(err error) bool {
+	var activity *durableworkflow.ActivityError
+	var child *durableworkflow.ChildWorkflowError
+	return errors.As(err, &activity) || errors.As(err, &child)
+}
+
+func stopped(err error) *workflow.CancellationError {
+	var cancelled *workflow.CancellationError
+	errors.As(err, &cancelled)
+	return cancelled
+}
+
+func (step randomStep) activity() workflow.ActivityOptions {
+	options := workflow.ActivityOptions{CancellationPolicy: workflow.ActivityCancellationPolicy(step.OnCancel), HeartbeatTimeout: time.Duration(step.Beats) * time.Second}
+	if step.Attempts > 0 {
+		options.RetryPolicy = &workflow.ActivityRetryPolicy{MaxAttempts: step.Attempts, Backoff: []time.Duration{time.Second, 2 * time.Second}}
+	}
+	if step.OnCancel == "abandon" {
+		options.ScheduleToCloseTimeout = time.Hour
+	}
+	return options
+}
+
+func (step randomStep) child() workflow.ChildWorkflowOptions {
+	return workflow.ChildWorkflowOptions{CancellationPolicy: workflow.ChildCancellationPolicy(step.OnCancel), ParentClosePolicy: workflow.ParentClosePolicy(step.OnClose)}
+}
+
+func (step randomStep) condition(run *programRun) (workflow.ConditionOptions, func() bool) {
+	return workflow.ConditionOptions{Key: fmt.Sprint("signals-", step.ID), Revision: "v1", Timeout: time.Duration(step.Seconds) * time.Second}, func() bool { return run.signals >= step.Signals }
+}
+
+func said[T any](value T, err error) (string, error) { return fmt.Sprint(value), err }
+
+func (run *programRun) steps(ctx workflow.Context, steps []randomStep) error {
+	for _, step := range steps {
+		text, err := run.step(ctx, step)
+		if failed(err) {
+			text = "failed"
+		} else if err != nil {
+			return err
+		}
+		run.seen = append(run.seen, fmt.Sprint(step.Op, " ", step.ID, " ", text))
+	}
+	return nil
+}
+
+func (run *programRun) step(ctx workflow.Context, step randomStep) (string, error) {
+	switch step.Op {
+	case "activity":
+		return workflow.CallActivityWithOptions(ctx, programWork, step, step.activity())
+	case "child":
+		return said(workflow.CallChildWorkflowWithOptions(ctx, randomProgram, step, step.child()))
+	case "timer":
+		return "fired", workflow.Sleep(ctx, time.Duration(step.Seconds)*time.Second)
+	case "condition":
+		options, isTrue := step.condition(run)
+		return said(workflow.AwaitCondition(ctx, options, isTrue))
+	case "group":
+		branches := make([]func(workflow.Context) (string, error), len(step.Members))
+		for i, member := range step.Members {
+			branches[i] = func(ctx workflow.Context) (string, error) { return run.step(ctx, member) }
+		}
+		if step.Policy == "settle" {
+			outcomes, err := workflow.ParallelSettled(ctx, branches...)
+			return fmt.Sprint(len(outcomes)), err
+		}
+		return said(workflow.ParallelWithOptions(ctx, workflow.ParallelOptions{FailurePolicy: workflow.ParallelFailurePolicy(step.Policy)}, branches...))
+	case "race":
+		return run.race(ctx, step)
+	case "scope":
+		return run.scope(ctx, step)
+	case "shield":
+		return "done", shielded(ctx, func(ctx workflow.Context) error { return run.steps(ctx, step.Steps) })
+	case "cancel":
+		found, _ := programScopes.Load(ctx.Value(opened{}))
+		scope, ok := found.(*workflow.CancellationScope)
+		if !ok {
+			return "", errors.New("FAULT the code isn't in a scope")
+		}
+		return "asked", scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "inside", CleanupTimeout: 10 * time.Minute})
+	case "fail":
+		return "", errors.New("meant to fail")
+	}
+	return "", errors.New("unknown step " + step.Op)
+}
+
+func shielded(ctx workflow.Context, body func(workflow.Context) error) error {
+	return workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: true}, func(ctx workflow.Context, _ *workflow.CancellationScope) error { return body(ctx) })
+}
+
+// future prepares a member of a race. The function reads its result.
+func (run *programRun) future(step randomStep) (workflow.Awaitable, func(workflow.Context) (string, error), error) {
+	switch step.Op {
+	case "activity":
+		future, err := workflow.PrepareActivityWithOptions(programWork, step, step.activity())
+		return future, func(ctx workflow.Context) (string, error) { return future.Get(ctx) }, err
+	case "timer":
+		future := workflow.PrepareTimer(time.Duration(step.Seconds) * time.Second)
+		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }, nil
+	case "condition":
+		future, err := workflow.PrepareCondition(step.condition(run))
+		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }, err
+	case "child":
+		future, err := workflow.PrepareChildWorkflowWithOptions(randomProgram, step, step.child())
+		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }, err
+	}
+	children := make([]*workflow.Future[[]string], len(step.Members))
+	for i, member := range step.Members {
+		var err error
+		if children[i], err = workflow.PrepareChildWorkflowWithOptions(randomProgram, member, member.child()); err != nil {
+			return nil, nil, err
+		}
+	}
+	future, err := workflow.PrepareChildGroup(children...)
+	return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }, err
+}
+
+func (run *programRun) race(ctx workflow.Context, step randomStep) (string, error) {
+	var members [2]workflow.Awaitable
+	var results [2]func(workflow.Context) (string, error)
+	for i := range members {
+		var err error
+		if members[i], results[i], err = run.future(step.Members[i]); err != nil {
+			return "", err
+		}
+	}
+	first, err := workflow.Select(ctx, members[:]...)
+	if err != nil {
+		return "", err
+	}
+	run.seen = append(run.seen, fmt.Sprint("race ", step.ID, " won by ", first.Index()))
+	if step.Loser == "cancel" && step.Members[1-first.Index()].Op == "timer" {
+		if err := first.CancelLosers(); err != nil {
+			return "", err
+		}
+	}
+	return results[first.Index()](ctx)
+}
+
+// clean runs a cleanup in a shield. A group or a race can't be in one, so the run's cancellation can interrupt them.
+func (run *programRun) clean(ctx workflow.Context, steps []randomStep) error {
+	body := func(ctx workflow.Context) error { return run.steps(ctx, steps) }
+	for _, step := range steps {
+		if step.Op == "group" || step.Op == "race" {
+			already := run.cancelled
+			err := body(ctx)
+			if cancelled := stopped(err); cancelled != nil && (already || !cancelled.RunCancelled) {
+				return errors.New("FAULT a cleanup was cancelled")
+			}
+			return err
+		}
+	}
+	err := shielded(ctx, body)
+	if stopped(err) != nil {
+		return errors.New("FAULT a cleanup was cancelled")
+	}
+	return err
+}
+
+func (run *programRun) scope(ctx workflow.Context, step randomStep) (string, error) {
+	key, before := opened{ctx.RunID(), fmt.Sprint(step.ID)}, run.cancelled
+	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: step.Shield}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+		programScopes.Store(key, scope)
+		tell("opened", map[string]any{"run": key.run, "scope": step.ID, "name": whichScope{step.ID}})
+		err := run.steps(workflow.WithValue(ctx, opened{}, key), step.Steps)
+		if stopped(err) != nil {
+			if step.Within == true {
+				if err := run.clean(ctx, step.Clean); err != nil {
+					return err
+				}
+			}
+			if step.Wrap {
+				err = fmt.Errorf("wrapped: %w", err)
+			}
+		}
+		return err
+	})
+	cancelled := stopped(err)
+	if err == nil || cancelled != nil {
+		programScopes.Delete(key)
+	}
+	if cancelled == nil {
+		return "left", err
+	}
+	run.cancelled = run.cancelled || cancelled.RunCancelled
+	if step.Within != true {
+		if err := run.clean(ctx, step.Clean); err != nil {
+			return "", err
+		}
+	}
+	// It can have come from further out. Then it goes on.
+	if run.cancelled && !before {
+		return "", err
+	}
+	return "cancelled", nil
+}
+
+func runProgram(ctx workflow.Context, program randomStep) ([]string, error) {
+	run := &programRun{}
+	ctx = workflow.WithValue(ctx, programRunKey{}, run) // for the signal
+	err := run.steps(ctx, program.Steps)
+	if cancelled := stopped(err); cancelled != nil {
+		if !cancelled.RunCancelled {
+			return nil, errors.New("FAULT the cancellation of a scope left it")
+		}
+		run.cancelled = true
+		last := randomStep{Op: "activity", ID: "cleaned"}
+		if err := run.clean(ctx, append(program.Clean, last)); err != nil {
+			return nil, err
+		}
+	}
+	return run.seen, err
+}
+
+func workOnce(ctx context.Context, step randomStep) (string, error) {
+	info, _ := worker.ActivityInfoFromContext(ctx)
+	say := func(what, how string) {
+		tell(what, map[string]any{"run": info.RunID, "id": step.ID, "attempt": info.AttemptNumber, "call": info.AttemptID, "how": how})
+	}
+	say("start", "")
+	how := "stopped"
+	defer func() { say("end", how) }()
+	for ends := time.Now().Add(time.Duration(step.Ms) * time.Millisecond); time.Until(ends) > 0; {
+		if !step.Silent {
+			if err := worker.RecordActivityHeartbeat(ctx, worker.ActivityProgress{}); err != nil {
+				return "", err
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(min(time.Until(ends), 300*time.Millisecond)):
+		}
+	}
+	if info.AttemptNumber <= step.Fails {
+		how = "failed"
+		return "", errors.New("unlucky")
+	}
+	how = "returned"
+	return fmt.Sprint("did ", step.ID), nil
+}
+
+func registerPrograms(registry *worker.Registry) error {
+	return errors.Join(
+		worker.RegisterWorkflow(registry, randomProgram, runProgram),
+		worker.RegisterActivity(registry, programWork, workOnce),
+		worker.RegisterSignal(registry, randomProgram, durableworkflow.Signal[empty]("go"), func(ctx workflow.Context, _ empty) error {
+			ctx.Value(programRunKey{}).(*programRun).signals++
+			return nil
+		}),
+		worker.RegisterUpdate(registry, randomProgram, durableworkflow.Update[whichScope, string]("cancel"), func(ctx workflow.Context, which whichScope) (string, error) {
+			found, _ := programScopes.Load(opened{ctx.RunID(), fmt.Sprint(which.Scope)})
+			scope, ok := found.(*workflow.CancellationScope)
+			if !ok {
+				return "", errors.New("no such scope is open")
+			}
+			return "asked", scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "outside", CleanupTimeout: 10 * time.Minute})
+		}),
+	)
+}

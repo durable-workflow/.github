@@ -88,6 +88,9 @@ class Proxy:
         # What happens before a worker gets a later page of a history that it reads again in the middle of a task.
         self.between_pages = None
         self.recorded: set[str] = set()  # the tasks that have recorded something and go on
+        # program_run.py looks at every request: before the Server gets it, and with the answer.
+        self.before = lambda _path: None
+        self.seen = lambda _path, _body, _status, _answer, _began: None
         proxy = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -218,6 +221,7 @@ class Proxy:
         task_id, _, step = path.partition("/workflow-tasks/")[2].partition("/")
         if self.between_pages and step == "history" and task_id in self.recorded and json.loads(body).get("next_history_page_token") not in (None, "MA=="):
             self.between_pages()
+        self.before(path)
         connection, began = http.client.HTTPConnection(self.host, self.port, timeout=90), time.monotonic()
         try:
             headers = {key: value for key, value in handler.headers.items() if key.lower() not in HOP}
@@ -238,6 +242,7 @@ class Proxy:
             return
         finally:
             connection.close()
+        self.seen(path, body, answer.status, gzip.decompress(data) if answer.getheader("Content-Encoding") == "gzip" else data, began)
         if answer.status < 300 and step.startswith(("cancellation-scopes/", "local-activities/", "cancellation/")):
             self.recorded.add(task_id)
         if answer.status < 300:

@@ -23,6 +23,7 @@ from steps import Steps
 from losers import Late, Losers
 from nested import Nested
 from messages import Messages, beating, busy, report
+from programs import Program, work as program_work
 from values import ValueChild, Values, echo, fail, fail_typed
 from reports import Reports, heavy
 from unwritable import Unwritable, beats, give
@@ -520,7 +521,7 @@ def kind_of(error):
     return "wrapped" if isinstance(error.__cause__, WorkflowCancelled) else "replaced"
 
 
-WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Checkpoints, Conflicts, Layers, Late, Losers, Nested, Starts, Steps, Unwritable, Reports, Refusing, Values, ValueChild]
+WORKFLOWS = [Exit, Race, Refund, Messages, Child, Children, Sleeper, Handle, Overlap, Await, Kept, Program, Checkpoints, Conflicts, Layers, Late, Losers, Nested, Starts, Steps, Unwritable, Reports, Refusing, Values, ValueChild]
 
 
 def ends_as_recorded(commands, closing, cancelled):
@@ -560,7 +561,7 @@ async def main():
             client,
             task_queue=os.environ["TASK_QUEUE"],
             workflows=WORKFLOWS,
-            activities=[step, give, beats, heavy, cleanup, local, odd, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
+            activities=[step, program_work, give, beats, heavy, cleanup, local, odd, quick, refuse, refund, work, busy, beating, report, echo, fail, fail_typed],
             worker_id=os.environ.get("WORKER_ID"),
             poll_timeout=float(os.environ.get("POLL_SECONDS", "2")),
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),

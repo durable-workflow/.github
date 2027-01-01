@@ -1,0 +1,212 @@
+"""The interpreter of the random programs: ../../random-programs.md has the format."""
+
+import asyncio
+import json
+import time
+
+from durable_workflow import activity, workflow
+from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, DurableOperationCancelled, WorkflowCancelled
+
+FAILED = (ActivityFailed, ChildWorkflowFailed, DurableOperationCancelled)
+
+
+class Fault(Exception):
+    """The workflow saw something that can't be right. The checker looks for this text in the run's end."""
+
+    def __init__(self, text):
+        super().__init__(f"FAULT {text}")
+
+
+class Wrapped(Exception):
+    pass
+
+
+def say(what, **fields):
+    print("program", json.dumps({"what": what, **fields}), flush=True)
+
+
+@activity.defn(name="matrix.program.work")
+async def work(step):
+    info = activity.context().info
+    about = {"run": info.run_id, "id": step["id"], "attempt": info.attempt_number, "call": info.activity_attempt_id}
+    say("start", **about)
+    how = "stopped"
+    try:
+        ends = time.monotonic() + step["ms"] / 1000
+        while (left := ends - time.monotonic()) > 0:
+            if not step.get("silent"):
+                await activity.context().heartbeat()
+            await asyncio.sleep(min(left, 0.3))
+        how = "failed" if info.attempt_number <= step.get("fails", 0) else "returned"
+        if how == "failed":
+            raise RuntimeError("unlucky")
+        return f"did {step['id']}"
+    finally:
+        say("end", how=how, **about)
+
+
+@workflow.defn(name="matrix.program")
+class Program:
+    def __init__(self):
+        self.ctx, self.seen, self.kept, self.scopes, self.here, self.signals, self.cleaning = None, [], {}, {}, [], 0, 0
+
+    @workflow.signal("go")
+    def go(self, *_):
+        self.signals += 1
+
+    @workflow.update("cancel")
+    def cancel_from_outside(self, which):
+        self.ctx.request_scope_cancellation(self.scopes[which], "outside", cleanup_timeout_seconds=600)
+        return "asked"
+
+    def run(self, ctx, program):
+        self.ctx = ctx
+        try:
+            yield from self.steps(program["steps"])
+        except WorkflowCancelled as cancelled:
+            if not ctx.is_cancellation_requested:
+                raise Fault("the cancellation of a scope left it") from cancelled
+            yield from self.clean([*program["clean"], {"op": "activity", "id": "cleaned", "ms": 0}])
+            raise
+        return self.seen
+
+    def clean(self, steps):
+        """Nothing may interrupt a cleanup."""
+        self.cleaning += 1
+        try:
+            yield from self.steps(steps)
+        except WorkflowCancelled as again:
+            raise Fault("a cleanup was cancelled") from again
+        finally:
+            self.cleaning -= 1
+
+    def see(self, step, text):
+        self.seen.append(f"{step['op']} {step.get('id', step.get('keep', ''))} {text}")
+
+    def steps(self, steps):
+        for step in steps:
+            try:
+                self.see(step, self.text((yield from getattr(self, step["op"])(step))))
+            except FAILED as failed:
+                self.see(step, type(failed).__name__)
+
+    @staticmethod
+    def text(value):
+        return json.dumps([getattr(one, "value", one) for one in value] if isinstance(value, list) else value)
+
+    # Steps that can also be a member of a group or a race.
+
+    def member(self, step):
+        """What the workflow yields for this step."""
+        ctx, op = self.ctx, step["op"]
+        if op == "activity":
+            retries = {"retry_policy": {"max_attempts": step["attempts"], "backoff_seconds": [1, 2]}} if "attempts" in step else {}
+            return ctx.schedule_activity("matrix.program.work", [step], cancellation_policy=step.get("on_cancel"), heartbeat_timeout=step.get("heartbeat"),
+                                         schedule_to_close_timeout=step.get("within"), **retries)
+        if op == "child":
+            return ctx.start_child_workflow("matrix.program", [step], cancellation_policy=step.get("on_cancel"), parent_close_policy=step.get("on_close"))
+        if op == "timer":
+            return ctx.start_timer(step["seconds"])
+        if op == "condition":
+            return ctx.wait_condition(lambda: self.signals >= step["signals"], key=f"signals-{step['id']}", timeout=step.get("seconds"))
+        members = [self.member(one) for one in step["members"]]
+        return ctx.parallel(members, on_failure=step["policy"]) if "policy" in step else members
+
+    def plain(self, step):
+        if not step.get("finally"):
+            return (yield self.member(step))
+        done = {}
+        try:
+            value = yield self.member(step)
+            done["op"] = step["op"]
+            return value
+        except (Exception, WorkflowCancelled):
+            done["op"] = step["op"]
+            raise
+        finally:
+            # Fails if the worker drops the run while it waits here. No other run may notice.
+            done["op"]
+
+    activity = child = timer = condition = group = plain
+
+    def race(self, step):
+        first = yield self.ctx.select(dict(zip("xy", map(self.member, step["members"]))))
+        self.see(step, f"won by {first.key}")
+        loser = first.handles["y" if first.key == "x" else "x"]
+        if "keep" in step:
+            self.kept[step["keep"]] = loser
+        elif step["loser"] == "await":
+            try:
+                self.see(step, f"lost {self.text((yield loser))}")
+            except FAILED as failed:
+                self.see(step, f"lost {type(failed).__name__}")
+        elif step["loser"] == "cancel" and loser.kind == "timer":
+            yield loser.cancel()
+        return first.result()
+
+    def start(self, step):
+        """A step starts with the command that waits for it. So it's in a race, which something short wins."""
+        quick = self.ctx.start_timer(1)
+        if step["step"]["op"] == "timer":  # The Server takes no race of timers alone.
+            quick = self.ctx.schedule_activity("matrix.program.work", [{"id": f"beside {step['keep']}", "ms": 0}])
+        first = yield self.ctx.select({"step": self.member(step["step"]), "quick": quick})
+        self.kept[step["keep"]] = first.handles["step"]
+        return "started"
+
+    def join(self, step):
+        handle = self.kept.pop(step["keep"], None)
+        if handle is None:
+            return "nothing"
+        try:
+            return (yield handle)
+        except CancellationScopeCancelled as cancelled:
+            # The step was cancelled with its own scope, which the workflow has left.
+            if not self.cleaning and (cancelled.scope_id in self.scopes.values() or self.ctx.is_cancellation_requested):
+                raise
+            return "cancelled"
+
+    # Blocks.
+
+    def fail(self, _step):
+        raise RuntimeError("meant to fail")
+        yield
+
+    def cancel(self, _step):
+        """The workflow cancels the scope that it's in. The next step without a shield gets that."""
+        yield self.here[-1].cancel("inside", cleanup_timeout_seconds=600)
+
+    def shield(self, step):
+        with self.ctx.cancellation_shield():
+            yield from self.steps(step["steps"])
+
+    def scope(self, step):
+        before = self.ctx.is_cancellation_requested
+
+        def body(scope):
+            self.scopes[step["id"]] = scope.scope_id
+            self.here.append(scope)
+            say("opened", run=self.ctx.run_id, scope=step["id"])
+            try:
+                yield from self.steps(step["steps"])
+            except WorkflowCancelled as cancelled:
+                if step.get("within"):
+                    with self.ctx.cancellation_shield():
+                        yield from self.clean(step["clean"])
+                if step.get("wrap"):
+                    raise Wrapped("wrapped") from cancelled
+                raise
+            finally:
+                self.here.pop()
+                del self.scopes[step["id"]]
+
+        try:
+            yield from self.ctx.cancellation_scope(body, shield_parent=step.get("shield", False))
+            return "left"
+        except (WorkflowCancelled, Wrapped) as error:
+            if "clean" in step and not step.get("within"):
+                with self.ctx.cancellation_shield():
+                    yield from self.clean(step["clean"])
+            # It can have come from further out. Then it goes on.
+            if self.ctx.is_cancellation_requested and not before:
+                raise (error.__cause__ if isinstance(error, Wrapped) else error)
+            return "cancelled"

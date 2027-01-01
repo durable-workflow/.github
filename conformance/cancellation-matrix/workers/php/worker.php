@@ -38,6 +38,7 @@ require (getenv('SDK_AUTOLOAD') ?: __DIR__.'/vendor/autoload.php');
 require __DIR__ . '/children.php';
 require __DIR__ . '/handles.php';
 require __DIR__ . '/overlaps.php';
+require __DIR__ . '/programs.php';
 require __DIR__ . '/awaits.php';
 require __DIR__ . '/kept.php';
 require __DIR__ . '/layers.php';
@@ -775,6 +776,7 @@ if (getenv('REPLAY')) {
         'matrix.children' => new MatrixChildren(),
         'matrix.handle' => new MatrixHandle(),
         'matrix.overlap' => new MatrixOverlap(),
+        'matrix.program' => new MatrixProgram(),
         'matrix.await' => new MatrixAwait(),
         'matrix.kept' => new MatrixKept(),
         'matrix.losers' => new MatrixLosers(),
@@ -844,6 +846,7 @@ $serve = static function (bool $workflows, int $process): never {
         $worker->register(new WorkflowFactory(static fn (): MatrixChildren => new MatrixChildren()));
         $worker->register(new WorkflowFactory(static fn (): MatrixHandle => new MatrixHandle()));
         $worker->register(new WorkflowFactory(static fn (): MatrixOverlap => new MatrixOverlap()));
+        $worker->register(new WorkflowFactory(static fn (): MatrixProgram => new MatrixProgram()));
         $worker->register(new WorkflowFactory(static fn (): MatrixKept => new MatrixKept()));
         $worker->register(new WorkflowFactory(static fn (): MatrixAwait => new MatrixAwait()));
         $worker->register(new WorkflowFactory(static fn (): MatrixLosers => new MatrixLosers()));
@@ -890,6 +893,7 @@ $serve = static function (bool $workflows, int $process): never {
             usleep($ms * 1000);
         });
     } else {
+        $worker->registerActivity('matrix.program.work', MatrixProgram::work(...));
         $worker->registerActivity('matrix.beats', MatrixUnwritable::beat(...));
         $worker->registerActivity('matrix.heavy', MatrixReports::heavy(...));
         $worker->registerActivity('matrix.value', static fn (ActivityContext $ctx): mixed => MatrixUnwritable::value());

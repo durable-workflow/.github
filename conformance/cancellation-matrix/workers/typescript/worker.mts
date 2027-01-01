@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { children } from './children.mts';
 import { handles } from './handles.mts';
 import { overlaps } from './overlaps.mts';
+import { programs as randomPrograms } from './programs.mts';
 import { awaits } from './awaits.mts';
 import { kept } from './kept.mts';
 import { layers } from './layers.mts';
@@ -691,10 +692,11 @@ const refundFlow = defineWorkflow(
 );
 
 const programs = messages(sdk);
+const random = randomPrograms(sdk);
 const valueCases = values(sdk);
 const unwritableCases = unwritable(sdk);
 const reportCases = reports(sdk);
-const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), ...losers(sdk), checkpoints(sdk), conflicts(sdk), stepsBefore(sdk), layers(sdk), nested(sdk), starts(sdk), unwritableCases.workflow, reportCases.workflow, ...valueCases.workflows];
+const workflows = [flow, exitFlow, raceFlow, refundFlow, programs.workflow, random.workflow, child, refusing, ...children(sdk), handles(sdk), overlaps(sdk), awaits(sdk), kept(sdk), ...losers(sdk), checkpoints(sdk), conflicts(sdk), stepsBefore(sdk), layers(sdk), nested(sdk), starts(sdk), unwritableCases.workflow, reportCases.workflow, ...valueCases.workflows];
 
 if (process.env['REPLAY']) {
   const { replay_body: body } = JSON.parse(readFileSync(process.env['REPLAY'], 'utf8'));
@@ -714,6 +716,7 @@ const worker = new Worker({
   workflows,
   activities: [
     ...programs.activities,
+    random.activity,
     ...valueCases.activities,
     ...unwritableCases.activities,
     reportCases.activity,

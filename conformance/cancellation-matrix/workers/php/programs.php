@@ -1,0 +1,275 @@
+<?php
+
+declare(strict_types=1);
+
+// The interpreter of the random programs: ../../random-programs.md has the format.
+
+use DurableWorkflow\Attribute\Signal;
+use DurableWorkflow\Attribute\Update;
+use DurableWorkflow\Attribute\Workflow;
+use DurableWorkflow\Exception\ActivityFailed;
+use DurableWorkflow\Exception\ChildWorkflowFailed;
+use DurableWorkflow\Exception\DurableOperationCancelled;
+use DurableWorkflow\Exception\WorkflowCancelled;
+use DurableWorkflow\Worker\ActivityContext;
+use DurableWorkflow\Worker\CancellationScope;
+use DurableWorkflow\Worker\QueryContext;
+use DurableWorkflow\Worker\ScopedCancellationContext;
+use DurableWorkflow\Worker\WorkflowContext;
+
+final class MatrixProgram
+{
+    private WorkflowContext $ctx;
+
+    /** @var list<string> */
+    private array $seen = [];
+
+    /** @var array<string, object> the handles of steps that the workflow awaits later */
+    private array $kept = [];
+
+    /** @var array<int, CancellationScope> the open scopes by their number in the program, from the outermost one on */
+    private array $scopes = [];
+
+    private int $cleaning = 0;
+
+    /** @param array<string, mixed> $program */
+    #[Workflow('matrix.program')]
+    public function run(WorkflowContext $ctx, array $program): array
+    {
+        $this->ctx = $ctx;
+        try {
+            $this->steps($program['steps']);
+        } catch (WorkflowCancelled $cancelled) {
+            if (!$ctx->isCancellationRequested()) {
+                throw new LogicException('FAULT the cancellation of a scope left it');
+            }
+            $this->clean([...$program['clean'], ['op' => 'activity', 'id' => 'cleaned', 'ms' => 0]]);
+
+            throw $cancelled;
+        }
+
+        return $this->seen;
+    }
+
+    #[Signal('go')]
+    public function go(): void
+    {
+    }
+
+    #[Update('cancel')]
+    public function cancelFromOutside(QueryContext $context, string $scope): string
+    {
+        $context->requestScopeCancellation($scope, 'outside', 600);
+
+        return 'asked';
+    }
+
+    /** Nothing may interrupt a cleanup. */
+    private function clean(array $steps): void
+    {
+        ++$this->cleaning;
+        try {
+            $this->steps($steps);
+        } catch (WorkflowCancelled) {
+            throw new LogicException('FAULT a cleanup was cancelled');
+        } finally {
+            --$this->cleaning;
+        }
+    }
+
+    private function see(array $step, string $text): void
+    {
+        $this->seen[] = implode(' ', [$step['op'], $step['id'] ?? $step['keep'] ?? '', $text]);
+    }
+
+    private function steps(array $steps): void
+    {
+        foreach ($steps as $step) {
+            try {
+                $this->see($step, json_encode($this->step($step), JSON_THROW_ON_ERROR));
+            } catch (ActivityFailed|ChildWorkflowFailed|DurableOperationCancelled $failed) {
+                $this->see($step, $failed::class);
+            }
+        }
+    }
+
+    private function step(array $step): mixed
+    {
+        return match ($step['op']) {
+            'activity', 'child', 'timer', 'condition', 'group' => $this->plain($step),
+            'race' => $this->race($step),
+            'start' => $this->start($step),
+            'join' => $this->join($step),
+            'scope' => $this->scope($step),
+            'shield' => $this->ctx->cancellationShield(fn (): mixed => $this->steps($step['steps'])),
+            'cancel' => $this->scopes[array_key_last($this->scopes)]->cancel('inside', 600),
+            'fail' => throw new RuntimeException('meant to fail'),
+        };
+    }
+
+    // Steps that can also be a member of a group or a race.
+
+    private function member(array $step): mixed
+    {
+        $ctx = $this->ctx;
+
+        return match ($step['op']) {
+            'activity' => $ctx->deferActivity('matrix.program.work', [$step], array_filter([
+                'cancellation_policy' => $step['on_cancel'] ?? null, 'heartbeat_timeout' => $step['heartbeat'] ?? null, 'schedule_to_close_timeout' => $step['within'] ?? null,
+                'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => [1, 2]] : null,
+            ])),
+            'child' => $ctx->deferChildWorkflow('matrix.program', [$step], self::childOptions($step)),
+            'timer' => $ctx->deferTimer($step['seconds']),
+            'condition' => $ctx->deferCondition(static fn (): bool => count($ctx->signals('go')) >= $step['signals'], "signals-{$step['id']}", $step['seconds'] ?? null),
+            'group' => fn (): array => $ctx->all(array_map($this->member(...), $step['members']), $step['policy'] ?? null),
+        };
+    }
+
+    private static function childOptions(array $step): array
+    {
+        return array_filter(['cancellation_policy' => $step['on_cancel'] ?? null, 'parent_close_policy' => $step['on_close'] ?? null]);
+    }
+
+    private function plain(array $step): mixed
+    {
+        if (!($step['finally'] ?? false)) {
+            return $step['op'] === 'group' ? $this->member($step)() : $this->ctx->all([$this->member($step)])[0];
+        }
+        $done = null;
+        try {
+            $value = $this->ctx->all([$this->member($step)])[0];
+            $done = new ArrayObject();
+
+            return $value;
+        } catch (Throwable $error) {
+            $done = new ArrayObject();
+
+            throw $error;
+        } finally {
+            // Fails if the worker drops the run while it waits here. No other run may notice.
+            $done->count();
+        }
+    }
+
+    private function race(array $step): mixed
+    {
+        $first = $this->ctx->select(['x' => $this->member($step['members'][0]), 'y' => $this->member($step['members'][1])]);
+        $this->see($step, "won by {$first->key}");
+        $loser = $first->handles[$first->key === 'x' ? 'y' : 'x'] ?? null;
+        if (isset($step['keep'])) {
+            $this->kept[$step['keep']] = $loser;
+        } elseif ($step['loser'] === 'await' && $loser !== null) {
+            try {
+                $this->see($step, 'lost ' . json_encode($loser->await(), JSON_THROW_ON_ERROR));
+            } catch (ActivityFailed|ChildWorkflowFailed|DurableOperationCancelled $failed) {
+                $this->see($step, 'lost ' . $failed::class);
+            }
+        } elseif ($step['loser'] === 'cancel' && $loser?->kind === 'timer') {
+            $loser->cancel();
+        }
+
+        return $first->result();
+    }
+
+    /** Only a child can start on its own. Any other step is in a race, which something short wins. */
+    private function start(array $step): string
+    {
+        $one = $step['step'];
+        if ($one['op'] === 'child') {
+            $this->kept[$step['keep']] = $this->ctx->startChildWorkflow('matrix.program', [$one], self::childOptions($one));
+
+            return 'started';
+        }
+        // The Server takes no race of timers alone.
+        $quick = $one['op'] === 'timer' ? $this->ctx->deferActivity('matrix.program.work', [['id' => "beside {$step['keep']}", 'ms' => 0]]) : $this->ctx->deferTimer(1);
+        $this->kept[$step['keep']] = $this->ctx->select(['step' => $this->member($one), 'quick' => $quick])->handles['step'];
+
+        return 'started';
+    }
+
+    private function join(array $step): mixed
+    {
+        $handle = $this->kept[$step['keep']] ?? null;
+        unset($this->kept[$step['keep']]);
+        if ($handle === null) {
+            return 'nothing';
+        }
+        try {
+            return $handle->await();
+        } catch (WorkflowCancelled $cancelled) {
+            // The step was cancelled with its own scope, which the workflow has left.
+            $scope = $cancelled->context instanceof ScopedCancellationContext ? $cancelled->context->scopeId : null;
+            $open = array_map(static fn (CancellationScope $one): string => $one->id, $this->scopes);
+            if ($this->cleaning === 0 && ($scope === null || in_array($scope, $open, true) || $this->ctx->isCancellationRequested())) {
+                throw $cancelled;
+            }
+
+            return 'cancelled';
+        }
+    }
+
+    private function scope(array $step): string
+    {
+        $ctx = $this->ctx;
+        $before = $ctx->isCancellationRequested();
+        $cleanup = fn (): mixed => $ctx->cancellationShield(fn (): mixed => $this->clean($step['clean'] ?? []));
+        $within = $step['within'] ?? false;
+        try {
+            $ctx->cancellationScope(function (CancellationScope $scope) use ($ctx, $step, $cleanup, $within): void {
+                $this->scopes[$step['id']] = $scope;
+                echo 'program '.json_encode(['what' => 'opened', 'run' => $ctx->runId, 'scope' => $step['id'], 'name' => $scope->id])."\n"; // in one piece, because several processes write here
+                try {
+                    $this->steps($step['steps']);
+                } catch (WorkflowCancelled $cancelled) {
+                    if ($within) {
+                        $cleanup();
+                    }
+                    throw $step['wrap'] ?? false ? new RuntimeException('wrapped', 0, $cancelled) : $cancelled;
+                } finally {
+                    unset($this->scopes[$step['id']]);
+                }
+            }, $step['shield'] ?? false);
+
+            return 'left';
+        } catch (WorkflowCancelled|RuntimeException $error) {
+            $cancelled = $error instanceof WorkflowCancelled ? $error : $error->getPrevious();
+            if (!$cancelled instanceof WorkflowCancelled) {
+                throw $error;
+            }
+            if (!$within) {
+                $cleanup();
+            }
+            // It can have come from further out. Then it goes on.
+            return $ctx->isCancellationRequested() && !$before ? throw $cancelled : 'cancelled';
+        }
+    }
+
+    /** @param array<string, mixed> $step */
+    public static function work(ActivityContext $context, array $step): string
+    {
+        $say = static function (string $what, array $more = []) use ($context, $step): void {
+            echo 'program '.json_encode(['what' => $what, 'run' => $context->runId, 'id' => $step['id'], 'attempt' => $context->attemptNumber, 'call' => $context->activityAttemptId] + $more)."\n"; // in one piece, because several processes write here
+        };
+        $say('start');
+        $how = 'stopped';
+        try {
+            $end = hrtime(true) + $step['ms'] * 1_000_000;
+            while (hrtime(true) < $end) {
+                if (!($step['silent'] ?? false)) {
+                    $context->heartbeat();
+                }
+                usleep((int) max(1, min(300_000, ($end - hrtime(true)) / 1000)));
+            }
+            if ($context->attemptNumber <= ($step['fails'] ?? 0)) {
+                $how = 'failed';
+
+                throw new RuntimeException('unlucky');
+            }
+            $how = 'returned';
+
+            return "did {$step['id']}";
+        } finally {
+            $say('end', ['how' => $how]);
+        }
+    }
+}

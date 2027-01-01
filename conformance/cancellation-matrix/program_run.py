@@ -1,0 +1,326 @@
+"""Runs the random programs of programs.py with several workers of one SDK, which it stops, kills and freezes.
+
+    python3 program_run.py --sdk python --worker "python workers/python/worker.py" --server URL --token TOKEN \\
+        --programs 1:30 --report build/programs.json
+
+For --seconds it disturbs the workers and cancels runs and scopes as the programs say. Then healthy workers finish the runs.
+The report has all that was seen. program_check.py looks for faults in it, also later and on its own.
+Give the Server short leases, such as DW_WORKFLOW_TASK_TIMEOUT=10 and DW_ACTIVITY_TASK_TIMEOUT=8.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "raw-protocol")]
+
+import program_check  # noqa: E402
+import programs  # noqa: E402
+from proxy import Proxy  # noqa: E402
+from rawproto.client import ControlPlane  # noqa: E402
+from rawproto.http import ProtocolError, Transport  # noqa: E402
+from run import CLOSED, Worker, end_workers_when_stopped, replays_whole  # noqa: E402
+
+CLEANUP_SECONDS = 600
+TASK = re.compile(r"/worker/(workflow|activity)-tasks/([^/]+)/(.+)$")
+FIELDS = ("workflow_task_attempt", "activity_attempt_id", "attempt_number", "workflow_id", "run_id")
+
+
+class Process(Worker):
+    """One worker behind a proxy of its own, which writes down what the worker asks and what the Server answers."""
+
+    def __init__(self, driver: Driver, name: str):
+        self.name, self.driver = name, driver
+        self.calls: list[dict] = []
+        self.lines: list[tuple[float, str]] = []
+        self.lost: list[list[float | None]] = []  # from when until when it was frozen or dead
+        self.told: float | None = None  # when it was asked to stop
+        self.ended: float | None = None
+        self.frozen = False
+        self.next = time.time() + driver.random.uniform(1, 15)
+        self.proxy = Proxy(driver.options.server)
+        self.proxy.before, self.proxy.seen = self.before, self.seen
+        super().__init__(driver.options.worker, self.proxy.url, driver.options.token, driver.queue, driver.options.cache, {})
+
+    def read(self) -> None:
+        with self.process.stdout as lines:
+            for line in lines:
+                line, now = line.rstrip(), time.time()
+                if line == "ready":
+                    self.ready.set()
+                elif line.startswith("program "):
+                    self.lines.append((now, line[8:]))
+                    told = json.loads(line[8:])
+                    if told["what"] == "opened":
+                        self.driver.opened.setdefault((told["run"], told["scope"]), (now, told.get("name", told["scope"])))
+                else:
+                    self.output.append(f"{now:.3f} {line}")
+
+    def before(self, path: str) -> None:
+        """Sometimes the run is cancelled just as a worker prepares a scope's cancellation. No driver would hit that moment by chance."""
+        if path.endswith("/cancellation-scopes/prepare") and random.randrange(100) < 10:
+            task = TASK.search(path)
+            self.driver.cancel_run(next(call["workflow_id"] for call in reversed(self.calls) if call["task"] == task[2] and call["route"] == "poll"))
+
+    def seen(self, path: str, body: bytes, status: int, answer: bytes, _began: float) -> None:
+        kind, _, route = path.partition("/worker/")[2].partition("-tasks/")
+        found = json.loads(answer or b"{}") or {}
+        if route == "poll":
+            if task := found.get("task"):
+                self.calls.append({"at": time.time(), "kind": kind, "task": task["task_id"], "route": "poll", "status": status} | {key: task[key] for key in FIELDS if key in task})
+        elif status >= 400 or route.endswith(("/complete", "/fail")) or found.get("claim_released"):
+            call = {"at": time.time(), "kind": kind, "task": route.partition("/")[0], "route": route.partition("/")[2], "status": status}
+            sent = json.loads(body or b"{}")
+            call |= {key: sent[key] for key in FIELDS if key in sent}
+            if status >= 400:
+                call["answer"] = {key: value for key, value in found.items() if key not in ("history_events", "server_capabilities")}
+            if route.endswith("/fail"):
+                call["failure"] = sent.get("failure")
+            self.calls.append(call)
+
+    def signal(self, number: int) -> None:
+        try:
+            os.killpg(self.process.pid, number)
+        except ProcessLookupError:
+            pass
+
+    def freeze(self) -> None:
+        self.frozen = True
+        self.lost.append([time.time(), None])
+        self.signal(signal.SIGSTOP)
+
+    def thaw(self) -> None:
+        self.frozen = False
+        self.signal(signal.SIGCONT)
+        self.lost[-1][1] = time.time()
+
+    def kill(self) -> None:
+        if not self.frozen:
+            self.lost.append([time.time(), None])
+        self.signal(signal.SIGKILL)
+
+    def tell(self) -> None:
+        self.told = time.time()
+        self.process.send_signal(signal.SIGTERM)
+
+    def report(self) -> dict:
+        return {"name": self.name, "calls": self.calls, "lines": self.lines, "output": self.output, "broken": self.proxy.broken, "lost": self.lost, "told": self.told,
+                "ended": self.ended, "code": self.process.poll()}
+
+
+class Driver:
+    def __init__(self, options, chosen: list[dict]):
+        self.options, self.random = options, random.Random()
+        self.queue = f"programs-{options.sdk}-{os.getpid()}-{int(time.time())}"
+        self.cp = ControlPlane(Transport(options.server, options.token))
+        # When a scope of a run opened, and what the update calls it: its number, or the ID from the Server if the SDK's updates need that.
+        self.opened: dict[tuple, tuple] = {}
+        self.did: list[dict] = []
+        self.slots: list[Process] = []
+        self.leaving: list[Process] = []
+        self.gone: list[Process] = []
+        self.starting = ThreadPoolExecutor(options.workers)
+        self.runs = [{"id": f"{self.queue}-{program['id']}", "program": program, "left": list(program["outside"]), "open": True} for program in chosen]
+
+    def note(self, what: str, **more) -> None:
+        self.did.append({"at": time.time(), "what": what, **more})
+
+    def quietly(self, what: str, run: str, request, **more) -> None:
+        """A request of the driver. The run can have ended by now."""
+        try:
+            request()
+            self.note(what, run=run, **more)
+        except (ProtocolError, OSError) as error:
+            self.note(what, run=run, refused=str(error)[:300], **more)
+
+    def cancel_run(self, run: str) -> None:
+        self.quietly("cancel", run, lambda: self.cp.cancel(run, "outside", CLEANUP_SECONDS))
+
+    # The workers.
+
+    def new(self) -> Process:
+        return Process(self, f"w{len(self.slots) + len(self.leaving) + len(self.gone) + 1}-{self.random.randrange(10**6)}")
+
+    def replace(self, place: int) -> None:
+        old = self.slots[place]
+        self.leaving.append(old)
+        self.slots[place] = self.new()
+
+    def disturb(self) -> None:
+        for place, worker in enumerate(self.slots):
+            if worker.process.poll() is not None:  # by itself: program_check.py counts that as a fault
+                self.replace(place)
+            if time.time() < worker.next:
+                continue
+            what = self.random.randrange(100)
+            if worker.frozen and what < 75:
+                worker.thaw()
+                worker.next = time.time() + self.random.uniform(1, 15)
+            elif worker.frozen or what < 35:
+                self.note("kill", worker=worker.name)
+                worker.kill()
+                self.replace(place)
+            elif what < 55:
+                self.note("stop", worker=worker.name)
+                worker.tell()
+                self.replace(place)
+            else:
+                self.note("freeze", worker=worker.name)
+                worker.freeze()
+                worker.next = time.time() + (self.random.uniform(0.5, 6.5) if what < 78 else self.random.uniform(8, 28))
+
+    def collect(self) -> None:
+        for worker in [worker for worker in self.leaving if worker.process.poll() is not None]:
+            worker.ended = time.time()
+            self.leaving.remove(worker)
+            self.gone.append(worker)
+            worker.proxy.close()
+
+    # The runs.
+
+    def start(self, run: dict) -> None:
+        run["started"], run["run"] = time.time(), self.cp.start("matrix.program", run["id"], self.queue, [run["program"]])["run_id"]
+
+    def outside(self, run: dict) -> None:
+        """Cancels what the program says, once its time has come."""
+        for act in list(run["left"]):
+            since = self.opened.get((run["run"], act["after"]), [None])[0] if "after" in act else run["started"]
+            if since is None or time.time() < since + act["ms"] / 1000:
+                continue
+            run["left"].remove(act)
+            awake = [worker for worker in self.slots if not worker.frozen] if act.get("down") else []
+            for worker in awake:
+                worker.freeze()
+            for target in act["cancel"]:
+                if target == "run":
+                    self.cancel_run(run["id"])
+                else:
+                    name = self.opened.get((run["run"], target), [0, target])[1]
+                    self.quietly("cancel scope", run["id"], lambda name=name: self.cp.update(run["id"], "cancel", [name], wait_for="accepted", timeout=10), scope=target)
+            for worker in awake:
+                worker.thaw()
+
+    def open_runs(self) -> list[dict]:
+        return [run for run in self.runs if run["open"]]
+
+    def look(self) -> None:
+        def one(run: dict) -> None:
+            run["status"] = self.cp.describe(run["id"]).get("status")
+            run["open"] = run["status"] not in CLOSED
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(one, self.open_runs()))
+
+    def phase(self, seconds: float, each) -> None:
+        """Until all runs have ended or the time is over."""
+        until, looked = time.time() + seconds, 0.0
+        while time.time() < until and self.open_runs():
+            each()
+            for run in self.open_runs():
+                self.outside(run)
+            self.collect()
+            if time.time() - looked > 2.5:
+                self.look()
+                looked = time.time()
+            time.sleep(0.09)
+
+    def go(self, percent: int) -> None:
+        if (runs := self.open_runs()) and self.random.randrange(100) < percent:
+            run = self.random.choice(runs)["id"]
+            # A signal of Go always has one argument. In PHP, it has the ones that the workflow declares.
+            self.quietly("signal", run, lambda: self.cp.signal(run, "go", [{}] if self.options.sdk == "go" else []))
+
+    def children(self, history: list[dict]) -> list[dict]:
+        found = []
+        for event in history:
+            if event["event_type"] == "ChildWorkflowScheduled":
+                child = {"id": event["payload"]["child_workflow_instance_id"], "run": event["payload"]["child_workflow_run_id"]}
+                found.append(child | {"history": self.cp.history(child["id"], child["run"]), "status": self.cp.describe(child["id"], child["run"]).get("status")})
+        return found
+
+    def everything(self) -> dict:
+        self.slots = list(self.starting.map(lambda _: self.new(), range(self.options.workers)))
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(self.start, self.runs))
+
+        def disturbed() -> None:
+            self.disturb()
+            self.go(28)
+        self.phase(self.options.seconds, disturbed)
+        for worker in self.slots:
+            if worker.frozen:
+                worker.thaw()
+        self.note("calm")
+        print(f"calm, {len(self.open_runs())} of {len(self.runs)} runs are open", flush=True)
+        self.phase(self.options.rest, lambda: self.go(60))
+        for run in self.open_runs():
+            run["stuck"] = self.cp.history(run["id"], run["run"])
+            self.quietly("give up", run["id"], lambda run=run: self.cp.cancel(run["id"], "the time is over", 30))
+        self.phase(50, lambda: None)
+        # What runs on after its parent has to end too: nothing but a cancellation ends some of these children.
+        until = time.time() + 60
+        while True:
+            for run in self.runs:
+                if "children" not in run or any(child["status"] not in CLOSED for child in run["children"]):
+                    run["history"] = self.cp.history(run["id"], run["run"])
+                    run["children"] = self.children(run["history"])
+            if time.time() > until or all(child["status"] in CLOSED for run in self.runs for child in run["children"]):
+                break
+            time.sleep(1)
+        with ThreadPoolExecutor(4) as pool:
+            def replay(run: dict) -> None:
+                run["replay"] = [] if run["open"] else replays_whole(self.cp, self.options.worker, self.queue, run["id"], run["run"])
+            list(pool.map(replay, self.runs))
+        for worker in self.slots:
+            worker.tell()
+        self.leaving += self.slots
+        until = time.time() + 40
+        while self.leaving and time.time() < until:
+            self.collect()
+            time.sleep(0.2)
+        for worker in self.leaving:
+            worker.kill()
+        return {"sdk": self.options.sdk, "queue": self.queue, "runs": self.runs, "did": self.did, "workers": [worker.report() for worker in self.gone + self.leaving]}
+
+
+def main() -> int:
+    end_workers_when_stopped()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--server", default=os.environ.get("DW_SERVER_URL", "http://127.0.0.1:8080"))
+    parser.add_argument("--token", default=os.environ.get("DW_AUTH_TOKEN", ""))
+    parser.add_argument("--worker", type=shlex.split, required=True, help="the command that starts the SDK's worker")
+    parser.add_argument("--sdk", required=True, choices=tuple(programs.CANNOT))
+    parser.add_argument("--programs", default="1:30", help="named, FROM:COUNT for random ones, or a file with a JSON list of programs")
+    parser.add_argument("--workers", type=int, default=5)
+    parser.add_argument("--cache", type=int, default=0, help="how many runs each worker keeps in memory")
+    parser.add_argument("--seconds", type=float, default=90, help="how long the workers are disturbed")
+    parser.add_argument("--rest", type=float, default=180, help="how long healthy workers then have to finish the runs")
+    parser.add_argument("--only", default="", help="a regular expression for the IDs")
+    parser.add_argument("--report", type=Path, default=Path("programs.json"))
+    options = parser.parse_args()
+    if options.programs == "named":
+        chosen = programs.named(options.sdk)
+    elif re.fullmatch(r"\d+:\d+", options.programs):
+        first, count = map(int, options.programs.split(":"))
+        chosen = [programs.program(first + number, options.sdk) for number in range(count)]
+    else:
+        chosen = json.loads(Path(options.programs).read_text())
+    chosen = [program for program in chosen if re.search(options.only, program["id"])]
+    report = Driver(options, chosen).everything()
+    options.report.write_text(json.dumps(report) + "\n")
+    return program_check.main([str(options.report)])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

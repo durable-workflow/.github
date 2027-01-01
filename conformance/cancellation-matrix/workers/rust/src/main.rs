@@ -5,6 +5,7 @@ mod conflicts;
 mod children;
 mod handles;
 mod overlaps;
+mod programs;
 mod awaits;
 mod kept;
 mod layers;
@@ -588,6 +589,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         environment.register_workflow("matrix.kept", kept::kept);
         messages::register(environment.worker_mut())?;
         values::register(environment.worker_mut())?;
+        programs::register(environment.worker_mut())?;
         checkpoints::register(environment.worker_mut())?;
         conflicts::register(environment.worker_mut())?;
         steps::register(environment.worker_mut())?;
@@ -624,6 +626,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     kept::register(&mut worker);
     losers::register(&mut worker)?;
     nested::register(&mut worker)?;
+    programs::register(&mut worker)?;
     starts::register(&mut worker);
     unwritable::register(&mut worker);
     reports::register(&mut worker);
