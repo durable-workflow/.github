@@ -109,10 +109,11 @@ class Worker:
             raise Failed(f"the worker didn't start: {self.output[-5:]}")
 
     def read(self) -> None:
-        for line in self.process.stdout:
-            self.output.append(line.rstrip())
-            if line.strip() == "ready":
-                self.ready.set()
+        with self.process.stdout as lines:
+            for line in lines:
+                self.output.append(line.rstrip())
+                if line.strip() == "ready":
+                    self.ready.set()
 
     def stop(self, wait: float = 15) -> None:
         self.stopped = True
@@ -155,6 +156,8 @@ class Run:
         self.dialect = DIALECTS.get(options.sdk, {})
         self.cp = ControlPlane(Transport(options.server, options.token))
         self.proxy = Proxy(options.server)
+        # These moments lie between the request and the delivery.
+        self.proxy.says_where_it_waits = case.get("moment") not in ("request_first", "during_delivery")
         self.queue = self.id = f"cm-{os.getpid()}-{time.time_ns() // 1000}-{case['id']}"
         self.workers: list[Worker] = []
         self.run_id = ""
@@ -470,6 +473,38 @@ class Run:
 
     def replays_whole(self) -> list[str]:
         return replays_whole(self.cp, self.options.worker, self.queue, self.id, self.run_id)
+
+
+class TogetherRun(Run):
+    """A case of together-v1.json: the Server delivers the cancellation with the request, while no worker has a task of the run."""
+
+    def __init__(self, options, case: dict):
+        super().__init__(options, {"target": "run", "by": "client", "before": "nothing", "look": "group", "moment": "open", "worker": "uncached", "lost": None} | case)
+        self.delivered: list[str] = []
+
+    def drive(self) -> list[dict]:
+        proxy, opened = self.proxy, STEPS[self.case["step"]][1]
+        polls = proxy.gate(POLL, closed=False)
+        lead = proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "lead")
+        for label in ("step", "member", "after"):
+            proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", label)
+        self.start(self.argument(False), 0)
+        self.wait("the lead's result", lambda: self.held(lead))
+        proxy.set(lead, False)
+        self.wait(f"the step's {opened}", lambda: self.recorded(opened, 2 if opened == "ActivityScheduled" else 1))
+        proxy.set(polls, True)
+        self.drained(polls)
+        before = len(self.events())
+        self.request()
+        self.delivered = [event["event_type"] for event in self.events()[before:]]
+        proxy.set(polls, False)
+        return self.finish(None, 0)
+
+    def check(self, events: list[dict]) -> list[str]:
+        wrong = super().check(events)
+        if "CooperativeCancellationDelivered" not in self.delivered:
+            wrong.append(f"the cancellation didn't come with its request, which recorded {self.delivered}")
+        return wrong
 
 
 class ExitRun(Run):
@@ -2154,7 +2189,7 @@ class CheckpointRun(StartRun):
         if lost := self.case.get("lost"):
             what, route = lost.split(":")
             self.loss = self.proxy.lose(checkpoint, what, holding=outcome) if route == "checkpoint" else self.proxy.lose({"history": r"/history$", "open": ROUTES["open"]}[route], what, holding=outcome, after=re.compile(checkpoint))
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: self.case[key] for key in ("by", "step", "then")} | {"idle": f"{self.queue}-idle"}])["run_id"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{key: self.case[key] for key in ("by", "step", "then")} | {"idle": f"{self.queue}-idle", "wrong": self.case.get("wrong", "type"), "early": self.case.get("early", False)}])["run_id"]
         if self.case["by"] == "refused":
             return self.correct_the_code()
         if self.case["by"] == "undeclared":
@@ -2220,14 +2255,16 @@ class CheckpointRun(StartRun):
         return self.events()
 
     def correct_the_code(self) -> list[dict]:
-        try:
-            self.cp.t.post("/search-attributes", {"name": "MatrixCount", "type": "int"})
-        except ProtocolError as error:
-            if "exists" not in str(error):
-                raise
+        for name, kind in (("MatrixCount", "int"), ("MatrixNote", "string")):
+            try:
+                self.cp.t.post("/search-attributes", {"name": name, "type": kind})
+            except ProtocolError as error:
+                if "exists" not in str(error):
+                    raise
         self.start_worker(0, after=REFUSED_NAME)
         self.excused = 4  # its refused tasks are what the case is about
         self.wait("the Server's fourth refusal", lambda: len(self.refused_at()) >= 4, 60)
+        self.attention = self.cp.describe(self.id).get("task_attention") or {}
         RefundRun.kill(self.workers[0])
         self.start_worker(0)
         self.wait("the run to close", self.closed, 120)
@@ -2255,7 +2292,7 @@ class CheckpointRun(StartRun):
 
     def refused_at(self) -> list[float]:
         # Not a 409: that worker asks once more in the same attempt, after the Server has taken the task back.
-        return [float(line.split()[0]) for line in self.proxy.log if line.endswith("/checkpoint 422")]
+        return [float(line.split()[0]) for line in self.proxy.log if re.search(r"/(checkpoint|checkpoint-group|prepare) 422$", line)]
 
     def kill_after_checkpoint(self, value: object) -> list[dict]:
         opening = self.proxy.gate(ROUTES["open"])
@@ -2283,7 +2320,7 @@ class CheckpointRun(StartRun):
         if shown.get("status") != "completed" or shown.get("output") != said:
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")
         ran = [line for worker in self.workers for line in worker.output if line.startswith("local ")]
-        if ran != ["local once"] * (self.case["step"] == "local"):
+        if sorted(ran) != {"local": ["local once"], "mixed": ["local once"], "locals": ["local again", "local once"]}.get(self.case["step"], []):
             wrong.append(f"these local activities ran: {ran}")
         updates = {"own": 1, "update": 2, "signal": 1, "group": 1, "killed": 1, "refused": 0, "undeclared": 0, "asked": 2, "both": 1, "each": 2, "corrected": 2}[by]
         met = (by in ("signal", "group", "killed")) + (self.case["step"] == "condition")
@@ -2303,6 +2340,10 @@ class CheckpointRun(StartRun):
         if by == "refused":
             times = self.refused_at()[:4]
             pauses = [round(after - before, 1) for before, after in zip(times, times[1:])]
+            # Whoever looks at the run has to see what to correct.
+            told = {"type": ("MatrixCount", "int"), "length": ("MatrixNote", "2048"), "name": ("Matrix.Count", "letter")}[self.case.get("wrong", "type")]
+            if missing := [word for word in told if word not in str(self.attention.get("message"))]:
+                wrong.append(f"task_attention doesn't say {missing}: {self.attention}")
             # Nothing changes until somebody corrects the code, so the Server mustn't ask at the same pace forever.
             return wrong + [f"the pauses between the attempts don't grow: {pauses}"] * (not all(after > before for before, after in zip(pauses, pauses[1:])))
         if "busy" in self.case and not self.disturbed:
@@ -2779,7 +2820,7 @@ class ReportRun(LocalRun):
         return wrong
 
 
-SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "reports": ReportRun, "starts": StartRun, "steps": StepsRun, "stored": ReportRun, "unwritable": UnwritableRun}
+SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "reports": ReportRun, "starts": StartRun, "steps": StepsRun, "stored": ReportRun, "unwritable": UnwritableRun, "together": TogetherRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:

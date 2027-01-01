@@ -547,7 +547,7 @@ final class StandalonePhpWorkerContractTest extends TestCase
                     return ['version' => $this->serverVersion];
                 }
                 if (str_ends_with($uri, '/api/worker/register')) {
-                    return ['registered' => true];
+                    return ['registered' => true, 'registration_token' => str_repeat('a', 32)];
                 }
                 if (str_ends_with($uri, '/api/worker/workflow-tasks/poll')) {
                     return ['task' => $this->workflowTask, 'poll_status' => 'leased'];

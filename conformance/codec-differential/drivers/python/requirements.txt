@@ -4,8 +4,8 @@ anyio==4.16.0 \
     --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
 certifi==2026.11.20 \
     --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
-durable-workflow==2.71.0 \
-    --hash=sha256:99c012d4669d2ed3c9b485339cdd8f9e0cac83f720b44d74ea5ea42a724ca5a9
+durable-workflow==2.72.0 \
+    --hash=sha256:a959db323761f3eaebd6231247e06ad58c3fde0b2117549476256758bd0f7633
 h11==0.16.0 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
 httpcore==1.0.9 \

@@ -198,8 +198,6 @@ class Case:
         if self.place == "cancel_reason":
             return same((last.get("reason") or "").strip(), sent.strip())
         seen = json.loads(result(last))
-        if self.case["id"] in values.REFUSES.get(self.options.sdk, ()):
-            return "" if seen.get("refused") else f"the SDK took it: {seen}"
         if "refused" in seen:
             return f"the SDK refused it: {seen['refused']}"
         if "nested" in self.case:
