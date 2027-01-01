@@ -332,11 +332,13 @@ def named(sdk: str) -> list[dict]:
     # The Server takes only some pairs in a race, and an activity only against a timer.
     races = late | {"child": (timer(51, 1), child(52, 2)), "condition": (timer(51, 1), {"op": "condition", "id": 52, "signals": 1}),
                     "short": (timer(51, 1), {"op": "condition", "id": 52, "signals": 99, "seconds": 2})}
+    # Here the cleanup awaits the loser, which is still open then.
+    losers = {"timer": (act(51, 0), timer(52, 6)), "activity": (timer(51, 1), act(52, 6000)), "child": (timer(51, 1), child(52, 6)), "short": (timer(51, 1), {"op": "condition", "id": 52, "signals": 99, "seconds": 7})}
     made = []
     for place in ("around",) if "scoped group" in CANNOT[sdk] else ("around", "within", "inner"):
         for cancelled in ("scope", "run"):
             for kind, members in late.items():
-                steps = {form: [{"op": "race", "id": 50, "loser": loser, "members": list(races[kind])}] for form, loser in (("race", "leave"), ("await", "await"))}
+                steps = {form: [{"op": "race", "id": 50, "loser": loser, "members": list(pairs.get(kind, ()))}] for form, loser, pairs in (("race", "leave", races), ("await", "await", losers))}
                 for policy in ("", "settle", "cancel_remaining"):
                     steps[f"group{policy and '_' + policy}"] = [{"op": "group", "id": 50, "members": list(members)} | ({"policy": policy} if policy else {})]
                 for form, first in steps.items():
@@ -348,7 +350,8 @@ def named(sdk: str) -> list[dict]:
                     scope = {"op": "scope", "id": 2, "steps": [act(3, 0), timer(4, LONG)], "clean": clean} | ({"within": True} if place == "within" else {})
                     if place == "inner":
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
-                    made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]})
+                    made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
+                                | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
     return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + retried(sdk) + short(sdk)
 
 
@@ -385,11 +388,12 @@ def guards() -> list[dict]:
         for place in ("run", "outer", "scope"):
             for cancelled in ("itself", "scope", "outer", "run"):
                 for within in (False, True):
-                    slow, outside = {"op": "activity", "id": 51, "ms": 3000, "heartbeat": 4}, []
+                    slow, outside = {"op": "activity", "id": 51, "ms": 6000, "heartbeat": 4}, []
                     begin = {"op": "start", "step": slow, "keep": "k"} if form == "step" else {"op": "race", "id": 50, "members": [{"op": "timer", "id": 52, "seconds": 1}, slow], "keep": "k"}
                     steps = guarded(iter(range(1, 50)).__next__, begin, place, cancelled, within, LONG,
                                     lambda targets, after: outside.append({"after": after, "ms": 800, "cancel": ["run"] if cancelled == "run" else targets}), [{"op": "activity", "id": 53, "ms": 50}])  # noqa: B023
-                    made.append({"id": f"guarded.{form}.{place}.{cancelled}.{'within' if within else 'around'}", "steps": [*steps, {"op": "activity", "id": 60, "ms": 0}], "clean": [], "outside": outside})
+                    made.append({"id": f"guarded.{form}.{place}.{cancelled}.{'within' if within else 'around'}", "steps": [*steps, {"op": "activity", "id": 60, "ms": 0}], "clean": [], "outside": outside,
+                                 "awaits": {"step": 51, "scope": 1}})
     return made
 
 

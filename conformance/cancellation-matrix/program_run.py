@@ -33,6 +33,8 @@ from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
 from run import CLOSED, Worker, end_workers_when_stopped, replays_whole  # noqa: E402
 
+# More would only wait for a worker, and what a program is about would be over by then.
+AT_ONCE = 40
 CLEANUP_SECONDS = 600
 TASK = re.compile(r"/worker/(workflow|activity)-tasks/([^/]+)/(.+)$")
 FIELDS = ("workflow_task_attempt", "activity_attempt_id", "attempt_number", "workflow_id", "run_id")
@@ -144,6 +146,7 @@ class Driver:
         self.gone: list[Process] = []
         self.starting = ThreadPoolExecutor(options.workers)
         self.runs = [{"id": f"{self.queue}-{program['id']}", "program": program, "left": list(program["outside"]), "open": True} for program in chosen]
+        self.waiting = list(self.runs)
 
     def note(self, what: str, **more) -> None:
         self.did.append({"at": time.time(), "what": what, **more})
@@ -204,6 +207,14 @@ class Driver:
     def start(self, run: dict) -> None:
         run["started"], run["run"] = time.time(), self.cp.start("matrix.program", run["id"], self.queue, [run["program"]])["run_id"]
 
+    def more(self) -> bool:
+        """Starts as many runs as have room."""
+        room = max(0, AT_ONCE - len(self.open_runs()))
+        chosen, self.waiting = self.waiting[:room], self.waiting[room:]
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(self.start, chosen))
+        return bool(chosen)
+
     def ask(self, run: dict, name, act: dict, target: int) -> None:
         answer = self.cp.update(run["id"], "cancel", [name], wait_for="accepted", timeout=10)[1]
         if not act.get("again"):
@@ -239,7 +250,7 @@ class Driver:
                 worker.thaw()
 
     def open_runs(self) -> list[dict]:
-        return [run for run in self.runs if run["open"]]
+        return [run for run in self.runs if run["open"] and "run" in run]
 
     def look(self) -> None:
         def one(run: dict) -> None:
@@ -252,10 +263,11 @@ class Driver:
                 self.ask_again(run)
 
     def phase(self, seconds: float, each) -> None:
-        """Until all runs have ended or the time is over."""
+        """Until all runs have ended or the time is over. It begins anew when `each` has started more of them."""
         until, looked = time.time() + seconds, 0.0
         while time.time() < until and self.open_runs():
-            each()
+            if each():
+                until = time.time() + seconds
             for run in self.open_runs():
                 self.outside(run)
             self.collect()
@@ -283,24 +295,31 @@ class Driver:
 
     def everything(self) -> dict:
         self.slots = list(self.starting.map(lambda _: self.new(), range(self.options.workers)))
-        with ThreadPoolExecutor(8) as pool:
-            list(pool.map(self.start, self.runs))
+        self.more()
 
         def disturbed() -> None:
             self.disturb()
             self.go(28)
+
+        def healthy() -> bool:
+            self.go(60)
+            return self.more()
         self.phase(self.options.seconds, disturbed)
         for worker in self.slots:
             if worker.frozen:
                 worker.thaw()
         self.note("calm")
         self.calm = True
-        print(f"calm, {len(self.open_runs())} of {len(self.runs)} runs are open", flush=True)
-        self.phase(self.options.rest, lambda: self.go(60))
-        for run in self.open_runs():
-            run["stuck"] = self.cp.history(run["id"], run["run"])
-            self.quietly("give up", run["id"], lambda run=run: self.cp.cancel(run["id"], "the time is over", 30))
-        self.phase(50, lambda: None)
+        print(f"calm, {len(self.open_runs()) + len(self.waiting)} of {len(self.runs)} runs are open", flush=True)
+        while self.waiting or self.open_runs():
+            self.more()
+            self.phase(self.options.rest, healthy)
+            for run in self.open_runs():
+                run["stuck"] = self.cp.history(run["id"], run["run"])
+                self.quietly("give up", run["id"], lambda run=run: self.cp.cancel(run["id"], "the time is over", 30))
+            self.phase(50, lambda: None)
+            if not self.waiting:
+                break
         # What runs on after its parent has to end too: nothing but a cancellation ends some of these children.
         until = time.time() + 60
         while True:

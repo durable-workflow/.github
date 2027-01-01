@@ -123,7 +123,7 @@ class Check:
                 text = f"{failure.get('type')}: {failure.get('message')}"
                 # A request that was under way when the worker was frozen has no answer.
                 unanswered = failure.get("type") in ("WorkflowTaskRequestFailed", "WorkflowClaimAborted") and self.lost(worker, call["at"], call["at"], 1)
-                if task not in refused and not unanswered:
+                if (task not in refused or task in early) and not unanswered:
                     self.fault(f"a workflow task failed: {failure.get('type')}", f"{worker['name']} at {call['at']:.3f}: {text}", run)
             if call["route"] in ("complete", "fail") or call.get("answer", {}).get("claim_released") or call["status"] < 300:
                 given.pop(task, None)
@@ -273,15 +273,20 @@ class Check:
             if kind == "UpdateRejected":
                 self.fault("an update was rejected", f"{payload.get('update_name')} at {at}", key)
         failures = history.of({"WorkflowFailed"})
-        if failures:
+        unclean = [payload for _, payload in history.of({"WorkflowCancelled"}) if payload.get("closed_reason") == "cleanup_failed"]
+        if unclean:
+            self.fault("a cleanup failed", str(unclean[-1].get("message")), key)
+        elif failures:
             message = str(failures[-1][1].get("message"))
             self.fault(message if message.startswith("FAULT") else "the workflow failed", f"{failures[-1][1].get('exception_type')}: {message}", key)
         elif delivered and run["status"] != "cancelled" or not history.of(RUN_CANCELLED) and run["status"] != "completed":
             self.fault("a run ended wrongly", f"it's {run['status']}, and its cancellation was delivered {delivered} times", key)
         elif not delivered and run["status"] == "completed" and self.missed(run, history):
             self.fault("a run completed although it was cancelled", history.last(), key)
-        if delivered and not failures and not any(line_of(payload) == "cleaned" for payload in self.scheduled(history)):
+        if delivered and not failures and not unclean and not any(line_of(payload) == "cleaned" for payload in self.scheduled(history)):
             self.fault("a cleanup was lost", history.last(), key)
+        if awaits := run["program"].get("awaits"):
+            self.tried(run, history, awaits)
         for child in run["children"]:
             self.child(child)
         for each in [run, *run["children"]]:
@@ -322,6 +327,20 @@ class Check:
             ready = max([at, *due.values()])
             if then - ready > IDLE and not any(ready - 30 < trouble < then for trouble in troubles):
                 self.fault("a run waits for nothing", f"{then - ready:.1f} seconds from {ready:.3f}, after {kind}#{payload.get('sequence', '')} until {following}", run)
+
+    def tried(self, run: dict, history: History, awaits: dict) -> None:
+        """The program is about a step that is still open when a cleanup awaits it: in a scope of its own, or after a race that the step has lost.
+        A step that was cancelled counts as open."""
+        ended = next((at for at, kind, payload in history.events if kind in ENDED_BY_ITSELF
+                      and payload.get("sequence") == sequence_of(self.steps[run["run"], str(awaits["step"])], history)), math.inf)
+        if "scope" in awaits:
+            reached = self.opened.get((run["run"], awaits["scope"]), math.inf)
+        else:
+            resolved = min((at for at, _ in history.of({"SelectionResolved"})), default=math.inf)
+            reached = min((call["at"] for worker in self.report["workers"] for call in worker["calls"] if call["route"] == "poll" and call["run_id"] == run["run"] and call["at"] > resolved), default=math.inf)
+        self.counts["the awaited step was still open" if reached < ended else "NOT TRIED: the awaited step had ended"] += 1
+        if reached >= ended:
+            self.fault("not tried", f"the awaited step ended {reached - ended:.1f} seconds before the cleanup awaited it", run["run"])
 
     def missed(self, run: dict, history: History) -> bool:
         """The last step is an activity outside of every scope and shield. Whoever waits for it gets a cancellation that came before its end."""
@@ -429,8 +448,7 @@ class Check:
         saw = {line[1] for line in avro.decode_envelope(output) or [] if isinstance(line, list)} if output else set()
         told = history.ids({"CancellationScopeDelivered"}, "scope_id")
         for scope, step in awaited_from_outside(run["program"]["steps"]):
-            sequence = next((payload["sequence"] for _, payload in history.of({"ActivityScheduled", "ChildWorkflowScheduled", "TimerScheduled"}) if (
-                payload.get("delay_seconds") == max(0, math.ceil(step["seconds"])) if step["op"] == "timer" else line_of(payload) == str(step["id"]))), None)
+            sequence = sequence_of(step, history)
             if sequence is None or not any(re.match(rf"scope {scope} .?left", line) for line in saw):
                 continue
             asked, arriving, inside = set(), set(), {payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"}) if payload["sequence"] > sequence}
@@ -477,6 +495,13 @@ def waited_in_scopes(steps: list[dict], scope: bool = False) -> list[int]:
     """The activities and children that the workflow waits for directly in a scope. What is in a shield or started for later isn't meant."""
     return [number for step in steps for number in (
         [step["id"]] if step["op"] in ("activity", "child") and scope else waited_in_scopes(step["steps"], True) if step["op"] == "scope" else [])]
+
+
+def sequence_of(step: dict, history: History) -> int | None:
+    """Where the history has this step. A timer and a condition have nothing but their time."""
+    began = {"activity": "ActivityScheduled", "child": "ChildWorkflowScheduled", "timer": "TimerScheduled", "condition": "ConditionWaitOpened"}[step["op"]]
+    return next((payload["sequence"] for _, payload in history.of({began}) if (line_of(payload) == str(step["id"]) if step["op"] in ("activity", "child") else
+                 payload.get("delay_seconds", payload.get("timeout_seconds")) == max(0, math.ceil(step["seconds"])))), None)
 
 
 def scope_of(payload: dict) -> str:
