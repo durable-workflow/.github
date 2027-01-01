@@ -226,7 +226,8 @@ class Maker:
 
         members = [self.local(True) | {"ms": self.random.randint(1000, 4000), "fails": 0, "attempts": self.random.choice((1, 3))}]
         if self.chance(25):
-            # It runs longer than its time limit.
+            # It runs longer than its time limit. A heartbeat's time limit can't be longer than that.
+            members[0].pop("heartbeat", None)
             members[0] |= {"ms": 6000, "limit": 2, "attempts": 1}
         members += [fails()] if self.chance(70) else []
         members += [self.random.choice((lambda: self.timer(self.random.randint(1, 5)), lambda: self.child(True), lambda: self.activity(True)))() for _ in range(self.random.randint(1, 2))]
