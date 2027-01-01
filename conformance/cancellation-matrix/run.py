@@ -1565,12 +1565,14 @@ class OverlapRun(Run):
 
     def drive(self) -> list[dict]:
         case, silent = self.case, f"{self.queue}-silent"
-        delivery = self.proxy.gate(DELIVERY, closed=case["moment"] == "requested")
+        delivery = self.proxy.gate(DELIVERY, closed=case["moment"] in ("requested", "ended"))
         answer = self.proxy.gate(r"/workflow-tasks/[^/]+/(complete|fail)$", closed=False)
         # This child takes eight seconds for its own cleanup, in a scope with a shield.
         child = {"by": "client", "where": "inside", "seconds": [8], "time": 0, "timer": 0, "beside": 0, "local": False, "once": False, "outer": False, "silent": ""}
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"by": case["by"], "silent": silent, "time": case.get("cleanup_time", 0), "child": child if case["stops"] == "child" else None}])["run_id"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"by": case["by"], "silent": silent, "time": case.get("cleanup_time", 0), "timer": case["stops"] == "timer", "child": child if case["stops"] == "child" else None}])["run_id"]
         worker = self.start_worker(100 if case["by"] == "signal" else case.get("cache", 0))
+        if case["moment"] == "ended":
+            return self.around_the_timer(worker, delivery)
         slow = RawWorker(self.cp.t, silent, silent, [], ["matrix.silent"], capabilities=["cooperative_cancellation", "activity_cancellation_acknowledgement"])
         slow.register()
         # A Go scope holds no selection, so its workflow can't cancel the scopes while the activity runs.
@@ -1627,6 +1629,21 @@ class OverlapRun(Run):
         self.wait("the run to close", self.closed, 200)
         return self.events()
 
+    def around_the_timer(self, worker: Worker, delivery) -> list[dict]:
+        """One cancellation before the timer fires and one after it. The worker that could deliver the first one is killed."""
+        first = self.case.get("first", "inner")
+        self.wait("the timer", lambda: self.recorded("TimerScheduled"))
+        self.cancel(first)
+        self.wait("the delivery", lambda: self.held(delivery))
+        RefundRun.kill(worker)
+        self.proxy.set(delivery, False)
+        self.wait("the end of the timer", lambda: self.recorded("TimerFired"))
+        self.cancel("inner" if first == "outer" else "outer")
+        self.start_worker(0)
+        # It gets the task when the lease of 60 seconds is over.
+        self.wait("the run to close", self.closed, 200)
+        return self.events()
+
     def check(self, events: list[dict]) -> list[str]:
         wrong, opened = [], [e["payload"]["scope_id"] for e in events if e["event_type"] == "CancellationScopeOpened"]
         names = dict(zip(("outer", "inner"), opened))
@@ -1643,14 +1660,14 @@ class OverlapRun(Run):
                  if e["event_type"] == "ActivityCompleted" and e["payload"].get("activity_type") == "matrix.refund"]
         ran = order if sorted(ran) == sorted(order) else ran
         self.trace = [*story, *ran, *(e["event_type"] for e in events)]
-        # The rule for a workflow that cancels both itself: the outer scope's delivery may count for both, or each
-        # scope gets its own, the inner one first. Both cleanups run once, in this order.
+        # The rule if the worker hears of both at once: the outer scope's delivery may
+        # count for both, or each scope gets its own, the inner one first. Both cleanups run once, in this order.
         if self.case["by"] in ("signal", "later"):
             story = []  # how often the workflow hears of the two is up to the SDK
         expected = [["inner delivered", "outer delivered"]]
         if self.case["by"] == "client":  # The outer scope's error leaves it, and the run's cancellation comes with it.
             expected[0].append("run delivered")
-        elif self.case["by"] == "workflow":
+        elif self.case["by"] == "workflow" or self.case["moment"] == "ended":
             expected.append(["outer delivered"])
         elif self.case["by"] in ("signal", "later"):
             expected = [[]]

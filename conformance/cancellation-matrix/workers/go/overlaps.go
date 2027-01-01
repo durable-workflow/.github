@@ -16,6 +16,7 @@ import (
 type overlapCase struct {
 	By     string `json:"by"`
 	Silent string `json:"silent"`
+	Timer  bool   `json:"timer"`
 }
 
 var (
@@ -44,6 +45,12 @@ func overlap(ctx workflow.Context, input overlapCase) (string, error) {
 		}
 		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, inner *workflow.CancellationScope) error {
 			overlaps.Store(ctx.RunID()+" inner", inner)
+			if input.Timer {
+				if err := workflow.Sleep(ctx, 8*time.Second); err != nil {
+					return err
+				}
+				return workflow.Sleep(ctx, 600*time.Second)
+			}
 			if input.By == "workflow" {
 				if err := workflow.Sleep(ctx, 2*time.Second); err != nil {
 					return err

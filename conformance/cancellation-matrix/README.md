@@ -329,6 +329,7 @@ workflow hears of it, the outer scope or the run is cancelled, too.
 | --- | --- |
 | `overlap.run.*`, `overlap.scope.*` | An update cancels the inner scope. Then a client cancels the run, or another update the outer scope. |
 | `.requested`, `.prepared` | The second cancellation comes when the first is only requested, or when the Server already waits for the activity to stop. |
+| `overlap.ended.*` | The workflow waits for a timer in place of the activity. The timer fires between the two cancellations, and the only worker is killed before it can deliver the first one. In `.outer_first`, the outer scope is cancelled first. |
 | `.takeover` | The worker is killed after both requests, and another one goes on. |
 | `overlap.scope.prepared.child` | In place of the activity, a child has lost a race and runs on. The inner scope is cancelled during a shield, so its cancellation is prepared at a step that isn't scheduled yet. The Server can't take the outer scope's request before the child has stopped, which takes eight seconds. The worker must leave that update open. Go has no race in a scope. |
 | `overlap.workflow.*` | The workflow cancels both scopes itself. With `.never`, the activity's worker never says that it stopped. Go has no race in a scope, so its workflow does it without the activity, and without `.never`. |
@@ -336,8 +337,9 @@ workflow hears of it, the outer scope or the run is cancelled, too.
 | `overlap.later*` | The workflow cancels the outer scope and does the first cleanup in a shield. Then it opens the inner scope and cancels it, too, while its activity runs. Go, PHP and Python can't start an activity without waiting for it, so they cancel first and then wait. |
 
 The workflow has to do both cleanups once, the inner one first, and then the run ends. History has a delivery for each
-scope, the inner one first, and in `overlap.run.*` then the run's. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
-both.** PHP delivers to each scope, the other four once for both.
+scope, the inner one first, and in `overlap.run.*` then the run's. **If a worker hears of both cancellations at once, in
+`overlap.workflow.*` and `overlap.ended.*`, the outer scope's delivery may count for both.** The workflow's code sees no
+difference: the inner scope's error still has that scope's own reason and deadline, and each cleanup runs once.
 In `overlap.signal.*` and `overlap.later*`, how many deliveries history has is up to the SDK.
 
 ## A cancellation that comes with its request
