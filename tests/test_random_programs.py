@@ -129,8 +129,11 @@ class Check(unittest.TestCase):
         ended, told = event(7, "ActivityCompleted", sequence=1, activity_execution_id="a"), event(4, "CancellationScopeDelivered", scope_id="s", sequence=3)
         left = event(9, "WorkflowCompleted", output=avro.envelope([["", "scope 2 left"]]))
         kind = "a scope waited for a step although it was cancelled"
-        self.assertIn(kind, found(history=[*began, ended, left], program=program))
-        self.assertNotIn(kind, found(history=[*began, told, ended, left], program=program))
+        opened = lambda at: [{"at": at, "what": "opened", "run": RUN, "scope": 2}]  # noqa: E731
+        self.assertIn(kind, found(history=[*began, ended, left], program=program, lines=opened(2)))
+        self.assertNotIn(kind, found(history=[*began, told, ended, left], program=program, lines=opened(2)))
+        # The step ended first, and the workflow had left the cancelled scope.
+        self.assertNotIn(kind, found(history=[*began, ended, left], program=program, lines=opened(8)))
 
     def test_an_update_of_an_open_run_is_taken(self):
         ended = event(5, "WorkflowCompleted")
