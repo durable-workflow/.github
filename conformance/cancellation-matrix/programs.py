@@ -129,6 +129,8 @@ class Maker:
                 step |= {"limit": limit, "ms": ms, "fails": 0, "attempts": 1 if step.get("local") else self.random.choice((1, 2))}
                 # A heartbeat's time limit can't be longer.
                 step.pop("heartbeat", None)
+                if step.get("local") and self.chance(50):
+                    step["silent"] = True  # So the Server may end it before the worker hears of it.
             elif step.get("local") and step.get("fails") and step["attempts"] > 1 and self.chance(20):
                 step |= {"backoff": 12, "fails": 1}
 
@@ -243,6 +245,10 @@ class Maker:
             # It runs longer than its time limit. A heartbeat's time limit can't be longer than that.
             members[0].pop("heartbeat", None)
             members[0] |= {"ms": 6000, "limit": 2, "attempts": 1}
+            if self.chance(60):
+                # The worker hears nothing of it by a heartbeat, so the Server may end it first. Another one still runs then.
+                members[0]["silent"] = True
+                members.append(self.local(True) | {"ms": 7000, "fails": 0, "attempts": 1})
         members += [fails()] if self.chance(70) else []
         members += [self.random.choice((lambda: self.timer(self.random.randint(1, 5)), lambda: self.child(True), lambda: self.activity(True)))() for _ in range(self.random.randint(1, 2))]
         self.random.shuffle(members)
@@ -551,6 +557,11 @@ def retried(sdk: str) -> list[dict]:
         # Both get another attempt. TODO(durable-workflow/server#2412): a known failure until Server 3.86.0.
         for name, members in (("overdue.alone", [overdue]), ("overdue.beside", [overdue, local | {"id": 7, "ms": 100, "fails": 1, "attempts": 2}]), ("two", [local | {"ms": 300, "fails": 1}, local | {"id": 7, "ms": 100, "fails": 1}])):
             made.append({"id": f"retried.{name}", "steps": [{"op": "group", "id": 4, "members": [*members, {"op": "timer", "id": 6, "seconds": 1}]}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []})
+        # The Server ends one at its limit by itself, in the second between two questions of the worker. The others go on for a while, and each runs once.
+        late, healthy = ({"op": "activity", "local": True, "id": number, "ms": ms, "fails": 0, "silent": True} for number, ms in ((5, 8000), (7, 7000)))
+        for name, members in (("final", [late | {"attempts": 1}, healthy | {"attempts": 1}]), ("retry", [late | {"attempts": 2}, healthy | {"attempts": 1}]), ("both", [late | {"attempts": 2}, healthy | {"attempts": 2}]),
+                              ("two", [late | {"attempts": 1}, late | {"id": 8, "attempts": 1}, healthy | {"attempts": 1}])):
+            made.append({"id": f"retried.healthy.{name}", "steps": [{"op": "group", "id": 4, "members": [*(member if member["id"] == 7 else member | {"limit": 2} for member in members), {"op": "timer", "id": 6, "seconds": 1}]}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []})
     made += [{"id": f"retried.overdue.plain.{attempts}", "steps": [overdue | {"attempts": attempts}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []} for attempts in (1, 2)]
     # An update arrives long before the next attempt is due, and has its answer before that too.
     later = {"op": "activity", "local": True, "id": 5, "ms": 100, "fails": 1, "attempts": 2, "backoff": 20}
