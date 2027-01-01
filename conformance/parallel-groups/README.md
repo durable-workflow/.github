@@ -149,8 +149,9 @@ policy, and `parallel_group_cancellation`:
 Cancellation is cooperative and does not undo a side effect. A cancelled
 activity's worker learns of it from its heartbeat or completion answer. A
 child's own close, and an abandoned activity's or child's result, come later as
-late sibling results. They wake nothing and never become an outcome or a clock for a
-successor authored call. Consumers replay the recorded cancellations and never
+late sibling results. They can wake the workflow, because it may wait for that
+member by itself, but they never become an outcome or a clock for a successor
+authored call. Consumers replay the recorded cancellations and never
 issue another cancellation command for them.
 
 An activity or child member whose cancellation policy is
