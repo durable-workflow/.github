@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      SOURCE: ${{ inputs.sdk_source || 'a06356edcd9c129c38807af335474a6bca9f7184' }}
+      SOURCE: ${{ inputs.sdk_source || '24bda97fe065b565943f11b047817f3056c34913' }}
     strategy:
       fail-fast: false
       matrix:
@@ -64,7 +64,7 @@ jobs:
           MATRIX_SDK: ${{ inputs.sdk || 'python' }}
           MATRIX_IMAGE: ${{ inputs.image || 'ghcr.io/durable-workflow/server:3.84.0@sha256:6f57029626360f48dca98889061546c93b708ffc876591e73514463ef6046573' }}
           MATRIX_CACHE: ${{ matrix.cache }}
-          FIRST: ${{ inputs.first || '3001' }}
+          FIRST: ${{ inputs.first || '6001' }}
           PART: ${{ matrix.part }}
           CACHE: ${{ matrix.cache }}
         # 200 programs in each job, and no two jobs have the same ones.

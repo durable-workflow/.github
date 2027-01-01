@@ -241,7 +241,13 @@ class Maker:
         lost = {"op": "condition", "id": self.id(), "signals": self.random.choice((3, 99)), "seconds": limit}
         race = {"op": "race", "id": self.id(), "members": [lost, self.timer(1)], "keep": self.name()}
         between = self.random.choice(([], [self.timer(limit)], [{"op": "block", "id": self.id(), "ms": limit * 1000}]))
-        return [race, *between, {"op": "join", "keep": self.kept.pop()}]
+        join = {"op": "join", "keep": self.kept.pop()}
+        if self.chance(50):
+            return [race, *between, join]
+        # Its scope may be cancelled meanwhile, and then the cleanup waits for it once more.
+        scope = self.scope([race, *between, join | {"again": True}], outside=False)
+        self.cancel([scope["id"]])
+        return [scope | {"clean": [join, *scope.get("clean", [])]}]
 
 
 def named(sdk: str) -> list[dict]:

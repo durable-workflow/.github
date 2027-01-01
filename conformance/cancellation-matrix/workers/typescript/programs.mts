@@ -151,7 +151,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
 
       const join = async (step: Step) => {
         const open = kept.get(step.keep);
-        kept.delete(step.keep);
+        if (!step.again) kept.delete(step.keep);
         try {
           return open ? await open : 'nothing';
         } catch (error) {

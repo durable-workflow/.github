@@ -164,7 +164,7 @@ class Program:
         return "started"
 
     def join(self, step):
-        handle = self.kept.pop(step["keep"], None)
+        handle = self.kept.get(step["keep"]) if step.get("again") else self.kept.pop(step["keep"], None)
         if handle is None:
             return "nothing"
         try:
