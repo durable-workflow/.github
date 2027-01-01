@@ -294,18 +294,22 @@ class Driver:
         return {"sdk": self.options.sdk, "queue": self.queue, "runs": self.runs, "did": self.did, "workers": [worker.report() for worker in self.gone + self.leaving]}
 
 
-def main() -> int:
-    end_workers_when_stopped()
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def add_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--server", default=os.environ.get("DW_SERVER_URL", "http://127.0.0.1:8080"))
     parser.add_argument("--token", default=os.environ.get("DW_AUTH_TOKEN", ""))
     parser.add_argument("--worker", type=shlex.split, required=True, help="the command that starts the SDK's worker")
     parser.add_argument("--sdk", required=True, choices=tuple(programs.CANNOT))
-    parser.add_argument("--programs", default="1:30", help="named, FROM:COUNT for random ones, or a file with a JSON list of programs")
     parser.add_argument("--workers", type=int, default=5)
     parser.add_argument("--cache", type=int, default=0, help="how many runs each worker keeps in memory")
     parser.add_argument("--seconds", type=float, default=90, help="how long the workers are disturbed")
     parser.add_argument("--rest", type=float, default=180, help="how long healthy workers then have to finish the runs")
+
+
+def main() -> int:
+    end_workers_when_stopped()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_options(parser)
+    parser.add_argument("--programs", default="1:30", help="named, FROM:COUNT for random ones, or a file with a JSON list of programs")
     parser.add_argument("--only", default="", help="a regular expression for the IDs")
     parser.add_argument("--report", type=Path, default=Path("programs.json"))
     options = parser.parse_args()

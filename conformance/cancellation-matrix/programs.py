@@ -29,6 +29,7 @@ class Maker:
         self.scopes = 0  # how many are open at this place
         # Once a run has its cancellation, the Server holds back updates, and they are how the driver cancels a scope.
         # So in such a run each step ends by itself, and the driver leaves the scopes of its cleanup alone.
+        # TODO(durable-workflow/server#2390): cancel those too once the Server gives these updates to a worker.
         self.run_cancelled, self.in_cleanup = self.chance(30), False
         self.driver_ends = 20 if self.run_cancelled else LONG
 
