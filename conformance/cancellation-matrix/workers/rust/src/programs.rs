@@ -5,7 +5,7 @@ use std::{
     fmt::Debug,
     future::Future,
     pin::Pin,
-    sync::{atomic::{AtomicUsize, Ordering}, Arc, LazyLock, Mutex},
+    sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc, LazyLock, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -38,6 +38,8 @@ struct Program {
     seen: Seen,
     kept: Mutex<HashMap<String, Kept>>,
     cleaning: AtomicUsize,
+    /// The run's cancellation reached the workflow. Only asked for, it can still wait for the end of a shield.
+    interrupted: AtomicBool,
     /// The IDs of the scopes that the workflow is in.
     open: Mutex<Vec<String>>,
 }
@@ -304,7 +306,7 @@ impl Program {
     }
 
     async fn scope(&self, ctx: &WorkflowContext, step: &Value) -> Result<String> {
-        let before = ctx.is_cancellation_requested()?;
+        let (before, interrupted) = (ctx.is_cancellation_requested()?, self.interrupted.load(Ordering::SeqCst));
         let within = step["within"] == true;
         let run = ctx.workflow_identity()?.run_id;
         let left = ctx
@@ -328,12 +330,20 @@ impl Program {
         match left {
             Ok(()) => Ok("left".into()),
             Err(error) if cancelled(&error) => {
+                if matches!(error, Error::CooperativeCancellationRequested(_)) {
+                    self.interrupted.store(true, Ordering::SeqCst);
+                }
                 if !within {
                     let _shield = ctx.cancellation_shield()?;
                     self.clean(ctx, list(&step["clean"])).await?;
                 }
                 // It can have come from further out. Then it goes on.
-                if ctx.is_cancellation_requested()? && !before { Err(error) } else { Ok("cancelled".into()) }
+                let further = if matches!(error, Error::CooperativeCancellationRequested(_)) {
+                    !interrupted
+                } else {
+                    ctx.is_cancellation_requested()? && !before
+                };
+                if further { Err(error) } else { Ok("cancelled".into()) }
             }
             Err(error) => Err(error),
         }

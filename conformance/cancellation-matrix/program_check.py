@@ -147,8 +147,8 @@ class Check:
         if reason == "cancellation_scope_activity_stop_not_acknowledged":
             stops = history.ids({"ActivityCancelled"}, "activity_execution_id", at + 0.2) - history.ids({"ActivityCancellationAcknowledged"}, "activity_execution_id", at - 0.5)
             return "an activity still stops" if stops else None
-        if call["route"] == "admit" and reason in ("task_not_leased", "activity_delivery_cancelled", "stale_activity_delivery", "activity_deadline_expired"):
-            # It's the worker's first word about this activity. A step that blocks the worker can come between.
+        if call["route"] in ("admit", "release") and reason in ("task_not_leased", "activity_delivery_cancelled", "stale_activity_delivery", "activity_deadline_expired"):
+            # It's the worker's first word about this activity, or it gives it back. A step that blocks the worker can come between.
             if call.get("activity_attempt_id") in history.ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id", at + 2):
                 return "the activity's time was up before its worker began it"
             just = history.of({"ActivityCancelled"} | RUN_CANCELLED, at + 0.2)
