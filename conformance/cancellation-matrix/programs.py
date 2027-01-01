@@ -20,7 +20,7 @@ PAIRS = ("timer activity", "timer child", "timer condition", "child condition", 
 # What an SDK can't write: a group with a condition in it, a group or race with a child while a scope is open, any group or race there,
 # a step that goes on while the workflow does, such as the loser of a race, a child beside other kinds in a group with a policy, or a group in a group, or a time limit of 0, which means none there.
 # A local activity while a scope is open, in a group, in one in a shield, in one with a failure policy, or with a cancellation policy.
-CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "limit of 0"}, "php": {"scoped child member"}, "python": {"condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"child member with a policy", "scoped local", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
+CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "limit of 0"}, "php": {"scoped child member", "local member with a policy"}, "python": {"condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"child member with a policy", "scoped local", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
 
 
 class Maker:
@@ -349,7 +349,7 @@ def named(sdk: str) -> list[dict]:
                     if place == "inner":
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]})
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + short(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + retried(sdk) + short(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -421,6 +421,19 @@ def updated(sdk: str) -> list[dict]:
             steps = [{"op": "shield", "steps": [wait, step]}] if form == "shielded" else [wait, step]
             made.append({"id": f"updated.{form}.{name}", "steps": [*steps, act(9)], "clean": [], "outside": outside + ([{"ms": 4500, "cancel": ["run"]}] if form == "shielded" else [])})
     return made
+
+
+def retried(sdk: str) -> list[dict]:
+    """Updates arrive, or another step ends, while a local activity runs or waits for its next attempt."""
+    local = {"op": "activity", "local": True, "id": 5, "ms": 700, "fails": 2, "attempts": 3}
+    race = {"op": "race", "id": 7, "loser": "leave", "members": [{"op": "timer", "id": 11, "seconds": 1}, {"op": "activity", "id": 12, "ms": 1500}]}
+    forms = {"alone": local} | ({} if "local policy" in CANNOT[sdk] else {"policy": local | {"on_cancel": "try_cancel"}}) | ({} if "local member" in CANNOT[sdk] else {
+        "group": {"op": "group", "id": 4, "members": [local, {"op": "timer", "id": 6, "seconds": 1}]}}) | ({} if "scoped local" in CANNOT[sdk] else {
+        "scope": {"op": "scope", "id": 2, "steps": [local]}, "cleanup": {"op": "scope", "id": 2, "steps": [{"op": "cancel"}, {"op": "activity", "id": 3, "ms": 50}], "clean": [local]},
+        "within": {"op": "scope", "id": 2, "steps": [{"op": "cancel"}, {"op": "activity", "id": 3, "ms": 50}], "clean": [local], "within": True}})
+    # Or the loser of a race ends while the local activity runs.
+    return [{"id": f"retried.{form}.{while_}", "steps": [first, step, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": outside} for form, step in forms.items() for while_, first, outside in (
+        ("updates", {"op": "timer", "id": 1, "seconds": 1}, [{"ms": 1000 + 250 * number, "cancel": ["nothing"]} for number in range(1, 13)]), ("loser", race, []))]
 
 
 def short(sdk: str) -> list[dict]:
