@@ -57,9 +57,15 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
       const seen: [when: string, what: string][] = [];
       const kept = new Map<string, DurablePromise>();
       const scopes = new Map<number | string, ScopeContext>();
-      let [signals, cleaning] = [0, 0];
+      let [signals, cleaning, notes] = [0, 0, Number(/\d+/.exec(String((program as { id?: string }).id))?.[0] ?? 0)];
       ctx.setSignalHandler(go, () => { signals += 1; });
-      ctx.setUpdateHandler(note, () => 'noted');
+      // program_check.py knows which ones make a wrong call. Only the update may fail.
+      ctx.setUpdateHandler(note, async () => {
+        const kind = notes++ % 3;
+        if (kind === 2) await null;
+        if (kind > 0) void ctx.sleep(Number.NaN);
+        return 'noted';
+      });
       ctx.setUpdateHandler(cancel, (which) => {
         const scope = scopes.get(which);
         if (!scope) throw new Error('no such scope is open');

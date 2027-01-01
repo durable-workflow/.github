@@ -13,6 +13,8 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+# How the update `note` fails if its handler makes a wrong call. In the other SDKs, it makes none yet.
+WRONG_CALL = {"python": "heartbeat_timeout must be a whole number", "typescript": "ctx.sleep(): it takes a number of seconds"}
 CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out", "continued"}
 ENDS = {"WorkflowCompleted", "WorkflowFailed", "WorkflowCancelled", "WorkflowTerminated", "WorkflowTimedOut"}
 CHILD_ENDS = {"ChildRunCompleted", "ChildRunFailed", "ChildRunCancelled", "ChildRunTerminated", "ChildRunTimedOut"}
@@ -261,6 +263,18 @@ class Check:
         self.scopes(run, history)
         self.undelivered(run, history)
         self.unheard(run, history)
+        self.notes(run, history, key)
+
+    def notes(self, run: dict, history: History, key: str) -> None:
+        """Two of three `note` updates make a wrong call, and those fail. Each other one has its answer."""
+        answers = {payload["update_id"]: payload for _, payload in history.of({"UpdateCompleted"})}
+        first = int((re.findall(r"\d+", run["program"]["id"]) or [0])[0])
+        handled = [payload["update_id"] for _, payload in history.of({"UpdateApplied"}) if payload.get("update_name") == "note"]
+        for number, update in enumerate(handled, first):
+            wrong, said = WRONG_CALL.get(self.report["sdk"]) if number % 3 else None, answers.get(update, {}).get("message")
+            if update in answers and "could be applied" not in str(said) and (wrong not in str(said) if wrong else said):
+                self.fault("an update has the wrong answer", f"it says {said!r}, not {wrong or 'noted'!r}", key)
+            self.counts["wrong calls in an update"] += bool(wrong)
 
     def child(self, child: dict) -> None:
         history = self.histories[child["run"]]

@@ -54,6 +54,7 @@ async def work(step):
 class Program:
     def __init__(self):
         self.ctx, self.seen, self.kept, self.scopes, self.here, self.signals, self.cleaning = None, [], {}, {}, [], 0, 0
+        self.notes = 0
 
     @workflow.signal("go")
     def go(self, *_):
@@ -61,6 +62,10 @@ class Program:
 
     @workflow.update("note")
     def note(self):
+        """program_check.py knows which ones make a wrong call. Only the update may fail."""
+        self.notes += 1
+        if (self.notes - 1) % 3:
+            self.ctx.schedule_activity("matrix.program.work", [], heartbeat_timeout="soon")
         return "noted"
 
     @workflow.update("cancel")
@@ -69,7 +74,7 @@ class Program:
         return "asked"
 
     def run(self, ctx, program):
-        self.ctx = ctx
+        self.ctx, self.notes = ctx, int((re.findall(r"\d+", program["id"]) or [0])[0])
         self.see({"op": "run"}, "started")
         try:
             yield from self.steps(program["steps"])
