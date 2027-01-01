@@ -224,7 +224,7 @@ class Case:
             if len(recorded) != 1:
                 return f"it was recorded {len(recorded)} times"
             entries = avro.decode_envelope(recorded[0]["entries"]) if self.place == "memo" else recorded[0]["attributes"]
-            return same(entries.get("value" if self.place == "memo" else ATTRIBUTES[self.place][0]), back)
+            return same(entries.get("value" if self.place == "memo" else ATTRIBUTES[self.place][0]), sent)
         if self.place == "update" and (wrong := same(result(self.answer), sent)):
             return f"the update's answer: {wrong}"
         return same(seen["value"], back)
@@ -303,7 +303,7 @@ def envelopes(payload) -> list[dict]:
 
 
 def result(payload: dict):
-    value = payload.get("output", payload.get("result"))
+    value = payload.get("output", payload.get("result_envelope"))
     return avro.decode_envelope(value) if isinstance(value, dict) and "blob" in value else value
 
 

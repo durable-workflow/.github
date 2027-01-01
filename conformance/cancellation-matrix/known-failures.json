@@ -56,60 +56,6 @@
  "losers": {},
  "checkpoints": {},
  "reports": {
-  "go": [
-   {
-    "issue": "https://github.com/durable-workflow/.github/issues/1061",
-    "what": "the failure of a task with too many steps doesn't name the limit",
-    "where": {
-     "id": [
-      "report.too_many_steps",
-      "report.local.before_too_many_steps"
-     ]
-    },
-    "says": [
-     "the failed task should name the limit"
-    ]
-   }
-  ],
-  "python": [
-   {
-    "issue": "https://github.com/durable-workflow/.github/issues/1061",
-    "what": "one task with more than the Server takes at once ends the run, and the run should stay open",
-    "where": {
-     "id": [
-      "report.too_many_steps",
-      "report.local.before_too_many_steps",
-      "report.local.before_too_large_steps",
-      "report.local.group_with_large_results"
-     ]
-    },
-    "says": [
-     "the run is failed"
-    ],
-    "ends": [
-     "WorkflowFailed"
-    ]
-   }
-  ],
-  "rust": [
-   {
-    "issue": "https://github.com/durable-workflow/.github/issues/1061",
-    "what": "one task with more than the Server takes at once ends the run, and the run should stay open",
-    "where": {
-     "id": [
-      "report.too_many_steps",
-      "report.local.before_too_many_steps",
-      "report.local.before_too_large_steps"
-     ]
-    },
-    "says": [
-     "the run is failed"
-    ],
-    "ends": [
-     "WorkflowFailed"
-    ]
-   }
-  ],
   "typescript": [
    {
     "issue": "https://github.com/durable-workflow/sdk-typescript/issues/334",
@@ -127,6 +73,98 @@
     ],
     "ends": [
      "WorkflowCompleted"
+    ]
+   }
+  ]
+ },
+ "stored": {
+  "go": [
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2341",
+    "what": "a large argument for a child workflow or the next run isn't handed on by reference: the worker refuses it, and the run waits",
+    "where": {
+     "id": [
+      "stored.child.large",
+      "stored.continue.large"
+     ]
+    },
+    "says": [
+     "payload_encode_failed"
+    ],
+    "ends": [
+     "WorkflowStarted"
+    ]
+   }
+  ],
+  "php": [
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2341",
+    "what": "a large argument for a child workflow or the next run isn't handed on by reference: the worker refuses it, and the run waits",
+    "where": {
+     "id": [
+      "stored.child.large",
+      "stored.continue.large"
+     ]
+    },
+    "says": [
+     "payload_encode_failed"
+    ],
+    "ends": [
+     "WorkflowStarted"
+    ]
+   }
+  ],
+  "python": [
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2341",
+    "what": "a large argument for a child workflow or the next run isn't handed on by reference: the worker refuses it, and the run waits",
+    "where": {
+     "id": [
+      "stored.child.large",
+      "stored.continue.large"
+     ]
+    },
+    "says": [
+     "payload_encode_failed"
+    ],
+    "ends": [
+     "WorkflowStarted"
+    ]
+   }
+  ],
+  "rust": [
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2341",
+    "what": "a large argument for a child workflow or the next run isn't handed on by reference: the worker refuses it, and the run waits",
+    "where": {
+     "id": [
+      "stored.child.large",
+      "stored.continue.large"
+     ]
+    },
+    "says": [
+     "payload_encode_failed"
+    ],
+    "ends": [
+     "WorkflowStarted"
+    ]
+   }
+  ],
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/server/issues/2341",
+    "what": "a large argument for a child workflow or the next run isn't handed on by reference: the worker refuses it, and the run waits",
+    "where": {
+     "id": [
+      "stored.child.large",
+      "stored.continue.large"
+     ]
+    },
+    "says": [
+     "payload_encode_failed"
+    ],
+    "ends": [
+     "WorkflowStarted"
     ]
    }
   ]

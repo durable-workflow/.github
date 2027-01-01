@@ -2,7 +2,6 @@ FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf22
 
 ARG DURABLE_WORKFLOW_CLI_VERSION
 ARG DURABLE_WORKFLOW_PYTHON_SDK_VERSION
-ARG FASTAVRO_PYTHON_VERSION=1.12.2
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -41,7 +40,6 @@ RUN set -eux; \
     python3 -I -c 'import json, platform, pip; from importlib.metadata import version; from pip._vendor import urllib3; print(json.dumps({"python": platform.python_version(), "pip": pip.__version__, "urllib3": urllib3.__version__, "setuptools": version("setuptools")}))'; \
     python3 -I -m pip --isolated --disable-pip-version-check install \
         --cert "$SSL_CERT_FILE" --no-cache-dir \
-        "fastavro==${FASTAVRO_PYTHON_VERSION}" \
         "durable-workflow==${DURABLE_WORKFLOW_PYTHON_SDK_VERSION}"; \
     python3 /usr/local/share/sample-app/verify-python-trust.py; \
     /bin/sh /usr/local/share/sample-app/require-fixed-bookworm-apt.sh; \

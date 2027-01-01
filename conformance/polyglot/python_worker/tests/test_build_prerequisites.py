@@ -60,7 +60,7 @@ class PythonWorkerBuildTest(unittest.TestCase):
         producer = self.source.index("build-pip.py /tmp/sample-app-python-wheels")
         offline = self.source.index("--no-index --no-deps --upgrade")
         effective = self.source.index("verify-python-trust.py --pip-only")
-        dependencies = self.source.index('"fastavro==${FASTAVRO_PYTHON_VERSION}"')
+        dependencies = self.source.index('"durable-workflow==${DURABLE_WORKFLOW_PYTHON_SDK_VERSION}"')
         self.assertLess(producer, offline)
         self.assertLess(offline, effective)
         self.assertLess(effective, dependencies)

@@ -53,7 +53,7 @@ if (pin.version !== expectedVersions.typescript) {
 const codecPackages: Record<Runtime, string> = {
   go: 'go.durable-workflow.com/sdk',
   php: 'durable-workflow/sdk',
-  python: 'fastavro',
+  python: 'durable-workflow',
   rust: 'apache-avro',
   typescript: '@durable-workflow/sdk',
 };
