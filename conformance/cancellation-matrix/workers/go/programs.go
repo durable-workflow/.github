@@ -23,7 +23,7 @@ type randomStep struct {
 	Steps    []randomStep `json:"steps,omitempty"`
 	Clean    []randomStep `json:"clean,omitempty"`
 	Members  []randomStep `json:"members,omitempty"`
-	Seconds  float64      `json:"seconds,omitempty"`
+	Seconds  *float64     `json:"seconds,omitempty"`
 	Signals  int          `json:"signals,omitempty"`
 	Policy   string       `json:"policy,omitempty"`
 	Loser    string       `json:"loser,omitempty"`
@@ -104,7 +104,7 @@ func (step randomStep) child() workflow.ChildWorkflowOptions {
 }
 
 func (step randomStep) condition(run *programRun) (workflow.ConditionOptions, func() bool) {
-	return workflow.ConditionOptions{Key: fmt.Sprint("signals-", step.ID), Revision: "v1", Timeout: step.seconds()}, func() bool { return run.signals >= step.Signals }
+	return workflow.ConditionOptions{Key: fmt.Sprint("signals-", step.ID), Revision: "v1"}, func() bool { return run.signals >= step.Signals }
 }
 
 func said[T any](value T, err error) (string, error) { return fmt.Sprint(value), err }
@@ -142,8 +142,9 @@ func (run *programRun) steps(ctx workflow.Context, steps []randomStep) error {
 	return nil
 }
 
+// seconds is the time of a timer, or the limit of a condition that has one.
 func (step randomStep) seconds() time.Duration {
-	return time.Duration(step.Seconds * float64(time.Second))
+	return time.Duration(*step.Seconds * float64(time.Second))
 }
 
 func (run *programRun) step(ctx workflow.Context, step randomStep) (string, error) {
@@ -156,7 +157,10 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 		return "fired", workflow.Sleep(ctx, step.seconds())
 	case "condition":
 		options, isTrue := step.condition(run)
-		return said(workflow.AwaitCondition(ctx, options, isTrue))
+		if step.Seconds == nil {
+			return "true", workflow.AwaitCondition(ctx, options, isTrue)
+		}
+		return said(workflow.AwaitConditionFor(ctx, step.seconds(), options, isTrue))
 	case "group":
 		branches := make([]func(workflow.Context) (string, error), len(step.Members))
 		for i, member := range step.Members {
@@ -197,40 +201,39 @@ func shielded(ctx workflow.Context, body func(workflow.Context) error) error {
 }
 
 // future prepares a member of a race. The function reads its result.
-func (run *programRun) future(step randomStep) (workflow.Awaitable, func(workflow.Context) (string, error), error) {
+func (run *programRun) future(step randomStep) (workflow.Awaitable, func(workflow.Context) (string, error)) {
 	switch step.Op {
 	case "activity":
-		future, err := workflow.PrepareActivityWithOptions(programWork, run.noted(step), step.activity())
-		return future, func(ctx workflow.Context) (string, error) { return future.Get(ctx) }, err
+		future := workflow.PrepareActivityWithOptions(programWork, run.noted(step), step.activity())
+		return future, func(ctx workflow.Context) (string, error) { return future.Get(ctx) }
 	case "timer":
 		future := workflow.PrepareTimer(step.seconds())
-		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }, nil
+		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }
 	case "condition":
-		future, err := workflow.PrepareCondition(step.condition(run))
-		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }, err
+		options, isTrue := step.condition(run)
+		if step.Seconds == nil {
+			future := workflow.PrepareCondition(options, isTrue)
+			return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }
+		}
+		future := workflow.PrepareConditionFor(step.seconds(), options, isTrue)
+		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }
 	case "child":
-		future, err := workflow.PrepareChildWorkflowWithOptions(randomProgram, step, step.child())
-		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }, err
+		future := workflow.PrepareChildWorkflowWithOptions(randomProgram, step, step.child())
+		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }
 	}
 	children := make([]*workflow.Future[[][2]string], len(step.Members))
 	for i, member := range step.Members {
-		var err error
-		if children[i], err = workflow.PrepareChildWorkflowWithOptions(randomProgram, member, member.child()); err != nil {
-			return nil, nil, err
-		}
+		children[i] = workflow.PrepareChildWorkflowWithOptions(randomProgram, member, member.child())
 	}
-	future, err := workflow.PrepareChildGroup(children...)
-	return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }, err
+	future := workflow.PrepareChildGroup(children...)
+	return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }
 }
 
 func (run *programRun) race(ctx workflow.Context, step randomStep) (string, error) {
 	var members [2]workflow.Awaitable
 	var results [2]func(workflow.Context) (string, error)
 	for i := range members {
-		var err error
-		if members[i], results[i], err = run.future(step.Members[i]); err != nil {
-			return "", err
-		}
+		members[i], results[i] = run.future(step.Members[i])
 	}
 	first, err := workflow.Select(ctx, members[:]...)
 	if err != nil {

@@ -37,7 +37,7 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 41 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. |
+| Go | 43 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A step that goes on while the workflow does something else. |
 | PHP | 180 | A child workflow in a group or a race in a scope. |
 | Python | 144 | A condition in a group. |
 | Rust | 168 | A child workflow beside other kinds in a group with a failure policy. |
