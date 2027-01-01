@@ -439,7 +439,9 @@ pub fn register(worker: &mut Worker) -> Result<()> {
     worker.declare_workflow_signal::<Vec<Value>>(WORKFLOW, "go")?;
     worker.register_update(WORKFLOW, "note", |_, _: Value| async move { Ok(json!("noted")) });
     worker.register_update(WORKFLOW, "cancel", |ctx, input: Value| async move {
-        ctx.request_scope_cancellation_with_cleanup_timeout(input[0].as_str().unwrap_or_default(), Some("outside"), Duration::from_secs(600))?;
+        for scope in input.as_array().into_iter().flatten() {
+            ctx.request_scope_cancellation_with_cleanup_timeout(scope.as_str().unwrap_or_default(), Some("outside"), Duration::from_secs(600))?;
+        }
         Ok(json!("asked"))
     });
     worker.register_activity(WORK, |ctx, input: Value| work(ctx, input[0].clone()));

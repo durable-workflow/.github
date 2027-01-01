@@ -116,6 +116,25 @@ class Check(unittest.TestCase):
         self.assertEqual(found(lines=twice), ["an activity ran twice"])
         self.assertEqual(found(lines=twice, lost=[(1, 2)]), [])
 
+    def test_only_the_driver_can_have_lost_a_worker(self):
+        """An SDK that gives up an activity by itself says the same as the Server does about a dead worker."""
+        from rawproto import avro
+        program = {"id": "1", "steps": [{"op": "activity", "id": 3, "attempts": 2}]}
+        history = [event(1, "ActivityScheduled", activity_execution_id="e", arguments=avro.envelope([{"id": 3}])), event(2, "ActivityStarted", activity_execution_id="e", activity_attempt_id="a1"),
+                   event(4, "ActivityFailed", activity_execution_id="e", activity_attempt_id="a1", attempt_number=1, exception_type="worker_lost", message="gone"), event(5, "WorkflowCompleted")]
+        tried = {"program": program, "history": history, "calls": [call(2, "poll", "activity", activity_attempt_id="a1"), call(4, "fail", "activity")]}
+        began = [{"at": 2, "what": "start", "run": RUN, "id": 3, "call": "a1", "attempt": 1}, {"at": 3, "what": "end", "run": RUN, "id": 3, "call": "a1", "how": "stopped"}]
+        healthy = "an activity lost its worker, but that worker was healthy"
+        self.assertEqual(found(**tried, lines=began), [healthy])
+        self.assertEqual(found(**tried), ["the function of an activity never began", healthy])
+        self.assertEqual(found(**tried, lost=[(3, None)]), [])
+        self.assertEqual(found(**tried, lines=began, lost=[(0, 1)]), [healthy])
+
+    def test_a_worker_that_is_lost_later_does_not_explain_a_task_without_an_answer(self):
+        tasks = {"calls": [call(1, "poll")], "before": {"calls": [call(12, "poll"), call(13, "complete")], "lost": []}}
+        self.assertEqual(found(**tasks, lost=[(20, None)]), ["no answer to a workflow task"])
+        self.assertEqual(found(**tasks, lost=[(5, None)]), [])
+
     def test_an_activity_has_all_its_attempts_and_keeps_its_text(self):
         from rawproto import avro
         program = {"id": "1", "steps": [{"op": "activity", "id": 3, "fails": 3, "attempts": 3}]}

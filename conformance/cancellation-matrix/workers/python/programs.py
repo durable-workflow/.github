@@ -74,8 +74,9 @@ class Program:
         return "noted"
 
     @workflow.update("cancel")
-    def cancel_from_outside(self, which):
-        self.ctx.request_scope_cancellation(self.scopes[which], "outside", cleanup_timeout_seconds=600)
+    def cancel_from_outside(self, *which):
+        for scope in which:
+            self.ctx.request_scope_cancellation(self.scopes[scope], "outside", cleanup_timeout_seconds=600)
         return "asked"
 
     def run(self, ctx, program):

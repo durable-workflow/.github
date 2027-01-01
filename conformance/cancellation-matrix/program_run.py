@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -85,11 +86,25 @@ class Process(Worker):
             if any("run" in act["cancel"] for act in program["outside"]) and random.randrange(100) < program.get("meets", 25):
                 self.driver.cancel_run(workflow)
 
-    def seen(self, path: str, body: bytes, status: int, answer: bytes, _began: float) -> None:
+    def lost_with(self, task: dict) -> bool:
+        """Whether the worker never hears of this task. A program can ask for that with the task after the one in which a scope was cancelled."""
+        run, without = task["run_id"], self.driver.without
+        if run in without or not any("gone" in run["program"] for run in self.driver.runs if run["id"] == task["workflow_id"]):
+            return False
+        if any(event["event_type"] == "CancellationScopeRequested" for event in self.driver.cp.history(task["workflow_id"], run)):
+            without.add(run)
+        return run in without
+
+    def seen(self, path: str, body: bytes, status: int, answer: bytes, _began: float) -> bytes | None:
+        """Writes the request down. Gives another answer if the worker doesn't get this one."""
         kind, _, route = path.partition("/worker/")[2].partition("-tasks/")
         found = json.loads(answer or b"{}") or {}
         if route == "poll":
             if task := found.get("task"):
+                if kind == "workflow" and self.lost_with(task):
+                    self.driver.note("lose a task", worker=self.name, run=task["workflow_id"], task=task["task_id"])
+                    # If the worker heard of a lost answer, it would ask for the same task again.
+                    return json.dumps(found | {"task": None, "poll_status": "empty"}).encode()
                 self.calls.append({"at": time.time(), "kind": kind, "task": task["task_id"], "route": "poll", "status": status} | {key: task[key] for key in FIELDS if key in task})
         elif status >= 400 or route.endswith(("/complete", "/fail")) or found.get("claim_released"):
             call = {"at": time.time(), "kind": kind, "task": route.partition("/")[0], "route": route.partition("/")[2], "status": status}
@@ -100,6 +115,7 @@ class Process(Worker):
             if route.endswith("/fail"):
                 call["failure"] = sent.get("failure")
             self.calls.append(call)
+        return None
 
     def signal(self, number: int) -> None:
         try:
@@ -139,6 +155,7 @@ class Driver:
         self.cp = ControlPlane(Transport(options.server, options.token))
         # When a scope of a run opened, and what the update calls it: its number, or the ID from the Server if the SDK's updates need that.
         self.opened: dict[tuple, tuple] = {}
+        self.without: set[str] = set()  # the runs that have lost a task because their program asks for it
         self.did: list[dict] = []
         self.calm = False
         self.slots: list[Process] = []
@@ -216,7 +233,10 @@ class Driver:
         return bool(chosen)
 
     def ask(self, run: dict, name, act: dict, target: int) -> None:
-        answer = self.cp.update(run["id"], "cancel", [name], wait_for="accepted", timeout=10)[1]
+        names = [name, *(self.opened[run["run"], other][1] for other in act.get("with", []))]
+        # Go has one argument.
+        names = [name | {"with": [other["scope"] for other in names[1:]]}] if isinstance(name, dict) else names
+        answer = self.cp.update(run["id"], "cancel", names, wait_for="accepted", timeout=10)[1]
         if not act.get("again"):
             run.setdefault("asked", {})[answer["update_id"]] = target
 
@@ -260,13 +280,27 @@ class Driver:
 
     def look(self) -> None:
         def one(run: dict) -> None:
-            run["status"] = self.cp.describe(run["id"]).get("status")
+            try:
+                run["status"] = self.cp.describe(run["id"]).get("status")
+            except ConnectionError as error:  # It asks again with the next look.
+                self.note("no answer from the Server", run=run["id"], error=repr(error))
+                return
             run["open"] = run["status"] not in CLOSED and not (run["program"].get("waits") and self.refused(run))
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(one, self.open_runs()))
         if self.calm:
             for run in self.open_runs():
                 self.ask_again(run)
+
+    def goes_on(self, run: dict) -> bool:
+        """Whether the run has recorded a step of its own in the last 20 seconds, or a child of it has."""
+        history = self.cp.history(run["id"], run["run"])
+        for event in reversed(history):
+            if datetime.fromisoformat(event["timestamp"]).timestamp() < time.time() - 20:
+                return False
+            if event["event_type"] not in program_check.NO_PROGRESS | program_check.MESSAGES:
+                return True
+        return False
 
     def phase(self, seconds: float, each) -> None:
         """Until all runs have ended or the time is over. It begins anew when `each` has started more of them."""
@@ -320,6 +354,10 @@ class Driver:
         while self.waiting or self.open_runs():
             self.more()
             self.phase(self.options.rest, healthy)
+            # A long program isn't stuck as long as its run records more. No program goes on for 10 minutes.
+            until = time.time() + 600
+            while time.time() < until and any(self.goes_on(run) for run in self.open_runs()):
+                self.phase(10, healthy)
             for run in self.open_runs():
                 run["stuck"] = self.cp.history(run["id"], run["run"])
                 self.quietly("give up", run["id"], lambda run=run: self.cp.cancel(run["id"], "the time is over", 30))

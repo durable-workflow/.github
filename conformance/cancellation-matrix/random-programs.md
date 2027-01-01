@@ -29,7 +29,7 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 | `cancel` | Cancels the scope that the workflow is in. |
 | `fail` | Fails. Only children do that. Its text can be `odd`, too. |
 
-`outside` lists what the driver cancels: `cancel` names scopes by their IDs, or `run`. With `nothing`, the driver only sends an update, which the workflow answers in the middle of whatever it waits for. It does so `ms` after the scope `after` has opened, or after the start of the run. With `down`, all workers are frozen meanwhile. Once a run has its cancellation, the Server gives its workers no more updates, and the driver cancels a scope with an update. So it leaves the scopes in `clean` alone, and if it cancels the run, every step ends by itself.
+`outside` lists what the driver cancels: `cancel` names scopes by their IDs, or `run`. With `nothing`, the driver only sends an update, which the workflow answers in the middle of whatever it waits for. It does so `ms` after the scope `after` has opened, or after the start of the run. With `down`, all workers are frozen meanwhile. `with` names more scopes, which the same update cancels. Once a run has its cancellation, the Server gives its workers no more updates, and the driver cancels a scope with an update. So it leaves the scopes in `clean` alone, and if it cancels the run, every step ends by itself.
 
 ## What an SDK can't write
 
@@ -37,11 +37,11 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 143 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. |
-| PHP | 354 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
-| Python | 300 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
-| Rust | 279 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
-| TypeScript | 293 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
+| Go | 178 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. |
+| PHP | 397 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
+| Python | 343 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
+| Rust | 322 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
+| TypeScript | 336 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
 
 The Server takes only some pairs in a race. An activity can race only a timer, and a local activity nothing.
 
@@ -52,6 +52,10 @@ A run that stands still or ends wrongly, a run in which nothing happens for 6 se
 **Each refusal of the Server (4xx) and each task without an answer also counts**, unless one of the narrow conditions in `program_check.py` explains it. A run often goes on after either, so nothing else would show it. And when a run has ended, each step of a cancelled scope has to be stopped.
 
 **"not tried" is a fault too.** Some named programs are about a step that is still open when a cleanup awaits it. They name it in `awaits`. If it had already ended, the program showed nothing.
+
+**Only the driver can have lost a worker.** If the SDK or the Server says that a worker was lost, the driver must have killed, frozen or stopped that one while it had the task. The same goes for an attempt whose function never began. So a worker that gives up by itself shows.
+
+**A program with `gone`** is about two cancellations of which a worker hears late: the one of an inner scope, and then one from further out. The worker that gets the task after the first one never hears of it, and the step with this ID ends before the next worker comes.
 
 **What ends before its time limit keeps its result, after one attempt.** What doesn't is stopped then, and not before. If an activity ended less than half a second before or after its limit and lost its result, the checker can't tell, and lists it under `TOO CLOSE TO ITS TIME LIMIT TO JUDGE`.
 
