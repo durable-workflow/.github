@@ -21,6 +21,7 @@
     "outer_shield": "the same in another scope",
     "own_shield": "the step is started in a shield in the scope. That shield has ended, so it doesn't matter any more: as in `shield`",
     "run_shield": "nobody cancels the scope. The workflow waits for the step in a shield, which holds the run's cancellation back until the step has ended",
+    "cleanup": "the body cancels its scope and gets the cancellation. In the cleanup, in a shield, it starts the step, and the workflow waits for it after the scope. The step began after the cancellation, so the workflow gets its result",
     "in_shield": "the body cancels its scope and waits for the step in a shield, still in the scope. The shield holds the cancellation back, so the step runs to its end"
   },
   "cases": [
@@ -444,6 +445,26 @@
       "order": "alone",
       "within": "in_shield",
       "seconds": 8,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.child.alone.cleanup",
+      "step": "child",
+      "order": "alone",
+      "within": "cleanup",
+      "seconds": 5,
+      "except": [
+        "go"
+      ]
+    },
+    {
+      "id": "late.timer.alone.cleanup",
+      "step": "timer",
+      "order": "alone",
+      "within": "cleanup",
+      "seconds": 5,
       "except": [
         "go"
       ]

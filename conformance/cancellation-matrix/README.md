@@ -530,6 +530,7 @@ until the run's cancellation is in the history, so the order is the same every t
 | `.shield`, `.outer_shield` | While the scope's body is in a shield. Then the body cancels its scope, and the workflow waits for the step in a shield after it. The run's cancellation arrives after that shield. Only PHP and Python have the activity and the timer here. |
 | `.own_shield` | As `.shield`. The scope's body started the step in a shield, but that shield has ended. |
 | `.in_shield`, `.run_shield` | The step runs to its end, because a shield around the wait holds the cancellation back: that of the scope while the workflow is still in it, or that of the run. |
+| `.cleanup` | Never. The body cancels its scope and gets the cancellation. In the cleanup, in a shield, it starts the step. That was after the delivery, so the workflow waits for the step's end and gets its result. |
 | `.takeover` | The worker is killed before the delivery, or right after it in `delivered`, and another one goes on. |
 
 The step is a child, or the loser of a race: an activity or a timer. The scope's cancellation has to arrive at the wait and

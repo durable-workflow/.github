@@ -6,7 +6,7 @@ interface Case {
   step: 'activity' | 'child' | 'timer';
   order: 'alone' | 'delivered' | 'prepare' | 'prepared' | 'run_first';
   idle: string;
-  within: '' | 'beside' | 'outer' | 'outer_shield' | 'in_shield' | 'own_shield' | 'run_shield' | 'shield';
+  within: '' | 'beside' | 'cleanup' | 'outer' | 'outer_shield' | 'in_shield' | 'own_shield' | 'run_shield' | 'shield';
   seconds: number;
 }
 
@@ -26,9 +26,17 @@ export function awaits({ CancelledError, defineActivity, defineUpdate, defineWor
           at.cancel('stop');
           return 'asked';
         });
+        if (input.within === 'cleanup') {
+          at.cancel('stop');
+          try {
+            await at.sleep(600);
+          } catch (error) {
+            if (!(error instanceof CancelledError)) throw error;
+          }
+        }
         if (input.step === 'child') {
           const start = () => at.child('matrix.sleeper', { args: [{ seconds: input.seconds }], cancellationPolicy: 'try_cancel' }) as Promise<unknown>;
-          const child = input.within === 'own_shield' ? (await at.cancellationShield(async () => ({ step: start() }))).step : start();
+          const child = input.within === 'own_shield' || input.within === 'cleanup' ? (await at.cancellationShield(async () => ({ step: start() }))).step : start();
           if (shielded && input.within !== 'run_shield') {
             await at.cancellationShield(async () => at.sleep(4));
             at.cancel('stop');
@@ -37,9 +45,12 @@ export function awaits({ CancelledError, defineActivity, defineUpdate, defineWor
           return { step: child };
         }
         // The Server only takes a race of different kinds of steps.
-        const step: Promise<unknown> = input.step === 'timer' ? at.sleep(600) : at.activity(withActivityOptions(quick, { taskQueue: input.idle }), 'idle');
-        await at.race({ step, first: input.step === 'timer' ? at.activity(quick, 'first') : at.sleep(1) } as Parameters<typeof at.race>[0]);
-        return { step };
+        const race = async () => {
+          const step: Promise<unknown> = input.step === 'timer' ? at.sleep(input.seconds) : at.activity(withActivityOptions(quick, { taskQueue: input.idle }), 'idle');
+          await at.race({ step, first: input.step === 'timer' ? at.activity(quick, 'first') : at.sleep(1) } as Parameters<typeof at.race>[0]);
+          return { step };
+        };
+        return input.within === 'cleanup' ? at.cancellationShield(race) : race();
       });
       const finish = async (ctx: typeof run, step: Promise<unknown>) => {
         try {
