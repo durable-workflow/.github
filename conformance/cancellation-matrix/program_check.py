@@ -23,6 +23,10 @@ ENDED_BY_ITSELF = {"ActivityCompleted", "ActivityFailed", "ActivityTimedOut", "C
 RUN_CANCELLED = {"CooperativeCancellationRequested", "CancelRequested"}
 # How long a worker that was frozen may still learn that its tasks are gone.
 AFTER_A_FREEZE = 10
+# How long nothing may happen in a run although nothing in it takes that long. A task without an answer comes again after its lease of 10 seconds, and a retry may take 2 of them.
+IDLE = 6
+# What comes from outside, or from a step that goes on. It doesn't mean that the run goes on.
+NO_PROGRESS = {"SignalReceived", "UpdateAccepted", "ActivityHeartbeatRecorded"}
 # A worker that was asked to stop gives its activities this long, and then up.
 SHUTDOWN = 10
 
@@ -50,6 +54,7 @@ class Check:
         self.histories: dict[str, History] = {}
         self.parents: dict[str, str] = {}  # the program's ID for each run
         self.steps: dict[tuple, dict] = {}  # a run and an ID give the program's step
+        self.ended = max((call["at"] for worker in report["workers"] for call in worker["calls"]), default=0.0)
         self.opened: dict[tuple, float] = {}  # when a worker first told that it opened a scope of a run
         for at, line in sorted((at, line) for worker in report["workers"] for at, line in worker["lines"]):
             told = json.loads(line)
@@ -279,12 +284,44 @@ class Check:
             self.fault("a cleanup was lost", history.last(), key)
         for child in run["children"]:
             self.child(child)
+        for each in [run, *run["children"]]:
+            self.idle(each["run"], key, self.ended)
         self.failures(run, history)
         self.scopes(run, history)
         self.protected(run, history)
         self.undelivered(run, history)
         self.unheard(run, history)
         self.notes(run, history, key)
+
+    def idle(self, run: str, program: str, until: float) -> None:
+        """A run goes on soon after its own timers, steps and retries allow it. `program` is the run whose program has the steps."""
+        happened = [(at, kind, payload) for at, kind, payload in self.histories[run].events if kind not in NO_PROGRESS]
+        happened += [(at, told["what"], told) for worker in self.report["workers"] for at, line in worker["lines"] if (told := json.loads(line))["run"] == run]
+        happened.sort(key=lambda event: event[0])
+        troubles = [at for worker in self.report["workers"] for span in worker["lost"] for at in span if at] + [worker["told"] for worker in self.report["workers"] if worker["told"] and worker["told"] < until]
+        due: dict[str, float] = {}  # how long each open step may take
+        for (at, kind, payload), (then, following, _) in zip(happened, happened[1:]):
+            if kind == "TimerScheduled":
+                due[payload["timer_id"]] = datetime.fromisoformat(payload["fire_at"]).timestamp()
+            elif kind in ("TimerFired", "TimerCancelled"):
+                due.pop(payload["timer_id"], None)
+            elif kind == "ConditionWaitOpened":  # Signals come at random.
+                due[payload["condition_wait_id"]] = at + payload["timeout_seconds"] if payload.get("timeout_seconds") is not None else float("inf")
+            elif kind.startswith("ConditionWait"):
+                due.pop(payload["condition_wait_id"], None)
+            elif kind == "ChildWorkflowScheduled":  # It's a run of its own.
+                due[payload["child_workflow_run_id"]] = float("inf")
+            elif kind in CHILD_ENDS:
+                due.pop(payload["child_workflow_run_id"], None)
+            elif kind == "ActivityRetryScheduled":
+                due[payload["activity_execution_id"]] = at + (payload.get("retry_backoff_seconds") or 2)
+            elif kind == "start":
+                due[payload["call"]] = at + self.steps.get((program, str(payload["id"])), {}).get("ms", 0) / 1000
+            elif kind == "end":
+                due[payload["call"]] = at + 2  # the longest wait before a retry
+            ready = max([at, *due.values()])
+            if then - ready > IDLE and not any(ready - 30 < trouble < then for trouble in troubles):
+                self.fault("a run waits for nothing", f"{then - ready:.1f} seconds from {ready:.3f}, after {kind}#{payload.get('sequence', '')} until {following}", run)
 
     def missed(self, run: dict, history: History) -> bool:
         """The last step is an activity outside of every scope and shield. Whoever waits for it gets a cancellation that came before its end."""

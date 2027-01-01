@@ -81,7 +81,7 @@ def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict]
     """What is wrong with one run that one worker had."""
     worker = {"name": "w1", "calls": [call | {"at": BEGAN + call["at"]} for call in calls], "lines": [(BEGAN + line.pop("at"), json.dumps(line)) for line in map(dict, lines)],
               "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "told": BEGAN + 50, "ended": BEGAN + 51, "code": 0}
-    run = {"id": "p-1", "run": RUN, "program": {"id": "1", "steps": []}, "history": list(history) or [event(9, "WorkflowCompleted")], "children": [], "replay": [], "open": False, "status": "completed"} | run
+    run = {"id": "p-1", "run": RUN, "program": {"id": "1", "steps": []}, "history": list(history) or [event(7, "WorkflowCompleted")], "children": [], "replay": [], "open": False, "status": "completed"} | run
     return [fault["kind"] for fault in program_check.check({"workers": [worker], "runs": [run]}).faults]
 
 
@@ -121,7 +121,7 @@ class Check(unittest.TestCase):
         scheduled = event(1, "ActivityScheduled", activity_execution_id="e", arguments=avro.envelope([{"id": 3}]))
         for attempt, text, wrong in ((3, "unlucky 3 \ufffd", []), (1, "unlucky 3", ["an activity failed before its last attempt"]), (3, "no handler", ["an activity failed for another reason"])):
             failed = event(2, "ActivityFailed", activity_execution_id="e", attempt_number=attempt, message=text)
-            self.assertEqual(found(program=program, history=[scheduled, failed, event(9, "WorkflowCompleted")]), wrong)
+            self.assertEqual(found(program=program, history=[scheduled, failed, event(5, "WorkflowCompleted")]), wrong)
 
     def test_a_run_cannot_complete_if_it_was_cancelled_before_its_last_step_ended(self):
         from rawproto import avro
@@ -144,7 +144,7 @@ class Check(unittest.TestCase):
         calls = [call(1, "poll"), call(3, "complete"), call(4, "poll", task="t2"), call(6, "complete", task="t2")]
         waits = [calls[0], call(3, "fail", failure={"type": "WorkflowTaskWaitingForHistory"}), *calls[2:]]
         refused = [calls[0], call(3, "complete", status=409, answer={"reason": "condition_wait_ended"}), *calls[2:]]
-        told = [event(3, "SignalReceived"), event(9, "WorkflowCompleted")]
+        told = [event(3, "SignalReceived"), event(7, "WorkflowCompleted")]
         self.assertEqual(found(lines=twice[:1], calls=calls), [])
         self.assertEqual(found(lines=twice, calls=calls), ["a side effect ran twice"])
         self.assertEqual(found(lines=twice, calls=waits), ["a side effect ran twice"])
@@ -173,6 +173,25 @@ class Check(unittest.TestCase):
         self.assertEqual(found(history=[event(2, "UpdateRejected", update_name="note"), ended]), ["an update was rejected"])
         self.assertEqual(found(history=[ended, event(6, "UpdateRejected", update_name="note")]), [])
 
+    def test_a_run_does_not_wait_longer_than_its_steps_need(self):
+        timer = event(1, "TimerScheduled", timer_id="t", fire_at="2027-01-01T00:00:20+00:00")
+        retry = event(1, "ActivityRetryScheduled", activity_execution_id="a", retry_backoff_seconds=1)
+        waits = ["a run waits for nothing"]
+        self.assertEqual(found(history=[timer, event(21, "TimerFired", timer_id="t"), event(22, "WorkflowCompleted")]), [])
+        self.assertEqual(found(history=[timer, event(28, "TimerFired", timer_id="t"), event(29, "WorkflowCompleted")]), waits)
+        self.assertEqual(found(history=[retry, event(3, "WorkflowCompleted")]), [])
+        # A signal doesn't bring the run on.
+        self.assertEqual(found(history=[retry, event(6, "SignalReceived"), event(11, "WorkflowCompleted")]), waits)
+        self.assertEqual(found(history=[retry, event(11, "WorkflowCompleted")], lost=[(0, 2)]), [])
+        condition = event(1, "ConditionWaitOpened", condition_wait_id="c", timeout_seconds=None)
+        self.assertEqual(found(history=[condition, event(30, "ConditionWaitSatisfied", condition_wait_id="c"), event(31, "WorkflowCompleted")]), [])
+
+    def test_a_task_before_a_retry_is_due_needs_an_answer(self):
+        retry = [event(1, "ActivityRetryScheduled", activity_execution_id="a"), event(4, "WorkflowCompleted")]
+        refused = [call(1, "poll"), call(2, "local-activities/prepare", status=409, answer={"reason": "local_activity_retry_not_due"})]
+        self.assertEqual(found(calls=refused, history=retry), ["no answer to a workflow task"])
+        self.assertEqual(found(calls=[*refused, call(2, "fail", failure={"type": "WorkflowTaskWaitingForHistory"})], history=retry), [])
+
     def test_a_run_that_stands_still_is_a_fault(self):
         self.assertEqual(found(stuck=[event(1, "TimerFired")]), ["a run stands still"])
 
@@ -187,7 +206,7 @@ class Check(unittest.TestCase):
             waits = {"steps": [{"op": "scope", "id": 1, "steps": [{"op": kind, "id": 5}]}]}
             shielded = {"steps": [{"op": "scope", "id": 1, "steps": [{"op": "shield", "steps": [{"op": kind, "id": 5}]}]}]}
             history = [event(1, began, activity_execution_id="e1", child_workflow_run_id="c1", cancellation_scope_id="s1", sequence=2, arguments=avro.envelope([{"id": 5}])),
-                       event(2, "CancellationScopeRequested", scope_id="s1"), event(3, ended, activity_execution_id="e1", sequence=2), event(9, "WorkflowCompleted")]
+                       event(2, "CancellationScopeRequested", scope_id="s1"), event(3, ended, activity_execution_id="e1", child_workflow_run_id="c1", sequence=2), event(9, "WorkflowCompleted")]
             children = [{"id": "c", "run": "c1", "status": "completed", "history": []}]
             lost = lambda program, more=(): "the cancellation of a scope was lost" in found(history=[*history[:3], *more, history[3]], program={"id": "1"} | program, children=children)  # noqa: E731
             self.assertTrue(lost(waits))

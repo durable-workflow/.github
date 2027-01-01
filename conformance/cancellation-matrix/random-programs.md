@@ -47,6 +47,6 @@ The Server takes only some pairs in a race. An activity can race only a timer, a
 
 ## What counts as a fault
 
-A run that stands still or ends wrongly, a run that completes although it was cancelled before its last step had ended, a whole replay that ends differently, a lost cleanup, an activity that ran twice or never stopped without a reason, an activity that failed before its last attempt or whose error lost its text, and a side effect or a local activity that ran twice although the Server had got the task of the first time.
+A run that stands still or ends wrongly, a run in which nothing happens for 6 seconds longer than its timers, steps and retries take, a run that completes although it was cancelled before its last step had ended, a whole replay that ends differently, a lost cleanup, an activity that ran twice or never stopped without a reason, an activity that failed before its last attempt or whose error lost its text, and a side effect or a local activity that ran twice although the Server had got the task of the first time.
 
 **Each refusal of the Server (4xx) and each task without an answer also counts**, unless one of the narrow conditions in `program_check.py` explains it. A run often goes on after either, so nothing else would show it. And when a run has ended, each step of a cancelled scope has to be stopped.

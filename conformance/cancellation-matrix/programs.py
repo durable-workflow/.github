@@ -426,14 +426,15 @@ def updated(sdk: str) -> list[dict]:
 def retried(sdk: str) -> list[dict]:
     """Updates arrive, or another step ends, while a local activity runs or waits for its next attempt."""
     local = {"op": "activity", "local": True, "id": 5, "ms": 700, "fails": 2, "attempts": 3}
-    race = {"op": "race", "id": 7, "loser": "leave", "members": [{"op": "timer", "id": 11, "seconds": 1}, {"op": "activity", "id": 12, "ms": 1500}]}
+    races = [{"op": "race", "id": 10 * number, "loser": "leave", "members": [{"op": "timer", "id": 10 * number + 1, "seconds": 1}, {"op": "child", "id": 10 * number + 2, "clean": [], "steps": [
+        {"op": "timer", "id": 10 * number + 3, "seconds": 3}]}]} for number in range(1, 5)]
     forms = {"alone": local} | ({} if "local policy" in CANNOT[sdk] else {"policy": local | {"on_cancel": "try_cancel"}}) | ({} if "local member" in CANNOT[sdk] else {
         "group": {"op": "group", "id": 4, "members": [local, {"op": "timer", "id": 6, "seconds": 1}]}}) | ({} if "scoped local" in CANNOT[sdk] else {
         "scope": {"op": "scope", "id": 2, "steps": [local]}, "cleanup": {"op": "scope", "id": 2, "steps": [{"op": "cancel"}, {"op": "activity", "id": 3, "ms": 50}], "clean": [local]},
         "within": {"op": "scope", "id": 2, "steps": [{"op": "cancel"}, {"op": "activity", "id": 3, "ms": 50}], "clean": [local], "within": True}})
-    # Or the loser of a race ends while the local activity runs.
-    return [{"id": f"retried.{form}.{while_}", "steps": [first, step, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": outside} for form, step in forms.items() for while_, first, outside in (
-        ("updates", {"op": "timer", "id": 1, "seconds": 1}, [{"ms": 1000 + 250 * number, "cancel": ["nothing"]} for number in range(1, 13)]), ("loser", race, []))]
+    # Or the losers of a race end, one each second. Some do while the local activity runs.
+    return [{"id": f"retried.{form}.{while_}", "steps": [*first, step, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": outside} for form, step in forms.items() for while_, first, outside in (
+        ("updates", [{"op": "timer", "id": 1, "seconds": 1}], [{"ms": 1000 + 250 * number, "cancel": ["nothing"]} for number in range(1, 13)]), ("loser", races, []))]
 
 
 def short(sdk: str) -> list[dict]:
