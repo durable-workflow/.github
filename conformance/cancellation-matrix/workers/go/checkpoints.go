@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"go.durable-workflow.com/sdk/worker"
@@ -14,9 +16,11 @@ import (
 // The workflow of ../../checkpoints-v1.json: one task records twice from the same step.
 
 type checkpointCase struct {
-	By   string `json:"by"`
-	Step string `json:"step"`
-	Then string `json:"then"`
+	By    string `json:"by"`
+	Step  string `json:"step"`
+	Then  string `json:"then"`
+	Wrong string `json:"wrong"`
+	Early bool   `json:"early"`
 }
 
 type checkpointState struct {
@@ -64,10 +68,37 @@ func checkpoints(ctx workflow.Context, input checkpointCase) ([]string, error) {
 	if input.By == "refused" {
 		count := workflow.SearchAttributeInt("MatrixCount", 3)
 		if os.Getenv("AFTER") != "" {
-			count = workflow.SearchAttributeKeyword("MatrixCount", "many")
+			count = map[string]workflow.SearchAttributeUpdate{
+				"type":   workflow.SearchAttributeKeyword("MatrixCount", "many"),
+				"length": workflow.SearchAttributeString("MatrixNote", strings.Repeat("x", 2049)),
+				"name":   workflow.SearchAttributeInt("Matrix.Count", 3),
+			}[input.Wrong]
 		}
-		_, err := workflow.CallLocalActivity(ctx, local, labelled{"once"})
-		if err := errors.Join(err, workflow.UpsertSearchAttributes(ctx, count)); err != nil {
+		steps := []func() error{
+			func() error {
+				held := func(label string) func(workflow.Context) (string, error) {
+					return func(ctx workflow.Context) (string, error) {
+						return workflow.CallLocalActivity(ctx, local, labelled{label})
+					}
+				}
+				if input.Step == "locals" {
+					_, err := workflow.Parallel(ctx, held("once"), held("again"))
+					return err
+				}
+				if input.Step == "mixed" {
+					timer := func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, time.Second) }
+					_, err := workflow.Parallel(ctx, timer, held("once"))
+					return err
+				}
+				_, err := held("once")(ctx)
+				return err
+			},
+			func() error { return workflow.UpsertSearchAttributes(ctx, count) },
+		}
+		if input.Early {
+			slices.Reverse(steps)
+		}
+		if err := errors.Join(steps[0](), steps[1]()); err != nil {
 			return nil, err
 		}
 		return then(ctx, input, append(said, input.Step))

@@ -5,6 +5,8 @@ import os
 from durable_workflow import workflow
 from durable_workflow.errors import WorkflowCancelled
 
+WRONG = {"type": {"MatrixCount": "many"}, "length": {"MatrixNote": "x" * 2049}, "name": {"Matrix.Count": 3}}
+
 
 @workflow.defn(name="matrix.checkpoints")
 class Checkpoints:
@@ -71,14 +73,21 @@ class Checkpoints:
         except WorkflowCancelled:
             if case["by"] != "each":
                 said.append("cancelled")
+        attributes = WRONG[case["wrong"]] if os.environ.get("AFTER") else {"MatrixCount": 3}
+        if case["by"] == "refused" and case["early"]:
+            yield ctx.upsert_search_attributes(attributes)
         if case["step"] == "effect":
             yield ctx.side_effect(lambda: "effect")
         elif case["step"] == "condition":
             yield ctx.wait_condition(lambda: True, key="already")
         elif case["step"] == "local":
             yield ctx.local_activity("matrix.held", ["once"])
-        if case["by"] == "refused":
-            yield ctx.upsert_search_attributes({"MatrixCount": "many" if os.environ.get("AFTER") else 3})
+        elif case["step"] == "locals":
+            yield [ctx.local_activity("matrix.held", [label]) for label in ("once", "again")]
+        elif case["step"] == "mixed":
+            yield [ctx.start_timer(1), ctx.local_activity("matrix.held", ["once"])]
+        if case["by"] == "refused" and not case["early"]:
+            yield ctx.upsert_search_attributes(attributes)
         said.append(case["step"])
         if case["by"] == "corrected" and not os.environ.get("AFTER"):
             yield from second(None)

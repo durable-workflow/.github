@@ -7,7 +7,11 @@ interface Case {
   step: 'effect' | 'condition' | 'local' | 'none';
   then: 'alone' | 'group' | 'race' | 'scope' | 'shield';
   idle: string;
+  wrong: keyof typeof wrong;
+  early: boolean;
 }
+
+const wrong = { type: { MatrixCount: 'many' }, length: { MatrixNote: 'x'.repeat(2049) }, name: { 'Matrix.Count': 3 } };
 
 export function checkpoints({ CancelledError, defineActivity, defineSignal, defineUpdate, defineWorkflow, withActivityOptions }: Sdk) {
   const step = defineActivity<[label: string], string>('matrix.step');
@@ -83,10 +87,12 @@ export function checkpoints({ CancelledError, defineActivity, defineSignal, defi
         if (!(error instanceof CancelledError)) throw error;
         if (!['asked', 'each', 'corrected'].includes(input.by)) said.push('cancelled');
       }
+      const attributes = process.env['AFTER'] ? wrong[input.wrong] : { MatrixCount: 3 };
+      if (input.by === 'refused' && input.early) ctx.upsertSearchAttributes(attributes);
       if (input.step === 'effect') await ctx.sideEffect(() => 'effect');
       else if (input.step === 'condition') await ctx.condition('already', () => true);
       else if (input.step === 'local') await ctx.localActivity(held, 'once');
-      if (input.by === 'refused') ctx.upsertSearchAttributes({ MatrixCount: process.env['AFTER'] ? 'many' : 3 });
+      if (input.by === 'refused' && !input.early) ctx.upsertSearchAttributes(attributes);
       if (input.by === 'undeclared') await ctx.waitForSignal(release);
       said.push(input.step);
       if (input.by === 'corrected' && !process.env['AFTER']) {

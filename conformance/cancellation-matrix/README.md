@@ -26,6 +26,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `conflicts-v1.json` | A seventeenth suite: the workflow saw something first that the Server decides otherwise, or waits in a cancelled scope for something that is there. See below. |
 | `steps.py`, `steps-v1.json` | An eighteenth suite: which steps can stand before a local activity or a scope in the same task. See below. |
 | `unwritable-v1.json` | A nineteenth suite: the workflow or an activity makes a value that no payload can hold. See below. |
+| `together-v1.json` | A suite for SDKs that say in advance where the workflow waits, which is PHP: the cancellation comes with its request. See below. |
 | `reports-v1.json`, `stored-v1.json` | The last two suites: values that are too large, and many steps in one task, without and with external payload storage. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
@@ -35,7 +36,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all eighteen. The other SDKs run the last sixteen (Go leaves no step open in a scope, so it skips the tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all of them except `together-v1.json`, which only PHP runs. The other SDKs run the last sixteen (Go leaves no step open in a scope, so it skips the tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -52,7 +53,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
   the eleventh, `--suite awaits` the twelfth, `--suite losers` the thirteenth, `--suite nested`
   the fourteenth, `--suite checkpoints` the fifteenth, `--suite layers` the sixteenth, `--suite conflicts` the
   seventeenth, `--suite steps` the eighteenth, `--suite unwritable` the nineteenth, `--suite reports` and
-  `--suite stored` the last two.
+  `--suite stored` the last two. `--suite together` runs the one for PHP.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -338,6 +339,17 @@ scope, the inner one first, and in `overlap.run.*` then the run's. **If the work
 both.** PHP delivers to each scope, the other four once for both.
 In `overlap.signal.*` and `overlap.later*`, how many deliveries history has is up to the SDK.
 
+## A cancellation that comes with its request
+
+A worker can say in advance where its workflow waits (`cancellation_point`). If the run is cancelled there, the Server
+delivers the cancellation in the same step, and no worker has to take a task for it. PHP does this. In `together-v1.json`
+the workflow waits for a timer, an activity or a race of both, and the worker gets no task while the run is cancelled.
+History then has to have the delivery right after the request. The cleanup runs once, and in `together.cleanup` a timer
+is one of its steps.
+
+Two moments of the other suites lie between the request and the delivery: `request_first` and `during_delivery`. They
+only exist if the worker delivers, so the proxy takes the field out of the worker's requests there.
+
 ## A cancellation after a handle
 
 In `handles-v1.json`, the workflow makes a call that leaves no place of its own in history, and goes on. Mostly it started
@@ -423,7 +435,7 @@ Before a task opens a scope or delivers its cancellation, the worker records the
 | `checkpoints.held.*` | Two timers end in one task. Between the two waits, the workflow starts a scope and an activity behind it, which then joins a race or a group. The scope can't open before the workflow has seen both ends, and the activity has to start once. Go, PHP and Python can't start a step without waiting for it. |
 | `checkpoints.killed.*` | The worker is killed between the first checkpoint and the scope, and an update arrives before another worker gets the task. |
 | `checkpoints.lost.*` | The answer to the checkpoint with the local activity's outcome is lost, or the next request, or its answer. |
-| `checkpoints.refused` | The Server refuses the checkpoint until a worker with corrected code comes, after four attempts with growing pauses. The local activity before it has ended and mustn't run again. |
+| `checkpoints.refused`, `.length`, `.name`, `.before`, `.before.group`, `.before.mixed` | A search attribute has the wrong type, a text that is too long, or a name that the Server doesn't take. The SDK sends it as it is, and the Server refuses the checkpoint until a worker with corrected code comes, after four attempts with growing pauses. `task_attention` has to name the attribute and the rule. The local activity before it has ended and mustn't run again. In `.before`, the attribute comes first and the local activity behind it, and it has to run once too. In `.before.group`, it's a group of two local activities, and in `.before.mixed` a group of a timer and a local activity. TypeScript doesn't have such groups. |
 
 A case passes if the local activity ran once, history has each answer and each condition's end once, and no task failed.
 In `lost` and `refused`, a task may fail.
@@ -627,8 +639,7 @@ Four places aren't about a value that the workflow sets:
   a wrapped cancellation counts too, because `%w` is how Go passes an error on. The closed run also answers a query.
 
 `KNOWN` lists the faults of published SDKs, each with the error it causes and the issue. Another error isn't excused,
-and a case that passes has to come off the list. `REFUSES` lists what an SDK refuses with an error of its own before it
-sends anything. `KNOWN` in `message_run.py` does the same for the message programs.
+and a case that passes has to come off the list. `KNOWN` in `message_run.py` does the same for the message programs.
 
 ## Add a test for a fault
 
