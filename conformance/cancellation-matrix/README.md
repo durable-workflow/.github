@@ -461,6 +461,10 @@ before the condition. In `answered`, an update is answered while an activity ack
 In `ready`, a scope has received its cancellation, and the workflow waits in it once more. An activity that has ended, a
 condition that is true and a signal that is there let it go on. A condition that is false gives it the cancellation again.
 
+In `decided`, the workflow cancels its scope and then waits in it for a condition that is over at once, alone or in a race
+with a timer. With a limit of 0, as after a deadline has passed, the workflow gets the scope's cancellation there. With a
+condition that is already true, it goes on. Whether it raced the condition makes no difference.
+
 ## Every step before a local activity or a scope
 
 A worker records the steps of a task before a local activity starts and before a scope opens. So each step has to

@@ -83,6 +83,18 @@ func conflicts(ctx workflow.Context, input conflictCase) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
+	case "decided":
+		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
+			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"}); err != nil {
+				return err
+			}
+			_, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "decided", Revision: "v1"}, func() bool { return true })
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		said = append(said, "went on")
 	default:
 		err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
 			state.scope = scope
