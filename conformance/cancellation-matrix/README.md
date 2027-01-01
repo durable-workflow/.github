@@ -29,6 +29,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `together-v1.json` | A suite for SDKs that say in advance where the workflow waits, which is PHP: the cancellation comes with its request. See below. |
 | `reports-v1.json`, `stored-v1.json` | The last two suites: values that are too large, and many steps in one task, without and with external payload storage. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
+| `programs.py`, `program_run.py`, `program_check.py`, `program_shorten.py` | Random programs of steps, scopes and cancellations whose workers are stopped, killed and frozen, their driver, what checks them, and what shortens one that failed. See [random-programs.md](random-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
 | `run.py` | The driver. It starts the runs, cancels them, starts and stops the workers, and checks the results through the Server's API. |
 | `lost_worker.py` | Kills the worker in the middle of each case and starts another one. See below. |

@@ -44,11 +44,19 @@ class Maker:
         return [step for _ in range(self.random.randint(least, most)) for step in self.step(depth, cleanup)]
 
     def step(self, depth: int, cleanup: bool) -> list[dict]:
-        kind = self.random.choice(STEPS + (BLOCKS + SHAPES if depth else ()))
+        kind = self.random.choice([kind for kind in STEPS + (BLOCKS + SHAPES if depth else ()) if self.can(kind)])
         if kind in SHAPES:
-            return getattr(self, kind)(depth - 1, cleanup)
-        if kind in BLOCKS:
-            return [self.scope(self.steps(depth - 1, 1, 3, cleanup), depth - 1) if kind == "scope" else {"op": "shield", "steps": self.steps(depth - 1, 1, 2, cleanup)}]
+            self.scopes += 1
+            made = getattr(self, kind)(depth - 1, cleanup)
+            self.scopes -= 1
+            return made
+        if kind == "scope":
+            self.scopes += 1
+            steps = self.steps(depth - 1, 1, 3, cleanup)
+            self.scopes -= 1
+            return [self.scope(steps, depth - 1)]
+        if kind == "shield":
+            return [{"op": "shield", "steps": self.steps(depth - 1, 1, 2, cleanup)}]
         if kind == "join":
             # A name that no step was kept under gives nothing to wait for.
             return [self.shielded({"op": "join", "keep": self.kept.pop(self.random.randrange(len(self.kept)))}, 25)] if self.kept else [self.activity()]
@@ -56,6 +64,11 @@ class Maker:
             return [self.shielded(self.start(self.random.choice((self.activity, self.child, self.timer))()), 25)]
         # A cleanup waits for no signal, so that it ends in its time.
         return [self.timer() if cleanup and kind == "condition" else getattr(self, kind)()]
+
+    def can(self, kind: str) -> bool:
+        """Whether the SDK can write this here."""
+        return not ("open step" in self.cannot and kind in ("start", "join", "left", "inner")
+                    or "scoped group" in self.cannot and (kind == "stopped_group" or self.scopes and kind in ("group", "race")))
 
     def shielded(self, step: dict, percent: int) -> dict:
         return {"op": "shield", "steps": [step]} if self.chance(percent) else step
@@ -124,7 +137,7 @@ class Maker:
                 "group": lambda _member: {"op": "group", "id": self.id(), "members": [self.child(True), self.child(True)]}}
         step = {"op": "race", "id": self.id(), "members": [make[kind](True) for kind in kinds]}
         # `cancel` stops only a timer that lost.
-        loser = self.random.choice(("leave", "await", "await", "cancel", "keep"))
+        loser = self.random.choice(("leave", "cancel") if "open step" in self.cannot else ("leave", "await", "await", "cancel", "keep"))
         return step | ({"keep": self.name()} if loser == "keep" else {"loser": loser})
 
     def name(self) -> str:
@@ -138,7 +151,9 @@ class Maker:
         """A scope that only the driver cancels, and sometimes with a cleanup around it."""
         scope = {"op": "scope", "id": self.id(), "steps": steps} | more
         if self.chance(50):
+            self.scopes += 1  # It can be in the scope itself.
             scope["clean"] = self.steps(0, 1, 3, True)
+            self.scopes -= 1
             if self.chance(30):
                 scope["within"] = True  # The cleanup is in the scope itself, in a shield.
             if self.chance(30):
@@ -165,13 +180,13 @@ class Maker:
 
     def cut(self, _depth: int, _cleanup: bool) -> list[dict]:
         """A scope that is cancelled before its next step."""
-        if self.chance(20):
+        if "open step" not in self.cannot and self.chance(20):
             start = self.start(self.child(long=LONG))
             steps = [start, {"op": "cancel"}, {"op": "join", "keep": self.kept.pop()}]
             self.random.shuffle(steps)
             steps.sort(key=lambda step: step["op"] == "join")
         else:
-            steps = [{"op": "cancel"}, self.random.choice((self.activity, self.child, self.group, self.race))()]
+            steps = [{"op": "cancel"}, getattr(self, self.random.choice([kind for kind in ("activity", "child", "group", "race") if self.can(kind)]))()]
         return [self.scope(steps, outside=False), *([self.activity()] if self.chance(50) else [])]
 
     def left(self, _depth: int, _cleanup: bool) -> list[dict]:

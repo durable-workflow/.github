@@ -1,8 +1,9 @@
 """Looks for the shortest program that still has a fault: program_shorten.py REPORT PROGRAM --sdk SDK --worker COMMAND
 
 REPORT is from program_run.py, and PROGRAM is the ID of a program that had a fault there. Each round runs the program once
-for each part that can go, a few times each, and goes on with the shortest one that has the same fault. A fault that
-depends on timing can hide for a round, so the result may be longer than needed. It's never a different fault.
+for each part that can go, a few times each, and goes on with the shortest one that has all the same faults. A fault that
+depends on timing can hide for a round, so the result may be longer than needed. With a small --rest, a run that only
+needs longer counts as one that stands still.
 """
 from __future__ import annotations
 
@@ -67,8 +68,8 @@ def main() -> int:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("program")
-    parser.add_argument("--times", type=int, default=2, help="how often each candidate runs in a round")
-    parser.add_argument("--most", type=int, default=40, help="how many runs a round has")
+    parser.add_argument("--times", type=int, default=4, help="how often each candidate runs in a round")
+    parser.add_argument("--most", type=int, default=80, help="how many runs a round has")
     program_run.add_options(parser)
     options = parser.parse_args()
     program_run.end_workers_when_stopped()
@@ -84,7 +85,8 @@ def main() -> int:
         tried |= {json.dumps(made) for made in candidates}
         chosen = [made | {"id": f"{number}.{time}"} for number, made in enumerate(candidates) for time in range(options.times)]
         found = program_check.check(program_run.Driver(options, chosen).everything())
-        same = {int(fault["program"].split(".")[0]) for fault in found.faults if fault["program"] and fault["kind"] in kinds}
+        faults = {made["id"]: {fault["kind"] for fault in found.faults if fault["program"] == made["id"]} for made in chosen}
+        same = {int(name.split(".")[0]) for name, those in faults.items() if kinds <= those}
         if same:
             best = candidates[min(same)]
         print(f"{len(same)} of {len(candidates)} have it, now {size(best)} characters", flush=True)

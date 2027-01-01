@@ -1,0 +1,122 @@
+"""The random programs fit their SDK, the checker finds what it has to, and a shortened program still makes sense."""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "conformance/cancellation-matrix"), str(ROOT / "conformance/raw-protocol")]
+import program_check  # noqa: E402
+import program_shorten  # noqa: E402
+import programs  # noqa: E402
+
+RUN = "run-1"
+
+
+def steps(value) -> list[dict]:
+    return [step for some in program_shorten.lists(value) for step in some]
+
+
+class Programs(unittest.TestCase):
+    def test_a_seed_always_gives_the_same_program(self):
+        for sdk in programs.CANNOT:
+            self.assertEqual(programs.program(7, sdk), programs.program(7, sdk))
+
+    def test_a_program_has_only_what_its_sdk_can_write(self):
+        for seed in range(400):
+            self.assertNotIn("condition", [member["op"] for step in steps(programs.program(seed, "python")) if step["op"] == "group" for member in step["members"]])
+            self.assertFalse([step for step in steps(programs.program(seed, "rust")) if step["op"] == "group" and step.get("policy") and "child" in [member["op"] for member in step["members"]]])
+
+    def test_go_and_php_get_no_group_that_they_refuse_in_a_scope(self):
+        for seed in range(400):
+            scopes = [step for step in steps(programs.program(seed, "go")) if step["op"] == "scope"]
+            self.assertFalse([step for step in steps(scopes) if step["op"] in ("group", "race", "start", "join")])
+            scopes = [step for step in steps(programs.program(seed, "php")) if step["op"] == "scope"]
+            self.assertFalse([member for step in steps(scopes) if step["op"] in ("group", "race") for member in step["members"] if member["op"] == "child"])
+
+    def test_each_cancellation_from_outside_has_its_scope(self):
+        for seed in range(400):
+            program = programs.program(seed, "typescript")
+            during = {step.get("id") for step in steps(program["steps"])} | {"run"}
+            for act in program["outside"]:
+                self.assertLessEqual({*act["cancel"], act.get("after", "run")}, during)
+
+    def test_the_numbers_of_named_programs_are_the_ones_in_the_guide(self):
+        guide = (ROOT / "conformance/cancellation-matrix/random-programs.md").read_text()
+        for name, sdk in (("Go", "go"), ("PHP", "php"), ("Python", "python"), ("Rust", "rust"), ("TypeScript", "typescript")):
+            self.assertIn(f"| {name} | {len(programs.named(sdk))} |", guide)
+
+
+class Shorter(unittest.TestCase):
+    def test_nothing_waits_for_a_cancellation_that_is_gone(self):
+        for seed in range(60):
+            program = programs.program(seed, "typescript")
+            cancels = sum(step["op"] == "cancel" for step in steps(program))
+            for made in program_shorten.shorter(program):
+                self.assertLess(program_shorten.size(made), program_shorten.size(program))
+                left = program_shorten.ids(made)
+                for act in made["outside"]:
+                    self.assertLessEqual({*act["cancel"], act.get("after", "run")}, left)
+                for act in program["outside"]:
+                    if act not in made["outside"]:
+                        self.assertFalse(set(act["cancel"]) <= left)
+                self.assertLessEqual(sum(step["op"] == "cancel" for step in steps(made)), cancels)
+
+
+def event(second: int, kind: str, **payload) -> dict:
+    return {"event_type": kind, "timestamp": f"2027-01-01T00:00:{second:02}+00:00", "payload": payload}
+
+
+BEGAN = program_check.History([event(0, "x")]).events[0][0]
+
+
+def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict] = (), lost: list = (), **run) -> list[str]:
+    """What is wrong with one run that one worker had."""
+    worker = {"name": "w1", "calls": [call | {"at": BEGAN + call["at"]} for call in calls], "lines": [(BEGAN + line.pop("at"), json.dumps(line)) for line in map(dict, lines)],
+              "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "told": BEGAN + 50, "ended": BEGAN + 51, "code": 0}
+    run = {"id": "p-1", "run": RUN, "program": {"id": "1"}, "history": list(history) or [event(9, "WorkflowCompleted")], "children": [], "replay": [], "open": False, "status": "completed"} | run
+    return [fault["kind"] for fault in program_check.check({"workers": [worker], "runs": [run]}).faults]
+
+
+def call(at: int, route: str, kind: str = "workflow", status: int = 200, **more) -> dict:
+    return {"at": at, "kind": kind, "task": "t1", "route": route, "status": status, "run_id": RUN} | more
+
+
+class Check(unittest.TestCase):
+    def test_a_healthy_run_has_no_fault(self):
+        self.assertEqual(found(calls=[call(1, "poll"), call(2, "complete")]), [])
+
+    def test_a_refusal_needs_a_reason_in_the_history(self):
+        refused = [call(1, "poll"), call(2, "complete", status=409, answer={"reason": "task_not_leased"})]
+        self.assertEqual(found(calls=refused), ["refused: workflow complete task_not_leased"])
+        cancelled = [event(2, "CooperativeCancellationRequested"), event(3, "CooperativeCancellationDelivered"), event(9, "WorkflowCancelled")]
+        self.assertNotIn("refused: workflow complete task_not_leased", found(calls=refused, history=cancelled, status="cancelled"))
+
+    def test_a_heartbeat_may_arrive_just_after_the_activity_ended(self):
+        calls = [call(1, "poll", "activity"), call(2, "complete", "activity"),
+                 call(2, "renew-lease", "activity", 409, answer={"reason": "attempt_closed", "activity_attempt_id": "a1"})]
+        self.assertEqual(found(calls=calls, history=[event(2, "ActivityCompleted", activity_attempt_id="a1")]), [])
+        self.assertEqual(found(calls=calls, history=[event(2, "ActivityCompleted", activity_attempt_id="other")]), ["refused: activity renew-lease attempt_closed"])
+
+    def test_a_task_without_an_answer_needs_a_lost_worker(self):
+        self.assertEqual(found(calls=[call(1, "poll")]), ["no answer to a workflow task"])
+        self.assertEqual(found(calls=[call(1, "poll")], lost=[(2, None)]), [])
+
+    def test_an_activity_runs_again_only_for_a_reason(self):
+        twice = [{"at": at, "what": what, "run": RUN, "id": 3, "call": name, "attempt": 1, "how": "returned"}
+                 for at, what, name in ((1, "start", "a"), (2, "end", "a"), (3, "start", "b"), (4, "end", "b"))]
+        self.assertEqual(found(lines=twice), ["an activity ran twice"])
+        self.assertEqual(found(lines=twice, lost=[(1, 2)]), [])
+
+    def test_a_run_that_stands_still_is_a_fault(self):
+        self.assertEqual(found(stuck=[event(1, "TimerFired")]), ["a run stands still"])
+
+    def test_a_step_of_a_cancelled_scope_has_to_be_stopped(self):
+        history = [event(1, "ActivityScheduled", activity_execution_id="e1", cancellation_scope_id="s1", sequence=2), event(2, "CancellationScopeRequested", scope_id="s1")]
+        self.assertEqual(found(history=history), ["a step of a cancelled scope wasn't stopped: ActivityScheduled"])
+        self.assertEqual(found(history=[*history, event(3, "ActivityCancelled", activity_execution_id="e1")]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
