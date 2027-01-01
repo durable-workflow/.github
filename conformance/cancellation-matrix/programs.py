@@ -385,7 +385,7 @@ def guards() -> list[dict]:
     """A cleanup in a shielded scope waits for a step from outside, or for the loser of a race. Meanwhile the scope holds back what is cancelled around it.
 
     If a cancellation had reached the workflow before, and the step was open in the scope that was cancelled or in the run, it gives that cancellation again.
-    Otherwise it gives its own end."""
+    Otherwise it gives its own end. If the shielded scope itself is cancelled, it gets that at once, and what it held back comes after it."""
     made = []
     for form in ("step", "loser"):
         slow = {"op": "activity", "id": 51, "ms": 8000, "heartbeat": 4}
@@ -401,6 +401,16 @@ def guards() -> list[dict]:
                     again = place == "scope" or place == "outer" and cancelled in ("outer", "run")
                     made.append({"id": f"guarded.{form}.{place}.{cancelled}.{'within' if within else 'around'}", "steps": [*steps, last], "clean": [], "outside": outside,
                                  "awaits": {"step": 51, "scope": 1, "gives": "cancelled" if again else "did 51"}})
+        # Nothing, the outer scope (4) or the run is cancelled after the cleanup has begun, and then the shielded scope.
+        # Once the run is cancelled, the Server holds updates back (server#2390), so there the scope cancels itself.
+        for held, targets in (("alone", None), ("outer", [4]), ("run", ["run"])):
+            steps = guarded(iter(range(1, 50)).__next__, begin, "run", "itself", False, LONG, None, [more])
+            outside = [{"after": 1, "ms": 1000, "cancel": targets}] if targets else []
+            if held == "run":
+                steps[-1]["steps"][0]["clean"][0]["steps"][:0] = [{"op": "activity", "id": 56, "ms": 2500}, {"op": "cancel"}]
+            else:
+                outside.append({"after": 1, "ms": 2500, "cancel": [1]})
+            made.append({"id": f"guarded.{form}.shield.{held}", "steps": [*steps, last], "clean": [], "outside": outside, "awaits": {"step": 51, "scope": 1, "gives": "cancelled", "own": True}})
         guard = {"op": "scope", "id": 1, "shield": True, "steps": [{"op": "join", "keep": "k"}, more]}
         made.append({"id": f"guarded.{form}.run.before", "steps": [begin, {"op": "scope", "id": 2, "steps": [{"op": "activity", "id": 54, "ms": 0}]}, {"op": "timer", "id": 55, "seconds": LONG}, last],
                      "clean": [guard], "outside": [{"after": 2, "ms": 2000, "cancel": ["run"]}], "awaits": {"step": 51, "scope": 1, "gives": "cancelled"}})

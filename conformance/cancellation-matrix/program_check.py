@@ -347,6 +347,23 @@ class Check:
                 self.fault("not tried", "the cancellation came before the step that is awaited", run["run"])
             elif awaits["gives"] not in gave:
                 self.fault("an await in a shielded scope gave the wrong end", f"{gave}, and not {awaits['gives']}", run["run"])
+            elif awaits.get("own"):
+                shielded = [payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"})][-1]
+                order = [payload.get("scope_id") for _, kind, payload in history.events if kind in {"CancellationScopeDelivered", "CooperativeCancellationDelivered"}]
+                at = next((at for at, payload in history.of({"CancellationScopeDelivered"}) if payload["scope_id"] == shielded), math.inf)
+                held = [scope for scope in order[:order.index(shielded)] if scope not in self.before(history, shielded)] if shielded in order else []
+                if at > ended or held:
+                    self.fault("a shielded scope didn't get its own cancellation at once", "another one came first" if held else "it came after the step's end" if at < math.inf else "it never came", run["run"])
+
+    def before(self, history: History, scope: str) -> set:
+        """The scopes whose cancellation the workflow had when `scope` opened."""
+        told: set = set()
+        for _, kind, payload in history.events:
+            if kind == "CancellationScopeOpened" and payload["scope_id"] == scope:
+                break
+            if kind == "CancellationScopeDelivered":
+                told.add(payload["scope_id"])
+        return told
 
     def missed(self, run: dict, history: History) -> bool:
         """The last step is an activity outside of every scope and shield. Whoever waits for it gets a cancellation that came before its end."""
