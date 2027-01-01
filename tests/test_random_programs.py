@@ -186,11 +186,24 @@ class Check(unittest.TestCase):
         condition = event(1, "ConditionWaitOpened", condition_wait_id="c", timeout_seconds=None)
         self.assertEqual(found(history=[condition, event(30, "ConditionWaitSatisfied", condition_wait_id="c"), event(31, "WorkflowCompleted")]), [])
 
+    def test_a_step_that_ended_before_its_await_was_not_tried(self):
+        from rawproto import avro
+        began = [event(1, "TimerScheduled", sequence=1, timer_id="t", delay_seconds=1, fire_at="2027-01-01T00:00:02+00:00"),
+                 event(1, "ActivityScheduled", sequence=2, activity_execution_id="e", arguments=avro.envelope([{"id": 5}]))]
+        ended, left = event(4, "ActivityCompleted", sequence=2, activity_execution_id="e"), event(6, "WorkflowCompleted")
+        program = {"id": "1", "steps": [{"op": "activity", "id": 5, "ms": 3000}]}
+        for reached, wrong in ((3, []), (5, ["not tried"])):
+            opened = [{"at": reached, "what": "opened", "run": RUN, "scope": 1}]
+            self.assertEqual(found(history=[*began, ended, left], lines=opened, program=program | {"awaits": {"step": 5, "scope": 1}}), wrong)
+            race = [*began, event(2, "SelectionResolved"), ended, left]
+            self.assertEqual(found(history=race, calls=[call(reached, "poll"), call(reached, "complete")], program=program | {"awaits": {"step": 5, "race": 1}}), wrong)
+
     def test_a_task_before_a_retry_is_due_needs_an_answer(self):
         retry = [event(1, "ActivityRetryScheduled", activity_execution_id="a"), event(4, "WorkflowCompleted")]
         refused = [call(1, "poll"), call(2, "local-activities/prepare", status=409, answer={"reason": "local_activity_retry_not_due"})]
         self.assertEqual(found(calls=refused, history=retry), ["no answer to a workflow task"])
         self.assertEqual(found(calls=[*refused, call(2, "fail", failure={"type": "WorkflowTaskWaitingForHistory"})], history=retry), [])
+        self.assertEqual(found(calls=[*refused, call(2, "fail", failure={"type": "Other"})], history=retry), ["a workflow task failed: Other"])
 
     def test_a_run_that_stands_still_is_a_fault(self):
         self.assertEqual(found(stuck=[event(1, "TimerFired")]), ["a run stands still"])

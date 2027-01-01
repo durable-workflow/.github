@@ -327,6 +327,8 @@ impl Program {
                 }
                 Ok("cancelled".into())
             }
+            // A cleanup goes on after the run's cancellation too.
+            Err(Error::CooperativeCancellationRequested(_)) if self.cleaning.load(Ordering::SeqCst) > 0 => Ok("cancelled".into()),
             ended => ended,
         }
     }
