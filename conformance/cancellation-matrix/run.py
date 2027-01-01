@@ -811,10 +811,6 @@ class LocalRun(RaceRun):
         self.replays(wrong)
         return wrong
 
-    def replays_whole(self) -> list[str]:
-        # Its workflow never came to the end that the run has.
-        return [] if self.case.get("how") == "many_terminated" else super().replays_whole()
-
     def free(self, release: Path, label: str = "1") -> None:
         release.with_name(f"{release.name}-{label}").touch()
 
