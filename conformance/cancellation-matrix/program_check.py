@@ -221,9 +221,11 @@ class Check:
             times.sort(key=lambda time: time[0])
             for (at, worker), (again, other) in zip(times, times[1:]):
                 # It ran in the last task of the run that this worker had got by then.
-                task = next((call["task"] for call in reversed(worker["calls"]) if call["route"] == "poll" and call["kind"] == "workflow" and call["run_id"] == run and call["at"] <= at), None)
-                refused = any(call["task"] == task and call["status"] >= 400 and at - 1 <= call["at"] <= again for call in worker["calls"])
-                why = ("its worker was lost" if self.lost(worker, at, again) else "the Server had refused its task" if refused else
+                def refused(who: dict, since: float, until: float) -> bool:
+                    task = next((call["task"] for call in reversed(who["calls"]) if call["route"] == "poll" and call["kind"] == "workflow" and call["run_id"] == run and call["at"] <= since), None)
+                    return any(call["task"] == task and call["status"] >= 400 and since - 1 <= call["at"] <= until for call in who["calls"])
+                why = ("its worker was lost" if self.lost(worker, at, again) else "the Server had refused its task" if refused(worker, at, again) else
+                       "another worker had got the second one's task" if other is not worker and refused(other, again, again + 2) else
                        "its worker stopped" if worker["told"] and at > worker["told"] - 1 else None)
                 self.counts[f"again, {why or 'WITHOUT A REASON'}: side effect"] += 1
                 if why is None:
