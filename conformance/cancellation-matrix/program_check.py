@@ -237,6 +237,11 @@ class Check:
         delivered = len(history.of({"CooperativeCancellationDelivered"}))
         if delivered > 1:
             self.fault("the cancellation of a run came twice", f"{delivered} times", key)
+        for at, kind, payload in history.events:
+            if kind in ENDS | RUN_CANCELLED:
+                break  # From here on, the Server takes no more updates.
+            if kind == "UpdateRejected":
+                self.fault("an update was rejected", f"{payload.get('update_name')} at {at}", key)
         failures = history.of({"WorkflowFailed"})
         if failures:
             message = str(failures[-1][1].get("message"))

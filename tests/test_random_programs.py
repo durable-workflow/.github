@@ -132,6 +132,11 @@ class Check(unittest.TestCase):
         self.assertIn(kind, found(history=[*began, ended, left], program=program))
         self.assertNotIn(kind, found(history=[*began, told, ended, left], program=program))
 
+    def test_an_update_of_an_open_run_is_taken(self):
+        ended = event(5, "WorkflowCompleted")
+        self.assertEqual(found(history=[event(2, "UpdateRejected", update_name="note"), ended]), ["an update was rejected"])
+        self.assertEqual(found(history=[ended, event(6, "UpdateRejected", update_name="note")]), [])
+
     def test_a_run_that_stands_still_is_a_fault(self):
         self.assertEqual(found(stuck=[event(1, "TimerFired")]), ["a run stands still"])
 

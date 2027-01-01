@@ -37,11 +37,11 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 38 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. |
-| PHP | 177 | A child workflow in a group or a race in a scope. |
-| Python | 141 | A condition in a group. |
-| Rust | 165 | A child workflow beside other kinds in a group with a failure policy. |
-| TypeScript | 177 | A group in a group. |
+| Go | 41 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. |
+| PHP | 180 | A child workflow in a group or a race in a scope. |
+| Python | 144 | A condition in a group. |
+| Rust | 168 | A child workflow beside other kinds in a group with a failure policy. |
+| TypeScript | 180 | A group in a group. |
 
 The Server takes only some pairs in a race. An activity can race only a timer.
 

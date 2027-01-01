@@ -262,7 +262,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
       }
       return seen;
     },
-    { signals: [go], updates: [cancel] },
+    { signals: [go], updates: [cancel, note] },
   );
 
   const activity = implementActivity(work, async (context, step) => {

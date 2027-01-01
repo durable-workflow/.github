@@ -303,7 +303,7 @@ def named(sdk: str) -> list[dict]:
                     if place == "inner":
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]})
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted()]) + short(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted()]) + told() + short(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -330,6 +330,14 @@ def noted() -> list[dict]:
              "child": {"op": "child", "id": 5, "clean": [], "steps": [{"op": "timer", "id": 6, "seconds": 5}]}}
     return [{"id": f"noted.{kind}", "clean": [], "outside": [{"ms": 3500, "cancel": ["nothing"]}],
              "steps": [{"op": "start", "step": step, "keep": "k"}, {"op": "timer", "id": 7, "seconds": 1}, {"op": "effect", "id": 8}, {"op": "join", "keep": "k"}, {"op": "effect", "id": 9}]} for kind, step in opens.items()]
+
+
+def told() -> list[dict]:
+    """An update arrives while a shield holds the cancellation of its scope back. The event of the update names the step that comes after the shield."""
+    steps = {"activity": {"op": "activity", "id": 6, "ms": 50}, "timer": {"op": "timer", "id": 6, "seconds": 1}, "child": {"op": "child", "id": 6, "clean": [], "steps": []}}
+    shield = {"op": "shield", "steps": [{"op": "condition", "id": 5, "signals": 2}]}
+    return [{"id": f"told.{kind}", "clean": [], "outside": [{"after": 1, "ms": 1500, "cancel": ["nothing"]}],
+             "steps": [{"op": "scope", "id": 1, "steps": [{"op": "cancel"}, shield, step], "clean": [{"op": "activity", "id": 21, "ms": 20}]}]} for kind, step in steps.items()]
 
 
 def short(sdk: str) -> list[dict]:
