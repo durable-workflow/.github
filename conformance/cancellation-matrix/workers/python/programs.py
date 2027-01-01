@@ -140,7 +140,7 @@ class Program:
         if op == "timer":
             return ctx.start_timer(step["seconds"])
         if op == "condition":
-            return ctx.wait_condition(lambda: self.signals >= step["signals"], key=f"signals-{step['id']}", timeout=step.get("seconds"))
+            return ctx.wait_condition(lambda: self.signals >= step["signals"] and self.notes >= step.get("notes", 0), key=f"signals-{step['id']}", timeout=step.get("seconds"))
         members = [self.member(one) for one in step["members"]]
         return ctx.parallel(members, on_failure=step["policy"]) if "policy" in step else members
 

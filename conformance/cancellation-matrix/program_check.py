@@ -516,7 +516,7 @@ def in_cleanups(program: dict) -> set[str]:
     def activities(steps: list[dict]) -> set[str]:
         inside = [step for step in steps if step["op"] != "scope"]
         return {str(step["id"]) for step in inside if step["op"] == "activity"}.union(*(activities(step.get("members", []) + step.get("steps", []) + ([step["step"]] if "step" in step else [])) for step in inside if step["op"] != "child"))
-    return set().union(*(activities((block["steps"] if block["op"] == "shield" else []) + block.get("clean", [])) for block in every_step(program["steps"])))
+    return set().union(*(activities((block["steps"] if block["op"] == "shield" else []) + block.get("clean", [])) for block in every_step(program)))
 
 
 def every_step(value) -> list[dict]:

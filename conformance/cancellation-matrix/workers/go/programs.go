@@ -25,6 +25,7 @@ type randomStep struct {
 	Members  []randomStep `json:"members,omitempty"`
 	Seconds  float64      `json:"seconds,omitempty"`
 	Signals  int          `json:"signals,omitempty"`
+	Notes    int          `json:"notes,omitempty"`
 	Policy   string       `json:"policy,omitempty"`
 	Loser    string       `json:"loser,omitempty"`
 	Ms       int          `json:"ms,omitempty"`
@@ -63,6 +64,7 @@ var (
 type programRun struct {
 	seen      [][2]string // when, and what
 	signals   int
+	notes     int
 	cancelled bool // the run's cancellation has reached the workflow
 }
 
@@ -111,7 +113,7 @@ func (step randomStep) child() workflow.ChildWorkflowOptions {
 }
 
 func (step randomStep) condition(run *programRun) (workflow.ConditionOptions, func() bool) {
-	return workflow.ConditionOptions{Key: fmt.Sprint("signals-", step.ID), Revision: "v1", Timeout: step.seconds()}, func() bool { return run.signals >= step.Signals }
+	return workflow.ConditionOptions{Key: fmt.Sprint("signals-", step.ID), Revision: "v1", Timeout: step.seconds()}, func() bool { return run.signals >= step.Signals && run.notes >= step.Notes }
 }
 
 func said[T any](value T, err error) (string, error) { return fmt.Sprint(value), err }
@@ -391,7 +393,10 @@ func registerPrograms(registry *worker.Registry) error {
 			ctx.Value(programRunKey{}).(*programRun).signals++
 			return nil
 		}),
-		worker.RegisterUpdate(registry, randomProgram, durableworkflow.Update[empty, string]("note"), func(workflow.Context, empty) (string, error) { return "noted", nil }),
+		worker.RegisterUpdate(registry, randomProgram, durableworkflow.Update[empty, string]("note"), func(ctx workflow.Context, _ empty) (string, error) {
+			ctx.Value(programRunKey{}).(*programRun).notes++
+			return "noted", nil
+		}),
 		worker.RegisterUpdate(registry, randomProgram, durableworkflow.Update[whichScope, string]("cancel"), func(ctx workflow.Context, which whichScope) (string, error) {
 			found, _ := programScopes.Load(opened{ctx.RunID(), fmt.Sprint(which.Scope)})
 			scope, ok := found.(*workflow.CancellationScope)

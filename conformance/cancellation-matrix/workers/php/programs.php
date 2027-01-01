@@ -165,7 +165,7 @@ final class MatrixProgram
             'activity' => $step['local'] ?? false ? fn (): mixed => $ctx->localActivity(...$this->call($step)) : $ctx->deferActivity(...$this->call($step)),
             'child' => $ctx->deferChildWorkflow('matrix.program', [$step], self::childOptions($step)),
             'timer' => $ctx->deferTimer($step['seconds']),
-            'condition' => $ctx->deferCondition(static fn (): bool => count($ctx->signals('go')) >= $step['signals'], "signals-{$step['id']}", $step['seconds'] ?? null),
+            'condition' => $ctx->deferCondition(static fn (): bool => count($ctx->signals('go')) >= $step['signals'] && count($ctx->updates('note')) >= ($step['notes'] ?? 0), "signals-{$step['id']}", $step['seconds'] ?? null),
             'group' => fn (): array => $ctx->all(array_map($this->member(...), $step['members']), $step['policy'] ?? null),
         };
     }
@@ -175,7 +175,7 @@ final class MatrixProgram
     {
         return [$step['local'] ?? false ? 'matrix.program.local' : 'matrix.program.work', [$step + ['seen' => array_slice($this->seen, -1)]], array_filter([
             'cancellation_policy' => $step['on_cancel'] ?? null, 'heartbeat_timeout' => $step['heartbeat'] ?? null, 'schedule_to_close_timeout' => $step['within'] ?? null,
-            'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => [1, 2]] : null,
+            'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => array_slice([1, 2], 0, $step['attempts'] - 1)] : null,
         ])];
     }
 

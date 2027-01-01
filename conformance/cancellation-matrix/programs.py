@@ -368,7 +368,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + retried(sdk) + short(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + retried(sdk) + short(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -466,6 +466,23 @@ def updated(sdk: str) -> list[dict]:
             outside = [{"ms": 1000 + 500 * number, "cancel": ["nothing"]} for number in range(count)]
             steps = [{"op": "shield", "steps": [wait, step]}] if form == "shielded" else [wait, step]
             made.append({"id": f"updated.{form}.{name}", "steps": [*steps, act(9)], "clean": [], "outside": outside + ([{"ms": 4500, "cancel": ["run"]}] if form == "shielded" else [])})
+    return made
+
+
+def answered(sdk: str) -> list[dict]:
+    """An update ends the wait before a local activity, so its answer stands in the same task behind the activity's call. A shield may have held a cancellation back, which then takes the activity's place."""
+    local = {"op": "activity", "local": True, "id": 5, "ms": 300}
+    forms = {"alone": local} | ({} if "local member" in CANNOT[sdk] else {"group": {"op": "group", "id": 4, "members": [local, {"op": "timer", "id": 6, "seconds": 1}]}})
+    made = []
+    for form, step in forms.items():
+        for count, name in ((1, "once"), (2, "twice")):
+            notes = [{"ms": 2500 + 500 * number, "cancel": ["nothing"]} for number in range(count)]
+            steps = [{"op": "shield", "steps": [{"op": "condition", "id": 3, "signals": 0, "notes": count}]}, step, {"op": "activity", "id": 9, "ms": 50}]
+            clean = [{"op": "activity", "id": 11, "ms": 50}]
+            made += [{"id": f"answered.{form}.{name}", "steps": steps, "clean": clean, "outside": notes},
+                     {"id": f"answered.{form}.{name}.run", "steps": steps, "clean": clean, "outside": [{"ms": 1200, "cancel": ["run"]}, *notes]}]
+            if "scoped local" not in CANNOT[sdk]:
+                made.append({"id": f"answered.{form}.{name}.scope", "steps": [{"op": "scope", "id": 2, "steps": [{"op": "cancel"}, *steps], "clean": clean}], "clean": [], "outside": notes})
     return made
 
 
