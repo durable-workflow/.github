@@ -127,7 +127,7 @@ class Worker:
                 self.process.wait()
 
 
-BEYOND_HISTORY = ("authored a local activity beyond its recorded history", "workflow produced a command absent from recorded history")
+BEYOND_HISTORY = ("authored a local activity beyond its recorded history", "workflow produced a command absent from recorded history", "and a replay runs no activities")
 
 
 def replays_whole(cp: ControlPlane, worker: list[str], queue: str, workflow: str, run: str) -> list[str]:
@@ -149,7 +149,7 @@ def replays_whole(cp: ControlPlane, worker: list[str], queue: str, workflow: str
         if last == "WorkflowCompleted" and '"CooperativeCancellationRequested" is unsupported by sequential replay' in done.stdout:
             return []
         # The Server ended this run in the middle of a task. So the workflow goes on with a step that history doesn't have,
-        # which Go and Rust report. They compared every step before it.
+        # which Go, PHP and Rust report. They compared every step before it.
         if last == "WorkflowTerminated" and any(text in done.stdout + done.stderr for text in BEYOND_HISTORY):
             return []
         return [f"the exported history, which ends with {last}, can't be replayed: {(done.stdout + done.stderr).strip()[-300:]}"]
