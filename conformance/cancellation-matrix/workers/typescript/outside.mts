@@ -4,16 +4,17 @@ type Sdk = typeof import('@durable-workflow/sdk');
 type WorkflowContext = import('@durable-workflow/sdk').WorkflowContext;
 
 interface Case {
-  step: 'child' | 'loser';
+  step: 'activity' | 'timer' | 'child' | 'loser';
   from: 'run' | 'around' | 'scope';
-  by: 'workflow' | 'update';
-  run: '' | 'cleanup' | 'held' | 'first';
+  by: '' | 'workflow' | 'update' | 'around';
+  run: '' | 'cleanup' | 'held' | 'shielded' | 'first';
   within: '' | 'shield' | 'scope';
   seconds: number;
 }
 
 export function outside({ CancelledError, defineActivity, defineUpdate, defineWorkflow }: Sdk) {
   const step = defineActivity<[label: string], string>('matrix.step');
+  const work = defineActivity<[label: string], string>('matrix.work');
   const cancel = defineUpdate<[which: string], string>('cancel');
 
   return defineWorkflow(
@@ -22,7 +23,8 @@ export function outside({ CancelledError, defineActivity, defineUpdate, defineWo
       const said: string[] = [];
       // In an object, so that returning it doesn't wait for the step.
       const start = async (at: WorkflowContext) => {
-        const open = at.child('matrix.sleeper', { args: [{ seconds: input.seconds }] });
+        const open =
+          input.step === 'activity' ? at.activity(work, 'work') : input.step === 'timer' ? at.sleep(input.seconds) : at.child('matrix.sleeper', { args: [{ seconds: input.seconds }] });
         if (input.step === 'loser') await at.race({ step: open, first: at.sleep(1) });
         else open.ignore();
         return { open: open as PromiseLike<unknown> };
@@ -60,6 +62,29 @@ export function outside({ CancelledError, defineActivity, defineUpdate, defineWo
         const { own } = input.from === 'around' ? await at.cancellationScope(async (outer) => cancelled(outer, (await start(outer)).open)) : await cancelled(at, early);
         await after(at, own);
       };
+      // A shielded scope that nobody cancels: what comes from outside waits until it has ended.
+      const held = async (at: WorkflowContext, cancel?: () => void) => {
+        const { open } = await start(at);
+        cancel?.();
+        await at.cancellationScope(
+          async (inner) => {
+            await inner.sleep(3);
+            await after(inner, open);
+          },
+          { shieldParent: true },
+        );
+        await at.sleep(600);
+      };
+      if (input.by === 'around') {
+        try {
+          await run.cancellationScope(async (outer) => held(outer, () => outer.cancel('stop')));
+        } catch (error) {
+          if (error instanceof CancelledError) return;
+          throw error;
+        }
+        throw new Error("the scope wasn't cancelled");
+      }
+      if (input.run === 'shielded') return held(run);
       if (!input.run) return body(run);
       if (input.run === 'first') {
         const { open } = await start(run);
