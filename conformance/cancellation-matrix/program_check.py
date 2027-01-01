@@ -160,6 +160,11 @@ class Check:
             waiting = history.ids({"CancellationScopeDeliveryPrepared"}, "request_id", at) - history.ids({"CancellationScopeDelivered"}, "request_id", at)
             updates = history.ids({"UpdateAccepted"}, "update_id", at) - history.ids({"UpdateCompleted"}, "update_id", at)
             return "an update has no answer yet while a cancellation waits" if waiting and updates else None
+        if reason == "condition_wait_not_open" and call["route"].endswith("checkpoint"):
+            # TODO: server#2393. The Server should say "condition_wait_ended" here, as it does for a completion.
+            claimed = max((one["at"] for one in worker["calls"] if one["route"] == "poll" and one["task"] == call["task"] and one["at"] < at), default=at)
+            races = history.of({"SelectionResolved"}, at)
+            return "a race had ended during the task" if races and races[-1][0] > claimed - 0.2 else None
         return "a condition had ended" if reason == "condition_wait_ended" else None
 
     def activities(self) -> None:

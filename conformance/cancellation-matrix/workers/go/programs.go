@@ -36,6 +36,8 @@ type randomStep struct {
 	OnClose  string       `json:"on_close,omitempty"`
 	Shield   bool         `json:"shield,omitempty"`
 	Wrap     bool         `json:"wrap,omitempty"`
+	Winner   bool         `json:"winner,omitempty"`
+	Seen     [][2]string  `json:"seen,omitempty"`
 }
 
 // A Go update takes a struct.
@@ -49,14 +51,14 @@ type opened struct {
 }
 
 var (
-	randomProgram = durableworkflow.Workflow[randomStep, []string]("matrix.program")
+	randomProgram = durableworkflow.Workflow[randomStep, [][2]string]("matrix.program")
 	programWork   = durableworkflow.Activity[randomStep, string]("matrix.program.work")
 	// The open scopes of each run, for the update.
 	programScopes sync.Map
 )
 
 type programRun struct {
-	seen      []string
+	seen      [][2]string // when, and what
 	signals   int
 	cancelled bool // the run's cancellation has reached the workflow
 }
@@ -103,6 +105,16 @@ func (step randomStep) condition(run *programRun) (workflow.ConditionOptions, fu
 
 func said[T any](value T, err error) (string, error) { return fmt.Sprint(value), err }
 
+// see notes what the workflow saw, and when. A replay has to come to the same.
+func (run *programRun) see(ctx workflow.Context, step randomStep, what string) error {
+	now := ctx.Now().UTC().Format("2006-01-02T15:04:05.000000")
+	if last := len(run.seen) - 1; last >= 0 && now < run.seen[last][0] {
+		return fmt.Errorf("FAULT the clock went back from %s to %s", run.seen[last][0], now)
+	}
+	run.seen = append(run.seen, [2]string{now, fmt.Sprint(step.Op, " ", step.ID, " ", what)})
+	return nil
+}
+
 func (run *programRun) steps(ctx workflow.Context, steps []randomStep) error {
 	for _, step := range steps {
 		text, err := run.step(ctx, step)
@@ -111,7 +123,9 @@ func (run *programRun) steps(ctx workflow.Context, steps []randomStep) error {
 		} else if err != nil {
 			return err
 		}
-		run.seen = append(run.seen, fmt.Sprint(step.Op, " ", step.ID, " ", text))
+		if err := run.see(ctx, step, text); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -176,7 +190,7 @@ func (run *programRun) future(step randomStep) (workflow.Awaitable, func(workflo
 		future, err := workflow.PrepareChildWorkflowWithOptions(randomProgram, step, step.child())
 		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }, err
 	}
-	children := make([]*workflow.Future[[]string], len(step.Members))
+	children := make([]*workflow.Future[[][2]string], len(step.Members))
 	for i, member := range step.Members {
 		var err error
 		if children[i], err = workflow.PrepareChildWorkflowWithOptions(randomProgram, member, member.child()); err != nil {
@@ -200,7 +214,18 @@ func (run *programRun) race(ctx workflow.Context, step randomStep) (string, erro
 	if err != nil {
 		return "", err
 	}
-	run.seen = append(run.seen, fmt.Sprint("race ", step.ID, " won by ", first.Index()))
+	if err := run.see(ctx, step, fmt.Sprint("won by ", first.Index())); err != nil {
+		return "", err
+	}
+	if step.Winner {
+		again, err := results[first.Index()](ctx)
+		if err != nil {
+			return "", err
+		}
+		if err := run.see(ctx, step, "the winner again "+again); err != nil {
+			return "", err
+		}
+	}
 	if step.Loser == "cancel" && step.Members[1-first.Index()].Op == "timer" {
 		if err := first.CancelLosers(); err != nil {
 			return "", err
@@ -267,7 +292,7 @@ func (run *programRun) scope(ctx workflow.Context, step randomStep) (string, err
 	return "cancelled", nil
 }
 
-func runProgram(ctx workflow.Context, program randomStep) ([]string, error) {
+func runProgram(ctx workflow.Context, program randomStep) ([][2]string, error) {
 	run := &programRun{}
 	ctx = workflow.WithValue(ctx, programRunKey{}, run) // for the signal
 	err := run.steps(ctx, program.Steps)
@@ -276,8 +301,10 @@ func runProgram(ctx workflow.Context, program randomStep) ([]string, error) {
 			return nil, errors.New("FAULT the cancellation of a scope left it")
 		}
 		run.cancelled = true
-		last := randomStep{Op: "activity", ID: "cleaned"}
-		if err := run.clean(ctx, append(program.Clean, last)); err != nil {
+		if err := run.clean(ctx, program.Clean); err != nil {
+			return nil, err
+		}
+		if err := run.clean(ctx, []randomStep{{Op: "activity", ID: "cleaned", Seen: run.seen}}); err != nil {
 			return nil, err
 		}
 	}

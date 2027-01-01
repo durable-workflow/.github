@@ -10,6 +10,7 @@ use DurableWorkflow\Attribute\Workflow;
 use DurableWorkflow\Exception\ActivityFailed;
 use DurableWorkflow\Exception\ChildWorkflowFailed;
 use DurableWorkflow\Exception\DurableOperationCancelled;
+use DurableWorkflow\Exception\ReplayClockUnavailable;
 use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Worker\ActivityContext;
 use DurableWorkflow\Worker\CancellationScope;
@@ -21,8 +22,11 @@ final class MatrixProgram
 {
     private WorkflowContext $ctx;
 
-    /** @var list<string> */
+    /** @var list<array{string, string}> what the workflow saw, and when */
     private array $seen = [];
+
+    /** @var array<string, true> the places at which this process has waited */
+    private static array $blocked = [];
 
     /** @var array<string, object> the handles of steps that the workflow awaits later */
     private array $kept = [];
@@ -43,7 +47,8 @@ final class MatrixProgram
             if (!$ctx->isCancellationRequested()) {
                 throw new LogicException('FAULT the cancellation of a scope left it');
             }
-            $this->clean([...$program['clean'], ['op' => 'activity', 'id' => 'cleaned', 'ms' => 0]]);
+            $this->clean($program['clean']);
+            $this->clean([['op' => 'activity', 'id' => 'cleaned', 'ms' => 0, 'seen' => $this->seen]]);
 
             throw $cancelled;
         }
@@ -77,9 +82,20 @@ final class MatrixProgram
         }
     }
 
+    /** Notes what the workflow saw, and when. A replay has to come to the same. */
     private function see(array $step, string $text): void
     {
-        $this->seen[] = implode(' ', [$step['op'], $step['id'] ?? $step['keep'] ?? '', $text]);
+        $last = $this->seen === [] ? '' : $this->seen[array_key_last($this->seen)][0];
+        try {
+            // Once the run has its cancellation, the SDK gives no time.
+            $now = $this->ctx->isCancellationRequested() ? $last : $this->ctx->replayNow()->format('Y-m-d\TH:i:s.u');
+        } catch (ReplayClockUnavailable) {
+            $now = $last;
+        }
+        if ($now < $last) {
+            throw new LogicException("FAULT the clock went back from $last to $now");
+        }
+        $this->seen[] = [$now, implode(' ', [$step['op'], $step['id'] ?? $step['keep'] ?? '', $text])];
     }
 
     private function steps(array $steps): void
@@ -102,6 +118,7 @@ final class MatrixProgram
             'join' => $this->join($step),
             'scope' => $this->scope($step),
             'shield' => $this->ctx->cancellationShield(fn (): mixed => $this->steps($step['steps'])),
+            'block' => $this->block($step),
             'cancel' => $this->scopes[array_key_last($this->scopes)]->cancel('inside', 600),
             'fail' => throw new RuntimeException('meant to fail'),
         };
@@ -155,6 +172,9 @@ final class MatrixProgram
     {
         $first = $this->ctx->select(['x' => $this->member($step['members'][0]), 'y' => $this->member($step['members'][1])]);
         $this->see($step, "won by {$first->key}");
+        if ($step['winner'] ?? false) {
+            $this->see($step, 'the winner again ' . json_encode($first->handles[$first->key]->await(), JSON_THROW_ON_ERROR));
+        }
         $loser = $first->handles[$first->key === 'x' ? 'y' : 'x'] ?? null;
         if (isset($step['keep'])) {
             $this->kept[$step['keep']] = $loser;
@@ -190,7 +210,9 @@ final class MatrixProgram
     private function join(array $step): mixed
     {
         $handle = $this->kept[$step['keep']] ?? null;
-        unset($this->kept[$step['keep']]);
+        if (!($step['again'] ?? false)) {
+            unset($this->kept[$step['keep']]);
+        }
         if ($handle === null) {
             return 'nothing';
         }
@@ -206,6 +228,18 @@ final class MatrixProgram
 
             return 'cancelled';
         }
+    }
+
+    /** The workflow's code takes long, but only once. A replay is quick, so what ended meanwhile comes before the next step in the history. */
+    private function block(array $step): string
+    {
+        $here = "{$this->ctx->runId} {$step['id']}";
+        if (!isset(self::$blocked[$here])) {
+            self::$blocked[$here] = true;
+            usleep($step['ms'] * 1000);
+        }
+
+        return 'blocked';
     }
 
     private function scope(array $step): string

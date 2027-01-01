@@ -1,11 +1,11 @@
 //! The interpreter of the random programs: ../../../random-programs.md has the format.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     env,
     fmt::Debug,
     future::Future,
     pin::Pin,
-    sync::{atomic::{AtomicUsize, Ordering}, Mutex},
+    sync::{atomic::{AtomicUsize, Ordering}, Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
@@ -19,16 +19,21 @@ use crate::cancelled;
 const WORKFLOW: &str = "matrix.program";
 const WORK: &str = "matrix.program.work";
 
+/// The places at which this worker has waited.
+static BLOCKED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+
 type Later<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
+#[derive(Clone)]
 enum Kept {
     Loser(DurableOperationHandle),
-    Started(Later<'static, String>),
+    Started(Arc<Mutex<Option<Later<'static, String>>>>),
 }
 
 #[derive(Default)]
 struct Program {
-    seen: Mutex<Vec<String>>,
+    /// What the workflow saw, and when.
+    seen: Mutex<Vec<(String, String)>>,
     kept: Mutex<HashMap<String, Kept>>,
     cleaning: AtomicUsize,
     /// The IDs of the scopes that the workflow is in.
@@ -150,17 +155,24 @@ impl Drop for Waiting {
 }
 
 impl Program {
-    fn see(&self, step: &Value, what: &str) {
+    /// Notes what the workflow saw, and when. A replay has to come to the same.
+    fn see(&self, ctx: &WorkflowContext, step: &Value, what: &str) -> Result<()> {
         let name = if step["id"].is_null() { &step["keep"] } else { &step["id"] };
-        self.seen.lock().unwrap().push(format!("{} {} {what}", text(&step["op"]), text(name)));
+        let now = format!("{:.6}", ctx.replay_now()?);
+        let mut seen = self.seen.lock().unwrap();
+        if let Some((last, _)) = seen.last().filter(|(last, _)| now < *last) {
+            return Err(fault(&format!("the clock went back from {last} to {now}")));
+        }
+        seen.push((now, format!("{} {} {what}", text(&step["op"]), text(name))));
+        Ok(())
     }
 
     fn steps<'a>(&'a self, ctx: &'a WorkflowContext, steps: &'a [Value]) -> Later<'a, ()> {
         Box::pin(async move {
             for step in steps {
                 match self.step(ctx, step).await {
-                    Ok(what) => self.see(step, &what),
-                    Err(error) if failed(&error) => self.see(step, &format!("failed {error}")),
+                    Ok(what) => self.see(ctx, step, &what)?,
+                    Err(error) if failed(&error) => self.see(ctx, step, &format!("failed {error}"))?,
                     Err(error) => return Err(error),
                 }
             }
@@ -181,7 +193,7 @@ impl Program {
             "race" => self.race(ctx, step).await,
             "start" => {
                 // It starts here, and the workflow goes on.
-                self.kept.lock().unwrap().insert(text(&step["keep"]), Kept::Started(call(ctx, &step["step"])));
+                self.kept.lock().unwrap().insert(text(&step["keep"]), Kept::Started(Arc::new(Mutex::new(Some(call(ctx, &step["step"]))))));
                 Ok("started".into())
             }
             "join" => self.join(ctx, step).await,
@@ -195,6 +207,13 @@ impl Program {
                 scope.cancel_with_cleanup_timeout(Some("inside"), Duration::from_secs(600)).map(|()| "asked".into())
             }
             "fail" => Err(Error::WorkerLoop("meant to fail".into())),
+            "block" => {
+                // The workflow's code takes long, but only once. A replay is quick, so what ended meanwhile comes before the next step in the history.
+                if BLOCKED.lock().unwrap().insert(format!("{:?} {}", ctx.workflow_identity()?.run_id, step["id"])) {
+                    std::thread::sleep(Duration::from_millis(step["ms"].as_u64().unwrap_or_default()));
+                }
+                Ok("blocked".into())
+            }
             _ => {
                 let mut waiting = Waiting(step["finally"] == true);
                 let ended = call(ctx, step).await;
@@ -206,14 +225,18 @@ impl Program {
 
     async fn race(&self, ctx: &WorkflowContext, step: &Value) -> Result<String> {
         let first = ctx.select(members(ctx, step)).await?;
-        self.see(step, &format!("won by {}", first.index));
+        self.see(ctx, step, &format!("won by {}", first.index))?;
+        if step["winner"] == true {
+            let again = said(first.handles[first.index].clone().await_result()).await?;
+            self.see(ctx, step, &format!("the winner again {again}"))?;
+        }
         let loser = first.handles[1 - first.index].clone();
         if step["keep"].is_string() {
             self.kept.lock().unwrap().insert(text(&step["keep"]), Kept::Loser(loser));
         } else if step["loser"] == "await" {
             match loser.await_result().await {
-                Ok(value) => self.see(step, &format!("lost {value:?}")),
-                Err(error) if failed(&error) => self.see(step, &format!("lost {error}")),
+                Ok(value) => self.see(ctx, step, &format!("lost {value:?}"))?,
+                Err(error) if failed(&error) => self.see(ctx, step, &format!("lost {error}"))?,
                 Err(error) => return Err(error),
             }
         } else if step["loser"] == "cancel" && step["members"][1 - first.index]["op"] == "timer" {
@@ -226,11 +249,18 @@ impl Program {
     }
 
     async fn join(&self, ctx: &WorkflowContext, step: &Value) -> Result<String> {
-        let kept = self.kept.lock().unwrap().remove(&text(&step["keep"]));
+        let name = text(&step["keep"]);
+        let kept = if step["again"] == true { self.kept.lock().unwrap().get(&name).cloned() } else { self.kept.lock().unwrap().remove(&name) };
         let ended = match kept {
             None => return Ok("nothing".into()),
             Some(Kept::Loser(loser)) => said(loser.await_result()).await,
-            Some(Kept::Started(step)) => step.await,
+            Some(Kept::Started(step)) => {
+                let step = step.lock().unwrap().take();
+                match step {
+                    Some(step) => step.await,
+                    None => return Ok("nothing".into()),
+                }
+            }
         };
         match ended {
             // The step was cancelled with its own scope, which the workflow has left.
@@ -288,9 +318,9 @@ pub async fn run(ctx: WorkflowContext, program: Value) -> Result<Value> {
         if !ctx.is_cancellation_requested()? {
             return Err(fault("the cancellation of a scope left it"));
         }
-        let mut clean = list(&program["clean"]).to_vec();
-        clean.push(json!({ "op": "activity", "id": "cleaned", "ms": 0 }));
-        made.clean(&ctx, &clean).await?;
+        made.clean(&ctx, list(&program["clean"])).await?;
+        let seen = made.seen.lock().unwrap().clone();
+        made.clean(&ctx, &[json!({ "op": "activity", "id": "cleaned", "ms": 0, "seen": seen })]).await?;
         return Err(error);
     }
     let seen = made.seen.lock().unwrap().clone();
