@@ -132,6 +132,24 @@ if ($role !== 'activity') {
     $worker->declareSignal('resilience.run', 'halt', $signal);
     $worker->registerQuery('resilience.run', 'state', static fn (QueryContext $context): string => 'done');
     $worker->registerUpdate('resilience.run', 'add', static fn (QueryContext $context, array $input): int => 1);
+
+    // Counts its signals. Once all are there, it starts a timer that shows in history how many it has seen.
+    $worker->registerWorkflow('resilience.count', static function (WorkflowContext $context, array $plan): string {
+        $context->waitCondition(static fn (): bool => count($context->signals('go')) >= $plan['signals'], 'all');
+        $context->sleep(1000 + count($context->signals('go')));
+
+        return 'done';
+    });
+    $worker->declareSignal('resilience.count', 'go', $signal);
+    $received = static fn (QueryContext $context): int => count(array_filter($context->events('SignalReceived'), static fn (array $event): bool =>
+        $event['payload']['signal_name'] === 'go'));
+    $worker->registerQuery('resilience.count', 'received', $received);
+    $worker->registerUpdate('resilience.count', 'check', static fn (QueryContext $context, array $sent): int => $received($context));
+    $worker->registerUpdateValidator('resilience.count', 'check', static function (QueryContext $context, array $sent) use ($received): void {
+        if ($received($context) !== $sent['received']) {
+            throw new DomainException('the validator sees '.$received($context).' signals');
+        }
+    });
 }
 if ($role !== 'workflow') {
     $worker->registerActivity('resilience.work', static function (ActivityContext $context, array $plan) use ($log): string {

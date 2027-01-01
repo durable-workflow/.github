@@ -1,7 +1,7 @@
 # Worker resilience check
 
 This check runs a worker of each published SDK (Go, PHP, Python, Rust and
-TypeScript) against a published Server and asks eight questions:
+TypeScript) against a published Server and asks nine questions:
 
 - **Refused requests.** The Server refuses a request about one run for good.
   Does the worker go on with the other runs?
@@ -21,6 +21,8 @@ TypeScript) against a published Server and asks eight questions:
   open. Does the workflow go on?
 - **Long history.** Does the SDK's client read a history of several pages
   completely?
+- **Paged replay.** A query or an update arrives for a run with a history of
+  several pages. Does the worker replay all of it, and answer only then?
 
 They found real bugs: a worker that stopped because of one bad task, an
 activity that lost the time that its poll had waited, workers that ended at
@@ -259,10 +261,33 @@ race with a condition in a workflow that has update handlers.
 ## Long history
 
 In `history/several-pages`, the SDK's client reads a run with more than 300
-events. The Server answers with 100 events a page.
+events. The Server answers with 50 events a page.
 
 **Passes when** the client has read every event once and in order within 30
 seconds.
+
+## Paged replay
+
+A run has received 110 signals, which makes more than 300 events. Then the
+caller asks how many there were, with a query and with an update whose
+validator refuses any other number. The Server sends 50 events a page: the
+first page comes with the task, and the worker asks for the others.
+
+| Case | The worker |
+| --- | --- |
+| `history/replayed-by-pages` | A second worker took the place of the first one, so it has nothing of the run. |
+| `history/replayed-from-a-kept-run` | It keeps its runs, so it only gets the events after the ones that it has. |
+| `history/last-page-missing` | The page before the last one says that it is the last. |
+| `history/middle-page-missing` | The first page names the third one as the next. |
+| `history/run-goes-on` | A second worker gets a workflow task, and the run gets another signal while it reads the pages. |
+
+**Passes when** the query answers 110 and the update is accepted. With a
+missing page, the query has to fail and the update may not be accepted, and
+the reason can't be the validator, because it never ran on the whole history.
+In `history/run-goes-on`, the worker has to complete that task, and the workflow
+may not see the new signal yet: a task has the history up to its own last event.
+The proxy counts the pages: a case that read fewer than two, or that didn't use
+the kept run, fails, because it proves nothing.
 
 ## Changed value
 
@@ -325,11 +350,17 @@ The workflow answers the query `state` with `done`.
 
 The driver also registers the activity `resilience.echo`, which returns its input,
 unless it is the Rust driver, and `resilience.reserve`, which fails with
-"sold out" and isn't retried. The activity `resilience.work` prints `activity starts` and `activity ends`. The settings come
+"sold out" and isn't retried. The workflow `resilience.count` counts its `go`
+signals until all `signals` are there. Then it starts a timer of 1,000 seconds and
+one more for each signal that it has seen, so that history shows the count. Its query `received` answers the count, and its
+update `check` is refused by a validator unless `received` in its input is the
+count. The activity `resilience.work` prints `activity starts` and `activity ends`. The settings come
 from the environment: `SERVER_URL`, `TOKEN`, `TASK_QUEUE`, `WORKER_ID`, `MODE`
 (the plan's), `POLL_SECONDS` (Go and PHP, empty for the default), `ROLE`
 and `ACTIVITY_QUEUE` (PHP, empty for one process and one queue),
-`REFUSED_LIMIT_SECONDS` and `SHUTDOWN_SECONDS` (empty for the SDK's default).
+`REFUSED_LIMIT_SECONDS` and `SHUTDOWN_SECONDS` (empty for the SDK's default),
+and `KEEP_RUNS` (Go, Python and Rust, how many runs the worker keeps, which PHP
+and TypeScript always do).
 With `ROLE=history`, the driver prints `history` and a JSON list with the
 sequence of each event of the run `RUN_ID` of `WORKFLOW_ID`, and exits.
 SIGTERM stops the worker, and an error that it stops with becomes the exit code.

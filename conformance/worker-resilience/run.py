@@ -33,8 +33,8 @@ from urllib.parse import quote
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from cases import CASES, ChangedValue, Connection, CountedSignals, EmptyServer, FailureBeforeStep, History, Idle, LostTask, Refused, RefusedCondition, RefusedToken, Signal, Stop, UpdatedCondition, plan  # noqa: E402
-from proxy import Breakage, Fault, LostAnswer, Outage, Proxy, TokenRefusal  # noqa: E402
+from cases import CASES, HISTORY_SIGNALS, ChangedValue, Connection, CountedSignals, EmptyServer, FailureBeforeStep, History, HistoryPages, Idle, LostTask, Refused, RefusedCondition, RefusedToken, Signal, Stop, UpdatedCondition, plan  # noqa: E402
+from proxy import Breakage, Fault, LostAnswer, Outage, Pages, Proxy, TokenRefusal  # noqa: E402
 
 DRIVERS = HERE / "drivers"
 KNOWN_FAILURES = HERE / "known-failures.json"
@@ -65,7 +65,9 @@ SLOW_ANSWER = 5  # A stopping PHP worker gives one request 9 seconds.
 # The timer that races with the signal runs for a minute.
 SIGNAL_RUNS, SIGNAL_SECONDS = 6, 30
 REFUSAL_AFTER = 6
-HISTORY_SIGNALS, HISTORY_SECONDS = 110, 30
+HISTORY_SECONDS = 30
+# From this size on, the Server may compress a page.
+PAGE_SIZE = 50
 # How long a run may take after its requests lost their connections. The Server hands
 # out a task again when its lease ends, and that can take a minute each time.
 CONNECTION_SECONDS = 180
@@ -168,7 +170,8 @@ def server_container(name: str, token: str, image: str) -> Container:
                      "--tmpfs", "/app/database:mode=1777",
                      "--env", f"DW_AUTH_TOKEN={token}",
                      # A PHP worker's polls end before its next heartbeat is due.
-                     "--env", "DW_WORKER_HEARTBEAT_INTERVAL_SECONDS=45", image)
+                     "--env", "DW_WORKER_HEARTBEAT_INTERVAL_SECONDS=45",
+                     "--env", f"DW_HISTORY_PAGE_SIZE_MAX={PAGE_SIZE}", image)
 
 
 class Server:
@@ -210,8 +213,9 @@ class Server:
             time.sleep(1)
         raise RuntimeError("the Server isn't ready after 120 seconds")
 
-    def start(self, workflow_id: str, queue: str, run_plan: dict, signal: str | None = None) -> None:
-        body = {"workflow_type": "resilience.run", "task_queue": queue, "input": [run_plan]}
+    def start(self, workflow_id: str, queue: str, run_plan: dict, signal: str | None = None,
+              workflow_type: str = "resilience.run") -> None:
+        body = {"workflow_type": workflow_type, "task_queue": queue, "input": [run_plan]}
         if signal is None:
             self.expect("POST", "/workflows", {"workflow_id": workflow_id, **body})
         else:
@@ -230,12 +234,15 @@ class Server:
 
     def events(self, workflow_id: str) -> list[str]:
         """The types of the run's history events."""
-        path, types, query = f"/workflows/{workflow_id}/runs/{self.run_id(workflow_id)}/history?page_size=1000", [], ""
+        return [event["event_type"] for event in self.history(workflow_id)]
+
+    def history(self, workflow_id: str) -> list[dict]:
+        path, events, query = f"/workflows/{workflow_id}/runs/{self.run_id(workflow_id)}/history?page_size=1000", [], ""
         while query is not None:
             page = self.expect("GET", path + query)
-            types += [event["event_type"] for event in page["events"]]
+            events += page["events"]
             query = f"&next_page_token={quote(page['next_page_token'])}" if page.get("next_page_token") else None
-        return types
+        return events
 
     def seconds_between(self, workflow_id: str, first: str, second: str) -> float:
         """The time between the first events of these types in a history of one page."""
@@ -686,9 +693,63 @@ def run_history(case: History, queue: str, server: Server, proxy: Proxy, worker:
     if reader.exit_code() != 0:
         raise Failed(f"the client didn't read {count} events within {HISTORY_SECONDS} seconds: exit code {reader.exit_code()}")
     line = next((line for line in reader.logs().splitlines() if line.startswith("history ")), "history []")
-    if (read := json.loads(line.removeprefix("history "))) != list(range(1, count + 1)):
-        raise Failed(f"the client read {len(read)} events, {len(set(read))} of them different, and the history has {count}")
-    return {"run": f"{count} events"}
+    read, after = json.loads(line.removeprefix("history ")), len(server.events(run))
+    # The worker may still have recorded something when the client began to read.
+    if read != list(range(1, len(read) + 1)) or not count <= len(read) <= after:
+        raise Failed(f"the client read {len(read)} events, {len(set(read))} of them different, and the history has {count} to {after}")
+    return {"run": f"{len(read)} events"}
+
+
+def run_history_pages(case: HistoryPages, queue: str, server: Server, proxy: Proxy, worker: Worker) -> dict:
+    settings = {"KEEP_RUNS": "10"} if case.kept else {}
+    worker.start(**settings)
+    run, pages = f"{queue}-run", proxy.pages
+    server.start(run, queue, case.plan, workflow_type="resilience.count")
+    first = HISTORY_SIGNALS - case.goes_on
+    for _ in range(first):
+        server.signal(run, "go")
+    wait_for("applied signals", 60, lambda: server.events(run).count("SignalApplied") == first, worker)
+    if not case.kept:
+        worker.containers.pop().end()
+        if case.goes_on:
+            pages.meanwhile = lambda: server.signal(run, "go")
+            server.signal(run, "go")
+        worker.start("second")
+    wait_for("the timer", 60, lambda: "TimerScheduled" in server.events(run), worker)
+    if case.goes_on:
+        seen = next(event["payload"]["delay_seconds"] for event in server.history(run) if event["event_type"] == "TimerScheduled") - 1000
+        if not pages.interrupted or pages.failed:
+            raise Failed("the worker failed the task" if pages.failed else "the workflow task read only one page")
+        if seen != HISTORY_SIGNALS:
+            raise Failed(f"the task had {HISTORY_SIGNALS} signals, and the workflow saw {seen}")
+        return {"run": "saw only the task's events"}
+    def ask() -> tuple[int, dict]:
+        return server.request("POST", f"/workflows/{run}/query/received", {"input": []})
+
+    if case.missing:  # with every page, the worker answers
+        if (whole := ask()[1]).get("result") != HISTORY_SIGNALS:
+            raise Failed(f"the query failed with every page: {json.dumps(whole)[:300]}")
+        pages.missing = case.missing
+    status, answer = ask()
+    updated, update = server.request("POST", f"/workflows/{run}/update/check", {
+        "input": [{"received": HISTORY_SIGNALS}], "request_id": f"{run}-check", "wait_for": "completed", "wait_timeout_seconds": 20})
+    told = f"the query answered {status}: {json.dumps(answer)[:300]}; the update answered {updated}: {json.dumps(update)[:900]}"
+    accepted = "UpdateAccepted" in server.events(run)
+    if case.missing:
+        if pages.withheld != {"query", "update_validation"}:
+            raise Failed(f"the proxy withheld a page of {sorted(pages.withheld) or 'nothing'}; {told}")
+        if status < 400 or accepted:
+            raise Failed(f"the worker answered from a part of the history; {told}")
+        if update.get("reason") != "update_validation_worker_failed":
+            raise Failed(f"the worker blames the validator; {told}")
+        return {"run": "reported"}
+    if status != 200 or answer.get("result") != HISTORY_SIGNALS or not accepted:
+        raise Failed(f"not every signal counted; {told}")
+    if case.kept and min(pages.kept.get(kind, 0) for kind in ("query", "update_validation")) == 0:
+        raise Failed(f"the worker didn't use the run that it still had: {pages.kept}")
+    if not case.kept and min(pages.read.get(kind, 0) for kind in ("query", "update_validation")) < 2:
+        raise Failed(f"the history came in too few pages: {pages.read}")
+    return {"run": f"{sum(pages.read.values())} pages"}
 
 
 def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix: str, image: str) -> dict:
@@ -708,6 +769,9 @@ def run_case(sdk: str, tag: str, name: str, server: Server, proxy: Proxy, prefix
     if isinstance(case, LostTask):
         with Proxy(server.port, lost_answer=LostAnswer(case.kind, LOST_TASK_OUTAGE)) as own:
             return judge(run_lost_task, result, tag, queue, case, server, own)
+    if isinstance(case, HistoryPages):
+        with Proxy(server.port, pages=Pages()) as own:
+            return judge(run_history_pages, result, tag, queue, case, server, own)
     if isinstance(case, EmptyServer):
         return run_empty_server(case, sdk, tag, queue, server.token, image)
     judged = {Signal: run_signal, CountedSignals: run_counted_signals, RefusedCondition: run_refused_condition, UpdatedCondition: run_updated_condition,

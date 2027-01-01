@@ -22,6 +22,8 @@ from typing import Any
 
 TASK = re.compile(r"^/api/worker/(workflow|activity)-tasks/([^/]+)/(.+)$")
 POLL = re.compile(r"^/api/worker/(workflow|activity)-tasks/(poll|offers)")
+PAGE = re.compile(r"^/api/worker/(query|update-validation)-tasks/[^/]+/history$")
+WORKFLOW_TASK = re.compile(r"^/api/worker/workflow-tasks/([^/]+)/(history|fail)$")
 KIND = re.compile(r"^/api/worker/(?:(register|heartbeat)|(workflow|activity|query)-tasks/(?:poll|offers))$")
 HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host"}
 
@@ -162,6 +164,26 @@ def first_task(answer: Any) -> tuple[str, int] | None:
 
 
 @dataclass
+class Pages:
+    """Counts the history pages of queries and update validations, and withholds one of them.
+
+    ``missing`` is ``last``, ``middle`` or None. Only a token changes: the page
+    before the last one says that it is the last, or the first page names the third.
+
+    ``meanwhile`` is called once, before the first page that a workflow task asks for.
+    """
+
+    missing: str | None = None
+    meanwhile: Callable[[], None] | None = None
+    interrupted: str = ""  # the workflow task that asked for that page
+    failed: bool = False  # whether the worker then failed the task
+    kept: dict[str, int] = field(default_factory=dict)  # kind to the last event that the worker still has
+    read: dict[str, int] = field(default_factory=dict)  # kind to how many pages the worker asked for
+    withheld: set[str] = field(default_factory=set)
+    registrations: dict[str, str] = field(default_factory=dict)  # worker to the token that proves its claims
+
+
+@dataclass
 class Fault:
     """Answers one operation of one workflow. ``times`` is None for every request."""
 
@@ -176,12 +198,13 @@ class Fault:
 
 class Proxy:
     def __init__(self, server_port: int, token_refusal: TokenRefusal | None = None, outage: Outage | None = None,
-                 breakage: Breakage | None = None, lost_answer: LostAnswer | None = None):
+                 breakage: Breakage | None = None, lost_answer: LostAnswer | None = None, pages: Pages | None = None):
         self.server_port = server_port
         self.token_refusal = token_refusal
         self.outage = outage
         self.breakage = breakage
         self.lost_answer = lost_answer
+        self.pages = pages
         self.lock = threading.Lock()
         self.workflows: dict[str, str] = {}  # task ID to workflow ID
         self.faults: list[Fault] = []
@@ -321,16 +344,19 @@ class Proxy:
         if poll:
             with self.lock:
                 self.open_polls[id(request)] = (str(body.get("task_queue")), poll.group(1), started)
-        connection = http.client.HTTPConnection("127.0.0.1", self.server_port, timeout=120)
+        headers = {key: value for key, value in request.headers.items() if key.lower() not in HOP_BY_HOP}
         try:
-            headers = {key: value for key, value in request.headers.items() if key.lower() not in HOP_BY_HOP}
-            connection.request(request.command, request.path, raw or None, headers)
-            answer = connection.getresponse()
-            content = answer.read()
+            if self.pages is not None and (step := WORKFLOW_TASK.match(path)):
+                self._workflow_task(*step.groups())
+            answer, content = self._forward(request.command, request.path, raw or None, headers)
         finally:
-            connection.close()
             with self.lock:
                 self.open_polls.pop(id(request), None)
+        if self.pages is not None and answer.status < 300:
+            changed = self._page(path, body, headers, decode(content, answer.getheader("Content-Encoding")))
+            if changed is not None:
+                reply(request, answer.status, {"Content-Type": "application/json"}, changed)
+                return
         # A completion's answer can carry the next task. Other answers, such as
         # history, name activities without handing them out.
         delivers = poll or path.endswith("/complete")
@@ -352,6 +378,61 @@ class Proxy:
             reset(request)
             return
         reply(request, answer.status, dict(answer.getheaders()), content)
+
+    def _forward(self, method: str, path: str, raw: bytes | None, headers: dict) -> tuple[http.client.HTTPResponse, bytes]:
+        connection = http.client.HTTPConnection("127.0.0.1", self.server_port, timeout=120)
+        try:
+            connection.request(method, path, raw, headers)
+            answer = connection.getresponse()
+            return answer, answer.read()
+        finally:
+            connection.close()
+
+    def _workflow_task(self, task: str, step: str) -> None:
+        pages = self.pages
+        with self.lock:
+            meanwhile = pages.meanwhile if step == "history" else None
+            if meanwhile is not None:
+                pages.meanwhile, pages.interrupted = None, task
+            pages.failed = pages.failed or step == "fail" and task == pages.interrupted
+        if meanwhile is not None:
+            meanwhile()
+
+    def _page(self, path: str, body: dict, headers: dict, answer: dict) -> bytes | None:
+        """Note a page of a query or an update validation. Returns the answer if a page is withheld."""
+        asked = PAGE.match(path)
+        if token := answer.get("registration_token"):
+            self.pages.registrations[answer["worker_id"]] = token
+        page = answer if asked else answer.get("task")
+        if not isinstance(page, dict):
+            return None
+        kind = next((kind for kind in ("query", "update_validation") if f"{kind}_task_id" in page), None)
+        if kind is None:
+            return None
+        with self.lock:
+            if asked:
+                self.pages.read[kind] = self.pages.read.get(kind, 0) + 1
+            else:
+                self.pages.kept[kind] = page.get("history_after_sequence") or 0
+        token = page.get("next_history_page_token")
+        if self.pages.missing is None or token is None or (asked and self.pages.missing == "middle"):
+            return None
+        attempt = "query_task_attempt" if kind == "query" else "update_validation_attempt"
+        owner = body.get("lease_owner") or page["lease_owner"]
+        claim = {"lease_owner": owner, attempt: page[attempt], "next_history_page_token": token,
+                 "registration_token": self.pages.registrations[owner]}
+        route = f"/api/worker/{kind.replace('_', '-')}-tasks/{page[f'{kind}_task_id']}/history"
+        plain = {key: value for key, value in headers.items() if key.lower() not in ("content-encoding", "accept-encoding")}
+        after, content = self._forward("POST", route, json.dumps(claim).encode(), plain)
+        if after.status != 200:
+            raise RuntimeError(f"the page after a page answered {after.status}: {content[:300]!r}")
+        beyond = json.loads(content)["next_history_page_token"]
+        if self.pages.missing == "last" and beyond is not None:
+            return None
+        page["next_history_page_token"] = beyond
+        with self.lock:
+            self.pages.withheld.add(kind)
+        return json.dumps(answer).encode()
 
     def _time(self, arrived: float, what: str) -> None:
         """Without the times, a failure doesn't show whether the worker or the Server was slow."""
