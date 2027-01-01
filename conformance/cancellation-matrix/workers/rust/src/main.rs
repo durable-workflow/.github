@@ -599,8 +599,21 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         environment.register_workflow("matrix.nested", |ctx, input: Value| async move { nested::run(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.losers", |ctx, input: Value| async move { losers::run(ctx, input[0].clone()).await });
         environment.register_workflow("matrix.starts", |ctx, input: Value| async move { starts::run(ctx, input[0].clone()).await });
-        let report = environment.replay(&WorkflowHistory::from_export(std::fs::read_to_string(file)?.parse()?)?)?;
-        println!("replayed to {:?}\nreplay ok", report.commands);
+        let export: Value = std::fs::read_to_string(file)?.parse()?;
+        let events = export["replay_body"]["history_events"].as_array().cloned().unwrap_or_default();
+        let report = environment.replay(&WorkflowHistory::from_export(export)?)?;
+        println!("replayed to {:?}", report.commands);
+        // The SDK compares the other ends itself.
+        let cancelled = events.iter().any(|event| {
+            matches!(event["type"].as_str(), Some("WorkflowCancelled" | "WorkflowTimedOut"))
+                && event["payload"]["cancellation_cleanup"]["outcome"] != "deadline_expired"
+                && event["payload"]["timeout_cleanup"]["outcome"] != "expired"
+        });
+        if cancelled && !report.completed {
+            println!("the workflow of a cancelled run still waits");
+            return Ok(());
+        }
+        println!("replay ok");
         return Ok(());
     }
     tracing_subscriber::fmt().with_env_filter("warn").with_ansi(false).init();

@@ -127,6 +127,9 @@ class Worker:
                 self.process.wait()
 
 
+BEYOND_HISTORY = ("authored a local activity beyond its recorded history", "workflow produced a command absent from recorded history", "and a replay runs no activities")
+
+
 def replays_whole(cp: ControlPlane, worker: list[str], queue: str, workflow: str, run: str) -> list[str]:
     """The exported history has to replay offline to the end that the run had: the worker compares the closing event too."""
     export = cp.t.get(f"/workflows/{workflow}/runs/{run}/history/export?schema=durable-workflow.portable.history-export&schema_version=1")[1]
@@ -144,6 +147,10 @@ def replays_whole(cp: ControlPlane, worker: list[str], queue: str, workflow: str
             return []
         # Nor does it know a run that completed after a cancellation was requested, and before it was delivered.
         if last == "WorkflowCompleted" and '"CooperativeCancellationRequested" is unsupported by sequential replay' in done.stdout:
+            return []
+        # The Server ended this run in the middle of a task. So the workflow goes on with a step that history doesn't have,
+        # which Go, PHP and Rust report. They compared every step before it.
+        if last == "WorkflowTerminated" and any(text in done.stdout + done.stderr for text in BEYOND_HISTORY):
             return []
         return [f"the exported history, which ends with {last}, can't be replayed: {(done.stdout + done.stderr).strip()[-300:]}"]
     return []
@@ -810,10 +817,6 @@ class LocalRun(RaceRun):
                 wrong.append(f"{len(ran[0])} local activities ran, but history has the outcome of {kept}")
         self.replays(wrong)
         return wrong
-
-    def replays_whole(self) -> list[str]:
-        # Its workflow never came to the end that the run has.
-        return [] if self.case.get("how") == "many_terminated" else super().replays_whole()
 
     def free(self, release: Path, label: str = "1") -> None:
         release.with_name(f"{release.name}-{label}").touch()

@@ -759,6 +759,7 @@ function endsAsRecorded(array $closing, ?array $last, ?Throwable $error, bool $c
     return match ($kind) {
         'WorkflowCompleted' => ($last['type'] ?? '') === 'complete_workflow' && $codec->decodeEnvelope($last['result']) == $codec->decodeEnvelope($payload['output']),
         'WorkflowContinuedAsNew' => ($last['type'] ?? '') === 'continue_as_new',
+        'WorkflowTerminated' => $error === null, // the Server closed it, in the middle of a task
         'WorkflowFailed' => $error !== null && sameMessage($error->getMessage(), $payload['message']),
         // A run that was cancelled before, or whose time is over, ends as that, also if its workflow returns or continues as new.
         'WorkflowCancelled', 'WorkflowTimedOut' => $cancelled && ($error !== null || in_array($last['type'] ?? '', ['complete_workflow', 'continue_as_new'], true)),
@@ -800,7 +801,7 @@ if (getenv('REPLAY')) {
         exit("replay: {$error->getMessage()}\n");
     } catch (Throwable $error) {
     }
-    $ends = array_filter($body['history_events'], static fn (array $event): bool => in_array($event['type'], ['WorkflowCancelled', 'WorkflowCompleted', 'WorkflowContinuedAsNew', 'WorkflowFailed', 'WorkflowTimedOut'], true));
+    $ends = array_filter($body['history_events'], static fn (array $event): bool => in_array($event['type'], ['WorkflowCancelled', 'WorkflowCompleted', 'WorkflowContinuedAsNew', 'WorkflowFailed', 'WorkflowTerminated', 'WorkflowTimedOut'], true));
     $closing = $ends[array_key_last($ends)];
     $cancelled = in_array('CooperativeCancellationRequested', array_column(array_slice($body['history_events'], 0, array_key_last($ends)), 'type'), true);
     echo 'replayed to ', $error === null ? json_encode($last) : $error::class . ': ' . $error->getMessage(), "\n";
