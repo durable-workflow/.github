@@ -90,6 +90,9 @@ class Proxy:
         self.on_done = lambda _done: None
         # What happens before a worker gets a later page of a history that it reads again in the middle of a task.
         self.between_pages = None
+        # Connections to the Server that the next request can use, each with the time when it became free. With a new one
+        # for each request, a large run uses up the ports of the machine.
+        self.free: list[tuple[http.client.HTTPConnection, float]] = []
         self.recorded: set[str] = set()  # the tasks that have recorded something and go on
         # program_run.py looks at every request: before the Server gets it, and with the answer, which it can replace.
         self.before = lambda _path: None
@@ -173,6 +176,8 @@ class Proxy:
         with self.lock:
             self.stopped = True
             self.lock.notify_all()
+            for connection, _since in self.free:
+                connection.close()
         self.http.shutdown()
         self.http.server_close()
 
@@ -225,7 +230,7 @@ class Proxy:
         if self.between_pages and step == "history" and task_id in self.recorded and json.loads(body).get("next_history_page_token") not in (None, "MA=="):
             self.between_pages()
         self.before(path)
-        connection, began = http.client.HTTPConnection(self.host, self.port, timeout=90), time.monotonic()
+        connection, began, answer = self.connection(), time.monotonic(), None
         try:
             headers = {key: value for key, value in handler.headers.items() if key.lower() not in HOP}
             connection.request(handler.command, path, body=body or None, headers=headers)
@@ -244,7 +249,7 @@ class Proxy:
             handler.close_connection = True
             return
         finally:
-            connection.close()
+            self.release(connection, answer)
         data = self.seen(path, body, answer.status, gzip.decompress(data) if answer.getheader("Content-Encoding") == "gzip" else data, began) or data
         if answer.status < 300 and step.startswith(("cancellation-scopes/", "local-activities/", "cancellation/")):
             self.recorded.add(task_id)
@@ -306,6 +311,25 @@ class Proxy:
         handler.send_header("Content-Length", str(len(data)))
         handler.end_headers()
         handler.wfile.write(data)
+
+    def connection(self) -> http.client.HTTPConnection:
+        """A free connection to the Server, or a new one."""
+        with self.lock:
+            while self.free:
+                connection, since = self.free.pop()
+                # Something to read on a free connection is its end.
+                if time.monotonic() - since < 5 and not readable([connection.sock], 0):
+                    return connection
+                connection.close()
+        return http.client.HTTPConnection(self.host, self.port, timeout=90)
+
+    def release(self, connection: http.client.HTTPConnection, answer: http.client.HTTPResponse | None) -> None:
+        """Keeps a connection whose answer was read to its end. Any other one ends, and so does its request."""
+        with self.lock:
+            if answer is not None and answer.isclosed() and connection.sock is not None and not self.stopped:
+                self.free.append((connection, time.monotonic()))
+            else:
+                connection.close()
 
     @staticmethod
     def conflict(path: str, answer: str) -> str:
