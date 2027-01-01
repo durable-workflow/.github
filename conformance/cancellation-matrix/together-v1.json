@@ -1,0 +1,10 @@
+{
+ "schema": "durable-workflow.cancelled-with-its-request/v1",
+ "description": "A worker says in advance where its workflow waits (`cancellation_point`). If the run is cancelled there, the Server delivers the cancellation with the request, and no worker has to take a task for it. These cases are for SDKs that send the field.",
+ "cases": [
+  {"id": "together.timer", "step": "timer", "cleanup": ["activity", "activity"]},
+  {"id": "together.activity", "step": "activity", "cleanup": ["activity", "activity"]},
+  {"id": "together.race", "step": "selection", "cleanup": ["activity", "activity"]},
+  {"id": "together.cleanup", "step": "timer", "cleanup": ["activity", "timer", "activity"]}
+ ]
+}

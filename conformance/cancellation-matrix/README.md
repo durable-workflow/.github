@@ -26,6 +26,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `conflicts-v1.json` | A seventeenth suite: the workflow saw something first that the Server decides otherwise, or waits in a cancelled scope for something that is there. See below. |
 | `steps.py`, `steps-v1.json` | An eighteenth suite: which steps can stand before a local activity or a scope in the same task. See below. |
 | `unwritable-v1.json` | A nineteenth suite: the workflow or an activity makes a value that no payload can hold. See below. |
+| `together-v1.json` | A suite for SDKs that say in advance where the workflow waits, which is PHP: the cancellation comes with its request. See below. |
 | `reports-v1.json`, `stored-v1.json` | The last two suites: values that are too large, and many steps in one task, without and with external payload storage. See below. |
 | `messages.py`, `message_run.py` | Programs that check that a workflow reads every signal, update and stream message once and in order, and their driver. See [message-programs.md](message-programs.md). |
 | `values.py`, `value_run.py` | Every value that a workflow sets, in every form, and the driver that checks that it comes back as it was sent. See below. |
@@ -35,7 +36,7 @@ the proxy are shared. Each SDK adds only a small worker.
 | `known-failures.json` | Cases that fail on the current Server or in the current SDKs, each with its issue, and cases that an SDK refuses on purpose. |
 | `report_failures.py` | Opens an issue when the night's run fails, for message programs and values with the seeds that repeat them. The night has 600 new random programs for each SDK. |
 | `workers/` | One worker for each SDK. |
-| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all eighteen. The other SDKs run the last sixteen (Go leaves no step open in a scope, so it skips the tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
+| `ci.py` | What CI runs: checks the generated files, installs a pinned SDK, starts a Server and runs the suites. TypeScript runs all of them except `together-v1.json`, which only PHP runs. The other SDKs run the last sixteen (Go leaves no step open in a scope, so it skips the tenth, twelfth and fourteenth), the cases of the second for a run that is cancelled while a scope opens, and those with a shield the ones for a scope opened inside one. With `MATRIX_PART=messages` it runs `values.py` and the programs of `messages.py` for one SDK. |
 
 ## Run it
 
@@ -52,7 +53,7 @@ python3 conformance/cancellation-matrix/run.py --server http://127.0.0.1:8080 --
   the eleventh, `--suite awaits` the twelfth, `--suite losers` the thirteenth, `--suite nested`
   the fourteenth, `--suite checkpoints` the fifteenth, `--suite layers` the sixteenth, `--suite conflicts` the
   seventeenth, `--suite steps` the eighteenth, `--suite unwritable` the nineteenth, `--suite reports` and
-  `--suite stored` the last two.
+  `--suite stored` the last two. `--suite together` runs the one for PHP.
 - `--workers cached` or `--workers replaced` runs the fourth suite with a worker that keeps runs in memory, or with a
   new worker from the middle of the cleanup on. `--ends returns` or `--ends own_error` lets the workflow return a result
   after its cleanup, or raise another error.
@@ -337,6 +338,17 @@ The workflow has to do both cleanups once, the inner one first, and then the run
 scope, the inner one first, and in `overlap.run.*` then the run's. **If the workflow cancels both scopes itself, the outer scope's delivery may count for
 both.** PHP delivers to each scope, the other four once for both.
 In `overlap.signal.*` and `overlap.later*`, how many deliveries history has is up to the SDK.
+
+## A cancellation that comes with its request
+
+A worker can say in advance where its workflow waits (`cancellation_point`). If the run is cancelled there, the Server
+delivers the cancellation in the same step, and no worker has to take a task for it. PHP does this. In `together-v1.json`
+the workflow waits for a timer, an activity or a race of both, and the worker gets no task while the run is cancelled.
+History then has to have the delivery right after the request. The cleanup runs once, and in `together.cleanup` a timer
+is one of its steps.
+
+Two moments of the other suites lie between the request and the delivery: `request_first` and `during_delivery`. They
+only exist if the worker delivers, so the proxy takes the field out of the worker's requests there.
 
 ## A cancellation after a handle
 

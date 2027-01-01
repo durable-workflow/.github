@@ -67,6 +67,8 @@ class Proxy:
         # Connections that ended because of the proxy or the Server, and not because a worker went or a case asked for it.
         self.broken: list[str] = []
         self.log: list[str] = []
+        # Whether the Server learns where a workflow waits. If it does, it delivers a cancellation together with the request.
+        self.says_where_it_waits = True
         # What the Server says when it refuses a workflow task's answer. Not every SDK repeats it.
         self.refusals: list[str] = []
         # Every request of the worker that the Server refused with 409.
@@ -172,9 +174,10 @@ class Proxy:
         path = handler.path
         # A completion can ask for the next task in the same request. Without that the worker
         # polls, and the driver decides when it gets a task.
-        if path.endswith("/complete") and b"_poll" in body:
+        taken = ("workflow_poll", "activity_poll") if self.says_where_it_waits else ("workflow_poll", "activity_poll", "cancellation_point")
+        if path.endswith("/complete") and any(key.encode() in body for key in taken):
             request = json.loads(body)
-            for key in ("workflow_poll", "activity_poll"):
+            for key in taken:
                 request.pop(key, None)
             body = json.dumps(request).encode()
         with self.lock:

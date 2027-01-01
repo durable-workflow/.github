@@ -156,6 +156,8 @@ class Run:
         self.dialect = DIALECTS.get(options.sdk, {})
         self.cp = ControlPlane(Transport(options.server, options.token))
         self.proxy = Proxy(options.server)
+        # These moments lie between the request and the delivery.
+        self.proxy.says_where_it_waits = case.get("moment") not in ("request_first", "during_delivery")
         self.queue = self.id = f"cm-{os.getpid()}-{time.time_ns() // 1000}-{case['id']}"
         self.workers: list[Worker] = []
         self.run_id = ""
@@ -471,6 +473,38 @@ class Run:
 
     def replays_whole(self) -> list[str]:
         return replays_whole(self.cp, self.options.worker, self.queue, self.id, self.run_id)
+
+
+class TogetherRun(Run):
+    """A case of together-v1.json: the Server delivers the cancellation with the request, while no worker has a task of the run."""
+
+    def __init__(self, options, case: dict):
+        super().__init__(options, {"target": "run", "by": "client", "before": "nothing", "look": "group", "moment": "open", "worker": "uncached", "lost": None} | case)
+        self.delivered: list[str] = []
+
+    def drive(self) -> list[dict]:
+        proxy, opened = self.proxy, STEPS[self.case["step"]][1]
+        polls = proxy.gate(POLL, closed=False)
+        lead = proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", "lead")
+        for label in ("step", "member", "after"):
+            proxy.gate(r"/activity-tasks/[^/]+/complete$", "matrix.step", label)
+        self.start(self.argument(False), 0)
+        self.wait("the lead's result", lambda: self.held(lead))
+        proxy.set(lead, False)
+        self.wait(f"the step's {opened}", lambda: self.recorded(opened, 2 if opened == "ActivityScheduled" else 1))
+        proxy.set(polls, True)
+        self.drained(polls)
+        before = len(self.events())
+        self.request()
+        self.delivered = [event["event_type"] for event in self.events()[before:]]
+        proxy.set(polls, False)
+        return self.finish(None, 0)
+
+    def check(self, events: list[dict]) -> list[str]:
+        wrong = super().check(events)
+        if "CooperativeCancellationDelivered" not in self.delivered:
+            wrong.append(f"the cancellation didn't come with its request, which recorded {self.delivered}")
+        return wrong
 
 
 class ExitRun(Run):
@@ -2786,7 +2820,7 @@ class ReportRun(LocalRun):
         return wrong
 
 
-SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "reports": ReportRun, "starts": StartRun, "steps": StepsRun, "stored": ReportRun, "unwritable": UnwritableRun}
+SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "reports": ReportRun, "starts": StartRun, "steps": StepsRun, "stored": ReportRun, "unwritable": UnwritableRun, "together": TogetherRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
