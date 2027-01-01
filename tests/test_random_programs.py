@@ -75,7 +75,7 @@ def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict]
     """What is wrong with one run that one worker had."""
     worker = {"name": "w1", "calls": [call | {"at": BEGAN + call["at"]} for call in calls], "lines": [(BEGAN + line.pop("at"), json.dumps(line)) for line in map(dict, lines)],
               "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "told": BEGAN + 50, "ended": BEGAN + 51, "code": 0}
-    run = {"id": "p-1", "run": RUN, "program": {"id": "1"}, "history": list(history) or [event(9, "WorkflowCompleted")], "children": [], "replay": [], "open": False, "status": "completed"} | run
+    run = {"id": "p-1", "run": RUN, "program": {"id": "1", "steps": []}, "history": list(history) or [event(9, "WorkflowCompleted")], "children": [], "replay": [], "open": False, "status": "completed"} | run
     return [fault["kind"] for fault in program_check.check({"workers": [worker], "runs": [run]}).faults]
 
 
@@ -116,6 +116,20 @@ class Check(unittest.TestCase):
         history = [event(1, "ActivityScheduled", activity_execution_id="e1", cancellation_scope_id="s1", sequence=2), event(2, "CancellationScopeRequested", scope_id="s1")]
         self.assertEqual(found(history=history), ["a step of a cancelled scope wasn't stopped: ActivityScheduled"])
         self.assertEqual(found(history=[*history, event(3, "ActivityCancelled", activity_execution_id="e1")]), [])
+
+    def test_a_cancelled_scope_has_to_tell_the_step_it_waits_for(self):
+        from rawproto import avro
+        for kind, began, ended in (("activity", "ActivityScheduled", "ActivityCompleted"), ("child", "ChildWorkflowScheduled", "ChildRunCompleted")):
+            waits = {"steps": [{"op": "scope", "id": 1, "steps": [{"op": kind, "id": 5}]}]}
+            shielded = {"steps": [{"op": "scope", "id": 1, "steps": [{"op": "shield", "steps": [{"op": kind, "id": 5}]}]}]}
+            history = [event(1, began, activity_execution_id="e1", child_workflow_run_id="c1", cancellation_scope_id="s1", sequence=2, arguments=avro.envelope([{"id": 5}])),
+                       event(2, "CancellationScopeRequested", scope_id="s1"), event(3, ended, activity_execution_id="e1", sequence=2), event(9, "WorkflowCompleted")]
+            children = [{"id": "c", "run": "c1", "status": "completed", "history": []}]
+            lost = lambda program, more=(): "the cancellation of a scope was lost" in found(history=[*history[:3], *more, history[3]], program={"id": "1"} | program, children=children)  # noqa: E731
+            self.assertTrue(lost(waits))
+            self.assertFalse(lost(shielded))
+            self.assertFalse(lost(waits, [event(4, "CancellationScopeDelivered", scope_id="s1", sequence=2)]))
+            self.assertFalse(lost(waits, [event(4, "CancellationScopeDelivered", scope_id="around it", sequence=2)]))
 
 
 if __name__ == "__main__":

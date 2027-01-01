@@ -16,6 +16,7 @@ CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out", "contin
 ENDS = {"WorkflowCompleted", "WorkflowFailed", "WorkflowCancelled", "WorkflowTerminated", "WorkflowTimedOut"}
 CHILD_ENDS = {"ChildRunCompleted", "ChildRunFailed", "ChildRunCancelled", "ChildRunTerminated", "ChildRunTimedOut"}
 ACTIVITY_ENDS = {"ActivityCompleted", "ActivityFailed", "ActivityCancelled", "ActivityTimedOut"}
+ENDED_BY_ITSELF = {"ActivityCompleted", "ActivityFailed", "ActivityTimedOut", "ChildRunCompleted", "ChildRunFailed"}
 RUN_CANCELLED = {"CooperativeCancellationRequested", "CancelRequested"}
 # How long a worker that was frozen may still learn that its tasks are gone.
 AFTER_A_FREEZE = 10
@@ -224,6 +225,7 @@ class Check:
         for child in run["children"]:
             self.child(child)
         self.scopes(run, history)
+        self.undelivered(run, history)
 
     def child(self, child: dict) -> None:
         history = self.histories[child["run"]]
@@ -263,6 +265,31 @@ class Check:
                 self.fault(f"a step began in a cancelled scope: {kind}", f"sequence {payload.get('sequence')} in {scope}", run["run"])
 
 
+    def undelivered(self, run: dict, history: History) -> None:
+        """A scope is cancelled, then a step ends that the workflow waits for in it: the workflow gets the cancellation there, or the cleanup never runs."""
+        if history.of(RUN_CANCELLED) or history.of({"WorkflowFailed"}):
+            return
+        plain = {str(number) for number in waited_in_scopes(run["program"]["steps"])}
+        told = history.ids({"CancellationScopeDelivered"}, "scope_id")
+        at = history.ids({"CancellationScopeDelivered"}, "sequence")  # It may have been the cancellation of a scope around it.
+        asked: set[str] = set()
+        begun = history.of({"ActivityScheduled", "ChildWorkflowScheduled"})
+        steps = {payload.get("sequence"): scope_of(payload) for _, payload in begun if line_of(payload) in plain}
+        for _, kind, payload in history.events:
+            if kind == "CancellationScopeRequested":
+                asked.add(payload["scope_id"])
+            step = payload.get("sequence")
+            if kind in ENDED_BY_ITSELF and steps.get(step) in asked - told and step not in at:
+                self.fault("the cancellation of a scope was lost", f"{steps[step]} was cancelled, then sequence {step} ended in it, and the workflow went on", run["run"])
+                return
+
+
+def waited_in_scopes(steps: list[dict], scope: bool = False) -> list[int]:
+    """The activities and children that the workflow waits for directly in a scope. What is in a shield or started for later isn't meant."""
+    return [number for step in steps for number in (
+        [step["id"]] if step["op"] in ("activity", "child") and scope else waited_in_scopes(step["steps"], True) if step["op"] == "scope" else [])]
+
+
 def scope_of(payload: dict) -> str:
     return payload.get("cancellation_scope_id") or (payload.get("activity") or {}).get("cancellation_scope_id") or "root"
 
@@ -290,7 +317,7 @@ def main(arguments: list[str]) -> int:
         found = check(json.loads(Path(name).read_text()))
         for what, times in sorted(found.counts.items()):
             print(f"{times:6} {what}")
-        for fault in found.faults[:40]:
+        for fault in found.faults:
             print(f"FAULT {fault['program'] or ''} {fault['kind']}\n      {fault['text'][:700]}")
         faults += len(found.faults)
     print(f"FAULTS {faults}")
