@@ -529,6 +529,8 @@ def ends_as_recorded(commands, closing, cancelled):
     kind, payload = closing["type"], closing["payload"]
     if any((payload.get(key) or {}).get("outcome") == outcome for key, outcome in (("cancellation_cleanup", "deadline_expired"), ("timeout_cleanup", "expired"))):
         return True  # the Server closed the run, not the workflow
+    if kind == "WorkflowTerminated":
+        return True  # the same, in the middle of a task
     last = commands[-1].to_server_command("matrix") if commands else {"type": "nothing"}
     if kind == "WorkflowCompleted":
         return last["type"] == "complete_workflow" and serializer.decode_envelope(last["result"]) == serializer.decode_envelope(payload["output"])
@@ -546,7 +548,7 @@ def replay(file):
     commands = Replayer(workflows=WORKFLOWS).replay(export).commands
     events = export["replay_body"]["history_events"]
     for closing in reversed(events):
-        if closing["type"] in ("WorkflowCancelled", "WorkflowCompleted", "WorkflowContinuedAsNew", "WorkflowFailed", "WorkflowTimedOut"):
+        if closing["type"] in ("WorkflowCancelled", "WorkflowCompleted", "WorkflowContinuedAsNew", "WorkflowFailed", "WorkflowTerminated", "WorkflowTimedOut"):
             break
     print("replayed to", commands)
     cancelled = "CooperativeCancellationRequested" in [event["type"] for event in events[:events.index(closing)]]

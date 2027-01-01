@@ -704,8 +704,13 @@ if (process.env['REPLAY']) {
   const recorded = workflows.find((one) => one.name === body.workflow.workflow_type);
   const { outcome, nondeterminism } = await replay(recorded as typeof raceFlow, body, recorded?.name === 'matrix.misread' ? { decodePayload: (payload) => fromEnvelope(payload, { longs: 'bigint' }) } : {});
   console.log(`replayed to ${outcome}`, nondeterminism ?? '');
-  if (outcome !== 'nondeterminism') console.log('replay ok');
-  process.exit(outcome === 'nondeterminism' ? 1 : 0);
+  const closing = body.history_events.findLast(({ type }: { type: string }) => /^Workflow(Cancelled|Completed|ContinuedAsNew|Failed|TimedOut)$/.test(type));
+  // Otherwise the Server closed the run, not the workflow.
+  const closedItself = closing !== undefined && closing.payload.cancellation_cleanup?.outcome !== 'deadline_expired' && closing.payload.timeout_cleanup?.outcome !== 'expired';
+  const ended = ['completed', 'continued', 'failed'].includes(outcome);
+  if (ended || (!closedItself && outcome === 'open')) console.log('replay ok');
+  else console.log(`history ends with ${closing?.type ?? 'an open run'}`);
+  process.exit(0);
 }
 
 const cache = Number(process.env['CACHE_SIZE'] ?? '0');
