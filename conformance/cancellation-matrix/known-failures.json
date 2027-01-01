@@ -96,28 +96,6 @@
     ]
    }
   ],
-  "python": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-python/pull/881",
-    "version": "2.74.0",
-    "what": "a race with a condition without time in a cancelled scope: the run stands still",
-    "where": {
-     "how": [
-      "decided"
-     ],
-     "true": [
-      false
-     ],
-     "race": [
-      "first",
-      "second"
-     ]
-    },
-    "says": [
-     "timed out waiting for the run to close"
-    ]
-   }
-  ],
   "typescript": [
    {
     "issue": "https://github.com/durable-workflow/sdk-typescript/issues/359",
