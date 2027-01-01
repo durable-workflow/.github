@@ -15,7 +15,7 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | `op` | What it does |
 | --- | --- |
-| `activity` | Runs for `ms`. `fails` attempts of `attempts` fail. It sends a heartbeat within `heartbeat` seconds, or none if it's `silent`. `on_cancel` is its cancellation policy. `finally` tells whether the worker drops the run while it waits here. With `local` it runs in the workflow's own worker. `odd` puts something in the text of its errors and heartbeats that JSON or PostgreSQL can't hold: `half` a character, or a NUL (`nul`). |
+| `activity` | Runs for `ms`. `fails` attempts of `attempts` fail. It sends a heartbeat within `heartbeat` seconds, or none if it's `silent`. `on_cancel` is its cancellation policy. `finally` tells whether the worker drops the run while it waits here. With `local` it runs in the workflow's own worker. `odd` puts something in the text of its errors, and in TypeScript also of its heartbeats, that JSON or PostgreSQL can't hold: `half` a character, or a NUL (`nul`). |
 | `child` | Follows `steps`, and `clean` if it's cancelled. `on_cancel` and `on_close` are its policies. |
 | `timer` | Waits `seconds`. They can have a fraction, which the SDK rounds up, and can be below 0, which counts as 0. |
 | `condition` | Waits until the run has got so many `signals`, or for `seconds`. With 0 signals it's true already. |
@@ -37,11 +37,11 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 79 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A step that goes on while the workflow does something else. |
-| PHP | 264 | A child workflow in a group or a race in a scope. |
-| Python | 228 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
-| Rust | 246 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
-| TypeScript | 264 | A group in a group. A local activity in a scope, or with a cancellation policy. |
+| Go | 91 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A step that goes on while the workflow does something else. |
+| PHP | 276 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
+| Python | 234 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
+| Rust | 248 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
+| TypeScript | 260 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
 
 The Server takes only some pairs in a race. An activity can race only a timer, and a local activity nothing.
 

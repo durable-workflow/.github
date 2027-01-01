@@ -892,6 +892,7 @@ $serve = static function (bool $workflows, int $process): never {
 
             return $label === 'fails' ? throw new RuntimeException('it fails') : $label;
         });
+        $worker->registerActivity('matrix.program.local', MatrixProgram::work(...));
         $worker->registerActivity('matrix.local', static fn (ActivityContext $ctx, string $label): string => $label);
         $worker->registerActivity('matrix.busy', static function (ActivityContext $ctx, int $ms): void {
             usleep($ms * 1000);

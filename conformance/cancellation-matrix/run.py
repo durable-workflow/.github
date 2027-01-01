@@ -99,7 +99,7 @@ class Worker:
         self.output: list[str] = []
         self.stopped = False
         with STARTING:
-            self.process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+            self.process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
             WORKERS.add(self.process)
         self.ready = threading.Event()
         threading.Thread(target=self.read, daemon=True).start()
@@ -134,7 +134,7 @@ def replays_whole(cp: ControlPlane, worker: list[str], queue: str, workflow: str
         json.dump(export, file, ensure_ascii=False)
         file.flush()
         try:
-            done = subprocess.run(worker, env={**os.environ, "REPLAY": file.name, "TASK_QUEUE": queue}, capture_output=True, text=True, timeout=60, check=False)
+            done = subprocess.run(worker, env={**os.environ, "REPLAY": file.name, "TASK_QUEUE": queue}, capture_output=True, text=True, errors="replace", timeout=60, check=False)
         except subprocess.TimeoutExpired:
             return ["the replay of the exported history doesn't end"]
     if done.returncode or "replay ok" not in done.stdout.splitlines():
@@ -1144,7 +1144,7 @@ class CleanupRun(RaceRun):
             for step in others:
                 environment = {**os.environ, "REPLAY": file.name, "REPLAY_CLEANUP": step, "TASK_QUEUE": self.queue}
                 try:
-                    done = subprocess.run(self.options.worker, env=environment, capture_output=True, text=True, timeout=60, check=False)
+                    done = subprocess.run(self.options.worker, env=environment, capture_output=True, text=True, errors="replace", timeout=60, check=False)
                 except subprocess.TimeoutExpired:
                     wrong.append("the replay of the exported history doesn't end")
                     continue

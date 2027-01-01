@@ -173,7 +173,7 @@ final class MatrixProgram
     /** What the workflow passes to the call of an activity. */
     private function call(array $step): array
     {
-        return ['matrix.program.work', [$step + ['seen' => array_slice($this->seen, -1)]], array_filter([
+        return [$step['local'] ?? false ? 'matrix.program.local' : 'matrix.program.work', [$step + ['seen' => array_slice($this->seen, -1)]], array_filter([
             'cancellation_policy' => $step['on_cancel'] ?? null, 'heartbeat_timeout' => $step['heartbeat'] ?? null, 'schedule_to_close_timeout' => $step['within'] ?? null,
             'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => [1, 2]] : null,
         ])];

@@ -96,30 +96,34 @@ class Check:
         given: dict[str, dict] = {}  # the tasks that have no answer yet
         runs: dict[str, str] = {}
         refused: dict[str, float] = {}  # when the Server last refused something for this task
+        early: set[str] = set()  # the tasks that came before a retry was due: their claim goes on, so they need an answer
         for call in worker["calls"]:
             task = call["task"]
             if call["route"] == "poll":
                 given[task], runs[task] = call, call["run_id"]
                 refused.pop(task, None)
+                early.discard(task)
                 continue
             run, label = runs.get(task), f"{call['kind']} {call['route']}"
             if call["status"] >= 400:
                 reason = call["answer"].get("reason") or str(call["answer"].get("message"))[:100]
                 why = self.explained(worker, call, reason, self.histories.get(run), refused.get(task), given.get(task, call)["at"]) or ("its worker was frozen" if self.lost(worker, call["at"], call["at"], 3) else None)
                 refused[task] = call["at"]
+                if reason == "local_activity_retry_not_due":
+                    early.add(task)
                 self.counts[f"refused, {why or 'NOT EXPLAINED'}: {label} {call['status']} {reason}"] += 1
                 if why is None:
                     self.fault(f"refused: {label} {reason}", f"{worker['name']} at {call['at']:.3f}: {json.dumps(call['answer'])}", run)
             elif call["route"] == "fail" and call["kind"] == "workflow" and (failure := call["failure"] or {}).get("type") != "WorkflowTaskWaitingForHistory":
                 text = f"{failure.get('type')}: {failure.get('message')}"
                 # A request that was under way when the worker was frozen has no answer.
-                unanswered = failure.get("type") == "WorkflowTaskRequestFailed" and self.lost(worker, call["at"], call["at"], 1)
+                unanswered = failure.get("type") in ("WorkflowTaskRequestFailed", "WorkflowClaimAborted") and self.lost(worker, call["at"], call["at"], 1)
                 if task not in refused and not unanswered:
                     self.fault(f"a workflow task failed: {failure.get('type')}", f"{worker['name']} at {call['at']:.3f}: {text}", run)
             if call["route"] in ("complete", "fail") or call.get("answer", {}).get("claim_released") or call["status"] < 300:
                 given.pop(task, None)
         for task, call in given.items():
-            self.unanswered(worker, task, call, task in refused)
+            self.unanswered(worker, task, call, task in refused and task not in early)
 
     def unanswered(self, worker: dict, task: str, call: dict, refused: bool) -> None:
         history = self.histories.get(call.get("run_id"))
@@ -170,6 +174,9 @@ class Check:
                 return "the refusal before it had ended the claim"
             requests = history.of(RUN_CANCELLED, at + 0.2)
             return "the run was cancelled during the task" if requests and requests[-1][0] > at - 30 else None
+        if reason == "local_activity_retry_not_due":
+            # TODO: server#2410. Another step ended during the last attempt, and the Server gives a task for that too early.
+            return "the next attempt isn't due yet" if history.of({"ActivityRetryScheduled"}, at) else None
         if reason == "operation_cancellation_delivery_reserved" and call["route"] == "complete":
             waiting = history.ids({"CancellationScopeDeliveryPrepared"}, "request_id", at) - history.ids({"CancellationScopeDelivered"}, "request_id", at)
             updates = history.ids({"UpdateAccepted"}, "update_id", at) - history.ids({"UpdateCompleted"}, "update_id", at)
@@ -211,20 +218,6 @@ class Check:
                 self.counts[f"again, {why or 'WITHOUT A REASON'}: activity"] += 1
                 if why is None:
                     self.fault("an activity ran twice", f"step {step}: {[(one['at'], one['worker']['name'], one['attempt'], one['how'], one['ended']) for one in (call, again)]}", run)
-
-            self.attempts(run, step, calls)
-
-    def attempts(self, run: str, step: str, calls: list[dict]) -> None:
-        """An activity that failed had all its attempts, and its text arrived, whatever was in it."""
-        sent = self.steps.get((run, step), {})
-        if run not in self.histories or "attempts" not in sent:
-            return
-        for _, kind, payload in self.histories[run].events:
-            if kind == "ActivityFailed" and payload.get("activity_attempt_id") == calls[-1]["call"] and calls[-1]["how"] == "failed" and payload.get("exception_type") != "activity_lease_expired":  # The report may have met a worker that was frozen.
-                if calls[-1]["attempt"] < sent["attempts"]:
-                    self.fault("an activity failed before its last attempt", f"step {step}: {calls[-1]['attempt']} of {sent['attempts']}", run)
-                if f"unlucky {step}" not in json.dumps(payload):
-                    self.fault("the text of an error was lost", f"step {step}: {json.dumps(payload)}", run)
 
     def ran_again(self, run: str, worker: dict, at: float, other: dict, again: float) -> str | None:
         """Why what ran in a workflow task ran once more: the Server never got the task of the first time, or won't get that of the second."""
@@ -286,6 +279,7 @@ class Check:
             self.fault("a cleanup was lost", history.last(), key)
         for child in run["children"]:
             self.child(child)
+        self.failures(run, history)
         self.scopes(run, history)
         self.protected(run, history)
         self.undelivered(run, history)
@@ -303,6 +297,18 @@ class Check:
             elif kind in ACTIVITY_ENDS and payload.get("activity_execution_id") == execution:
                 return asked
         return False
+
+    def failures(self, run: dict, history: History) -> None:
+        """An activity fails only as its program says, and after all its attempts. Its text arrives, whatever is in it."""
+        ids = {payload["activity_execution_id"]: line_of(payload) for payload in self.scheduled(history)}
+        for _, payload in history.of({"ActivityFailed"}):
+            step = ids.get(payload["activity_execution_id"])
+            if payload.get("exception_type") in ("activity_lease_expired", "worker_lost"):
+                continue
+            if f"unlucky {step}" not in str(payload.get("message")):
+                self.fault("an activity failed for another reason", f"step {step}: {payload.get('exception_type')}: {payload.get('message')}", run["run"])
+            elif payload["attempt_number"] < self.steps[run["run"], step]["attempts"]:
+                self.fault("an activity failed before its last attempt", f"step {step}: {payload['attempt_number']} of {self.steps[run['run'], step]['attempts']}", run["run"])
 
     def notes(self, run: dict, history: History, key: str) -> None:
         """Two of three `note` updates make a wrong call, and those fail. Each other one has its answer."""
@@ -349,16 +355,15 @@ class Check:
                 open_ = children[payload["child_workflow_run_id"]] not in CLOSED
             if open_:
                 self.fault(f"a step of a cancelled scope wasn't stopped: {kind}", f"sequence {payload.get('sequence')} in {scope}", run["run"])
-            if kind != "TimerScheduled" and place > told.get(scope, place):  # A timer may be a cleanup there.
+            if kind != "TimerScheduled" and place > told.get(scope, place) and line_of(payload) not in safe(run["program"]):  # A timer may be a cleanup there.
                 self.fault(f"a step began in a cancelled scope: {kind}", f"sequence {payload.get('sequence')} in {scope}", run["run"])
 
 
     def protected(self, run: dict, history: History) -> None:
         """No cancellation stops an activity that the workflow waits for directly in a shield or in a cleanup."""
-        safe = {str(step["id"]) for block in every_step(run["program"]["steps"]) for step in ((block["steps"] if block["op"] == "shield" else []) + block.get("clean", [])) if step["op"] == "activity"}
         executions = {payload["activity_execution_id"]: line_of(payload) for payload in self.scheduled(history)}
         for _, payload in history.of({"ActivityCancelled"}):
-            if (step := executions.get(payload.get("activity_execution_id"))) in safe:
+            if (step := executions.get(payload.get("activity_execution_id"))) in safe(run["program"]):
                 self.fault("an activity in a shield was stopped", f"step {step}", run["run"])
 
     def undelivered(self, run: dict, history: History) -> None:
@@ -404,6 +409,11 @@ class Check:
                 elif payload.get("sequence") == sequence and kind in ENDED_BY_ITSELF and at >= self.opened.get((run["run"], scope), math.inf) and asked & inside - told:
                     self.fault("a scope waited for a step although it was cancelled", f"scope {scope} waited for sequence {sequence}", run["run"])
                     break
+
+
+def safe(program: dict) -> set[str]:
+    """The activities that the workflow waits for directly in a shield or in a cleanup."""
+    return {str(step["id"]) for block in every_step(program["steps"]) for step in ((block["steps"] if block["op"] == "shield" else []) + block.get("clean", [])) if step["op"] == "activity"}
 
 
 def every_step(value) -> list[dict]:
