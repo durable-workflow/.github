@@ -5,6 +5,7 @@ A run often goes on after either of them, so nothing else would show it.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import re
@@ -225,6 +226,33 @@ class Check:
             return "a race had ended during the task" if races and races[-1][0] > claimed - 0.2 else None
         return "a condition had ended" if reason == "condition_wait_ended" else None
 
+    def limited(self, run: str, step: str, calls: list[dict]) -> None:
+        """What ends before its time limit keeps its result, after one attempt. What doesn't is stopped then, and not before."""
+        history, limit = self.histories[run], self.steps[run, step]["limit"]
+        ids = {payload["activity_execution_id"] for payload in self.scheduled(history) if line_of(payload) == step}
+
+        def times(types: set[str]) -> dict[int, float]:
+            return {payload.get("attempt_number"): at for at, payload in history.of(types) if payload.get("activity_execution_id") in ids}
+
+        started, done, over = times({"ActivityStarted"}), times({"ActivityCompleted"}), times({"ActivityTimedOut", "ActivityRetryScheduled"})
+        for call in calls:
+            attempt, worker = call["attempt"], call["worker"]
+            # The Server counts from when it started the attempt. Of some local activities, it hears only when they have ended.
+            began = min(call["at"], started.get(attempt, call["at"]))
+            if call["ended"] is None or self.lost(worker, began, call["ended"] + 2) or worker["told"] and worker["told"] < call["ended"] + 2:
+                continue
+            left, text = limit - (call["ended"] - began), f"step {step}, attempt {attempt}: {call['how']} after {call['ended'] - began:.2f} of {limit} seconds"
+            if call["how"] == "stopped" and attempt in over and left > 0.5:
+                self.fault("an activity was stopped before its time was up", text, run)
+            elif attempt in over and (0.2 < left if call["how"] == "stopped" else call["how"] == "returned" and abs(left) < 0.5):
+                self.counts[f"TOO CLOSE TO ITS TIME LIMIT TO JUDGE: {self.parents.get(run)}, {text}"] += 1
+            elif call["how"] == "returned" and attempt in over and left > 0:
+                self.fault("an activity ended in time and lost its result", text, run)
+            elif call["how"] == "returned" and attempt in done and left < -1.5:
+                self.fault("an activity kept its result after its time was up", text, run)
+            else:
+                self.counts["a time limit, and the right end"] += 1
+
     def overdue(self, run: str, step: str, call: dict) -> bool:
         """Whether a local activity was stopped because it ran longer than its time limit. Its `call` isn't the attempt's ID."""
         limit = self.steps.get((run, step), {}).get("limit")
@@ -247,6 +275,8 @@ class Check:
             # By attempt, because the output of a worker that was frozen is read late, all at once.
             calls.sort(key=lambda call: (call["attempt"], call["at"]))
             timed_out = self.histories[run].ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id") if run in self.histories else set()
+            if "limit" in self.steps.get((run, step), {}):
+                self.limited(run, step, calls)
             for call, again in zip(calls, [*calls[1:], None]):
                 lost = self.lost(call["worker"], call["at"], call["ended"] or (again or {}).get("at") or float("inf"))
                 stops = call["worker"]["told"] is not None and (call["ended"] or float("inf")) > call["worker"]["told"]
@@ -379,6 +409,10 @@ class Check:
                       and payload.get("sequence") == sequence_of(self.steps[run["run"], str(awaits["step"])], history)), math.inf)
         if "scope" in awaits:
             reached = self.opened.get((run["run"], awaits["scope"]), math.inf)
+            # It awaits the step after these.
+            before = list(itertools.takewhile(lambda step: step["op"] != "join", self.steps.get((run["run"], str(awaits["scope"])), {}).get("steps", [])))
+            sequences = {sequence_of(step, history) for step in before if step["op"] == "activity"}
+            reached = max([reached, *(at for at, payload in history.of({"ActivityCompleted"}) if payload.get("sequence") in sequences)])
         else:
             resolved = min((at for at, _ in history.of({"SelectionResolved"})), default=math.inf)
             reached = min((call["at"] for worker in self.report["workers"] for call in worker["calls"] if call["route"] == "poll" and call["run_id"] == run["run"] and call["at"] > resolved), default=math.inf)
@@ -448,13 +482,33 @@ class Check:
             self.counts["wrong calls in an update"] += bool(wrong)
         self.slow_answers(run, history, key)
 
+    def busy(self, run: str, since: float, until: float) -> float:
+        """For how many seconds between these a local activity of the run ran, or a worker that had a task of it couldn't do anything because of a `block`."""
+        spans = []
+        for worker in self.report["workers"]:
+            begun, mine = {}, any(call["route"] == "poll" and call["run_id"] == run and since - 15 < call["at"] < until for call in worker["calls"])
+            for at, line in worker["lines"]:
+                told = json.loads(line)
+                if told["what"] == "start" and told.get("local") and told["run"] == run:
+                    begun[told["call"]] = at
+                elif told["what"] == "end" and told["call"] in begun:
+                    spans.append((begun[told["call"]], at))
+                elif told["what"] == "block" and mine:
+                    spans.append((at, at + told["ms"] / 1000))
+        total, reached = 0.0, since
+        for start, end in sorted(spans):
+            total += max(0.0, min(end, until) - max(start, reached))
+            reached = max(reached, min(end, until))
+        return total
+
     def slow_answers(self, run: dict, history: History, key: str) -> None:
-        """An update has its answer soon, unless a worker was lost with a task of the run. The Server holds it back once the run was cancelled (durable-workflow/server#2390)."""
+        """An update has its answer soon, unless a worker was lost with a task of the run. While a local activity of the run runs, its worker may be busy with that, but not while
+        the next attempt waits. The Server holds an update back once the run was cancelled (durable-workflow/server#2390)."""
         accepted = {payload["update_id"]: at for at, payload in history.of({"UpdateAccepted"})}
         cancelled = next((at for at, _ in history.of({"CooperativeCancellationRequested"})), float("inf"))
         for at, payload in history.of({"UpdateCompleted"}):
             since = accepted.get(payload["update_id"], at)
-            if at > cancelled or at - since < 10:
+            if at > cancelled or at - since - self.busy(key, since, at) < 10:
                 continue
             lost = any(self.lost(worker, since - 15, at) for worker in self.report["workers"] for call in worker["calls"] if call["route"] == "poll" and call["run_id"] == key and since - 15 < call["at"] < at)
             self.counts[f"an answer to an update after 10 seconds, {'a worker was lost' if lost else 'NO WORKER WAS LOST'}"] += 1

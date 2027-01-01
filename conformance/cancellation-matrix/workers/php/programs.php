@@ -175,7 +175,7 @@ final class MatrixProgram
     {
         return [$step['local'] ?? false ? 'matrix.program.local' : 'matrix.program.work', [$step + ['seen' => array_slice($this->seen, -1)]], array_filter([
             'cancellation_policy' => $step['on_cancel'] ?? null, 'heartbeat_timeout' => $step['heartbeat'] ?? null, 'schedule_to_close_timeout' => $step['within'] ?? null, 'start_to_close_timeout' => $step['limit'] ?? null,
-            'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => array_slice([1, 2], 0, $step['attempts'] - 1)] : null,
+            'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => array_slice(isset($step['backoff']) ? [$step['backoff']] : [1, 2], 0, $step['attempts'] - 1)] : null,
         ])];
     }
 
@@ -286,6 +286,7 @@ final class MatrixProgram
         $here = "{$this->ctx->runId} {$step['id']}";
         if (!isset(self::$blocked[$here])) {
             self::$blocked[$here] = true;
+            echo 'program '.json_encode(['what' => 'block', 'run' => $this->ctx->runId, 'id' => $step['id'], 'ms' => $step['ms']])."\n";
             usleep($step['ms'] * 1000);
         }
 

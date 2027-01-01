@@ -82,8 +82,17 @@ fn policy(step: &Value) -> CancellationPolicy {
     }
 }
 
+/// The times before the next attempts, at most one for each.
+fn backoff(step: &Value, attempts: u64) -> Vec<Duration> {
+    let seconds = step["backoff"].as_u64().map_or(vec![1, 2], |one| vec![one]);
+    seconds.into_iter().take(attempts as usize - 1).map(Duration::from_secs).collect()
+}
+
 fn activity(step: &Value) -> ActivityOptions {
     let mut options = ActivityOptions::new();
+    if step["limit"].is_u64() {
+        options = options.start_to_close_timeout(seconds(&step["limit"]));
+    }
     if step["on_cancel"].is_string() {
         options = options.cancellation_policy(policy(step));
     }
@@ -94,7 +103,7 @@ fn activity(step: &Value) -> ActivityOptions {
         options = options.schedule_to_close_timeout(seconds(&step["within"]));
     }
     if let Some(attempts) = step["attempts"].as_u64() {
-        options = options.retry_policy(ActivityRetryPolicy::new(attempts as u32).backoff_intervals([1, 2].map(Duration::from_secs).into_iter().take(attempts as usize - 1)));
+        options = options.retry_policy(ActivityRetryPolicy::new(attempts as u32).backoff_intervals(backoff(step, attempts)));
     }
     options
 }
@@ -163,7 +172,7 @@ fn worked(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> ActivityCall {
         options = options.heartbeat_timeout(seconds(&step["heartbeat"]));
     }
     if let Some(attempts) = step["attempts"].as_u64() {
-        options = options.retry_policy(ActivityRetryPolicy::new(attempts as u32).backoff_intervals([1, 2].map(Duration::from_secs).into_iter().take(attempts as usize - 1)));
+        options = options.retry_policy(ActivityRetryPolicy::new(attempts as u32).backoff_intervals(backoff(step, attempts)));
     }
     ctx.local_activity_with_options(WORK, options, input)
 }
@@ -261,7 +270,9 @@ impl Program {
             "fail" => Err(Error::WorkerLoop(format!("{} meant to fail{}", step["id"], odd(step)))),
             "block" => {
                 // The workflow's code takes long, but only once. A replay is quick, so what ended meanwhile comes before the next step in the history.
-                if BLOCKED.lock().unwrap().insert(format!("{:?} {}", ctx.workflow_identity()?.run_id, step["id"])) {
+                let run = ctx.workflow_identity()?.run_id;
+                if BLOCKED.lock().unwrap().insert(format!("{run:?} {}", step["id"])) {
+                    println!("program {}", json!({ "what": "block", "run": run, "id": step["id"], "ms": step["ms"] }));
                     std::thread::sleep(Duration::from_millis(step["ms"].as_u64().unwrap_or_default()));
                 }
                 Ok("blocked".into())

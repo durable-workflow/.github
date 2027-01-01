@@ -118,6 +118,17 @@ class Maker:
                 step["finally"] = True
         return step
 
+    def limits(self, program: list) -> None:
+        """Some activities get a time limit, and end well before it, shortly before it, or after it. At last, because their times depend on it."""
+        for step in every_activity(program):
+            if step["ms"] < 900 and "fails" not in step and self.chance(25):
+                limit = self.random.randint(1, 3)
+                ms = self.random.choice((min(step["ms"], 500 * limit), 1000 * limit - 300, 1000 * limit + 3000))
+                # One that runs too long has few attempts. Only one of a list gets another (durable-workflow/server#2412).
+                step |= {"limit": limit, "ms": ms, "fails": 0, "attempts": 1 if step.get("local") else self.random.choice((1, 2))}
+                # A heartbeat's time limit can't be longer.
+                step.pop("heartbeat", None)
+
     def child(self, member: bool = False, long: int = 0) -> dict:
         step = {"op": "child", "id": self.id(), "clean": [self.timer(1)] if self.chance(50) else []}
         ends = long or self.random.choice((0, 0, 1, 1, 3, 20))
@@ -477,7 +488,7 @@ def answered(sdk: str) -> list[dict]:
     """Two updates arrive while a task is busy, and maybe the run's cancellation, which a shield holds back. The next task then calls a local activity.
 
     If a step ended first, the answers stand behind the activity's call in that task. If they end the wait, they stand before it. A cancellation takes the activity's place.
-    They have to arrive in a busy task: later, the Server would hold the updates back (durable-workflow/server#2390)."""
+    The updates come first: later, the Server would hold them back (durable-workflow/server#2390)."""
     local, timer = {"op": "activity", "local": True, "id": 5, "ms": 300}, {"op": "timer", "id": 1, "seconds": 1}
     forms = {"alone": local} | ({} if "local member" in CANNOT[sdk] else {"group": {"op": "group", "id": 4, "members": [local, {"op": "timer", "id": 6, "seconds": 1}]}})
     block = {"op": "block", "id": 3, "ms": 2500}
@@ -487,7 +498,7 @@ def answered(sdk: str) -> list[dict]:
     for form, step in forms.items():
         for wait, before in waits.items():
             steps, name = [{"op": "shield", "steps": before}, step, {"op": "activity", "id": 9, "ms": 50}], f"answered.{form}.{wait}"
-            made += [{"id": name + end, "steps": steps, "clean": clean, "outside": [{"ms": 2400, "cancel": cancel + notes}]} for end, cancel in (("", []), (".run", ["run"]))]
+            made += [{"id": name + end, "steps": steps, "clean": clean, "outside": [{"ms": 2400, "cancel": notes + cancel}]} for end, cancel in (("", []), (".run", ["run"]))]
             if "scoped local" not in CANNOT[sdk] and not (form == "group" and "scoped group" in CANNOT[sdk]):
                 made.append({"id": f"{name}.scope", "steps": [{"op": "scope", "id": 2, "steps": [{"op": "cancel"}, *steps], "clean": clean}], "clean": [], "outside": [{"ms": 2400, "cancel": notes}]})
     return made
@@ -538,6 +549,15 @@ def retried(sdk: str) -> list[dict]:
         for name, members in (("overdue.alone", [overdue]), ("overdue.beside", [overdue, local | {"id": 7, "ms": 100, "fails": 1, "attempts": 2}]), ("two", [local | {"ms": 300, "fails": 1}, local | {"id": 7, "ms": 100, "fails": 1}])):
             made.append({"id": f"retried.{name}", "steps": [{"op": "group", "id": 4, "members": [*members, {"op": "timer", "id": 6, "seconds": 1}]}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []})
     made += [{"id": f"retried.overdue.plain.{attempts}", "steps": [overdue | {"attempts": attempts}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []} for attempts in (1, 2)]
+    # An update arrives long before the next attempt is due, and has its answer before that too.
+    later = {"op": "activity", "local": True, "id": 5, "ms": 100, "fails": 1, "attempts": 2, "backoff": 20}
+    for form, step in (("plain", later), *([] if "local member" in CANNOT[sdk] else [("group", {"op": "group", "id": 4, "members": [later, {"op": "timer", "id": 6, "seconds": 1}]})])):
+        made.append({"id": f"retried.waits.{form}", "steps": [step, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": [{"ms": 3000, "cancel": ["nothing"]}]})
+    # It ends in time, though not by much.
+    for ms, limit in ((300, 1), (1200, 2), (2400, 3)):
+        in_time = overdue | {"ms": ms, "limit": limit, "attempts": 2}
+        made += [{"id": f"retried.intime.{form}.{ms}", "steps": [step, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []} for form, step in (
+            ("plain", in_time), *([] if "local member" in CANNOT[sdk] else [("group", {"op": "group", "id": 4, "members": [in_time, {"op": "timer", "id": 6, "seconds": 1}]})]))]
     # Right behind an attempt whose error nobody can store as it is, a scope opens.
     return made + [{"id": f"retried.odd.{odd}", "steps": [local | {"ms": 50, "fails": 1, "odd": odd}, {"op": "scope", "id": 1, "steps": [{"op": "activity", "id": 9, "ms": 50}]}], "clean": [], "outside": []} for odd in ("half", "nul")]
 
@@ -554,6 +574,13 @@ def short(sdk: str) -> list[dict]:
     return made
 
 
+def every_activity(value) -> list[dict]:
+    """The activities of a program or a part of it, in order."""
+    if isinstance(value, list):
+        return [step for one in value for step in every_activity(one)]
+    return ([value] if value.get("op") == "activity" else []) + [step for one in value.values() if isinstance(one, (dict, list)) for step in every_activity(one)] if isinstance(value, dict) else []
+
+
 def program(seed: int, sdk: str) -> dict:
     made = Maker(seed, sdk)
     # program_check.py looks at the last step: a run that was cancelled before it ended can't complete.
@@ -568,6 +595,7 @@ def program(seed: int, sdk: str) -> dict:
     if made.run_cancelled:
         made.outside.append({"ms": made.random.randrange(4000 if listed else 20_000), "cancel": ["run"]})
     made.outside += [{"ms": made.random.randrange(20_000), "cancel": ["nothing"]} for _ in range(made.random.randrange(3))]
+    made.limits([steps, clean])
     return {"id": f"r{seed}", "steps": steps, "clean": clean, "outside": made.outside}
 
 

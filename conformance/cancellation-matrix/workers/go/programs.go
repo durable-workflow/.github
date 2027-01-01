@@ -33,8 +33,9 @@ type randomStep struct {
 	Attempts int          `json:"attempts,omitempty"`
 	Beats    int          `json:"heartbeat,omitempty"`
 	Silent   bool         `json:"silent,omitempty"`
-	Limit    int          `json:"limit,omitempty"`  // the seconds of one attempt
-	Within   any          `json:"within,omitempty"` // an activity's seconds, or whether a scope's cleanup is in it
+	Limit    int          `json:"limit,omitempty"`   // the seconds of one attempt
+	Backoff  int          `json:"backoff,omitempty"` // the seconds before each next one
+	Within   any          `json:"within,omitempty"`  // an activity's seconds, or whether a scope's cleanup is in it
 	OnCancel string       `json:"on_cancel,omitempty"`
 	OnClose  string       `json:"on_close,omitempty"`
 	Shield   bool         `json:"shield,omitempty"`
@@ -95,9 +96,12 @@ func stopped(err error) *workflow.CancellationError {
 }
 
 func (step randomStep) activity() workflow.ActivityOptions {
-	options := workflow.ActivityOptions{CancellationPolicy: workflow.ActivityCancellationPolicy(step.OnCancel), HeartbeatTimeout: time.Duration(step.Beats) * time.Second}
+	options := workflow.ActivityOptions{CancellationPolicy: workflow.ActivityCancellationPolicy(step.OnCancel), HeartbeatTimeout: time.Duration(step.Beats) * time.Second, StartToCloseTimeout: time.Duration(step.Limit) * time.Second}
 	if step.Attempts > 0 {
 		options.RetryPolicy = &workflow.ActivityRetryPolicy{MaxAttempts: step.Attempts, Backoff: []time.Duration{time.Second, 2 * time.Second}}
+		if step.Backoff > 0 {
+			options.RetryPolicy.Backoff = []time.Duration{time.Duration(step.Backoff) * time.Second}
+		}
 	}
 	if step.OnCancel == "abandon" {
 		options.ScheduleToCloseTimeout = time.Hour
@@ -163,7 +167,7 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 		if step.Local {
 			options := step.activity()
 			return workflow.CallLocalActivityWithOptions(ctx, programWork, run.noted(step), workflow.LocalActivityOptions{
-				HeartbeatTimeout: options.HeartbeatTimeout, RetryPolicy: options.RetryPolicy, CancellationPolicy: options.CancellationPolicy, StartToCloseTimeout: time.Duration(step.Limit) * time.Second,
+				HeartbeatTimeout: options.HeartbeatTimeout, RetryPolicy: options.RetryPolicy, CancellationPolicy: options.CancellationPolicy, StartToCloseTimeout: options.StartToCloseTimeout,
 			})
 		}
 		return workflow.CallActivityWithOptions(ctx, programWork, run.noted(step), step.activity())
@@ -206,6 +210,7 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 	case "block":
 		// The workflow's code takes long, but only once. A replay is quick, so what ended meanwhile comes before the next step in the history.
 		if _, done := blocked.LoadOrStore(opened{ctx.RunID(), fmt.Sprint(step.ID)}, true); !done {
+			tell("block", map[string]any{"run": ctx.RunID(), "id": step.ID, "ms": step.Ms})
 			time.Sleep(time.Duration(step.Ms) * time.Millisecond)
 		}
 		return "blocked", nil
