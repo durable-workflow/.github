@@ -127,6 +127,7 @@ class Process(Worker):
 class Driver:
     def __init__(self, options, chosen: list[dict]):
         self.options, self.random = options, random.Random()
+        self.nothing = [{}] if options.sdk == "go" else []  # A Go handler always has an argument.
         self.queue = f"programs-{options.sdk}-{os.getpid()}-{int(time.time())}"
         self.cp = ControlPlane(Transport(options.server, options.token))
         # When a scope of a run opened, and what the update calls it: its number, or the ID from the Server if the SDK's updates need that.
@@ -225,7 +226,7 @@ class Driver:
                 if target == "run":
                     self.cancel_run(run["id"])
                 elif target == "nothing":
-                    self.quietly("note", run["id"], lambda: self.cp.update(run["id"], "note", [], wait_for="accepted", timeout=10))
+                    self.quietly("note", run["id"], lambda: self.cp.update(run["id"], "note", self.nothing, wait_for="accepted", timeout=10))
                 else:
                     name = self.opened.get((run["run"], target), [0, target])[1]
                     self.quietly("cancel scope", run["id"], lambda name=name, target=target: self.ask(run, name, act, target), scope=target)
@@ -265,7 +266,7 @@ class Driver:
             chosen = self.random.choice(runs)
             chosen["signalled"], run = time.time(), chosen["id"]
             # A signal of Go always has one argument. In PHP, it has the ones that the workflow declares.
-            self.quietly("signal", run, lambda: self.cp.signal(run, "go", [{}] if self.options.sdk == "go" else []))
+            self.quietly("signal", run, lambda: self.cp.signal(run, "go", self.nothing))
 
     def children(self, history: list[dict]) -> list[dict]:
         found = []
