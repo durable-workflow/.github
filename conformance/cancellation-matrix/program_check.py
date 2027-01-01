@@ -34,7 +34,9 @@ SHUTDOWN = 10
 # Faults that somebody already works on, by program and fault, with the version that ends them. One that has gone is a fault too, so that nobody leaves it here.
 KNOWN = [
     {"sdks": ("php",), "program": "refused\\..*", "faults": "a wrong call ended the run", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1055"},
-    {"sdks": ("go", "python"), "program": "retried\\.two", "faults": "local_activity_previous_attempt_live|local_activity_retry_preparation_mismatch|for another reason|a run waits for nothing|a run stands still",
+    # A race with a timer of no time, which the Server doesn't take.
+    {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"short\.race\.timer\.(zero|negative)", "faults": "development_selection_shape_unqualified|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2400"},
+    {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_previous_attempt_live|local_activity_retry_preparation_mismatch|for another reason|a run waits for nothing|a run stands still",
      "until": "Server 3.86.0, durable-workflow/server#2412"},
 ]
 
@@ -201,6 +203,9 @@ class Check:
                 return "the refusal before it had ended the claim"
             requests = history.of(RUN_CANCELLED, at + 0.2)
             return "the run was cancelled during the task" if requests and requests[-1][0] > at - 30 else None
+        if reason == "local_activity_deadline_expired":
+            attempt = call["answer"].get("activity_attempt_id")
+            return "the attempt's time was up" if attempt in history.ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id", at + 5) else None
         if reason == "local_activity_retry_not_due":
             # Another step ended meanwhile, and the Server gave a task for that. The worker gives it back and waits (durable-workflow/server#2410).
             return "the next attempt isn't due yet" if history.of({"ActivityRetryScheduled"}, at) else None
