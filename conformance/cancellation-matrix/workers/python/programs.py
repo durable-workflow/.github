@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import time
 
 from durable_workflow import activity, workflow
@@ -42,7 +43,7 @@ async def work(step):
             await asyncio.sleep(min(left, 0.3))
         how = "failed" if info.attempt_number <= step.get("fails", 0) else "returned"
         if how == "failed":
-            raise RuntimeError("unlucky")
+            raise RuntimeError(f"unlucky {step['id']}")
         return f"did {step['id']}"
     finally:
         say("end", how=how, **about)
@@ -102,7 +103,12 @@ class Program:
             try:
                 self.see(step, self.text((yield from getattr(self, step["op"])(step))))
             except FAILED as failed:
-                self.see(step, type(failed).__name__)
+                self.see(step, self.why(failed))
+
+    @staticmethod
+    def why(failed):
+        """The kind of a failure, and which step it was. Of a group, it's the member that failed first."""
+        return " ".join([type(failed).__name__, *re.findall(r"unlucky \d+|\d+ meant to fail", str(failed))[:1]])
 
     @staticmethod
     def text(value):
@@ -155,7 +161,7 @@ class Program:
             try:
                 self.see(step, f"lost {self.text((yield loser))}")
             except FAILED as failed:
-                self.see(step, f"lost {type(failed).__name__}")
+                self.see(step, f"lost {self.why(failed)}")
         elif step["loser"] == "cancel" and loser.kind == "timer":
             yield loser.cancel()
         return first.result()
@@ -191,8 +197,8 @@ class Program:
         return "blocked"
         yield
 
-    def fail(self, _step):
-        raise RuntimeError("meant to fail")
+    def fail(self, step):
+        raise RuntimeError(f"{step.get('id')} meant to fail")
         yield
 
     def cancel(self, _step):

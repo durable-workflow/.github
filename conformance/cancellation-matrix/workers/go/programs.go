@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sync"
 	"time"
 
@@ -78,6 +79,9 @@ func failed(err error) bool {
 	return errors.As(err, &activity) || errors.As(err, &child)
 }
 
+// whichFailed finds the step that failed in an error. Of a group, it's the member that failed first.
+var whichFailed = regexp.MustCompile(`unlucky \d+|\d+ meant to fail`)
+
 func stopped(err error) *workflow.CancellationError {
 	var cancelled *workflow.CancellationError
 	errors.As(err, &cancelled)
@@ -127,7 +131,7 @@ func (run *programRun) steps(ctx workflow.Context, steps []randomStep) error {
 	for _, step := range steps {
 		text, err := run.step(ctx, step)
 		if failed(err) {
-			text = "failed"
+			text = "failed " + whichFailed.FindString(err.Error())
 		} else if err != nil {
 			return err
 		}
@@ -173,7 +177,7 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 		}
 		return "asked", scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "inside", CleanupTimeout: 10 * time.Minute})
 	case "fail":
-		return "", errors.New("meant to fail")
+		return "", fmt.Errorf("%v meant to fail", step.ID)
 	}
 	return "", errors.New("unknown step " + step.Op)
 }
@@ -350,7 +354,7 @@ func workOnce(ctx context.Context, step randomStep) (string, error) {
 	}
 	if info.AttemptNumber <= step.Fails {
 		how = "failed"
-		return "", errors.New("unlucky")
+		return "", fmt.Errorf("unlucky %v", step.ID)
 	}
 	how = "returned"
 	return fmt.Sprint("did ", step.ID), nil

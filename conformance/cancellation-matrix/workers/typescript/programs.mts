@@ -47,6 +47,8 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
   /** A step failed, or the workflow cancelled it alone. The program goes on after that. */
   const failed = (error: unknown) =>
     error instanceof ActivityFailure || error instanceof ChildWorkflowFailure || (error instanceof CancelledError && error.scopeId === null && error.cancellationCause === null);
+  /** The kind of a failure, and which step it was. Of a group, it's the member that failed first. */
+  const why = ({ name, message }: Error) => [name, ...(/unlucky \d+|\d+ meant to fail/.exec(message) ?? [])].join(' ');
   const cancelled = (error: unknown) => error instanceof CancelledError && !failed(error);
 
   const workflow = defineWorkflow(
@@ -77,7 +79,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
             see(step, JSON.stringify(await take(at, step)) ?? 'done');
           } catch (error) {
             if (!failed(error)) throw error;
-            see(step, (error as Error).name);
+            see(step, why(error as Error));
           }
         }
       };
@@ -144,7 +146,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
             see(step, `lost ${JSON.stringify(await loser)}`);
           } catch (error) {
             if (!failed(error)) throw error;
-            see(step, `lost ${(error as Error).name}`);
+            see(step, `lost ${why(error as Error)}`);
           }
         } else if (step.loser === 'cancel' && step.members[1 - winner]!.op === 'timer') await won?.cancelLosers();
         if (!won) throw failure;
@@ -222,7 +224,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
           case 'cancel':
             return (at as ScopeContext).cancel('inside', { cleanupTimeoutSeconds: 600 });
           case 'fail':
-            throw new Error('meant to fail');
+            throw new Error(`${step.id} meant to fail`);
           default: {
             if (!step.finally) return start(at, step);
             let done: Step | undefined;
@@ -272,7 +274,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
         await new Promise((resolve) => setTimeout(resolve, Math.min(left, 300)));
       }
       how = attemptNumber <= (step.fails ?? 0) ? 'failed' : 'returned';
-      if (how === 'failed') throw new Error('unlucky');
+      if (how === 'failed') throw new Error(`unlucky ${step.id}`);
       return `did ${step.id}`;
     } finally {
       say('end', { how, ...about });

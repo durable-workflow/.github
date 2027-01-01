@@ -101,7 +101,7 @@ class Maker:
         ends = long or self.random.choice((0, 0, 1, 1, 3, 20))
         step["steps"] = [self.timer(ends)] if ends else []
         if not long and self.chance(15):
-            step["steps"].append({"op": "fail"})
+            step["steps"].append({"op": "fail", "id": step["id"]})
         if not member:
             policies = (None, None, "wait_cancellation_completed") if long else (None, None, "wait_cancellation_completed", "abandon")
             if policy := self.random.choice(policies):
@@ -128,6 +128,11 @@ class Maker:
     def group(self, policy: str | None = None) -> dict:
         policy = policy or self.random.choice((None, None, "cancel_remaining", "settle"))
         members = self.members(self.random.randint(2, 4), policy)
+        works = [member for member in members if member["op"] == "activity"]
+        if len(works) > 1 and works[0]["id"] % 3 == 0:
+            # Two members fail, and the later one first. A third may end after that.
+            works[0] |= {"ms": 800, "fails": 1, "attempts": 1}
+            works[-1] |= {"ms": 10, "fails": 1, "attempts": 1}
         if "nested group" not in self.cannot and policy is None and self.chance(20):
             members.append({"op": "group", "id": self.id(), "members": self.members(2)})
         return {"op": "group", "id": self.id(), "members": members} | ({"policy": policy} if policy else {})

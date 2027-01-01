@@ -64,7 +64,7 @@ final class MatrixProgram
     }
 
     #[Update('note')]
-    public function note(): string
+    public function note(QueryContext $context): string
     {
         return 'noted';
     }
@@ -110,9 +110,17 @@ final class MatrixProgram
                 $value = is_array($value) ? array_map(static fn (mixed $one): mixed => $one instanceof ParallelOutcome ? $one->value : $one, $value) : $value;
                 $this->see($step, json_encode($value, JSON_THROW_ON_ERROR));
             } catch (ActivityFailed|ChildWorkflowFailed|DurableOperationCancelled $failed) {
-                $this->see($step, $failed::class);
+                $this->see($step, self::why($failed));
             }
         }
+    }
+
+    /** The kind of a failure, and which step it was. Of a group, it's the member that failed first. */
+    private static function why(Throwable $failed): string
+    {
+        preg_match('/unlucky \d+|\d+ meant to fail/', $failed->getMessage(), $which);
+
+        return implode(' ', [$failed::class, ...$which]);
     }
 
     private function step(array $step): mixed
@@ -126,7 +134,7 @@ final class MatrixProgram
             'shield' => $this->ctx->cancellationShield(fn (): mixed => $this->steps($step['steps'])),
             'block' => $this->block($step),
             'cancel' => $this->scopes[array_key_last($this->scopes)]->cancel('inside', 600),
-            'fail' => throw new RuntimeException('meant to fail'),
+            'fail' => throw new RuntimeException(($step['id'] ?? '') . ' meant to fail'),
         };
     }
 
@@ -188,7 +196,7 @@ final class MatrixProgram
             try {
                 $this->see($step, 'lost ' . json_encode($loser->await(), JSON_THROW_ON_ERROR));
             } catch (ActivityFailed|ChildWorkflowFailed|DurableOperationCancelled $failed) {
-                $this->see($step, 'lost ' . $failed::class);
+                $this->see($step, 'lost ' . self::why($failed));
             }
         } elseif ($step['loser'] === 'cancel' && $loser?->kind === 'timer') {
             $loser->cancel();
@@ -304,7 +312,7 @@ final class MatrixProgram
             if ($context->attemptNumber <= ($step['fails'] ?? 0)) {
                 $how = 'failed';
 
-                throw new RuntimeException('unlucky');
+                throw new RuntimeException("unlucky {$step['id']}");
             }
             $how = 'returned';
 

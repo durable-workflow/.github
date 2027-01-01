@@ -217,7 +217,7 @@ impl Program {
                 let scope = ctx.current_cancellation_scope().ok_or_else(|| fault("the code isn't in a scope"))?;
                 scope.cancel_with_cleanup_timeout(Some("inside"), Duration::from_secs(600)).map(|()| "asked".into())
             }
-            "fail" => Err(Error::WorkerLoop("meant to fail".into())),
+            "fail" => Err(Error::WorkerLoop(format!("{} meant to fail", step["id"]))),
             "block" => {
                 // The workflow's code takes long, but only once. A replay is quick, so what ended meanwhile comes before the next step in the history.
                 if BLOCKED.lock().unwrap().insert(format!("{:?} {}", ctx.workflow_identity()?.run_id, step["id"])) {
@@ -360,7 +360,7 @@ async fn work(ctx: ActivityContext, step: Value) -> Result<Value> {
     }
     if ctx.attempt_number <= step["fails"].as_u64().unwrap_or_default() {
         say("end", "failed");
-        return Err(Error::WorkerLoop("unlucky".into()));
+        return Err(Error::WorkerLoop(format!("unlucky {}", step["id"])));
     }
     say("end", "returned");
     Ok(json!(format!("did {}", text(&step["id"]))))
