@@ -132,6 +132,7 @@ class Driver:
         # When a scope of a run opened, and what the update calls it: its number, or the ID from the Server if the SDK's updates need that.
         self.opened: dict[tuple, tuple] = {}
         self.did: list[dict] = []
+        self.calm = False
         self.slots: list[Process] = []
         self.leaving: list[Process] = []
         self.gone: list[Process] = []
@@ -197,6 +198,19 @@ class Driver:
     def start(self, run: dict) -> None:
         run["started"], run["run"] = time.time(), self.cp.start("matrix.program", run["id"], self.queue, [run["program"]])["run_id"]
 
+    def ask(self, run: dict, name, act: dict, target: int) -> None:
+        answer = self.cp.update(run["id"], "cancel", [name], wait_for="accepted", timeout=10)[1]
+        if not act.get("again"):
+            run.setdefault("asked", {})[answer["update_id"]] = target
+
+    def ask_again(self, run: dict) -> None:
+        """A worker that was killed can have opened a scope that the Server never heard of. Its cancellation failed then, and comes once more."""
+        for event in self.cp.history(run["id"], run["run"]) if run.get("asked") else []:
+            if event["event_type"] == "UpdateCompleted":
+                target = run["asked"].pop(event["payload"]["update_id"], None)
+                if target is not None and "exception" in event["payload"]:
+                    run["left"].append({"after": target, "ms": 0, "cancel": [target], "again": True})
+
     def outside(self, run: dict) -> None:
         """Cancels what the program says, once its time has come."""
         for act in list(run["left"]):
@@ -214,7 +228,7 @@ class Driver:
                     self.quietly("note", run["id"], lambda: self.cp.update(run["id"], "note", [], wait_for="accepted", timeout=10))
                 else:
                     name = self.opened.get((run["run"], target), [0, target])[1]
-                    self.quietly("cancel scope", run["id"], lambda name=name: self.cp.update(run["id"], "cancel", [name], wait_for="accepted", timeout=10), scope=target)
+                    self.quietly("cancel scope", run["id"], lambda name=name, target=target: self.ask(run, name, act, target), scope=target)
             for worker in awake:
                 worker.thaw()
 
@@ -227,6 +241,9 @@ class Driver:
             run["open"] = run["status"] not in CLOSED
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(one, self.open_runs()))
+        if self.calm:
+            for run in self.open_runs():
+                self.ask_again(run)
 
     def phase(self, seconds: float, each) -> None:
         """Until all runs have ended or the time is over."""
@@ -271,6 +288,7 @@ class Driver:
             if worker.frozen:
                 worker.thaw()
         self.note("calm")
+        self.calm = True
         print(f"calm, {len(self.open_runs())} of {len(self.runs)} runs are open", flush=True)
         self.phase(self.options.rest, lambda: self.go(60))
         for run in self.open_runs():

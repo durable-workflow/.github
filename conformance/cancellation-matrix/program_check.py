@@ -93,7 +93,7 @@ class Check:
             run, label = runs.get(task), f"{call['kind']} {call['route']}"
             if call["status"] >= 400:
                 reason = call["answer"].get("reason") or str(call["answer"].get("message"))[:100]
-                why = self.explained(worker, call, reason, self.histories.get(run), refused.get(task)) or ("its worker was frozen" if self.lost(worker, call["at"], call["at"], 3) else None)
+                why = self.explained(worker, call, reason, self.histories.get(run), refused.get(task), given.get(task, call)["at"]) or ("its worker was frozen" if self.lost(worker, call["at"], call["at"], 3) else None)
                 refused[task] = call["at"]
                 self.counts[f"refused, {why or 'NOT EXPLAINED'}: {label} {call['status']} {reason}"] += 1
                 if why is None:
@@ -126,7 +126,7 @@ class Check:
         return any(call["task"] == task and call["route"] == "poll" and since <= call["at"] < since + 2
                    for other in self.report["workers"] if other is not worker for call in other["calls"])
 
-    def explained(self, worker: dict, call: dict, reason: str, history: History | None, refused: float | None) -> str | None:
+    def explained(self, worker: dict, call: dict, reason: str, history: History | None, refused: float | None, polled: float) -> str | None:
         """Why the Server may refuse this. Each reason has its own condition."""
         at, activity = call["at"], call["kind"] == "activity"
         if history is None:
@@ -137,10 +137,12 @@ class Check:
         if reason == "cancellation_scope_activity_stop_not_acknowledged":
             stops = history.ids({"ActivityCancelled"}, "activity_execution_id", at + 0.2) - history.ids({"ActivityCancellationAcknowledged"}, "activity_execution_id", at - 0.5)
             return "an activity still stops" if stops else None
-        if call["route"] == "admit" and reason in ("task_not_leased", "activity_delivery_cancelled", "stale_activity_delivery"):
-            # It's the worker's first word about this activity, so the history has no start of it.
+        if call["route"] == "admit" and reason in ("task_not_leased", "activity_delivery_cancelled", "stale_activity_delivery", "activity_deadline_expired"):
+            # It's the worker's first word about this activity. A step that blocks the worker can come between.
+            if call.get("activity_attempt_id") in history.ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id", at + 2):
+                return "the activity's time was up before its worker began it"
             just = history.of({"ActivityCancelled"} | RUN_CANCELLED, at + 0.2)
-            return "the activity was cancelled before its worker began it" if just and (just[-1][0] > at - 1 or self.lost(worker, just[-1][0], at)) else None
+            return "the activity was cancelled before its worker began it" if just and just[-1][0] > polled - 1 else None
         if activity and reason in ("stale_attempt", "attempt_closed", "run_closed", "run_cancelled"):
             attempt = call["answer"].get("activity_attempt_id") or call.get("activity_attempt_id")
             ended = history.ids(ACTIVITY_ENDS | {"ActivityRetryScheduled"}, "activity_attempt_id", at + 0.2)
