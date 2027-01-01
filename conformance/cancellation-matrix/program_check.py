@@ -40,8 +40,6 @@ KNOWN = [
     {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_retry_preparation_mismatch|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2411"},
     # The Server loses the second error, and its attempt waits for the lease. The run goes on then, and no function runs more often than its attempts allow.
     {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_previous_attempt_live|for another reason|a run waits for nothing|an update got its answer late", "until": "Server 3.86.0, durable-workflow/server#2412"},
-    # The worker gives a task back because the next attempt isn't due yet, without an answer to the updates in it. They get it after the lease.
-    {"sdks": ("go",), "program": r"retried\.group\.updates", "faults": "update_not_answered|a run waits for nothing|an update got its answer late", "until": "Go SDK 1.40.0, durable-workflow/sdk-go#678"},
 ]
 
 
@@ -142,6 +140,8 @@ class Check:
                 text = f"{failure.get('type')}: {failure.get('message')}"
                 # A request that was under way when the worker was frozen has no answer.
                 unanswered = str(failure.get("type")).split("\\")[-1] in ("WorkflowTaskRequestFailed", "WorkflowClaimAborted") and self.lost(worker, call["at"], call["at"], 1)
+                # Python's own limit for a task was over when the worker came back.
+                unanswered = unanswered or text.endswith(": TimeoutError") and self.lost(worker, call["at"], call["at"], 5)
                 expected = (program := self.programs.get(run)) and re.search(program.get("waits", "$^"), text)
                 if (task not in refused or task in early) and not unanswered and not expected:
                     self.fault(f"a workflow task failed: {failure.get('type')}", f"{worker['name']} at {call['at']:.3f}: {text}", run)
