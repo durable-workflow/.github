@@ -20,7 +20,7 @@ PAIRS = ("timer activity", "timer child", "timer condition", "child condition", 
 # What an SDK can't write: a group with a condition in it, a group or race with a child while a scope is open, any group or race there,
 # a step that goes on while the workflow does, such as the loser of a race, a child beside other kinds in a group with a policy, or a group in a group, or a time limit of 0, which means none there.
 # A local activity while a scope is open, in a group, in one in a shield, in one with a failure policy, or with a cancellation policy.
-CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "limit of 0"}, "php": {"scoped child member", "local member with a policy"}, "python": {"condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"child member with a policy", "scoped local", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
+CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "limit of 0", "local member with a policy"}, "php": {"scoped child member", "local member with a policy"}, "python": {"condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"child member with a policy", "scoped local", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
 
 
 class Maker:
@@ -470,19 +470,22 @@ def updated(sdk: str) -> list[dict]:
 
 
 def answered(sdk: str) -> list[dict]:
-    """An update ends the wait before a local activity, so its answer stands in the same task behind the activity's call. A shield may have held a cancellation back, which then takes the activity's place.
+    """Two updates arrive while a task is busy, and maybe the run's cancellation, which a shield holds back. The next task then calls a local activity.
 
-    All of it arrives while a task is busy, so the next one gets it at once. Later, the Server would hold the updates back (durable-workflow/server#2390)."""
-    local = {"op": "activity", "local": True, "id": 5, "ms": 300}
+    If a step ended first, the answers stand behind the activity's call in that task. If they end the wait, they stand before it. A cancellation takes the activity's place.
+    They have to arrive in a busy task: later, the Server would hold the updates back (durable-workflow/server#2390)."""
+    local, timer = {"op": "activity", "local": True, "id": 5, "ms": 300}, {"op": "timer", "id": 1, "seconds": 1}
     forms = {"alone": local} | ({} if "local member" in CANNOT[sdk] else {"group": {"op": "group", "id": 4, "members": [local, {"op": "timer", "id": 6, "seconds": 1}]}})
-    made = []
+    block = {"op": "block", "id": 3, "ms": 2500}
+    waits = {"updates": [timer, block, {"op": "condition", "id": 7, "signals": 0, "notes": 2}], "local": [timer, local | {"id": 8, "ms": 2500}]} | ({} if "open step" in CANNOT[sdk] else {
+        "step": [{"op": "start", "step": {"op": "activity", "id": 8, "ms": 2000}, "keep": "k"}, timer, block, {"op": "join", "keep": "k"}]})
+    made, clean, notes = [], [{"op": "activity", "id": 11, "ms": 50}], ["nothing"] * 2
     for form, step in forms.items():
-        for count, name in ((1, "once"), (2, "twice")):
-            shield = {"op": "shield", "steps": [{"op": "timer", "id": 1, "seconds": 1}, {"op": "block", "id": 3, "ms": 2500}, {"op": "condition", "id": 7, "signals": 0, "notes": count}]}
-            steps, clean, notes = [shield, step, {"op": "activity", "id": 9, "ms": 50}], [{"op": "activity", "id": 11, "ms": 50}], ["nothing"] * count
-            made += [{"id": f"answered.{form}.{name}{end}", "steps": steps, "clean": clean, "outside": [{"ms": 2400, "cancel": cancel + notes}]} for end, cancel in (("", []), (".run", ["run"]))]
+        for wait, before in waits.items():
+            steps, name = [{"op": "shield", "steps": before}, step, {"op": "activity", "id": 9, "ms": 50}], f"answered.{form}.{wait}"
+            made += [{"id": name + end, "steps": steps, "clean": clean, "outside": [{"ms": 2400, "cancel": cancel + notes}]} for end, cancel in (("", []), (".run", ["run"]))]
             if "scoped local" not in CANNOT[sdk] and not (form == "group" and "scoped group" in CANNOT[sdk]):
-                made.append({"id": f"answered.{form}.{name}.scope", "steps": [{"op": "scope", "id": 2, "steps": [{"op": "cancel"}, *steps], "clean": clean}], "clean": [], "outside": [{"ms": 2400, "cancel": notes}]})
+                made.append({"id": f"{name}.scope", "steps": [{"op": "scope", "id": 2, "steps": [{"op": "cancel"}, *steps], "clean": clean}], "clean": [], "outside": [{"ms": 2400, "cancel": notes}]})
     return made
 
 
