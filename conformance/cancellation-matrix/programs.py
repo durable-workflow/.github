@@ -13,7 +13,7 @@ import sys
 LONG = 3600
 STEPS = ("activity",) * 3 + ("child", "timer", "condition") + ("group",) * 2 + ("race",) * 3 + ("start",) * 2 + ("join",) * 2
 BLOCKS = ("scope",) * 4 + ("shield",) * 2
-SHAPES = ("undo", "undo", "cut", "cut", "left", "left", "inner", "nested", "stopped_group")
+SHAPES = ("undo", "undo", "cut", "cut", "left", "left", "inner", "nested", "stopped_group", "waited_again")
 PAIRS = ("timer activity", "timer child", "timer condition", "child condition", "timer group", "group condition")
 # What an SDK can't write: a group with a condition in it, a group or race with a child while a scope is open, any group or race there,
 # a step that goes on while the workflow does, such as the loser of a race, or a child beside other kinds in a group with a policy.
@@ -71,7 +71,7 @@ class Maker:
 
     def can(self, kind: str) -> bool:
         """Whether the SDK can write this here."""
-        return not ("open step" in self.cannot and kind in ("start", "join", "left", "inner")
+        return not ("open step" in self.cannot and kind in ("start", "join", "left", "inner", "waited_again")
                     or "scoped group" in self.cannot and (kind == "stopped_group" or self.scopes and kind in ("group", "race")))
 
     def shielded(self, step: dict, percent: int) -> dict:
@@ -142,6 +142,8 @@ class Maker:
         step = {"op": "race", "id": self.id(), "members": [make[kind](True) for kind in kinds]}
         # `cancel` stops only a timer that lost.
         loser = self.random.choice(("leave", "cancel") if "open step" in self.cannot else ("leave", "await", "await", "cancel", "keep"))
+        if "open step" not in self.cannot and self.chance(33):
+            step["winner"] = True
         return step | ({"keep": self.name()} if loser == "keep" else {"loser": loser})
 
     def name(self) -> str:
@@ -232,6 +234,14 @@ class Maker:
         self.random.shuffle(group["members"])
         ends = [{"op": "cancel"}] + ([self.activity()] if self.chance(50) else [])
         return [self.scope([group, *([self.timer(1)] if self.chance(50) else []), *ends], outside=False)]
+
+    def waited_again(self, _depth: int, _cleanup: bool) -> list[dict]:
+        """A condition loses its race, and the workflow waits for it again. Its first time limit passes before that, after it, or while the workflow's code runs."""
+        limit = self.random.randint(2, 4)
+        lost = {"op": "condition", "id": self.id(), "signals": self.random.choice((3, 99)), "seconds": limit}
+        race = {"op": "race", "id": self.id(), "members": [lost, self.timer(1)], "keep": self.name()}
+        between = self.random.choice(([], [self.timer(limit)], [{"op": "block", "id": self.id(), "ms": limit * 1000}]))
+        return [race, *between, {"op": "join", "keep": self.kept.pop()}]
 
 
 def named(sdk: str) -> list[dict]:

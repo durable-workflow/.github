@@ -21,6 +21,9 @@ class Wrapped(Exception):
     pass
 
 
+blocked = set()  # the steps that have taken their time, by run
+
+
 def say(what, **fields):
     print("program", json.dumps({"what": what, **fields}), flush=True)
 
@@ -66,7 +69,8 @@ class Program:
         except WorkflowCancelled as cancelled:
             if not ctx.is_cancellation_requested:
                 raise Fault("the cancellation of a scope left it") from cancelled
-            yield from self.clean([*program["clean"], {"op": "activity", "id": "cleaned", "ms": 0}])
+            yield from self.clean(program["clean"])
+            yield from self.clean([{"op": "activity", "id": "cleaned", "ms": 0, "seen": self.seen}])
             raise
         return self.seen
 
@@ -81,7 +85,11 @@ class Program:
             self.cleaning -= 1
 
     def see(self, step, text):
-        self.seen.append(f"{step['op']} {step.get('id', step.get('keep', ''))} {text}")
+        """Notes what the workflow saw, and when. A replay has to come to the same."""
+        now = self.ctx.now().isoformat()
+        if self.seen and now < self.seen[-1][0]:
+            raise Fault(f"the clock went back from {self.seen[-1][0]} to {now}")
+        self.seen.append([now, f"{step['op']} {step.get('id', step.get('keep', ''))} {text}"])
 
     def steps(self, steps):
         for step in steps:
@@ -132,6 +140,8 @@ class Program:
     def race(self, step):
         first = yield self.ctx.select(dict(zip("xy", map(self.member, step["members"]))))
         self.see(step, f"won by {first.key}")
+        if step.get("winner"):
+            self.see(step, f"the winner again {self.text((yield first.handles[first.key]))}")
         loser = first.handles["y" if first.key == "x" else "x"]
         if "keep" in step:
             self.kept[step["keep"]] = loser
@@ -166,6 +176,14 @@ class Program:
             return "cancelled"
 
     # Blocks.
+
+    def block(self, step):
+        """The workflow's code takes long, but only once. A replay is quick, so what ended meanwhile comes before the next step in the history."""
+        if (self.ctx.run_id, step["id"]) not in blocked:
+            blocked.add((self.ctx.run_id, step["id"]))
+            time.sleep(step["ms"] / 1000)
+        return "blocked"
+        yield
 
     def fail(self, _step):
         raise RuntimeError("meant to fail")

@@ -70,11 +70,12 @@ class Process(Worker):
 
     def before(self, path: str) -> None:
         """Sometimes the run is cancelled just as a worker prepares a scope's cancellation. No driver would hit that moment by chance."""
-        if path.endswith("/cancellation-scopes/prepare") and random.randrange(100) < 25:
+        if path.endswith("/cancellation-scopes/prepare"):
             task = TASK.search(path)
             workflow = next(call["workflow_id"] for call in reversed(self.calls) if call["task"] == task[2] and call["route"] == "poll")
             # The steps of the others can wait for a cancellation that the driver couldn't send any more.
-            if any("run" in act["cancel"] for run in self.driver.runs if run["id"] == workflow for act in run["program"]["outside"]):
+            program = next((run["program"] for run in self.driver.runs if run["id"] == workflow), {"outside": []})
+            if any("run" in act["cancel"] for act in program["outside"]) and random.randrange(100) < program.get("meets", 25):
                 self.driver.cancel_run(workflow)
 
     def seen(self, path: str, body: bytes, status: int, answer: bytes, _began: float) -> None:

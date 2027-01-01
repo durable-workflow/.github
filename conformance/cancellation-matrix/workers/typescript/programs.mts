@@ -19,6 +19,7 @@ interface Step {
   signals: number;
   policy?: 'settle' | 'cancel_remaining';
   loser?: 'leave' | 'await' | 'cancel';
+  winner?: boolean;
   ms: number;
   fails?: number;
   attempts?: number;
@@ -33,6 +34,8 @@ interface Step {
 }
 
 const say = (what: string, about: object) => console.log(`program ${JSON.stringify({ what, ...about })}`);
+/** The steps that have taken their time, by run. */
+const blocked = new Set<string>();
 const defined = <T extends object>(options: T) => Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
 
 export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure, defineActivity, defineSignal, defineUpdate, defineWorkflow, implementActivity, withActivityOptions }: Sdk) {
@@ -47,8 +50,8 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
 
   const workflow = defineWorkflow(
     'matrix.program',
-    async (ctx: WorkflowContext, program: Step): Promise<string[]> => {
-      const seen: string[] = [];
+    async (ctx: WorkflowContext, program: Step): Promise<[when: string, what: string][]> => {
+      const seen: [when: string, what: string][] = [];
       const kept = new Map<string, DurablePromise>();
       const scopes = new Map<number | string, ScopeContext>();
       let [signals, cleaning] = [0, 0];
@@ -60,7 +63,12 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
         return 'asked';
       });
 
-      const see = (step: Step, text: string) => { seen.push(`${step.op} ${step.id ?? step.keep ?? ''} ${text}`); };
+      /** Notes what the workflow saw, and when. A replay has to come to the same. */
+      const see = (step: Step, text: string) => {
+        const [now, before] = [new Date(ctx.now()).toISOString(), seen.at(-1)?.[0] ?? ''];
+        if (now < before) throw new Error(`FAULT the clock went back from ${before} to ${now}`);
+        seen.push([now, `${step.op} ${step.id ?? step.keep ?? ''} ${text}`]);
+      };
       const follow = async (at: WorkflowContext, steps: Step[]): Promise<void> => {
         for (const step of steps) {
           try {
@@ -120,6 +128,13 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
         // Of each pair, only one can fail.
         const winner = won ? Number(won.key === 'second') : step.members.findIndex(({ op }) => op !== 'timer' && op !== 'condition');
         see(step, `won by ${winner}`);
+        if (step.winner) {
+          try {
+            see(step, `the winner again ${JSON.stringify(await members[winner])}`);
+          } catch (error) {
+            if (!failed(error)) throw error;
+          }
+        }
         const loser = members[1 - winner]!;
         if (step.keep) kept.set(step.keep, loser);
         else if (step.loser === 'await') {
@@ -178,6 +193,15 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
 
       const take = async (at: WorkflowContext, step: Step): Promise<unknown> => {
         switch (step.op) {
+          case 'block': {
+            // The workflow's code takes long, but only once. A replay is quick, so what ended meanwhile comes before the next step in the history.
+            const here = `${ctx.runId} ${step.id}`;
+            if (!blocked.has(here)) {
+              blocked.add(here);
+              Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, step.ms);
+            }
+            return 'blocked';
+          }
           case 'race':
             return race(at, step);
           case 'start': {
@@ -219,7 +243,8 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
       } catch (error) {
         if (!cancelled(error)) throw error;
         if (!ctx.signal.aborted) throw new Error('FAULT the cancellation of a scope left it', { cause: String(error) });
-        await clean(ctx, [...program.clean!, { op: 'activity', id: 'cleaned', ms: 0 } as Step]);
+        await clean(ctx, program.clean!);
+        await clean(ctx, [{ op: 'activity', id: 'cleaned', ms: 0, seen } as unknown as Step]);
         throw error;
       }
       return seen;

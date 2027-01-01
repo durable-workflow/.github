@@ -20,7 +20,8 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 | `timer` | Waits `seconds`. |
 | `condition` | Waits until the run has got so many `signals`, or for `seconds`. |
 | `group` | Waits for all `members`, with a failure `policy` or none. |
-| `race` | Waits for the first of two `members`. `loser` says what happens to the other one: `leave`, `await` or `cancel`. With `keep`, a later `join` waits for it. |
+| `race` | Waits for the first of two `members`. `loser` says what happens to the other one: `leave`, `await` or `cancel`. With `keep`, a later `join` waits for it. With `winner` the workflow first waits for the winner once more. |
+| `block` | The workflow's code takes `ms` milliseconds, the first time that a worker gets there. |
 | `start` | Starts `step` and goes on. A later `join` with the same `keep` waits for it. |
 | `scope` | Follows `steps` in a cancellation scope, and `clean` if it's cancelled: around the scope, or with `within` in the scope itself, in a shield. With `wrap` another error carries the cancellation out of it. `shield` keeps the cancellation of the scope around it away. |
 | `shield` | Follows `steps` in a shield. |
