@@ -119,7 +119,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
               heartbeatTimeout: step.heartbeat,
               scheduleToCloseTimeout: step.within as number | undefined,
               startToCloseTimeout: step.limit,
-              retryPolicy: step.attempts ? { maxAttempts: step.attempts, backoffSeconds: [1, 2] } : undefined,
+              retryPolicy: step.attempts ? { maxAttempts: step.attempts, backoffSeconds: [1, 2].slice(0, step.attempts - 1) } : undefined,
             })), { seen: seen.slice(-1), ...step } as Step);
           case 'child':
             return at.child('matrix.program', { args: [step], ...defined({ cancellationPolicy: step.on_cancel, parentClosePolicy: step.on_close }) });
