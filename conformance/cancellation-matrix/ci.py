@@ -4,7 +4,7 @@ python3 -I conformance/cancellation-matrix/ci.py
 
 TypeScript runs all suites. The other SDKs run races-v1.json, cleanups-v1.json, locals-v1.json,
 refunds-v1.json, children-v1.json, overlaps-v1.json, kept-v1.json, losers-v1.json, checkpoints-v1.json, layers-v1.json, conflicts-v1.json,
-steps-v1.json, unwritable-v1.json, reports-v1.json, stored-v1.json, handles-v1.json and (not Go) starts-v1.json, awaits-v1.json and nested-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
+steps-v1.json, unwritable-v1.json, misread-v1.json, reports-v1.json, stored-v1.json, handles-v1.json and (not Go) starts-v1.json, awaits-v1.json and nested-v1.json, and those with a shield the cases of exits-v1.json for a scope that was opened inside one.
 All run the cases of exits-v1.json for a run that is cancelled while a scope opens. PHP also runs together-v1.json.
 
 MATRIX_PART   `messages` runs values.py, its errors also on PostgreSQL and MySQL, and then the programs of messages.py
@@ -180,7 +180,7 @@ def main() -> int:
                 failed = failed or run.returncode != 0
             return 1 if failed else 0
         small = ["--small"] if os.environ.get("MATRIX_SMALL") == "true" else []
-        suites = [(suite, ["--suite", suite]) for suite in (*SUITES, "steps", "unwritable", "reports", "stored") if sdk != "go" or suite not in ("starts", "awaits", "nested")]  # In Go, no step stays open in a scope
+        suites = [(suite, ["--suite", suite]) for suite in (*SUITES, "steps", "unwritable", "misread", "reports", "stored") if sdk != "go" or suite not in ("starts", "awaits", "nested")]  # In Go, no step stays open in a scope
         if sdk == "php":  # the one that says in advance where its workflow waits
             suites.append(("together", ["--suite", "together"]))
         if sdk == "typescript":

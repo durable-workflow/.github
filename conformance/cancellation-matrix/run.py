@@ -2713,6 +2713,75 @@ class UnwritableRun(LocalRun):
         return wrong
 
 
+class MisreadRun(LocalRun):
+    """A case of misread-v1.json: the worker can't read a recorded value, and the workflow catches that."""
+
+    workflow = "matrix.misread"
+    exact = 9007199254740993  # 2^53 + 1
+
+    def drive(self) -> list[dict]:
+        reads = self.case["reads"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"reads": reads}])["run_id"]
+        if reads == "update":  # a worker that reads the value right has answered it
+            self.settings = {"READS": "right"}
+            self.run_worker()
+            self.wait("the condition", lambda: self.recorded("ConditionWaitOpened"))
+            self.cp.update(self.id, "number", [{"value": self.exact} if self.options.sdk == "go" else self.exact], wait_for="completed")
+            self.workers[-1].stop(35)
+            self.cp.signal(self.id, "go", self.dialect.get("input", []))
+        elif reads == "stored":  # the worker that stored the value may still know it
+            result = self.proxy.gate(r"/activity-tasks/[^/]+/complete$")
+            self.run_worker()
+            self.wait("the activity", lambda: self.held(result))
+            polls = self.proxy.gate(r"/workflow-tasks/poll$")
+            self.drained(polls)
+            self.proxy.set(result, False)
+            self.wait("the result", lambda: self.recorded("ActivityCompleted"))
+            self.workers[-1].stop(35)
+            self.proxy.set(polls, False)
+        self.settings, self.proxy.storage_lies = {"READS": "wrong"}, reads == "stored"
+        self.excused = 1000  # its failed tasks are what the case is about
+        self.run_worker()
+        self.wait("the first failed task", lambda: self.closed() or self.proxy.failures, 60)
+        self.early = self.events()
+        self.wait("the fourth failed task", lambda: self.closed() or len(self.proxy.failures) >= 4, 60)
+        self.attention, self.later = self.cp.describe(self.id).get("task_attention") or {}, self.events()
+        self.tries = [float(line.split()[0]) for line in self.proxy.log if re.search(r" workflow-tasks/[^/]+/fail 200$", line)]
+        self.workers[-1].stop(35)
+        self.settings, self.proxy.storage_lies = {"READS": "right"}, False
+        self.run_worker()
+        self.wait("the run to close", self.closed, 120)
+        return self.events()
+
+    def replays_whole(self) -> list[str]:
+        """An offline replay reads no values from the storage."""
+        return [] if self.case["reads"] == "stored" else super().replays_whole()
+
+    def check(self, events: list[dict]) -> list[str]:
+        self.trace = [event["event_type"] for event in events]
+        for worker in self.workers:
+            worker.stop(35)
+        shown, wrong, reads = self.cp.describe(self.id), [], self.case["reads"]
+        expected = "5000" if reads == "stored" else str(self.exact)
+        if (shown.get("status"), shown.get("output")) != ("completed", expected):
+            wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {expected!r}")
+        if [event["event_type"] for event in self.later] != [event["event_type"] for event in self.early]:
+            wrong.append(f"the history went on while the tasks failed: {[event['event_type'] for event in self.later[len(self.early):]]}")
+        ran = [self.activity(event) for event in events if event["event_type"] == "ActivityScheduled"]
+        if ran != {"activity": ["matrix.number"], "stored": ["matrix.text"]}.get(reads, []):
+            wrong.append(f"these activities ran: {ran}")
+        counts = self.trace.count("ChildWorkflowScheduled"), self.trace.count("UpdateCompleted")
+        if counts != (int(reads == "child"), int(reads == "update")):
+            wrong.append(f"history has {counts[0]} child workflows and {counts[1]} answered updates")
+        pauses = [round(after - before, 1) for before, after in zip(self.tries, self.tries[1:])][:3]
+        if len(pauses) < 3 or not all(after > before for before, after in zip(pauses, pauses[1:])):
+            wrong.append(f"the pauses between the attempts don't grow: {pauses}")
+        # Each SDK has its own words, and all of them name the place in the history or the activity.
+        if not self.attention.get("message") or reads != "stored" and (self.attention.get("reason") != "workflow_replay_blocked" or not re.search(r"sequence \d|matrix\.number", self.attention["message"])):
+            wrong.append(f"the run doesn't say what is wrong with it: {self.attention}")
+        return wrong
+
+
 STEP = {"local": True, "step": "activity", "within": "", "takes": 0, "bytes": 0, "beats": 0, "ticks": 0, "fails": False, "calls": 0, "retry": None}
 
 
@@ -2821,7 +2890,7 @@ class ReportRun(LocalRun):
         return wrong
 
 
-SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "reports": ReportRun, "starts": StartRun, "steps": StepsRun, "stored": ReportRun, "unwritable": UnwritableRun, "together": TogetherRun}
+SUITES = {"awaits": AwaitRun, "cases": Run, "checkpoints": CheckpointRun, "children": ChildrenRun, "conflicts": ConflictRun, "overlaps": OverlapRun, "cleanups": CleanupRun, "exits": ExitRun, "handles": HandleRun, "kept": KeptRun, "layers": LayerRun, "locals": LocalRun, "losers": LoserRun, "misread": MisreadRun, "nested": NestedRun, "races": RaceRun, "refunds": RefundRun, "reports": ReportRun, "starts": StartRun, "steps": StepsRun, "stored": ReportRun, "unwritable": UnwritableRun, "together": TogetherRun}
 
 
 def wrong_end(run: Run, events: list[dict]) -> list[str]:
@@ -2967,7 +3036,7 @@ def main() -> int:
     else:
         failing, refused = known["server"], known["refused"].get(options.sdk, [])
     results = []
-    if options.suite == "stored":
+    if options.suite in ("misread", "stored"):
         external_storage(options, True)
         atexit.register(external_storage, options, False)
     with ThreadPoolExecutor(options.parallel) as pool:

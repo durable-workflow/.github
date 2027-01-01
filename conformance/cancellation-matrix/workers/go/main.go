@@ -739,6 +739,7 @@ func main() {
 	must(worker.RegisterWorkflow(&registry, raced, race))
 	must(worker.RegisterWorkflow(&registry, kept, keep))
 	must(worker.RegisterWorkflow(&registry, unwritable, writes))
+	must(registerMisread(&registry))
 	must(worker.RegisterActivity(&registry, give, giveValue))
 	must(worker.RegisterActivity(&registry, beats, beatOnce))
 	must(worker.RegisterWorkflow(&registry, reports, runReports))

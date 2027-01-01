@@ -1,0 +1,10 @@
+{
+  "schema": "durable-workflow.cancellation-matrix-misread/v1",
+  "description": "A worker can't read a recorded value the way its workflow asks for it, and the workflow catches that. The workflow task has to fail all the same, until a worker comes that reads the value right. `reads` is the value: the result of an activity or of a child workflow, the argument of an update that an earlier worker has answered, or the result of an activity in the external payload storage, which answers with changed bytes for as long as the tries fail.",
+  "cases": [
+    {"id": "misread.activity", "reads": "activity"},
+    {"id": "misread.child", "reads": "child"},
+    {"id": "misread.update", "reads": "update"},
+    {"id": "misread.stored", "reads": "stored"}
+  ]
+}

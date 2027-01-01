@@ -6,7 +6,8 @@ It passes every request on, and does these things on request:
 - lose a request: the Server never sees it, and the worker's connection ends;
 - lose an answer: the Server handles the request, and the worker's connection
   ends without the answer;
-- refuse uploads, as the Server does while the external payload storage is away.
+- refuse uploads, as the Server does while the external payload storage is away;
+- change a byte of each stored value that the worker reads.
 
 It also remembers which activity or workflow type each leased task has, so a
 rule can name the activity whose result it holds.
@@ -80,6 +81,8 @@ class Proxy:
         self.failures: list[str] = []
         # Whether the external payload storage is away.
         self.storage_away = False
+        # Whether one byte of each stored value changes on its way to the worker.
+        self.storage_lies = False
         self.stopped = False
         self.held_tasks = 0
         # The workflow tasks that the Server has taken the answer of.
@@ -283,6 +286,10 @@ class Proxy:
                 self.refused.add(claim)
             elif not path.endswith("/heartbeat"):
                 self.refused.discard(claim)
+        if self.storage_lies and handler.command == "GET" and "/external-payloads/v1/" in path and answer.status == 200:
+            self.log.append(f"{time.monotonic():.3f} changed a stored value of {len(data)} bytes")
+            middle = len(data) // 2
+            data = data[:middle] + bytes([data[middle] ^ 1]) + data[middle + 1:]
         if loss is not None:
             self.log.append(f"lost answer {answer.status} {path}")
             handler.close_connection = True
