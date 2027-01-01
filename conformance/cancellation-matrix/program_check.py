@@ -31,6 +31,17 @@ NO_PROGRESS = {"SignalReceived", "UpdateAccepted", "ActivityHeartbeatRecorded"}
 SHUTDOWN = 10
 
 
+# Faults that somebody already works on, by program and fault, with the version that ends them. With that version, the entry goes.
+KNOWN = [
+    {"sdks": ("php",), "program": r"refused\..*", "faults": "a wrong call ended the run", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1055"},
+    # A race with a timer of no time, which the Server doesn't take.
+    {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"short\.race\.timer\.(zero|negative)", "faults": "development_selection_shape_unqualified|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2400"},
+    {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_retry_preparation_mismatch|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2411"},
+    # The Server loses the second error, and its attempt waits for the lease. The run goes on then, and no function runs more often than its attempts allow.
+    {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_previous_attempt_live|for another reason|a run waits for nothing", "until": "Server 3.86.0, durable-workflow/server#2412"},
+]
+
+
 class History:
     """What the Server recorded about one run."""
 
@@ -53,6 +64,7 @@ class Check:
         self.workers = {worker["name"]: worker for worker in report["workers"]}
         self.histories: dict[str, History] = {}
         self.parents: dict[str, str] = {}  # the program's ID for each run
+        self.programs: dict[str, dict] = {}
         self.steps: dict[tuple, dict] = {}  # a run and an ID give the program's step
         self.ended = max((call["at"] for worker in report["workers"] for call in worker["calls"]), default=0.0)
         self.opened: dict[tuple, float] = {}  # when a worker first told that it opened a scope of a run
@@ -61,7 +73,7 @@ class Check:
             if told["what"] == "opened":
                 self.opened.setdefault((told["run"], told["scope"]), at)
         for run in report["runs"]:
-            self.histories[run["run"]], self.parents[run["run"]] = History(run["history"]), run["program"]["id"]
+            self.histories[run["run"]], self.parents[run["run"]], self.programs[run["run"]] = History(run["history"]), run["program"]["id"], run["program"]
             self.steps |= {(run["run"], str(step.get("id"))): step for step in every_step(run["program"])}
             for child in run["children"]:
                 self.histories[child["run"]], self.parents[child["run"]] = History(child["history"]), run["program"]["id"]
@@ -82,6 +94,11 @@ class Check:
         self.effects()
         for run in self.report["runs"]:
             self.run(run)
+        for known in KNOWN:
+            for program in {run["program"]["id"] for run in self.report["runs"] if self.report.get("sdk") in known["sdks"] and re.fullmatch(known["program"], run["program"]["id"])}:
+                mine = [fault for fault in self.faults if fault["program"] == program and re.search(known["faults"], fault["kind"])]
+                self.faults = [fault for fault in self.faults if fault not in mine]
+                self.counts[f"known until {known['until']}: {program}"] += len(mine)
 
     # The workers.
 
@@ -123,7 +140,8 @@ class Check:
                 text = f"{failure.get('type')}: {failure.get('message')}"
                 # A request that was under way when the worker was frozen has no answer.
                 unanswered = str(failure.get("type")).split("\\")[-1] in ("WorkflowTaskRequestFailed", "WorkflowClaimAborted") and self.lost(worker, call["at"], call["at"], 1)
-                if (task not in refused or task in early) and not unanswered:
+                expected = (program := self.programs.get(run)) and re.search(program.get("waits", "$^"), text)
+                if (task not in refused or task in early) and not unanswered and not expected:
                     self.fault(f"a workflow task failed: {failure.get('type')}", f"{worker['name']} at {call['at']:.3f}: {text}", run)
             if call["route"] in ("complete", "fail") or call.get("answer", {}).get("claim_released") or call["status"] < 300:
                 given.pop(task, None)
@@ -184,6 +202,10 @@ class Check:
                 return "the refusal before it had ended the claim"
             requests = history.of(RUN_CANCELLED, at + 0.2)
             return "the run was cancelled during the task" if requests and requests[-1][0] > at - 30 else None
+        if reason in ("local_activity_deadline_expired", "local_activity_timeout_not_due"):
+            # The clocks of the Server and the worker don't agree to the millisecond.
+            attempt = call["answer"].get("activity_attempt_id")
+            return "the attempt's time was up" if attempt in history.ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id", at + 5) else None
         if reason == "local_activity_retry_not_due":
             # Another step ended meanwhile, and the Server gave a task for that. The worker gives it back and waits (durable-workflow/server#2410).
             return "the next attempt isn't due yet" if history.of({"ActivityRetryScheduled"}, at) else None
@@ -267,6 +289,11 @@ class Check:
         self.counts[f"run {run.get('status')}"] += 1
         if "stuck" in run:
             self.fault("a run stands still", f"{run['id']} {run['run']}: {History(run['stuck']).last()}", key)
+            return
+        if "waits" in run["program"]:
+            # The SDK refuses a call of it with a reason, which `calls` has read, and the run waits for other code.
+            if run["status"] in CLOSED:
+                self.fault("a wrong call ended the run", history.last(), key)
             return
         if run["open"]:
             self.fault("a run doesn't end", f"{run['id']}: {history.last()}", key)
@@ -411,6 +438,20 @@ class Check:
             if update in answers and "could be applied" not in str(said) and (wrong not in str(said) if wrong else said):
                 self.fault("an update has the wrong answer", f"it says {said!r}, not {wrong or 'noted'!r}", key)
             self.counts["wrong calls in an update"] += bool(wrong)
+        self.slow_answers(run, history, key)
+
+    def slow_answers(self, run: dict, history: History, key: str) -> None:
+        """An update has its answer soon, unless a worker was lost with a task of the run. The Server holds it back once the run was cancelled (durable-workflow/server#2390)."""
+        accepted = {payload["update_id"]: at for at, payload in history.of({"UpdateAccepted"})}
+        cancelled = next((at for at, _ in history.of({"CooperativeCancellationRequested"})), float("inf"))
+        for at, payload in history.of({"UpdateCompleted"}):
+            since = accepted.get(payload["update_id"], at)
+            if at > cancelled or at - since < 10:
+                continue
+            lost = any(self.lost(worker, since - 15, at) for worker in self.report["workers"] for call in worker["calls"] if call["route"] == "poll" and call["run_id"] == key and since - 15 < call["at"] < at)
+            self.counts[f"an answer to an update after 10 seconds, {'a worker was lost' if lost else 'NO WORKER WAS LOST'}"] += 1
+            if not lost:
+                self.fault("an update got its answer late", f"{payload['update_id']} after {at - since:.1f} seconds", key)
 
     def child(self, child: dict) -> None:
         history = self.histories[child["run"]]

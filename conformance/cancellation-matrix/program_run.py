@@ -252,10 +252,16 @@ class Driver:
     def open_runs(self) -> list[dict]:
         return [run for run in self.runs if run["open"] and "run" in run]
 
+    def refused(self, run: dict) -> bool:
+        """Whether a worker has given back a task of this run with a reason."""
+        calls = [call for worker in self.slots for call in list(worker.calls) if call["kind"] == "workflow"]
+        tasks = {call["task"] for call in calls if call.get("run_id") == run["run"]}
+        return any(call["task"] in tasks and (call.get("failure") or {}).get("type") not in (None, "WorkflowTaskWaitingForHistory") for call in calls)
+
     def look(self) -> None:
         def one(run: dict) -> None:
             run["status"] = self.cp.describe(run["id"]).get("status")
-            run["open"] = run["status"] not in CLOSED
+            run["open"] = run["status"] not in CLOSED and not (run["program"].get("waits") and self.refused(run))
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(one, self.open_runs()))
         if self.calm:
@@ -334,7 +340,7 @@ class Driver:
             def replay(run: dict) -> None:
                 # The Server itself ends a run that is cancelled before its first workflow task.
                 unused = any(event["event_type"] == "CancelRequested" for event in run["history"])
-                run["replay"] = [] if run["open"] or unused else replays_whole(self.cp, self.options.worker, self.queue, run["id"], run["run"])
+                run["replay"] = [] if run["open"] or unused or run["program"].get("waits") else replays_whole(self.cp, self.options.worker, self.queue, run["id"], run["run"])
             list(pool.map(replay, self.runs))
         for worker in self.slots:
             worker.tell()

@@ -33,6 +33,7 @@ type randomStep struct {
 	Attempts int          `json:"attempts,omitempty"`
 	Beats    int          `json:"heartbeat,omitempty"`
 	Silent   bool         `json:"silent,omitempty"`
+	Limit    int          `json:"limit,omitempty"` // the seconds of one attempt
 	Within   any          `json:"within,omitempty"` // an activity's seconds, or whether a scope's cleanup is in it
 	OnCancel string       `json:"on_cancel,omitempty"`
 	OnClose  string       `json:"on_close,omitempty"`
@@ -163,7 +164,7 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 		if step.Local {
 			options := step.activity()
 			return workflow.CallLocalActivityWithOptions(ctx, programWork, run.noted(step), workflow.LocalActivityOptions{
-				HeartbeatTimeout: options.HeartbeatTimeout, RetryPolicy: options.RetryPolicy, CancellationPolicy: options.CancellationPolicy,
+				HeartbeatTimeout: options.HeartbeatTimeout, RetryPolicy: options.RetryPolicy, CancellationPolicy: options.CancellationPolicy, StartToCloseTimeout: time.Duration(step.Limit) * time.Second,
 			})
 		}
 		return workflow.CallActivityWithOptions(ctx, programWork, run.noted(step), step.activity())

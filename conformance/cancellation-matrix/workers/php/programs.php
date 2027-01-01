@@ -174,7 +174,7 @@ final class MatrixProgram
     private function call(array $step): array
     {
         return [$step['local'] ?? false ? 'matrix.program.local' : 'matrix.program.work', [$step + ['seen' => array_slice($this->seen, -1)]], array_filter([
-            'cancellation_policy' => $step['on_cancel'] ?? null, 'heartbeat_timeout' => $step['heartbeat'] ?? null, 'schedule_to_close_timeout' => $step['within'] ?? null,
+            'cancellation_policy' => $step['on_cancel'] ?? null, 'heartbeat_timeout' => $step['heartbeat'] ?? null, 'schedule_to_close_timeout' => $step['within'] ?? null, 'start_to_close_timeout' => $step['limit'] ?? null,
             'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => array_slice([1, 2], 0, $step['attempts'] - 1)] : null,
         ])];
     }

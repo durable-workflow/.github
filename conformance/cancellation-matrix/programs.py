@@ -368,7 +368,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + retried(sdk) + short(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -489,6 +489,15 @@ def answered(sdk: str) -> list[dict]:
     return made
 
 
+def refused(sdk: str) -> list[dict]:
+    """A local activity in a group with a failure policy, also in a group inside of it. The Server doesn't take that, so the SDK refuses the call, and the run waits for other code. Rust can't write it."""
+    local, timer = {"op": "activity", "local": True, "id": 5, "ms": 50}, {"op": "timer", "id": 6, "seconds": 1}
+    forms = {} if sdk == "rust" else {"policy": [local, timer]} | ({} if "nested group" in CANNOT[sdk] else {"nested": [{"op": "group", "id": 7, "members": [local, timer]}, {"op": "timer", "id": 8, "seconds": 1}]})
+    policies = ("propagate", "cancel_remaining") if sdk == "typescript" else ("propagate", "cancel_remaining", "settle")
+    return [{"id": f"refused.{form}.{policy}", "waits": "[Ll]ocal ?[Aa]ctivit", "steps": [{"op": "activity", "id": 1, "ms": 50}, {"op": "group", "id": 4, "policy": policy, "members": members}], "clean": [], "outside": []}
+            for form, members in forms.items() for policy in policies]
+
+
 def retried(sdk: str) -> list[dict]:
     """Updates arrive, or another step ends, while a local activity runs or waits for its next attempt."""
     local = {"op": "activity", "local": True, "id": 5, "ms": 700, "fails": 2, "attempts": 3}
@@ -518,6 +527,11 @@ def retried(sdk: str) -> list[dict]:
         for name, other in (("final", local | {"id": 7, "ms": 100, "fails": 1, "attempts": 1}), ("retry", local | {"id": 7, "ms": 100, "fails": 1, "attempts": 2}), ("child", {"op": "child", "id": 8, "clean": [], "steps": [{"op": "fail", "id": 9}]})):
             made += [{"id": f"retried.beside.{name}.{end}", "steps": [{"op": "group", "id": 4, "members": [long, other, {"op": "timer", "id": 6, "seconds": 1}]}, {"op": "timer", "id": 10, "seconds": 2}], "clean": [{"op": "activity", "id": 11, "ms": 50}], "outside": outside}
                      for end, outside in (("ends", []), ("cancelled", [{"ms": 2000, "cancel": ["run"]}]))]
+        # One runs longer than its time limit, so the Server or the worker ends its attempt. Alone, or beside one that gets another attempt.
+        overdue = {"op": "activity", "local": True, "id": 5, "ms": 6000, "limit": 2, "fails": 0, "attempts": 1}
+        # Both get another attempt. TODO(durable-workflow/server#2412): a known failure until Server 3.86.0.
+        for name, members in (("overdue.alone", [overdue]), ("overdue.beside", [overdue, local | {"id": 7, "ms": 100, "fails": 1, "attempts": 2}]), ("two", [local | {"ms": 300, "fails": 1}, local | {"id": 7, "ms": 100, "fails": 1}])):
+            made.append({"id": f"retried.{name}", "steps": [{"op": "group", "id": 4, "members": [*members, {"op": "timer", "id": 6, "seconds": 1}]}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []})
     # Right behind an attempt whose error nobody can store as it is, a scope opens.
     return made + [{"id": f"retried.odd.{odd}", "steps": [local | {"ms": 50, "fails": 1, "odd": odd}, {"op": "scope", "id": 1, "steps": [{"op": "activity", "id": 9, "ms": 50}]}], "clean": [], "outside": []} for odd in ("half", "nul")]
 
