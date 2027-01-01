@@ -64,7 +64,7 @@ jobs:
           MATRIX_SDK: ${{ inputs.sdk || 'python' }}
           MATRIX_IMAGE: ${{ inputs.image || 'ghcr.io/durable-workflow/server:3.84.0@sha256:6f57029626360f48dca98889061546c93b708ffc876591e73514463ef6046573' }}
           MATRIX_CACHE: ${{ matrix.cache }}
-          FIRST: ${{ inputs.first || '6001' }}
+          FIRST: ${{ inputs.first || '9001' }}
           PART: ${{ matrix.part }}
           CACHE: ${{ matrix.cache }}
         # 200 programs in each job, and no two jobs have the same ones.
