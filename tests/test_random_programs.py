@@ -35,6 +35,12 @@ class Programs(unittest.TestCase):
             scopes = [step for step in steps(programs.program(seed, "php")) if step["op"] == "scope"]
             self.assertFalse([member for step in steps(scopes) if step["op"] in ("group", "race") for member in step["members"] if member["op"] == "child"])
 
+    def test_a_local_activity_is_only_where_its_sdk_takes_one(self):
+        for seed in range(400):
+            for sdk in ("python", "rust", "typescript"):
+                scopes = [step for step in steps(programs.program(seed, sdk)) if step["op"] == "scope"]
+                self.assertFalse([step for step in steps(scopes) if step.get("local")])
+
     def test_each_cancellation_from_outside_has_its_scope(self):
         for seed in range(400):
             program = programs.program(seed, "typescript")
@@ -109,6 +115,31 @@ class Check(unittest.TestCase):
         self.assertEqual(found(lines=twice), ["an activity ran twice"])
         self.assertEqual(found(lines=twice, lost=[(1, 2)]), [])
 
+    def test_an_activity_has_all_its_attempts_and_keeps_its_text(self):
+        from rawproto import avro
+        program = {"id": "1", "steps": [{"op": "activity", "id": 3, "fails": 3, "attempts": 3}]}
+        scheduled = event(1, "ActivityScheduled", activity_execution_id="e", arguments=avro.envelope([{"id": 3}]))
+        for attempt, text, wrong in ((3, "unlucky 3 \ufffd", []), (1, "unlucky 3", ["an activity failed before its last attempt"]), (3, "no text", ["the text of an error was lost"])):
+            lines = [{"at": at, "what": what, "run": RUN, "id": 3, "call": "a", "attempt": attempt, "how": "failed"} for at, what in ((1, "start"), (2, "end"))]
+            failed = event(2, "ActivityFailed", activity_execution_id="e", activity_attempt_id="a", message=text)
+            self.assertEqual(found(lines=lines, program=program, history=[scheduled, failed, event(9, "WorkflowCompleted")]), wrong)
+
+    def test_a_run_cannot_complete_if_it_was_cancelled_before_its_last_step_ended(self):
+        from rawproto import avro
+        program = {"id": "1", "steps": [{"op": "activity", "id": 3}]}
+        began, asked = event(1, "ActivityScheduled", activity_execution_id="e", arguments=avro.envelope([{"id": 3}])), event(2, "CooperativeCancellationRequested")
+        ended, left = event(3, "ActivityCompleted", activity_execution_id="e"), event(9, "WorkflowCompleted")
+        self.assertEqual(found(program=program, history=[began, asked, ended, left]), ["a run completed although it was cancelled"])
+        self.assertEqual(found(program=program, history=[began, ended, asked, left]), [])
+
+    def test_a_local_activity_runs_again_only_if_the_server_never_got_it(self):
+        twice = [{"at": at, "what": what, "run": RUN, "id": 3, "call": name, "attempt": 1, "how": "returned", "local": True}
+                 for at, what, name in ((2, "start", "a"), (2, "end", "a"), (5, "start", "b"), (5, "end", "b"))]
+        calls = [call(1, "poll"), call(3, "complete"), call(4, "poll", task="t2"), call(6, "complete", task="t2")]
+        refused = [calls[0], call(3, "complete", status=409, answer={"reason": "condition_wait_ended"}), *calls[2:]]
+        self.assertEqual(found(lines=twice, calls=calls), ["an activity ran twice"])
+        self.assertEqual(found(lines=twice, calls=refused), [])
+
     def test_a_side_effect_runs_again_only_if_the_server_never_got_it(self):
         twice = [{"at": at, "what": "effect", "run": RUN, "id": 3} for at in (2, 5)]
         calls = [call(1, "poll"), call(3, "complete"), call(4, "poll", task="t2"), call(6, "complete", task="t2")]
@@ -132,6 +163,9 @@ class Check(unittest.TestCase):
         opened = lambda at: [{"at": at, "what": "opened", "run": RUN, "scope": 2}]  # noqa: E731
         self.assertIn(kind, found(history=[*began, ended, left], program=program, lines=opened(2)))
         self.assertNotIn(kind, found(history=[*began, told, ended, left], program=program, lines=opened(2)))
+        # It ended while the workflow still waited in another cancelled scope for a step that had to stop first.
+        other = event(5, "CancellationScopeDeliveryPrepared", scope_id="t", sequence=4), event(8, "CancellationScopeDelivered", scope_id="t", sequence=4)
+        self.assertNotIn(kind, found(history=[*began, other[0], ended, other[1], left], program=program, lines=opened(2)))
         # The step ended first, and the workflow had left the cancelled scope.
         self.assertNotIn(kind, found(history=[*began, ended, left], program=program, lines=opened(8)))
 

@@ -31,11 +31,15 @@ interface Step {
   finally?: boolean;
   shield?: boolean;
   wrap?: boolean;
+  /** The cleanup is in no shield. It has a shielded scope of its own. */
+  bare?: boolean;
+  local?: boolean;
+  odd?: 'half' | 'nul';
 }
 
 const say = (what: string, about: object) => console.log(`program ${JSON.stringify({ what, ...about })}`);
-/** Every other error and heartbeat has half an emoji in its text, as `slice()` can leave it. The Server can't take that. */
-const half = (step: Step) => (/[13579]\b/.test(String(step.id)) ? ' \ud83d' : '');
+/** What the text of an error or a heartbeat has, and JSON or PostgreSQL can't hold: half an emoji, as `slice()` can leave it, or a NUL. */
+const odd = (step: Step) => (step.odd ? { half: ' \ud83d', nul: ' \0' }[step.odd] : '');
 /** The steps that have taken their time, by run. */
 const blocked = new Set<string>();
 const defined = <T extends object>(options: T) => Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
@@ -107,7 +111,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
       const start = (at: WorkflowContext, step: Step): DurablePromise => {
         switch (step.op) {
           case 'activity':
-            return at.activity(withActivityOptions(work, defined({
+            return at[step.local ? 'localActivity' : 'activity'](withActivityOptions(work, defined({
               cancellationPolicy: step.on_cancel,
               heartbeatTimeout: step.heartbeat,
               scheduleToCloseTimeout: step.within as number | undefined,
@@ -175,6 +179,8 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
         }
       };
 
+      const cleanScope = (at: WorkflowContext, step: Step) => (step.bare ? clean(at, step.clean!) : ctx.cancellationShield(() => clean(at, step.clean!)));
+
       const enter = async (at: WorkflowContext, step: Step) => {
         const before = ctx.signal.aborted;
         const body = async (scope: ScopeContext) => {
@@ -185,7 +191,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
           } catch (error) {
             if (!cancelled(error)) throw error;
             see(step, 'interrupted');
-            if (step.within) await ctx.cancellationShield(() => clean(scope, step.clean!));
+            if (step.within) await cleanScope(scope, step);
             throw step.wrap ? new Error('wrapped', { cause: error }) : error;
           } finally {
             scopes.delete(step.id);
@@ -197,7 +203,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
         } catch (error) {
           const cause = error instanceof Error && error.message === 'wrapped' ? error.cause : error;
           if (!cancelled(cause)) throw error;
-          if (step.clean && !step.within) await ctx.cancellationShield(() => clean(at, step.clean!));
+          if (step.clean && !step.within) await cleanScope(at, step);
           // It can have come from further out. Then it goes on.
           if (ctx.signal.aborted && !before) throw cause;
           return 'cancelled';
@@ -238,7 +244,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
           case 'cancel':
             return (at as ScopeContext).cancel('inside', { cleanupTimeoutSeconds: 600 });
           case 'fail':
-            throw new Error(`${step.id} meant to fail${half(step)}`);
+            throw new Error(`${step.id} meant to fail${odd(step)}`);
           default: {
             if (!step.finally) return start(at, step);
             let done: Step | undefined;
@@ -275,20 +281,20 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
 
   const activity = implementActivity(work, async (context, step) => {
     const { runId, attemptNumber, activityAttemptId } = context.info;
-    const about = { run: runId, id: step.id, attempt: attemptNumber, call: activityAttemptId };
+    const about = { run: runId, id: step.id, attempt: attemptNumber, call: activityAttemptId, local: step.local ?? false };
     say('start', about);
     let how = 'stopped';
     try {
       const ends = performance.now() + step.ms;
       for (let left = step.ms; left > 0; left = ends - performance.now()) {
         if (!step.silent) {
-          await context.heartbeat({ message: `goes on${half(step)}`, details: { left, half: half(step) } });
+          await context.heartbeat({ message: `goes on${odd(step)}`, details: { left, odd: odd(step) } });
           context.signal.throwIfAborted();
         }
         await new Promise((resolve) => setTimeout(resolve, Math.min(left, 300)));
       }
       how = attemptNumber <= (step.fails ?? 0) ? 'failed' : 'returned';
-      if (how === 'failed') throw new Error(`unlucky ${step.id}${half(step)}`);
+      if (how === 'failed') throw new Error(`unlucky ${step.id}${odd(step)}`);
       return `did ${step.id}`;
     } finally {
       say('end', { how, ...about });
