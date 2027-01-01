@@ -459,8 +459,15 @@ def retried(sdk: str) -> list[dict]:
         "scope": {"op": "scope", "id": 2, "steps": [local]}, "cleanup": {"op": "scope", "id": 2, "steps": [{"op": "cancel"}, {"op": "activity", "id": 3, "ms": 50}], "clean": [local]},
         "within": {"op": "scope", "id": 2, "steps": [{"op": "cancel"}, {"op": "activity", "id": 3, "ms": 50}], "clean": [local], "within": True}})
     # Or the losers of a race end, one each second. Some do while the local activity runs.
-    return [{"id": f"retried.{form}.{while_}", "steps": [*first, step, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": outside} for form, step in forms.items() for while_, first, outside in (
+    made = [{"id": f"retried.{form}.{while_}", "steps": [*first, step, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": outside} for form, step in forms.items() for while_, first, outside in (
         ("updates", [{"op": "timer", "id": 1, "seconds": 1}], [{"ms": 1000 + 250 * number, "cancel": ["nothing"]} for number in range(1, 13)]), ("loser", races, []))]
+    if "scoped local" not in CANNOT[sdk]:
+        # An update arrives before the first retry is due, so its task is the retry's. (The Server takes updates once it has the first task of a run.) It cancels the scope, the one around it, or nothing.
+        # Only Go and PHP can write this. The others allow no local activity in a scope, so their other programs say nothing about it.
+        made += [{"id": f"retried.update.{place}.{name}", "clean": [], "outside": [{"after": 2, "ms": 1200, "cancel": [target]}], "steps": [{"op": "activity", "id": 7, "ms": 50}, {"op": "scope", "id": 1, "steps": [
+            {"op": "scope", "id": 2, "steps": [{"op": "shield", "steps": [local]} if place == "shield" else local]}, {"op": "activity", "id": 8, "ms": 50}]}, {"op": "activity", "id": 9, "ms": 50}]}
+            for place in ("scope", "shield") for name, target in (("own", 2), ("around", 1), ("nothing", "nothing"))]
+    return made
 
 
 def short(sdk: str) -> list[dict]:
