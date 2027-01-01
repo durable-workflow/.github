@@ -130,24 +130,18 @@ class Worker:
 BEYOND_HISTORY = ("authored a local activity beyond its recorded history", "workflow produced a command absent from recorded history", "and a replay runs no activities")
 
 
-def replays_whole(cp: ControlPlane, worker: list[str], queue: str, workflow: str, run: str) -> list[str]:
+def replays_whole(cp: ControlPlane, worker: list[str], queue: str, workflow: str, run: str, settings: dict[str, str] | None = None) -> list[str]:
     """The exported history has to replay offline to the end that the run had: the worker compares the closing event too."""
     export = cp.t.get(f"/workflows/{workflow}/runs/{run}/history/export?schema=durable-workflow.portable.history-export&schema_version=1")[1]
     with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as file:
         json.dump(export, file, ensure_ascii=False)
         file.flush()
         try:
-            done = subprocess.run(worker, env={**os.environ, "REPLAY": file.name, "TASK_QUEUE": queue}, capture_output=True, text=True, timeout=60, check=False)
+            done = subprocess.run(worker, env={**os.environ, **(settings or {}), "REPLAY": file.name, "TASK_QUEUE": queue}, capture_output=True, text=True, timeout=60, check=False)
         except subprocess.TimeoutExpired:
             return ["the replay of the exported history doesn't end"]
     if done.returncode or "replay ok" not in done.stdout.splitlines():
-        # Go's replayer takes the last event for the end: https://github.com/durable-workflow/sdk-go/issues/621
         last = export["replay_body"]["history_events"][-1]["type"]
-        if last in ("UpdateCompleted", "MessageCursorAdvanced") and "workflow history export has an unsupported run outcome" in done.stdout:
-            return []
-        # Nor does it know a run that completed after a cancellation was requested, and before it was delivered.
-        if last == "WorkflowCompleted" and '"CooperativeCancellationRequested" is unsupported by sequential replay' in done.stdout:
-            return []
         # The Server ended this run in the middle of a task. So the workflow goes on with a step that history doesn't have,
         # which Go, PHP and Rust report. They compared every step before it.
         if last == "WorkflowTerminated" and any(text in done.stdout + done.stderr for text in BEYOND_HISTORY):
@@ -2034,6 +2028,14 @@ class AwaitRun(OverlapRun):
         return wrong
 
 
+def waits_for_code(sdk: str, case: dict) -> bool:
+    """Whether the SDK refuses this case's cancellation of a loser, and the run then waits for corrected code.
+
+    The other SDKs still raise an ordinary error. They change with their next versions (durable-workflow/.github#1045).
+    """
+    return sdk in ("python", "typescript") and case.get("by") in ("handle", "uncaught") and case["members"][case["cancels"]]["kind"] in ("child", "group", "signal")
+
+
 class LoserRun(Run):
     """A case of losers-v1.json: the workflow cancels one member of a race that has been decided."""
 
@@ -2050,13 +2052,25 @@ class LoserRun(Run):
                 self.wait("the race", lambda: any(e["event_type"] == "SelectionResolved" for e in self.events()))
             time.sleep(1)  # the workflow goes on to the loser
             self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
+        if waits_for_code(self.options.sdk, self.case):
+            self.wait("two failed tasks", lambda: self.closed() or sum(bool(re.search("workflow-tasks/[^/]+/fail 200$", line)) for line in self.proxy.log) >= 2, 40)
+            self.reason = str((self.cp.t.get(f"/workflows/{self.id}/debug")[1].get("latest_workflow_task_failure") or {}).get("message"))
+            self.workers[0].stop(35)
+            self.excused = len(self.workers[0].output)  # its failed tasks are what the case is about
+            self.settings = {"CORRECTED": "1"}
+            self.start_worker(0)
         # A run that stands still has no error: the Server refuses the task's commands, and the task is repeated.
         self.wait("the run to close", self.closed, 40)
         return self.events()
 
+    def replays_whole(self) -> list[str]:
+        return replays_whole(self.cp, self.options.worker, self.queue, self.id, self.run_id, self.settings)
+
     def errors(self) -> list[str]:
         # PHP logs also the error with which the workflow's own code ends a run.
-        return [line for line in super().errors() if not re.search(r"worker\.handler_failed (late$|cancel\(\) )", line)]
+        lines = [line for line in super().errors() if not re.search(r"worker\.handler_failed (late$|cancel\(\) )", line)]
+        # A refused call is an error in the worker's log, too.
+        return [line for line in lines if line not in self.workers[0].output] if waits_for_code(self.options.sdk, self.case) else lines
 
     def children_stopped(self) -> bool:
         started = [e["payload"] for e in self.events() if e["event_type"] == "ChildRunStarted"]
@@ -2070,7 +2084,12 @@ class LoserRun(Run):
         self.trace = kinds = [event["event_type"] for event in events]
         shown, kind = self.cp.describe(self.id), case["members"][case["cancels"]]["kind"] if "members" in case else "group"
         stays = kind in ("child", "group", "signal") or kind == "condition" and self.options.sdk == "go"
-        if case["by"] == "uncaught":
+        if waits_for_code(self.options.sdk, case):
+            if (shown.get("status"), shown.get("output")) != ("completed", f"{case['wins']} corrected"):
+                wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed by the corrected code")
+            if "cancel" not in self.reason.lower():
+                wrong.append(f"the Server has another reason why the run waits than the refused call: {self.reason}")
+        elif case["by"] == "uncaught":
             if shown.get("status") != "failed" or "cancel" not in str(events[-1]["payload"].get("message")).lower():
                 wrong.append(f"the run is {shown.get('status')} with {events[-1]['payload']}, not failed with the refused call")
         elif case["by"] == "failed_group":
@@ -2084,7 +2103,7 @@ class LoserRun(Run):
                 wrong.append(f"the run is {shown.get('status')}, not cancelled")
         elif (shown.get("status"), shown.get("output")) != ("completed", said := f"{case['wins']} {'refused' if stays and case['by'] == 'handle' else 'taken'}"):
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said!r}")
-        if kinds.count("ActivityCompleted") != (case["by"] not in ("uncaught", "run")):
+        if kinds.count("ActivityCompleted") != (case["by"] != "run" and (case["by"] != "uncaught" or waits_for_code(self.options.sdk, case))):
             wrong.append(f"the activity after the race completed {kinds.count('ActivityCompleted')} times")
         try:
             if case["by"] in ("scope", "scope_awaited", "run", "failed_group"):

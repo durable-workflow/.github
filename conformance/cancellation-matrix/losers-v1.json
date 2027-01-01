@@ -3,8 +3,8 @@
   "description": "A race of two members is decided. Four seconds later, the workflow cancels the member at `cancels`, and goes on with a timer and an activity. Except in `run`, the run isn't cancelled, and it has to complete, with each step once, and replay.",
   "members": "A child with negative seconds fails after them. A condition never holds, and its seconds are its timeout.",
   "by": {
-    "handle": "through the member's handle, or in Go and TypeScript with the call that cancels all losers. An activity and a timer can be cancelled like that. A child, a group and a signal can't: the call fails before anything is sent, and the workflow handles the error. A condition has no wait left to cancel.",
-    "uncaught": "in the same way, but the workflow doesn't handle the error, and the run fails with it",
+    "handle": "through the member's handle, or in Go and TypeScript with the call that cancels all losers. An activity and a timer can be cancelled like that. A child, a group and a signal can't: the call fails before anything is sent, and the workflow handles the error. In Python and TypeScript the workflow task fails all the same, and the run goes on with corrected code. A condition has no wait left to cancel.",
+    "uncaught": "in the same way, but the workflow doesn't handle the error, and the run fails with it. In Python and TypeScript it waits for corrected code, as above",
     "scope": "the workflow starts the race in a scope, leaves it, and cancels the scope. The children have to stop. In Python and Rust it then awaits the loser. A Go scope holds no race.",
     "scope_awaited": "the same, and TypeScript awaits the loser too",
     "failed_group": "no race: a group of two, `open`, has failed with its first member, and the second one is still open. The workflow handles the failure and cancels the scope, inside of it or after it has left it (`leaves`). The open member has to stop. Go refuses a group in a scope.",

@@ -87,12 +87,16 @@ export function losers({ CancelledError, defineActivity, defineSignal, defineWor
       if (input.by === 'run') return JSON.stringify(await ended.loser.open);
       index = ended.index;
       await ctx.sleep(4);
-      try {
-        await ended.handle.cancelLosers();
-      } catch (error) {
-        if (input.by === 'uncaught') throw error;
-        console.log(`refused ${(error as Error).message}`);
-        said = 'refused';
+      if (process.env['CORRECTED']) {
+        said = 'corrected';
+      } else {
+        try {
+          await ended.handle.cancelLosers();
+        } catch (error) {
+          if (input.by === 'uncaught') throw error;
+          console.log(`refused ${(error as Error).message}`);
+          said = 'refused';
+        }
       }
     }
     await ctx.sleep(1);
