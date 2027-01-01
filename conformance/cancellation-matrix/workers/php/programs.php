@@ -151,7 +151,7 @@ final class MatrixProgram
             'block' => $this->block($step),
             'effect' => $this->effect($step),
             'cancel' => $this->scopes[array_key_last($this->scopes)]->cancel('inside', 600),
-            'fail' => throw new RuntimeException(($step['id'] ?? '') . ' meant to fail'),
+            'fail' => throw new RuntimeException(($step['id'] ?? '') . ' meant to fail' . self::odd($step)),
         };
     }
 
@@ -162,15 +162,27 @@ final class MatrixProgram
         $ctx = $this->ctx;
 
         return match ($step['op']) {
-            'activity' => $ctx->deferActivity('matrix.program.work', [$step + ['seen' => array_slice($this->seen, -1)]], array_filter([
-                'cancellation_policy' => $step['on_cancel'] ?? null, 'heartbeat_timeout' => $step['heartbeat'] ?? null, 'schedule_to_close_timeout' => $step['within'] ?? null,
-                'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => [1, 2]] : null,
-            ])),
+            'activity' => $step['local'] ?? false ? fn (): mixed => $ctx->localActivity(...$this->call($step)) : $ctx->deferActivity(...$this->call($step)),
             'child' => $ctx->deferChildWorkflow('matrix.program', [$step], self::childOptions($step)),
             'timer' => $ctx->deferTimer($step['seconds']),
             'condition' => $ctx->deferCondition(static fn (): bool => count($ctx->signals('go')) >= $step['signals'], "signals-{$step['id']}", $step['seconds'] ?? null),
             'group' => fn (): array => $ctx->all(array_map($this->member(...), $step['members']), $step['policy'] ?? null),
         };
+    }
+
+    /** What the workflow passes to the call of an activity. */
+    private function call(array $step): array
+    {
+        return ['matrix.program.work', [$step + ['seen' => array_slice($this->seen, -1)]], array_filter([
+            'cancellation_policy' => $step['on_cancel'] ?? null, 'heartbeat_timeout' => $step['heartbeat'] ?? null, 'schedule_to_close_timeout' => $step['within'] ?? null,
+            'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => [1, 2]] : null,
+        ])];
+    }
+
+    /** What the text of an error has, and JSON or PostgreSQL can't hold: a part of an emoji, as after a text was cut, or a NUL. */
+    private static function odd(array $step): string
+    {
+        return ['half' => " \xF0\x9F", 'nul' => " \0"][$step['odd'] ?? ''] ?? '';
     }
 
     private static function childOptions(array $step): array
@@ -181,11 +193,11 @@ final class MatrixProgram
     private function plain(array $step): mixed
     {
         if (!($step['finally'] ?? false)) {
-            return $step['op'] === 'group' ? $this->member($step)() : $this->ctx->all([$this->member($step)])[0];
+            return $this->await($step);
         }
         $done = null;
         try {
-            $value = $this->ctx->all([$this->member($step)])[0];
+            $value = $this->await($step);
             $done = new ArrayObject();
 
             return $value;
@@ -197,6 +209,13 @@ final class MatrixProgram
             // Fails if the worker drops the run while it waits here. No other run may notice.
             $done->count();
         }
+    }
+
+    private function await(array $step): mixed
+    {
+        $member = $this->member($step);
+
+        return $member instanceof Closure ? $member() : $this->ctx->all([$member])[0];
     }
 
     private function race(array $step): mixed
@@ -289,7 +308,8 @@ final class MatrixProgram
     {
         $ctx = $this->ctx;
         $before = $ctx->isCancellationRequested();
-        $cleanup = fn (): mixed => $ctx->cancellationShield(fn (): mixed => $this->clean($step['clean'] ?? []));
+        $clean = fn () => $this->clean($step['clean'] ?? []);
+        $cleanup = $step['bare'] ?? false ? $clean : static fn (): mixed => $ctx->cancellationShield($clean);
         $within = $step['within'] ?? false;
         try {
             $ctx->cancellationScope(function (CancellationScope $scope) use ($ctx, $step, $cleanup, $within): void {
@@ -326,7 +346,7 @@ final class MatrixProgram
     public static function work(ActivityContext $context, array $step): string
     {
         $say = static function (string $what, array $more = []) use ($context, $step): void {
-            echo 'program '.json_encode(['what' => $what, 'run' => $context->runId, 'id' => $step['id'], 'attempt' => $context->attemptNumber, 'call' => $context->activityAttemptId] + $more)."\n"; // in one piece, because several processes write here
+            echo 'program '.json_encode(['what' => $what, 'run' => $context->runId, 'id' => $step['id'], 'attempt' => $context->attemptNumber, 'call' => $context->activityAttemptId, 'local' => $step['local'] ?? false] + $more)."\n"; // in one piece, because several processes write here
         };
         $say('start');
         $how = 'stopped';
@@ -341,7 +361,7 @@ final class MatrixProgram
             if ($context->attemptNumber <= ($step['fails'] ?? 0)) {
                 $how = 'failed';
 
-                throw new RuntimeException("unlucky {$step['id']}");
+                throw new RuntimeException("unlucky {$step['id']}" . self::odd($step));
             }
             $how = 'returned';
 

@@ -19,6 +19,7 @@ MATRIX_CASES   for `lost-worker`, only the cases whose ID contains one of these,
 MATRIX_POINTS  for `lost-worker`, `middle` (default) or `all`: where the worker is lost.
 MATRIX_STOP    for `lost-worker`, `true` asks the worker to stop in place of killing it.
 MATRIX_PROGRAMS  for `programs`, `named` or FROM:COUNT. 40 of them run at a time.
+MATRIX_ONLY    for `programs`, a regular expression for their IDs. Empty for all.
 MATRIX_CACHE   for `programs`, how many runs a worker keeps in memory.
 MATRIX_SMALL  `true` runs the small set of cases.py. The other suites always run whole.
 
@@ -155,7 +156,7 @@ def random_programs(sdk: str, reports: Path) -> bool:
         for part in parts:
             print(f"\n== programs: {part}, cache {cache}", flush=True)
             run = subprocess.run([sys.executable, str(HERE / "program_run.py"), "--server", address, "--token", TOKEN, "--sdk", sdk, "--worker", worker,
-                                  "--programs", part, "--cache", cache, "--report", str(reports / f"programs-{part.replace(':', '-')}-{cache}.json")], check=False)
+                                  "--programs", part, "--only", os.environ.get("MATRIX_ONLY", ""), *(["--seconds", "0"] if part == "named" else []), "--cache", cache, "--report", str(reports / f"programs-{part.replace(':', '-')}-{cache}.json")], check=False)
             failed = failed or run.returncode != 0
     finally:
         keep_server(reports)

@@ -30,26 +30,26 @@ def say(what, **fields):
     print("program", json.dumps({"what": what, **fields}), flush=True)
 
 
-def half(step):
-    """Every other error and heartbeat has half an emoji in its text, as after a text was cut. The Server can't take that."""
-    return " \ud83d" if re.search(r"[13579]\b", str(step.get("id"))) else ""
+def odd(step):
+    """What the text of an error or a heartbeat has, and JSON or PostgreSQL can't hold: half an emoji, as after a text was cut, or a NUL."""
+    return {"half": " \ud83d", "nul": " \0"}.get(step.get("odd"), "")
 
 
 @activity.defn(name="matrix.program.work")
 async def work(step):
     info = activity.context().info
-    about = {"run": info.run_id, "id": step["id"], "attempt": info.attempt_number, "call": info.activity_attempt_id}
+    about = {"run": info.run_id, "id": step["id"], "attempt": info.attempt_number, "call": info.activity_attempt_id, "local": step.get("local", False)}
     say("start", **about)
     how = "stopped"
     try:
         ends = time.monotonic() + step["ms"] / 1000
         while (left := ends - time.monotonic()) > 0:
             if not step.get("silent"):
-                await activity.context().heartbeat({"left": left, "half": half(step)})
+                await activity.context().heartbeat({"left": left, "odd": odd(step)})
             await asyncio.sleep(min(left, 0.3))
         how = "failed" if info.attempt_number <= step.get("fails", 0) else "returned"
         if how == "failed":
-            raise RuntimeError(f"unlucky {step['id']}{half(step)}")
+            raise RuntimeError(f"unlucky {step['id']}{odd(step)}")
         return f"did {step['id']}"
     finally:
         say("end", how=how, **about)
@@ -132,8 +132,9 @@ class Program:
         ctx, op = self.ctx, step["op"]
         if op == "activity":
             retries = {"retry_policy": {"max_attempts": step["attempts"], "backoff_seconds": [1, 2]}} if "attempts" in step else {}
-            return ctx.schedule_activity("matrix.program.work", [{"seen": self.seen[-1:], **step}], cancellation_policy=step.get("on_cancel"), heartbeat_timeout=step.get("heartbeat"),
-                                         schedule_to_close_timeout=step.get("within"), **retries)
+            call = ctx.local_activity if step.get("local") else ctx.schedule_activity
+            return call("matrix.program.work", [{"seen": self.seen[-1:], **step}], cancellation_policy=step.get("on_cancel"), heartbeat_timeout=step.get("heartbeat"),
+                        schedule_to_close_timeout=step.get("within"), **retries)
         if op == "child":
             return ctx.start_child_workflow("matrix.program", [step], cancellation_policy=step.get("on_cancel"), parent_close_policy=step.get("on_close"))
         if op == "timer":
@@ -216,7 +217,7 @@ class Program:
         return (yield self.ctx.side_effect(note))
 
     def fail(self, step):
-        raise RuntimeError(f"{step.get('id')} meant to fail{half(step)}")
+        raise RuntimeError(f"{step.get('id')} meant to fail{odd(step)}")
         yield
 
     def cancel(self, _step):
@@ -226,6 +227,13 @@ class Program:
     def shield(self, step):
         with self.ctx.cancellation_shield():
             yield from self.steps(step["steps"])
+
+    def clean_scope(self, step):
+        if step.get("bare"):
+            yield from self.clean(step["clean"])
+        else:
+            with self.ctx.cancellation_shield():
+                yield from self.clean(step["clean"])
 
     def scope(self, step):
         before = self.ctx.is_cancellation_requested
@@ -239,8 +247,7 @@ class Program:
             except WorkflowCancelled as cancelled:
                 self.see(step, "interrupted")
                 if step.get("within"):
-                    with self.ctx.cancellation_shield():
-                        yield from self.clean(step["clean"])
+                    yield from self.clean_scope(step)
                 if step.get("wrap"):
                     raise Wrapped("wrapped") from cancelled
                 raise
@@ -253,8 +260,7 @@ class Program:
             return "left"
         except (WorkflowCancelled, Wrapped) as error:
             if "clean" in step and not step.get("within"):
-                with self.ctx.cancellation_shield():
-                    yield from self.clean(step["clean"])
+                yield from self.clean_scope(step)
             # It can have come from further out. Then it goes on.
             if self.ctx.is_cancellation_requested and not before:
                 raise (error.__cause__ if isinstance(error, Wrapped) else error)

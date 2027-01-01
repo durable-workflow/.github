@@ -38,6 +38,8 @@ type randomStep struct {
 	Shield   bool         `json:"shield,omitempty"`
 	Wrap     bool         `json:"wrap,omitempty"`
 	Winner   bool         `json:"winner,omitempty"`
+	Local    bool         `json:"local,omitempty"`
+	Odd      string       `json:"odd,omitempty"`
 	Seen     [][2]string  `json:"seen,omitempty"`
 }
 
@@ -99,6 +101,11 @@ func (step randomStep) activity() workflow.ActivityOptions {
 	return options
 }
 
+// odd is what the text of an error has, and JSON or PostgreSQL can't hold: a part of an emoji, as after a text was cut, or a NUL.
+func (step randomStep) odd() string {
+	return map[string]string{"half": " \xf0\x9f", "nul": " \x00"}[step.Odd]
+}
+
 func (step randomStep) child() workflow.ChildWorkflowOptions {
 	return workflow.ChildWorkflowOptions{CancellationPolicy: workflow.ChildCancellationPolicy(step.OnCancel), ParentClosePolicy: workflow.ParentClosePolicy(step.OnClose)}
 }
@@ -149,6 +156,12 @@ func (step randomStep) seconds() time.Duration {
 func (run *programRun) step(ctx workflow.Context, step randomStep) (string, error) {
 	switch step.Op {
 	case "activity":
+		if step.Local {
+			options := step.activity()
+			return workflow.CallLocalActivityWithOptions(ctx, programWork, run.noted(step), workflow.LocalActivityOptions{
+				HeartbeatTimeout: options.HeartbeatTimeout, RetryPolicy: options.RetryPolicy, CancellationPolicy: options.CancellationPolicy,
+			})
+		}
 		return workflow.CallActivityWithOptions(ctx, programWork, run.noted(step), step.activity())
 	case "child":
 		return said(workflow.CallChildWorkflowWithOptions(ctx, randomProgram, step, step.child()))
@@ -187,7 +200,7 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 			return fmt.Sprint(time.Now().UnixNano()), nil
 		})
 	case "fail":
-		return "", fmt.Errorf("%v meant to fail", step.ID)
+		return "", fmt.Errorf("%v meant to fail%s", step.ID, step.odd())
 	}
 	return "", errors.New("unknown step " + step.Op)
 }
@@ -345,7 +358,7 @@ func runProgram(ctx workflow.Context, program randomStep) ([][2]string, error) {
 func workOnce(ctx context.Context, step randomStep) (string, error) {
 	info, _ := worker.ActivityInfoFromContext(ctx)
 	say := func(what, how string) {
-		tell(what, map[string]any{"run": info.RunID, "id": step.ID, "attempt": info.AttemptNumber, "call": info.AttemptID, "how": how})
+		tell(what, map[string]any{"run": info.RunID, "id": step.ID, "attempt": info.AttemptNumber, "call": info.AttemptID, "local": step.Local, "how": how})
 	}
 	say("start", "")
 	how := "stopped"
@@ -364,7 +377,7 @@ func workOnce(ctx context.Context, step randomStep) (string, error) {
 	}
 	if info.AttemptNumber <= step.Fails {
 		how = "failed"
-		return "", fmt.Errorf("unlucky %v", step.ID)
+		return "", fmt.Errorf("unlucky %v%s", step.ID, step.odd())
 	}
 	how = "returned"
 	return fmt.Sprint("did ", step.ID), nil

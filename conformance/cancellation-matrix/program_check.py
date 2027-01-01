@@ -49,6 +49,7 @@ class Check:
         self.workers = {worker["name"]: worker for worker in report["workers"]}
         self.histories: dict[str, History] = {}
         self.parents: dict[str, str] = {}  # the program's ID for each run
+        self.steps: dict[tuple, dict] = {}  # a run and an ID give the program's step
         self.opened: dict[tuple, float] = {}  # when a worker first told that it opened a scope of a run
         for at, line in sorted((at, line) for worker in report["workers"] for at, line in worker["lines"]):
             told = json.loads(line)
@@ -56,6 +57,7 @@ class Check:
                 self.opened.setdefault((told["run"], told["scope"]), at)
         for run in report["runs"]:
             self.histories[run["run"]], self.parents[run["run"]] = History(run["history"]), run["program"]["id"]
+            self.steps |= {(run["run"], str(step.get("id"))): step for step in every_step(run["program"])}
             for child in run["children"]:
                 self.histories[child["run"]], self.parents[child["run"]] = History(child["history"]), run["program"]["id"]
 
@@ -187,6 +189,7 @@ class Check:
             for at, line in worker["lines"]:
                 told = json.loads(line)
                 if told["what"] == "start":
+                    self.counts["local activity"] += bool(told.get("local"))
                     last[told["call"]] = told | {"at": at, "worker": worker, "ended": None, "how": None}
                     starts.setdefault((told["run"], str(told["id"])), []).append(last[told["call"]])
                 elif told["what"] == "end":
@@ -203,10 +206,35 @@ class Check:
                 if again is None:
                     continue
                 why = ("its worker was lost" if lost else "it failed" if call["how"] == "failed" else "its worker stopped" if stops and call["how"] != "returned" else
-                       "its time was over" if call["call"] in timed_out else None)
+                       "its time was over" if call["call"] in timed_out else
+                       self.ran_again(run, call["worker"], call["at"], again["worker"], again["at"]) if call.get("local") else None)
                 self.counts[f"again, {why or 'WITHOUT A REASON'}: activity"] += 1
                 if why is None:
                     self.fault("an activity ran twice", f"step {step}: {[(one['at'], one['worker']['name'], one['attempt'], one['how'], one['ended']) for one in (call, again)]}", run)
+
+            self.attempts(run, step, calls)
+
+    def attempts(self, run: str, step: str, calls: list[dict]) -> None:
+        """An activity that failed had all its attempts, and its text arrived, whatever was in it."""
+        sent = self.steps.get((run, step), {})
+        if run not in self.histories or "attempts" not in sent:
+            return
+        for _, kind, payload in self.histories[run].events:
+            if kind == "ActivityFailed" and payload.get("activity_attempt_id") == calls[-1]["call"] and calls[-1]["how"] == "failed" and payload.get("exception_type") != "activity_lease_expired":  # The report may have met a worker that was frozen.
+                if calls[-1]["attempt"] < sent["attempts"]:
+                    self.fault("an activity failed before its last attempt", f"step {step}: {calls[-1]['attempt']} of {sent['attempts']}", run)
+                if f"unlucky {step}" not in json.dumps(payload):
+                    self.fault("the text of an error was lost", f"step {step}: {json.dumps(payload)}", run)
+
+    def ran_again(self, run: str, worker: dict, at: float, other: dict, again: float) -> str | None:
+        """Why what ran in a workflow task ran once more: the Server never got the task of the first time, or won't get that of the second."""
+        def refused(who: dict, since: float, until: float) -> bool:
+            # It ran in the last task of the run that this worker had got by then.
+            task = next((call["task"] for call in reversed(who["calls"]) if call["route"] == "poll" and call["kind"] == "workflow" and call["run_id"] == run and call["at"] <= since), None)
+            return any(call["task"] == task and call["status"] >= 400 and since - 1 <= call["at"] <= until for call in who["calls"])
+        return ("its worker was lost" if self.lost(worker, at, again) else "the Server had refused its task" if refused(worker, at, again) else
+                "another worker had got the second one's task" if other is not worker and refused(other, again, again + 2) else
+                "its worker stopped" if worker["told"] and at > worker["told"] - 1 else None)
 
     def effects(self) -> None:
         """The function of a side effect runs once. It runs again only if the Server never got the task in which it ran."""
@@ -220,13 +248,7 @@ class Check:
             self.counts["side effect"] += 1
             times.sort(key=lambda time: time[0])
             for (at, worker), (again, other) in zip(times, times[1:]):
-                # It ran in the last task of the run that this worker had got by then.
-                def refused(who: dict, since: float, until: float) -> bool:
-                    task = next((call["task"] for call in reversed(who["calls"]) if call["route"] == "poll" and call["kind"] == "workflow" and call["run_id"] == run and call["at"] <= since), None)
-                    return any(call["task"] == task and call["status"] >= 400 and since - 1 <= call["at"] <= until for call in who["calls"])
-                why = ("its worker was lost" if self.lost(worker, at, again) else "the Server had refused its task" if refused(worker, at, again) else
-                       "another worker had got the second one's task" if other is not worker and refused(other, again, again + 2) else
-                       "its worker stopped" if worker["told"] and at > worker["told"] - 1 else None)
+                why = self.ran_again(run, worker, at, other, again)
                 self.counts[f"again, {why or 'WITHOUT A REASON'}: side effect"] += 1
                 if why is None:
                     self.fault("a side effect ran twice", f"step {step}: {[(at, worker['name']), (again, other['name'])]}", run)
@@ -258,14 +280,29 @@ class Check:
             self.fault(message if message.startswith("FAULT") else "the workflow failed", f"{failures[-1][1].get('exception_type')}: {message}", key)
         elif delivered and run["status"] != "cancelled" or not history.of(RUN_CANCELLED) and run["status"] != "completed":
             self.fault("a run ended wrongly", f"it's {run['status']}, and its cancellation was delivered {delivered} times", key)
+        elif not delivered and run["status"] == "completed" and self.missed(run, history):
+            self.fault("a run completed although it was cancelled", history.last(), key)
         if delivered and not failures and not any(line_of(payload) == "cleaned" for payload in self.scheduled(history)):
             self.fault("a cleanup was lost", history.last(), key)
         for child in run["children"]:
             self.child(child)
         self.scopes(run, history)
+        self.protected(run, history)
         self.undelivered(run, history)
         self.unheard(run, history)
         self.notes(run, history, key)
+
+    def missed(self, run: dict, history: History) -> bool:
+        """The last step is an activity outside of every scope and shield. Whoever waits for it gets a cancellation that came before its end."""
+        last = str((run["program"]["steps"] or [{}])[-1].get("id"))
+        execution, asked = None, False
+        for _, kind, payload in history.events:
+            asked = asked or kind in RUN_CANCELLED
+            if kind == "ActivityScheduled" and line_of(payload) == last:
+                execution = payload["activity_execution_id"]
+            elif kind in ACTIVITY_ENDS and payload.get("activity_execution_id") == execution:
+                return asked
+        return False
 
     def notes(self, run: dict, history: History, key: str) -> None:
         """Two of three `note` updates make a wrong call, and those fail. Each other one has its answer."""
@@ -316,6 +353,14 @@ class Check:
                 self.fault(f"a step began in a cancelled scope: {kind}", f"sequence {payload.get('sequence')} in {scope}", run["run"])
 
 
+    def protected(self, run: dict, history: History) -> None:
+        """No cancellation stops an activity that the workflow waits for directly in a shield or in a cleanup."""
+        safe = {str(step["id"]) for block in every_step(run["program"]["steps"]) for step in ((block["steps"] if block["op"] == "shield" else []) + block.get("clean", [])) if step["op"] == "activity"}
+        executions = {payload["activity_execution_id"]: line_of(payload) for payload in self.scheduled(history)}
+        for _, payload in history.of({"ActivityCancelled"}):
+            if (step := executions.get(payload.get("activity_execution_id"))) in safe:
+                self.fault("an activity in a shield was stopped", f"step {step}", run["run"])
+
     def undelivered(self, run: dict, history: History) -> None:
         """A scope is cancelled, then a step ends that the workflow waits for in it: the workflow gets the cancellation there, or the cleanup never runs."""
         if history.of(RUN_CANCELLED) or history.of({"WorkflowFailed"}):
@@ -359,6 +404,13 @@ class Check:
                 elif payload.get("sequence") == sequence and kind in ENDED_BY_ITSELF and at >= self.opened.get((run["run"], scope), math.inf) and asked & inside - told:
                     self.fault("a scope waited for a step although it was cancelled", f"scope {scope} waited for sequence {sequence}", run["run"])
                     break
+
+
+def every_step(value) -> list[dict]:
+    """All steps of a program, also in other steps."""
+    if isinstance(value, list):
+        return [step for one in value for step in every_step(one)]
+    return [*([value] if "op" in value else []), *(step for one in value.values() if isinstance(one, (dict, list)) for step in every_step(one))] if isinstance(value, dict) else []
 
 
 def awaited_from_outside(steps: list[dict], scope: int | None = None, began: dict | None = None) -> list[tuple[int, dict]]:

@@ -11,15 +11,16 @@ import sys
 
 # Only a cancellation ends such a step, so a run that stands still doesn't end by chance.
 LONG = 3600
-STEPS = ("activity",) * 3 + ("child", "timer", "condition", "effect") + ("group",) * 2 + ("race",) * 3 + ("start",) * 2 + ("join",) * 2
+STEPS = ("activity",) * 3 + ("local",) * 2 + ("child", "timer", "condition", "effect") + ("group",) * 2 + ("race",) * 3 + ("start",) * 2 + ("join",) * 2
 BLOCKS = ("scope",) * 4 + ("shield",) * 2
-SHAPES = ("undo", "undo", "cut", "cut", "left", "left", "inner", "noted", "nested", "stopped_group", "waited_again")
+SHAPES = ("undo", "undo", "cut", "cut", "left", "left", "inner", "noted", "nested", "stopped_group", "waited_again", "guarded")
 # The Server rounds nothing: an SDK has to send whole seconds, 0 or more. TODO(durable-workflow/server#2400): in races too once Server 3.85.0 is out.
 DURATIONS = (-5, 0, 0.3, 1, 1, 1.5, 2, 2)
 PAIRS = ("timer activity", "timer child", "timer condition", "child condition", "timer group", "group condition")
 # What an SDK can't write: a group with a condition in it, a group or race with a child while a scope is open, any group or race there,
 # a step that goes on while the workflow does, such as the loser of a race, a child beside other kinds in a group with a policy, or a group in a group, or a time limit of 0, which means none there.
-CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "limit of 0"}, "php": {"scoped child member"}, "python": {"condition member"}, "rust": {"child member with a policy"}, "typescript": {"nested group"}}
+# A local activity while a scope is open, in a group, in one in a shield, in one with a failure policy, or with a cancellation policy.
+CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "limit of 0"}, "php": {"scoped child member"}, "python": {"condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"child member with a policy", "scoped local", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local policy"}}
 
 
 class Maker:
@@ -28,7 +29,7 @@ class Maker:
         self.last = 0
         self.outside: list[dict] = []
         self.kept: list[str] = []
-        self.scopes = 0  # how many are open at this place
+        self.scopes = self.shields = 0  # how many are open at this place
         # Once a run has its cancellation, the Server holds back updates, and they are how the driver cancels a scope.
         # So in such a run each step ends by itself, and the driver leaves the scopes of its cleanup alone.
         # TODO(durable-workflow/server#2390): cancel those too once the Server gives these updates to a worker.
@@ -59,9 +60,9 @@ class Maker:
             return [self.scope(steps, depth - 1)]
         if kind == "shield":
             scope = "scoped group" in self.cannot  # Go's shield is a scope.
-            self.scopes += scope
+            self.scopes, self.shields = self.scopes + scope, self.shields + 1
             steps = self.steps(depth - 1, 1, 2, cleanup)
-            self.scopes -= scope
+            self.scopes, self.shields = self.scopes - scope, self.shields - 1
             return [{"op": "shield", "steps": steps}]
         if kind == "join":
             # A name that no step was kept under gives nothing to wait for.
@@ -73,7 +74,8 @@ class Maker:
 
     def can(self, kind: str) -> bool:
         """Whether the SDK can write this here."""
-        return not ("open step" in self.cannot and kind in ("start", "join", "left", "inner", "noted", "waited_again")
+        return not ("open step" in self.cannot and kind in ("start", "join", "left", "inner", "noted", "waited_again", "guarded")
+                    or "scoped local" in self.cannot and kind == "local" and self.scopes
                     or "scoped group" in self.cannot and (kind == "stopped_group" or self.scopes and kind in ("group", "race")))
 
     def shielded(self, step: dict, percent: int) -> dict:
@@ -84,8 +86,7 @@ class Maker:
         if long:
             return step | {"ms": long * 1000, "heartbeat": 4}
         if self.chance(25):
-            # How many attempts fail, and how many there are.
-            step |= {"fails": self.random.randint(1, 3), "attempts": 3}
+            step |= self.fails()
         if self.chance(5):
             # Without a heartbeat the Server may give it to another worker.
             step |= {"ms": step["ms"] + 3000, "silent": True}
@@ -98,12 +99,31 @@ class Maker:
                 step["finally"] = True
         return step
 
+    def fails(self) -> dict:
+        """How many attempts fail, and how many there are. The text of some errors has what JSON or PostgreSQL can't hold."""
+        return {"fails": self.random.randint(1, 3), "attempts": 3} | self.odd()
+
+    def odd(self) -> dict:
+        return {"odd": self.random.choice(("half", "nul"))} if self.chance(50) else {}
+
+    def local(self, member: bool = False) -> dict:
+        """An activity that runs in the workflow's own worker."""
+        step = {"op": "activity", "local": True, "id": self.id(), "ms": self.random.randrange(900)} | (self.fails() if self.chance(40) else {})
+        if self.chance(30):
+            step["heartbeat"] = self.random.choice((4, 5))
+        if not member:
+            if "local policy" not in self.cannot and (policy := self.random.choice((None, None, "try_cancel", "wait_cancellation_completed"))):
+                step["on_cancel"] = policy
+            if self.chance(33):
+                step["finally"] = True
+        return step
+
     def child(self, member: bool = False, long: int = 0) -> dict:
         step = {"op": "child", "id": self.id(), "clean": [self.timer(1)] if self.chance(50) else []}
         ends = long or self.random.choice((0, 0, 1, 1, 3, 20))
         step["steps"] = [self.timer(ends)] if ends else []
         if not long and self.chance(15):
-            step["steps"].append({"op": "fail", "id": step["id"]})
+            step["steps"].append({"op": "fail", "id": step["id"]} | self.odd())
         if not member:
             policies = (None, None, "wait_cancellation_completed") if long else (None, None, "wait_cancellation_completed", "abandon")
             if policy := self.random.choice(policies):
@@ -119,7 +139,7 @@ class Maker:
         return {"op": "effect", "id": self.id()}
 
     def condition(self, _member: bool = False) -> dict:
-        step = {"op": "condition", "id": self.id(), "signals": self.random.randint(1, 3)}
+        step = {"op": "condition", "id": self.id(), "signals": self.random.randint(0, 3)}  # With 0, it's true already.
         return step | ({"seconds": self.random.choice((-1 if "limit of 0" in self.cannot else 0, 0.5, 3, 3, 3))} if self.chance(50) else {})
 
     def members(self, count: int, policy: str | None = None) -> list[dict]:
@@ -128,12 +148,14 @@ class Maker:
             kinds.remove(self.child)
         if "condition member" in self.cannot:
             kinds.remove(self.condition)
+        if not self.cannot & ({"local member"} | ({"scoped local"} if self.scopes else set()) | ({"shielded local member"} if self.shields else set()) | ({"local member with a policy"} if policy else set())):
+            kinds.append(self.local)
         return [self.random.choice(kinds)(True) for _ in range(count)]
 
     def group(self, policy: str | None = None) -> dict:
         policy = policy or self.random.choice((None, None, "cancel_remaining", "settle"))
         members = self.members(self.random.randint(2, 4), policy)
-        works = [member for member in members if member["op"] == "activity"]
+        works = [member for member in members if member["op"] == "activity" and "local" not in member]
         if len(works) > 1 and works[0]["id"] % 3 == 0:
             # Two members fail, and the later one first. A third may end after that.
             works[0] |= {"ms": 800, "fails": 1, "attempts": 1}
@@ -270,6 +292,28 @@ class Maker:
         self.cancel([scope["id"]])
         return [scope | {"clean": [join, *scope.get("clean", [])]}]
 
+    def guarded(self, _depth: int, _cleanup: bool) -> list[dict]:
+        """A cleanup in a shielded scope of its own, and not in a shield. It waits for a step from outside, or for the loser of a race."""
+        slow = self.activity(True, long=self.random.randint(2, 4))
+        if self.chance(50):
+            begin = self.start(slow)
+        else:
+            begin = {"op": "race", "id": self.id(), "members": [self.timer(1), slow], "keep": self.name()}
+        self.kept.remove(begin["keep"])
+        place, cancelled = self.random.choice(("run", "outer", "scope")), self.random.choice(("itself", "scope", "outer"))
+        return guarded(self.id, begin, place, cancelled, self.chance(40), self.driver_ends, self.cancel, [self.activity()])
+
+
+def guarded(number, begin: dict, place: str, cancelled: str, within: bool, ends: int, cancel, more: list[dict]) -> list[dict]:
+    """`begin` starts in the `run`, in an `outer` scope or in the `scope` with the cleanup. One of these scopes is cancelled."""
+    guard = {"op": "scope", "id": number(), "shield": True, "steps": [{"op": "join", "keep": begin["keep"]}, *more]}
+    stop = [{"op": "cancel"}] if cancelled == "itself" else []
+    scope = {"op": "scope", "id": number(), "steps": [*([begin] if place == "scope" else []), *stop, {"op": "timer", "id": number(), "seconds": ends}], "clean": [guard], "bare": True} | ({"within": True} if within else {})
+    outer = {"op": "scope", "id": number(), "steps": [*([begin] if place == "outer" else []), scope, {"op": "activity", "id": number(), "ms": 50}]}
+    if not stop:
+        cancel([(scope if cancelled == "scope" else outer)["id"]], after=scope["id"])
+    return [*([begin] if place == "run" else []), outer]
+
 
 def named(sdk: str) -> list[dict]:
     """Small programs around faults that random ones have found: a cleanup in which something still runs, and ends later."""
@@ -305,7 +349,7 @@ def named(sdk: str) -> list[dict]:
                     if place == "inner":
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]})
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted()]) + told() + short(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + short(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -334,12 +378,49 @@ def noted() -> list[dict]:
              "steps": [{"op": "start", "step": step, "keep": "k"}, {"op": "timer", "id": 7, "seconds": 1}, {"op": "effect", "id": 8}, {"op": "join", "keep": "k"}, {"op": "effect", "id": 9}]} for kind, step in opens.items()]
 
 
+def guards() -> list[dict]:
+    """A cleanup in a shielded scope waits for a step from outside, or for the loser of a race."""
+    made = []
+    for form in ("step", "loser"):
+        for place in ("run", "outer", "scope"):
+            for cancelled in ("itself", "scope", "outer", "run"):
+                for within in (False, True):
+                    slow, outside = {"op": "activity", "id": 51, "ms": 3000, "heartbeat": 4}, []
+                    begin = {"op": "start", "step": slow, "keep": "k"} if form == "step" else {"op": "race", "id": 50, "members": [{"op": "timer", "id": 52, "seconds": 1}, slow], "keep": "k"}
+                    steps = guarded(iter(range(1, 50)).__next__, begin, place, cancelled, within, LONG,
+                                    lambda targets, after: outside.append({"after": after, "ms": 800, "cancel": ["run"] if cancelled == "run" else targets}), [{"op": "activity", "id": 53, "ms": 50}])  # noqa: B023
+                    made.append({"id": f"guarded.{form}.{place}.{cancelled}.{'within' if within else 'around'}", "steps": [*steps, {"op": "activity", "id": 60, "ms": 0}], "clean": [], "outside": outside})
+    return made
+
+
 def told() -> list[dict]:
     """An update arrives while a shield holds the cancellation of its scope back. The event of the update names the step that comes after the shield."""
     steps = {"activity": {"op": "activity", "id": 6, "ms": 50}, "timer": {"op": "timer", "id": 6, "seconds": 1}, "child": {"op": "child", "id": 6, "clean": [], "steps": []}}
     shield = {"op": "shield", "steps": [{"op": "condition", "id": 5, "signals": 2}]}
     return [{"id": f"told.{kind}", "clean": [], "outside": [{"after": 1, "ms": 1500, "cancel": ["nothing"]}],
              "steps": [{"op": "scope", "id": 1, "steps": [{"op": "cancel"}, shield, step], "clean": [{"op": "activity", "id": 21, "ms": 20}]}]} for kind, step in steps.items()]
+
+
+def updated(sdk: str) -> list[dict]:
+    """One or two updates arrive while the workflow waits. Their events name the workflow's next step, of which history has nothing yet."""
+    def act(number: int, ms: int = 50, **more) -> dict:
+        return {"op": "activity", "id": number, "ms": ms} | more
+
+    timer = {"op": "timer", "id": 7, "seconds": 1}
+    forms = {"activity": act(5), "local": act(5, local=True), "timer": timer, "child": {"op": "child", "id": 5, "clean": [], "steps": []}, "condition": {"op": "condition", "id": 5, "signals": 99, "seconds": 1},
+             "effect": {"op": "effect", "id": 5}, "scope": {"op": "scope", "id": 4, "steps": [act(5)]}, "race": {"op": "race", "id": 4, "loser": "leave", "members": [timer, act(5, 2500)]},
+             "group": {"op": "group", "id": 4, "members": [act(5), act(6)]}}
+    if "local member" not in CANNOT[sdk]:
+        forms |= {"locals": {"op": "group", "id": 4, "members": [act(5, local=True), act(6, local=True)]}, "mixed": {"op": "group", "id": 4, "members": [act(5, local=True), timer]}}
+    # The run is cancelled while the local activity runs in the shield.
+    forms["shielded"] = act(5, 3000, local=True)
+    wait, made = {"op": "timer", "id": 1, "seconds": 3}, []
+    for form, step in forms.items():
+        for count, name in enumerate(("never", "once", "twice")):
+            outside = [{"ms": 1000 + 500 * number, "cancel": ["nothing"]} for number in range(count)]
+            steps = [{"op": "shield", "steps": [wait, step]}] if form == "shielded" else [wait, step]
+            made.append({"id": f"updated.{form}.{name}", "steps": [*steps, act(9)], "clean": [], "outside": outside + ([{"ms": 4500, "cancel": ["run"]}] if form == "shielded" else [])})
+    return made
 
 
 def short(sdk: str) -> list[dict]:
@@ -356,9 +437,14 @@ def short(sdk: str) -> list[dict]:
 
 def program(seed: int, sdk: str) -> dict:
     made = Maker(seed, sdk)
-    steps = made.steps(2, 4, 10)
+    # program_check.py looks at the last step: a run that was cancelled before it ended can't complete.
+    steps = [*made.steps(2, 4, 10), {"op": "activity", "id": made.id(), "ms": 50}]
     made.in_cleanup = True
+    shielded = made.chance(30)
+    made.scopes = int(shielded)
     clean = made.steps(1, 1, 3, True)
+    if shielded:
+        clean = [{"op": "scope", "id": made.id(), "shield": True, "steps": clean}]
     if made.run_cancelled:
         made.outside.append({"ms": made.random.randrange(20_000), "cancel": ["run"]})
     made.outside += [{"ms": made.random.randrange(20_000), "cancel": ["nothing"]} for _ in range(made.random.randrange(3))]

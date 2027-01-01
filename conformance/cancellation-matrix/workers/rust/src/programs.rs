@@ -10,7 +10,7 @@ use std::{
 };
 
 use durable_workflow::{
-    json, ActivityContext, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, DurableOperationHandle, Error, ParallelOperation,
+    json, ActivityCall, ActivityContext, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, DurableOperationHandle, Error, LocalActivityOptions, ParallelOperation,
     ParentClosePolicy, Result, Value, Worker, WorkflowContext,
 };
 
@@ -148,10 +148,31 @@ async fn said<T: Debug>(step: impl Future<Output = Result<T>>) -> Result<String>
     step.await.map(|value| format!("{value:?}"))
 }
 
+/// An activity, or one that runs in the workflow's own worker.
+fn worked(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> ActivityCall {
+    let input = json!([noted(step, seen)]);
+    if step["local"] != true {
+        return ctx.activity_with_options(WORK, activity(step), input);
+    }
+    let mut options = LocalActivityOptions::new();
+    if step["heartbeat"].is_u64() {
+        options = options.heartbeat_timeout(seconds(&step["heartbeat"]));
+    }
+    if let Some(attempts) = step["attempts"].as_u64() {
+        options = options.retry_policy(ActivityRetryPolicy::new(attempts as u32).backoff_intervals([1, 2].map(Duration::from_secs)));
+    }
+    ctx.local_activity_with_options(WORK, options, input)
+}
+
+/// What the text of an error has, and PostgreSQL can't hold. Rust's own texts never have half a character.
+fn odd(step: &Value) -> &'static str {
+    if step["odd"].is_string() { " \0" } else { "" }
+}
+
 /// The call of one step, which hasn't started yet.
 fn call(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> Later<'static, String> {
     match step["op"].as_str().unwrap_or_default() {
-        "activity" => Box::pin(said(ctx.start(ctx.activity_with_options(WORK, activity(step), json!([noted(step, seen)]))))),
+        "activity" => Box::pin(said(ctx.start(worked(ctx, step, seen)))),
         "child" => Box::pin(said(ctx.start(ctx.start_child_workflow(WORKFLOW, child(step), json!([step]))))),
         "timer" => Box::pin(said(ctx.start(ctx.sleep(seconds(&step["seconds"]))))),
         "condition" => {
@@ -210,6 +231,11 @@ impl Program {
         ended.map_err(|error| if cancelled(&error) { fault("a cleanup was cancelled") } else { error })
     }
 
+    async fn clean_scope(&self, ctx: &WorkflowContext, step: &Value) -> Result<()> {
+        let _shield = if step["bare"] == true { None } else { Some(ctx.cancellation_shield()?) };
+        self.clean(ctx, list(&step["clean"])).await
+    }
+
     async fn step(&self, ctx: &WorkflowContext, step: &Value) -> Result<String> {
         match step["op"].as_str().unwrap_or_default() {
             "race" => self.race(ctx, step).await,
@@ -228,7 +254,7 @@ impl Program {
                 let scope = ctx.current_cancellation_scope().ok_or_else(|| fault("the code isn't in a scope"))?;
                 scope.cancel_with_cleanup_timeout(Some("inside"), Duration::from_secs(600)).map(|()| "asked".into())
             }
-            "fail" => Err(Error::WorkerLoop(format!("{} meant to fail", step["id"]))),
+            "fail" => Err(Error::WorkerLoop(format!("{} meant to fail{}", step["id"], odd(step)))),
             "block" => {
                 // The workflow's code takes long, but only once. A replay is quick, so what ended meanwhile comes before the next step in the history.
                 if BLOCKED.lock().unwrap().insert(format!("{:?} {}", ctx.workflow_identity()?.run_id, step["id"])) {
@@ -320,8 +346,7 @@ impl Program {
                     self.see(&at, step, "interrupted")?;
                 }
                 if within && ended.as_ref().is_err_and(cancelled) {
-                    let _shield = at.cancellation_shield()?;
-                    self.clean(&at, list(&step["clean"])).await?;
+                    self.clean_scope(&at, step).await?;
                 }
                 self.open.lock().unwrap().pop();
                 ended
@@ -334,8 +359,7 @@ impl Program {
                     self.interrupted.store(true, Ordering::SeqCst);
                 }
                 if !within {
-                    let _shield = ctx.cancellation_shield()?;
-                    self.clean(ctx, list(&step["clean"])).await?;
+                    self.clean_scope(ctx, step).await?;
                 }
                 // It can have come from further out. Then it goes on.
                 let further = if matches!(error, Error::CooperativeCancellationRequested(_)) {
@@ -372,7 +396,7 @@ pub async fn run(ctx: WorkflowContext, program: Value) -> Result<Value> {
 
 async fn work(ctx: ActivityContext, step: Value) -> Result<Value> {
     let say = |what: &str, how: &str| {
-        println!("program {}", json!({ "what": what, "run": ctx.run_id(), "id": step["id"], "attempt": ctx.attempt_number, "call": ctx.activity_attempt_id, "how": how }));
+        println!("program {}", json!({ "what": what, "run": ctx.run_id(), "id": step["id"], "attempt": ctx.attempt_number, "call": ctx.activity_attempt_id, "local": step["local"] == true, "how": how }));
     };
     say("start", "");
     let ends = Instant::now() + Duration::from_millis(step["ms"].as_u64().unwrap_or_default());
@@ -387,7 +411,7 @@ async fn work(ctx: ActivityContext, step: Value) -> Result<Value> {
     }
     if ctx.attempt_number <= step["fails"].as_u64().unwrap_or_default() {
         say("end", "failed");
-        return Err(Error::WorkerLoop(format!("unlucky {}", step["id"])));
+        return Err(Error::WorkerLoop(format!("unlucky {}{}", step["id"], odd(&step))));
     }
     say("end", "returned");
     Ok(json!(format!("did {}", text(&step["id"]))))
