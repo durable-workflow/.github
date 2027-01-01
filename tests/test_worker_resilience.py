@@ -65,7 +65,7 @@ class DriversTest(unittest.TestCase):
     def test_the_workflow_runs_every_sdk_and_nightly(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/worker-resilience.yml").read_text())
         self.assertTrue(workflow[True]["schedule"])
-        self.assertEqual(list(run.SDKS), workflow["jobs"]["check"]["strategy"]["matrix"]["sdk"])
+        self.assertIn(json.dumps(run.SDKS, separators=(",", ":")), workflow["jobs"]["check"]["strategy"]["matrix"]["sdk"])
 
 
 class FakeServer(BaseHTTPRequestHandler):

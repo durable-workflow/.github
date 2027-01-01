@@ -47,15 +47,15 @@ class NightlyFailures(unittest.TestCase):
 
     def test_other_jobs_that_failed_get_an_issue_too(self):
         run = {"url": "https://example.test/run"}
-        jobs = [{"name": "Messages (Go)", "conclusion": "failure"}, {"name": "Messages (PHP)", "conclusion": "failure"},
-                {"name": "Messages (Rust)", "conclusion": "success"}, {"name": "Cancellation matrix (TypeScript)", "conclusion": "timed_out"}]
+        jobs = [{"name": "Messages (go)", "conclusion": "failure"}, {"name": "Messages (php)", "conclusion": "failure"},
+                {"name": "Messages (rust)", "conclusion": "success"}, {"name": "Cancellation matrix (TypeScript)", "conclusion": "timed_out"}]
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "messages-go").mkdir()
             Path(directory, "messages-go/values.json").write_text(json.dumps([{"id": "keyword.pad", "wrong": "x"}]))
             issues = report_failures.report(Path(directory), run, jobs)
         self.assertEqual(["A nightly program fails with the Go SDK", "The nightly cancellation matrix fails"], [title for title, _ in issues])
         # PHP's job failed without a report, for example while it was built.
-        self.assertTrue(issues[1][1].endswith("- Messages (PHP)\n- Cancellation matrix (TypeScript)"))
+        self.assertTrue(issues[1][1].endswith("- Messages (php)\n- Cancellation matrix (TypeScript)"))
 
 
 if __name__ == "__main__":

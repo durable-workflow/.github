@@ -11,34 +11,53 @@ on:
     branches: [main]
     paths:
       - .github/workflows/cancellation-matrix.yml
+      - conformance/install_worker.py
+      - conformance/no_longer_fails.py
       - conformance/cancellation-matrix/**
       - conformance/message-delivery.md
       - conformance/polyglot/qualified-artifact-tuple.json
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
-    inputs:
+    inputs: &inputs
+      sdk:
+        description: An SDK to test in another version than the pinned one. go, php, python, rust or typescript
+        required: false
+        type: string
+      sdk_source:
+        description: Its commit, or RUN:SHA256 of its package. See conformance/use_sdk.py
+        required: false
+        type: string
       image:
         description: Server image (tag or digest) to test, empty for the default in ci.py
         required: false
         type: string
+  workflow_call:
+    inputs: *inputs
 
 permissions:
   contents: read
 
 concurrency:
-  group: cancellation-matrix-${{ github.event_name }}-${{ github.ref }}-${{ inputs.image || 'default' }}
+  group: cancellation-matrix-${{ github.event_name }}-${{ github.ref }}-${{ inputs.image || 'default' }}-${{ inputs.sdk }}-${{ inputs.sdk_source }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   typescript:
     name: Cancellation matrix (TypeScript)
+    if: ${{ !inputs.sdk || inputs.sdk == 'typescript' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/use-sdk # local
+        if: inputs.sdk_source
+        with:
+          sdk: ${{ inputs.sdk }}
+          source: ${{ inputs.sdk_source }}
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -62,21 +81,24 @@ jobs:
           if-no-files-found: ignore
 
   races:
-    name: Cancellation around races (${{ matrix.name }})
+    name: Cancellation around races (${{ matrix.sdk }})
+    if: inputs.sdk != 'typescript'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { sdk: go, name: Go }
-          - { sdk: php, name: PHP }
-          - { sdk: python, name: Python }
-          - { sdk: rust, name: Rust }
+        sdk: ${{ fromJSON(inputs.sdk && format('["{0}"]', inputs.sdk) || '["go","php","python","rust"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/use-sdk # local
+        if: inputs.sdk_source
+        with:
+          sdk: ${{ inputs.sdk }}
+          source: ${{ inputs.sdk_source }}
 
       - name: Run the cases
         env:
@@ -96,22 +118,23 @@ jobs:
           if-no-files-found: ignore
 
   messages:
-    name: Messages (${{ matrix.name }})
+    name: Messages (${{ matrix.sdk }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { sdk: go, name: Go }
-          - { sdk: php, name: PHP }
-          - { sdk: python, name: Python }
-          - { sdk: rust, name: Rust }
-          - { sdk: typescript, name: TypeScript }
+        sdk: ${{ fromJSON(inputs.sdk && format('["{0}"]', inputs.sdk) || '["go","php","python","rust","typescript"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/use-sdk # local
+        if: inputs.sdk_source
+        with:
+          sdk: ${{ inputs.sdk }}
+          source: ${{ inputs.sdk_source }}
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: matrix.sdk == 'typescript'

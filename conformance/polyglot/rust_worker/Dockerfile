@@ -13,7 +13,6 @@ COPY replay_fixtures ./replay_fixtures
 
 RUN set -eux; \
     test -n "$DURABLE_WORKFLOW_RUST_SDK_VERSION"; \
-    cargo add "durable-workflow@=${DURABLE_WORKFLOW_RUST_SDK_VERSION}"; \
     set --; \
     if [ "$POLYGLOT_UPDATE_VALIDATORS" = 1 ]; then set -- --features update-validators; fi; \
     cargo test --release --locked "$@"; \

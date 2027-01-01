@@ -81,7 +81,7 @@ def report(reports: Path, run: dict, jobs: list[dict]) -> list[tuple[str, str]]:
     for sdk, name in NAMES.items():
         if failed := failures(reports / f"messages-{sdk}"):
             issues.append((f"A nightly program fails with the {name} SDK", text(sdk, failed, run["url"])))
-            others = [job for job in others if job != f"Messages ({name})"]
+            others = [job for job in others if job != f"Messages ({sdk})"]
     if others:
         lines = [f"[The nightly run]({run['url']}) of `conformance/cancellation-matrix` failed in these jobs. Their logs and reports name the cases:", ""]
         issues.append(("The nightly cancellation matrix fails", "\n".join(lines + [f"- {job}" for job in others])))

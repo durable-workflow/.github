@@ -74,6 +74,7 @@ jobs:
           tests.test_cross_release_replay_corpus
           tests.test_async_ordering_corpus
           tests.test_worker_lifecycle_fixtures
+          tests.test_use_sdk
           tests.test_worker_lifecycle_receipts
           tests.test_visual_evidence
           tests.test_temporal_runtime

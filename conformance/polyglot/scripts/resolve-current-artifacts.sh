@@ -36,7 +36,8 @@ const versionPolicy = {
   workflow: stableV2,
   waterline: stableV2,
 };
-const stableSuffix = String.raw`\.[0-9]+\.[0-9]+(\+[0-9A-Za-z.-]+)?$`;
+// A commit of the Go SDK has a pseudo version, such as 1.35.1-0.20270101004945-2b68c7239ac9.
+const stableSuffix = String.raw`\.[0-9]+\.[0-9]+(-0\.[0-9]{14}-[0-9a-f]{12})?(\+[0-9A-Za-z.-]+)?$`;
 
 let tuple;
 try {
@@ -149,21 +150,6 @@ fi
 cli_version="$(stable_version cli DURABLE_WORKFLOW_CLI_VERSION "${cli_version:-${tuple[cli]}}")"
 cli_pin="${cli_pin:-dw==${cli_version}}"
 
-php_pin="${SAMPLE_APP_PHP_SDK_PIN:-}"
-php_version="${SAMPLE_APP_PHP_SDK_VERSION:-}"
-if [[ -z "$php_version" && -n "$php_pin" ]]; then
-  php_version="$(version_from_pin "$php_pin")"
-fi
-php_version="$(stable_version sdk-php DURABLE_WORKFLOW_PHP_SDK_VERSION "${php_version:-${tuple[sdk-php]}}")"
-php_pin="${php_pin:-durable-workflow/sdk:${php_version}}"
-
-python_version="$(stable_version sdk-python SAMPLE_APP_PYTHON_SDK_VERSION \
-  "${SAMPLE_APP_PYTHON_SDK_VERSION:-${tuple[sdk-python]}}")"
-rust_version="$(stable_version sdk-rust SAMPLE_APP_RUST_SDK_VERSION \
-  "${SAMPLE_APP_RUST_SDK_VERSION:-${tuple[sdk-rust]}}")"
-typescript_version="$(stable_version sdk-typescript SAMPLE_APP_TYPESCRIPT_SDK_VERSION \
-  "${SAMPLE_APP_TYPESCRIPT_SDK_VERSION:-${tuple[sdk-typescript]}}")"
-
 workflow_pin="${SAMPLE_APP_WORKFLOW_PIN:-}"
 workflow_version="${SAMPLE_APP_WORKFLOW_VERSION:-}"
 if [[ -z "$workflow_version" && -n "$workflow_pin" ]]; then
@@ -186,11 +172,11 @@ emit DURABLE_SERVER_IMAGE "$server_image"
 emit DURABLE_SERVER_VERSION "$server_version"
 emit DURABLE_WORKFLOW_CLI_VERSION "$cli_version"
 emit DURABLE_WORKFLOW_CLI_PIN "$cli_pin"
-emit DURABLE_WORKFLOW_PHP_SDK_VERSION "$php_version"
-emit DURABLE_WORKFLOW_PHP_SDK_PIN "$php_pin"
-emit DURABLE_WORKFLOW_PYTHON_SDK_VERSION "$python_version"
-emit DURABLE_WORKFLOW_RUST_SDK_VERSION "$rust_version"
-emit DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION "$typescript_version"
+emit DURABLE_WORKFLOW_PHP_SDK_VERSION "${tuple[sdk-php]}"
+emit DURABLE_WORKFLOW_PHP_SDK_PIN "durable-workflow/sdk:${tuple[sdk-php]}"
+emit DURABLE_WORKFLOW_PYTHON_SDK_VERSION "${tuple[sdk-python]}"
+emit DURABLE_WORKFLOW_RUST_SDK_VERSION "${tuple[sdk-rust]}"
+emit DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION "${tuple[sdk-typescript]}"
 emit DURABLE_WORKFLOW_WORKFLOW_VERSION "$workflow_version"
 emit DURABLE_WORKFLOW_WORKFLOW_PIN "$workflow_pin"
 emit DURABLE_WORKFLOW_WATERLINE_VERSION "$waterline_version"

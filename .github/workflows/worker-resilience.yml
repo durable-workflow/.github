@@ -5,28 +5,40 @@ on:
     branches: [main]
     paths:
       - .github/workflows/worker-resilience.yml
+      - conformance/no_longer_fails.py
       - conformance/worker-resilience/**
       - conformance/polyglot/qualified-artifact-tuple.json
   pull_request:
     branches: [main]
     paths:
       - .github/workflows/worker-resilience.yml
+      - conformance/no_longer_fails.py
       - conformance/worker-resilience/**
       - conformance/polyglot/qualified-artifact-tuple.json
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
-    inputs:
+    inputs: &inputs
+      sdk:
+        description: An SDK to test in another version than the pinned one. go, php, python, rust or typescript
+        required: false
+        type: string
+      sdk_source:
+        description: Its commit, or RUN:SHA256 of its package. See conformance/use_sdk.py
+        required: false
+        type: string
       image:
         description: Server image (tag or digest) to test, empty for the qualified one
         required: false
         type: string
+  workflow_call:
+    inputs: *inputs
 
 permissions:
   contents: read
 
 concurrency:
-  group: worker-resilience-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: worker-resilience-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}-${{ inputs.sdk }}-${{ inputs.sdk_source }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -37,11 +49,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sdk: [go, php, python, rust, typescript]
+        sdk: ${{ fromJSON(inputs.sdk && format('["{0}"]', inputs.sdk) || '["go","php","python","rust","typescript"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/use-sdk # local
+        if: inputs.sdk_source
+        with:
+          sdk: ${{ matrix.sdk }}
+          source: ${{ inputs.sdk_source }}
 
       - name: Run every case
         env:
