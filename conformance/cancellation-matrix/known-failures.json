@@ -74,6 +74,50 @@
    }
   ]
  },
+ "conflicts": {
+  "php": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-php/issues/1049",
+    "what": "a race with a condition without time in a cancelled scope: every task of the run fails",
+    "where": {
+     "how": [
+      "decided"
+     ],
+     "true": [
+      false
+     ],
+     "race": [
+      "first",
+      "second"
+     ]
+    },
+    "says": [
+     "the same task fails again and again while waiting for the run to close: error task failed worker.handler_failed Pending scope delivery changed its original prepared call."
+    ]
+   }
+  ],
+  "typescript": [
+   {
+    "issue": "https://github.com/durable-workflow/sdk-typescript/issues/359",
+    "what": "a race with a condition without time in a cancelled scope: the workflow goes on instead of getting the cancellation",
+    "where": {
+     "how": [
+      "decided"
+     ],
+     "true": [
+      false
+     ],
+     "race": [
+      "first",
+      "second"
+     ]
+    },
+    "says": [
+     "the run is completed with ['went on', 'after'], not completed with ['cancelled', 'after']"
+    ]
+   }
+  ]
+ },
  "outside": {
   "php": [
    {
