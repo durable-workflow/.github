@@ -15,8 +15,14 @@ class Outside:
         self.ctx, self.step, said = ctx, None, []
 
         def start():
-            child = ctx.start_child_workflow("matrix.sleeper", [{"seconds": case["seconds"]}])
-            race = yield ctx.select({"step": child, "first": ctx.start_timer(1)})
+            first = ctx.start_timer(1)
+            if case["step"] == "activity":
+                step = ctx.schedule_activity("matrix.work", ["work"])
+            elif case["step"] == "timer":  # the Server only takes a race of different kinds of steps
+                step, first = ctx.start_timer(case["seconds"]), ctx.schedule_activity("matrix.step", ["first"])
+            else:
+                step = ctx.start_child_workflow("matrix.sleeper", [{"seconds": case["seconds"]}])
+            race = yield ctx.select({"step": step, "first": first})
             self.step = race.handles["step"]
 
         def see():
@@ -62,7 +68,29 @@ class Outside:
             yield from ctx.cancellation_scope(around if case["from"] == "around" else only)
             yield from after()
 
-        if not case["run"]:
+        def held(scope=None):
+            """A shielded scope that nobody cancels: what comes from outside waits until it has ended."""
+            yield from start()
+            if scope is not None:
+                yield scope.cancel("stop")
+
+            def inner(_scope):
+                yield from pause()
+                yield from see()
+                yield ctx.schedule_activity("matrix.step", [",".join(said)])
+
+            yield from ctx.cancellation_scope(inner, shield_parent=True)
+            yield ctx.start_timer(600)
+
+        if case["by"] == "around":
+            try:
+                yield from ctx.cancellation_scope(held)
+                raise RuntimeError("the scope wasn't cancelled")
+            except WorkflowCancelled:
+                pass
+        elif case["run"] == "shielded":
+            yield from held()
+        elif not case["run"]:
             yield from body()
         elif case["run"] == "first":
             yield from start()

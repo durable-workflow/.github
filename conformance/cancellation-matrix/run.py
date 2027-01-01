@@ -2223,7 +2223,7 @@ class NestedRun(StartRun):
 
 
 class OutsideRun(AwaitRun):
-    """A case of outside-v1.json: a step is awaited in a cancelled scope that it wasn't started in."""
+    """A case of outside-v1.json: a step is awaited in a cancelled or shielded scope that it wasn't started in."""
 
     workflow = "matrix.outside"
 
@@ -2240,7 +2240,7 @@ class OutsideRun(AwaitRun):
         if case["run"] in ("cleanup", "again"):
             self.wait("the workflow's wait", lambda: self.sleeps(600))
             self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
-        if case["run"] in ("again", "held", "first"):
+        if case["run"] in ("again", "held", "first", "shielded"):
             self.wait("the wait before the scope", lambda: self.sleeps(3))
             self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
         if case["by"] == "update":
@@ -2257,15 +2257,16 @@ class OutsideRun(AwaitRun):
     def check(self, events: list[dict]) -> list[str]:
         case, wrong = self.case, []
         self.trace = kinds = [event["event_type"] for event in events]
-        # The workflow's only activity has as its argument what the awaits gave. A cancelled run has no result.
+        # The workflow's last activity has as its argument what the awaits gave. A cancelled run has no result.
         noted = [avro.decode_envelope(e["payload"]["activity"]["arguments"])[0] for e in events if e["event_type"] == "ActivityCompleted"]
-        gave = [(note["label"] if isinstance(note, dict) else note).split(",") for note in noted]
+        gave = [(note["label"] if isinstance(note, dict) else note).split(",") for note in noted if note not in ("work", "first")]
         if gave != [case["gives"]]:
             wrong.append(f"the awaits gave {gave}, not {case['gives']}")
         status, ended = self.cp.describe(self.id).get("status"), "cancelled" if case["run"] else "completed"
         if status != ended:
             wrong.append(f"the run is {status}, not {ended}")
-        if case["from"] != "scope" and ("ChildCancellationRequested" in kinds) != (case["run"] == "first"):
+        # A scope around the step asks the child to stop, too, but only after the await.
+        if case["from"] != "scope" and case["by"] != "around" and ("ChildCancellationRequested" in kinds) != (case["run"] == "first"):
             wrong.append("only a cancellation of the run may stop the step")
         for worker in self.workers:
             worker.stop()

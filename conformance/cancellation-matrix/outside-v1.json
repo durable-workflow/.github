@@ -3,7 +3,9 @@
   "description": "A workflow awaits a step in a cancelled scope, and the step was started outside of that scope. The scope's cancellation has to arrive at once. The step goes on, and a later await gives its result. That needs Server 3.85.0.",
   "step": {
     "child": "a child workflow that was started without waiting for it. In Python a step can only stay open in a race, and in Rust a started call can be awaited only once",
-    "loser": "a child workflow that lost a race"
+    "loser": "a child workflow that lost a race",
+    "activity": "an activity of five seconds that was started without waiting for it. In PHP and Python it lost a race",
+    "timer": "the same with a timer"
   },
   "from": {
     "run": "the step was started in the run, before the scope",
@@ -16,19 +18,22 @@
   },
   "by": {
     "workflow": "the workflow cancels the scope in its body, before it awaits the step",
-    "update": "an update cancels it while the workflow awaits the step"
+    "update": "an update cancels it while the workflow awaits the step",
+    "around": "nobody cancels the scope, and it's shielded from its parent. The workflow cancels the scope around it before it opens this one. That cancellation arrives after the shielded scope",
+    "": "nobody cancels the scope, and it's shielded from its parent"
   },
   "run": {
     "cleanup": "the run was cancelled before, and the workflow does all this in its cleanup",
     "again": "like `cleanup`, and the run is cancelled a second time before the scope is",
     "held": "the run is cancelled while a shield around all this holds that back. It arrives after the shield",
+    "shielded": "the run is cancelled while the workflow is in the shielded scope. That holds it back, also at the step from outside. It arrives after the scope",
     "first": "the run is cancelled and the workflow hasn't got that yet when it awaits the step, without a shield. So the run's cancellation comes first and stops the step"
   },
   "within": {
     "shield": "the code around the scope is in a cancellation shield",
     "scope": "it's in a scope that is shielded from its parent"
   },
-  "gives": "what the await in the scope gives, then one in the scope's cleanup, in a shield, and then one after the scope",
+  "gives": "what the await in the scope gives, then one in the scope's cleanup, in a shield, and then one after the scope. If nobody cancels the scope, there is only the first",
   "cases": [
     {"id": "outside.child.open", "step": "child", "from": "run", "ends": "open", "by": "workflow", "run": "", "within": "", "gives": ["cancelled", "ended", "ended"], "except": ["python", "rust"]},
     {"id": "outside.child.ended", "step": "child", "from": "run", "ends": "before", "by": "workflow", "run": "", "within": "", "gives": ["cancelled", "ended", "ended"], "except": ["python", "rust"]},
@@ -50,6 +55,14 @@
     {"id": "outside.loser.cleanup.again", "step": "loser", "from": "run", "ends": "open", "by": "workflow", "run": "again", "within": "scope", "gives": ["cancelled", "ended", "ended"]},
     {"id": "outside.loser.held.shield", "step": "loser", "from": "run", "ends": "open", "by": "workflow", "run": "held", "within": "shield", "gives": ["cancelled", "ended", "ended"]},
     {"id": "outside.loser.held.scope", "step": "loser", "from": "run", "ends": "open", "by": "workflow", "run": "held", "within": "scope", "gives": ["cancelled", "ended", "ended"]},
-    {"id": "outside.loser.run_first", "step": "loser", "from": "run", "ends": "open", "by": "workflow", "run": "first", "within": "scope", "gives": ["cancelled", "cancelled", "cancelled"]}
+    {"id": "outside.loser.run_first", "step": "loser", "from": "run", "ends": "open", "by": "workflow", "run": "first", "within": "scope", "gives": ["cancelled", "cancelled", "cancelled"]},
+    {"id": "outside.activity.shielded.run", "step": "activity", "from": "run", "ends": "open", "by": "", "run": "shielded", "within": "scope", "gives": ["ended"]},
+    {"id": "outside.timer.shielded.run", "step": "timer", "from": "run", "ends": "open", "by": "", "run": "shielded", "within": "scope", "gives": ["ended"]},
+    {"id": "outside.child.shielded.run", "step": "child", "from": "run", "ends": "open", "by": "", "run": "shielded", "within": "scope", "gives": ["ended"], "except": ["python"]},
+    {"id": "outside.loser.shielded.run", "step": "loser", "from": "run", "ends": "open", "by": "", "run": "shielded", "within": "scope", "gives": ["ended"]},
+    {"id": "outside.activity.shielded.around", "step": "activity", "from": "around", "ends": "open", "by": "around", "run": "", "within": "scope", "gives": ["ended"]},
+    {"id": "outside.timer.shielded.around", "step": "timer", "from": "around", "ends": "open", "by": "around", "run": "", "within": "scope", "gives": ["ended"]},
+    {"id": "outside.child.shielded.around", "step": "child", "from": "around", "ends": "open", "by": "around", "run": "", "within": "scope", "gives": ["ended"], "except": ["python"]},
+    {"id": "outside.loser.shielded.around", "step": "loser", "from": "around", "ends": "open", "by": "around", "run": "", "within": "scope", "gives": ["ended"]}
   ]
 }

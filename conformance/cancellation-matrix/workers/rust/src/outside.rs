@@ -1,5 +1,5 @@
 //! The workflow of ../../../outside-v1.json: it awaits a step in a cancelled scope that the step wasn't started in.
-use std::{env, future::Future, sync::Mutex, time::Duration};
+use std::{env, future::Future, pin::Pin, sync::Mutex, time::Duration};
 
 use durable_workflow::{json, ChildWorkflowOptions, DurableOperationHandle, Error, ParallelOperation, Result, Value, Worker, WorkflowContext};
 
@@ -15,8 +15,12 @@ async fn start(at: &WorkflowContext, case: &Value) -> Result<DurableOperationHan
 }
 
 async fn see(step: &DurableOperationHandle, said: &Said) -> Result<()> {
-    let how = match step.await_result().await {
-        Ok(_) => "ended",
+    note(step.await_result().await.map(drop), said)
+}
+
+fn note(outcome: Result<()>, said: &Said) -> Result<()> {
+    let how = match outcome {
+        Ok(()) => "ended",
         Err(error) if cancelled(&error) => "cancelled",
         Err(error) => return Err(error),
     };
@@ -77,10 +81,51 @@ async fn body(at: &WorkflowContext, case: &Value, said: &Said) -> Result<()> {
     after(at, &step, said).await
 }
 
+/// A step of any kind. A started call can be awaited only once.
+async fn begin(at: &WorkflowContext, case: &Value) -> Result<Pin<Box<dyn Future<Output = Result<()>> + Send>>> {
+    Ok(match case["step"].as_str().unwrap_or_default() {
+        "activity" => {
+            let step = at.start(at.activity("matrix.work", json!(["work"])));
+            Box::pin(async { step.await.map(drop) })
+        }
+        "timer" => Box::pin(at.start(at.sleep(Duration::from_secs(case["seconds"].as_u64().unwrap_or_default())))),
+        "child" => {
+            let options = ChildWorkflowOptions::new(env::var("TASK_QUEUE").unwrap_or_default());
+            let step = at.start(at.start_child_workflow("matrix.sleeper", options, json!([{ "seconds": case["seconds"] }])));
+            Box::pin(async { step.await.map(drop) })
+        }
+        _ => {
+            let loser = start(at, case).await?;
+            Box::pin(async move { loser.await_result().await.map(drop) })
+        }
+    })
+}
+
+/// A shielded scope that nobody cancels: what comes from outside waits until it has ended.
+async fn held(at: &WorkflowContext, case: &Value, said: &Said) -> Result<()> {
+    let step = begin(at, case).await?;
+    if case["by"] == "around" {
+        this_scope(at).ok_or_else(|| Error::WorkerLoop("the code isn't in a scope".into()))?.cancel(Some("stop"))?;
+    }
+    at.cancellation_scope(true, |inner| async move {
+        inner.sleep(Duration::from_secs(3)).await?;
+        note(step.await, said)?;
+        let label = said.lock().unwrap().join(",");
+        inner.activity("matrix.step", json!([label])).await.map(|_| ())
+    })
+    .await?;
+    at.sleep(Duration::from_secs(600)).await
+}
+
 pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
     let (said, input) = (Said::default(), &case);
     let seen = &said;
     match case["run"].as_str().unwrap_or_default() {
+        "" if case["by"] == "around" => match ctx.cancellation_scope(false, |outer| async move { held(&outer, input, seen).await }).await {
+            Err(error) if cancelled(&error) => {}
+            other => return Err(other.err().unwrap_or_else(|| Error::WorkerLoop("the scope wasn't cancelled".into()))),
+        },
+        "shielded" => held(&ctx, input, seen).await?,
         "" => body(&ctx, input, seen).await?,
         "first" => {
             let step = start(&ctx, input).await?;
