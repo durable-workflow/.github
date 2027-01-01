@@ -30,6 +30,11 @@ def say(what, **fields):
     print("program", json.dumps({"what": what, **fields}), flush=True)
 
 
+def half(step):
+    """Every other error and heartbeat has half an emoji in its text, as after a text was cut. The Server can't take that."""
+    return " \ud83d" if re.search(r"[13579]\b", str(step.get("id"))) else ""
+
+
 @activity.defn(name="matrix.program.work")
 async def work(step):
     info = activity.context().info
@@ -40,11 +45,11 @@ async def work(step):
         ends = time.monotonic() + step["ms"] / 1000
         while (left := ends - time.monotonic()) > 0:
             if not step.get("silent"):
-                await activity.context().heartbeat()
+                await activity.context().heartbeat({"left": left, "half": half(step)})
             await asyncio.sleep(min(left, 0.3))
         how = "failed" if info.attempt_number <= step.get("fails", 0) else "returned"
         if how == "failed":
-            raise RuntimeError(f"unlucky {step['id']}")
+            raise RuntimeError(f"unlucky {step['id']}{half(step)}")
         return f"did {step['id']}"
     finally:
         say("end", how=how, **about)
@@ -211,7 +216,7 @@ class Program:
         return (yield self.ctx.side_effect(note))
 
     def fail(self, step):
-        raise RuntimeError(f"{step.get('id')} meant to fail")
+        raise RuntimeError(f"{step.get('id')} meant to fail{half(step)}")
         yield
 
     def cancel(self, _step):

@@ -34,6 +34,8 @@ interface Step {
 }
 
 const say = (what: string, about: object) => console.log(`program ${JSON.stringify({ what, ...about })}`);
+/** Every other error and heartbeat has half an emoji in its text, as `slice()` can leave it. The Server can't take that. */
+const half = (step: Step) => (/[13579]\b/.test(String(step.id)) ? ' \ud83d' : '');
 /** The steps that have taken their time, by run. */
 const blocked = new Set<string>();
 const defined = <T extends object>(options: T) => Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
@@ -236,7 +238,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
           case 'cancel':
             return (at as ScopeContext).cancel('inside', { cleanupTimeoutSeconds: 600 });
           case 'fail':
-            throw new Error(`${step.id} meant to fail`);
+            throw new Error(`${step.id} meant to fail${half(step)}`);
           default: {
             if (!step.finally) return start(at, step);
             let done: Step | undefined;
@@ -280,13 +282,13 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
       const ends = performance.now() + step.ms;
       for (let left = step.ms; left > 0; left = ends - performance.now()) {
         if (!step.silent) {
-          await context.heartbeat();
+          await context.heartbeat({ message: `goes on${half(step)}`, details: { left, half: half(step) } });
           context.signal.throwIfAborted();
         }
         await new Promise((resolve) => setTimeout(resolve, Math.min(left, 300)));
       }
       how = attemptNumber <= (step.fails ?? 0) ? 'failed' : 'returned';
-      if (how === 'failed') throw new Error(`unlucky ${step.id}`);
+      if (how === 'failed') throw new Error(`unlucky ${step.id}${half(step)}`);
       return `did ${step.id}`;
     } finally {
       say('end', { how, ...about });

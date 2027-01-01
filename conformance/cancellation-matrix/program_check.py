@@ -282,7 +282,7 @@ class Check:
         if child["status"] not in CLOSED:
             self.fault("a child doesn't end", f"{child['id']}: {history.last()}", child["run"])
         for _, payload in history.of({"WorkflowFailed"}):
-            if not str(payload.get("message")).endswith("meant to fail"):
+            if "meant to fail" not in str(payload.get("message")):
                 self.fault("a child failed", str(payload.get("message")), child["run"])
 
     @staticmethod
