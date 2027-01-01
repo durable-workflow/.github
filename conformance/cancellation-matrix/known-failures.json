@@ -132,6 +132,25 @@
     "says": [
      "the awaits gave"
     ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-php/issues/1052",
+    "what": "the run's cancellation arrives at a child that is awaited in a shielded scope",
+    "where": {
+     "step": [
+      "child"
+     ],
+     "run": [
+      "shielded"
+     ],
+     "by": [
+      ""
+     ]
+    },
+    "says": [
+     "the awaits gave",
+     "only a cancellation of the run may stop the step"
+    ]
    }
   ],
   "python": [
@@ -142,6 +161,18 @@
      "by": [
       "workflow",
       "update"
+     ]
+    },
+    "says": [
+     "the awaits gave"
+    ]
+   },
+   {
+    "issue": "https://github.com/durable-workflow/sdk-python/issues/883",
+    "what": "the cancellation of a scope around a shielded one arrives in it, at a step that was started before it",
+    "where": {
+     "by": [
+      "around"
      ]
     },
     "says": [
