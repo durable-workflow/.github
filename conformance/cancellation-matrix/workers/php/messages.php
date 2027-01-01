@@ -147,104 +147,120 @@ final class MatrixMessages
     private function follow(WorkflowContext $ctx, array $steps): void
     {
         foreach ($steps as $step) {
-            ['op' => $op, 'name' => $name, 'seconds' => $seconds, 'count' => $count] = $step + ['name' => '', 'seconds' => 1, 'count' => 0];
-            $condition = fn (string $what): mixed => $ctx->deferCondition(fn (): bool => $this->arrived($ctx, $what) >= $count, "{$what}-{$count}");
-            $activity = static fn (): mixed => $ctx->deferActivity('matrix.step', ['step']);
-            if (in_array($op, ['wait', 'stream', 'given_up', 'given_up_stream', 'stoppable'], true) && $this->left($name) === 0) {
-                continue;
+            $done = null;
+            try {
+                $this->step($ctx, $step);
+                $done = $step;
+            } catch (Throwable $error) {
+                $done = $step;
+                throw $error;
+            } finally {
+                // Fails if the worker drops the run while it waits here. No other run may notice.
+                count($done);
             }
-            switch ($op) {
-                case 'wait':
-                    $this->wait($ctx, $name);
+        }
+    }
+
+    /** @param array<string, mixed> $step */
+    private function step(WorkflowContext $ctx, array $step): void
+    {
+        ['op' => $op, 'name' => $name, 'seconds' => $seconds, 'count' => $count] = $step + ['name' => '', 'seconds' => 1, 'count' => 0];
+        $condition = fn (string $what): mixed => $ctx->deferCondition(fn (): bool => $this->arrived($ctx, $what) >= $count, "{$what}-{$count}");
+        $activity = static fn (): mixed => $ctx->deferActivity('matrix.step', ['step']);
+        if (in_array($op, ['wait', 'stream', 'given_up', 'given_up_stream', 'stoppable'], true) && $this->left($name) === 0) {
+            return;
+        }
+        switch ($op) {
+            case 'wait':
+                $this->wait($ctx, $name);
+                break;
+            case 'timed':
+                if ($ctx->waitCondition(fn (): bool => $this->there($ctx, $name), "timed-{$name}", $seconds)) {
+                    $this->take($ctx, $name);
+                }
+                break;
+            case 'race':
+            case 'any':
+                if ($this->left('a') + $this->left('b') > 0) {
+                    // The Server takes no race of two conditions.
+                    [$first, $second] = $step['names'];
+                    $ctx->waitCondition(fn (): bool => $this->there($ctx, $first) || $this->there($ctx, $second), "either-{$first}-{$second}");
+                    $this->take($ctx, $this->there($ctx, $first) ? $first : $second);
+                }
+                break;
+            case 'stream':
+                $this->receive($ctx, $name, $step['max']);
+                break;
+            case 'given_up':
+                $this->givenUp($ctx, fn () => $this->wait($ctx, $name));
+                break;
+            case 'stoppable':
+                $this->givenUp($ctx, fn () => in_array($name, ['a', 'b'], true) ? $this->wait($ctx, $name) : $this->receive($ctx, $name, 1), true);
+                break;
+            case 'given_up_stream':
+                $this->givenUp($ctx, fn () => $this->receive($ctx, $name, 1));
+                break;
+            case 'block':
+                usleep($step['ms'] * 1000);
+                break;
+            case 'sleep':
+                $ctx->sleep($seconds);
+                break;
+            case 'beating':
+                $ctx->activity('matrix.beating', [$step['ms']]);
+                break;
+            case 'local':
+                if (! $this->hasScopes) {
+                    $ctx->localActivity('matrix.busy', [$step['ms']]);
                     break;
-                case 'timed':
-                    if ($ctx->waitCondition(fn (): bool => $this->there($ctx, $name), "timed-{$name}", $seconds)) {
-                        $this->take($ctx, $name);
-                    }
-                    break;
-                case 'race':
-                case 'any':
-                    if ($this->left('a') + $this->left('b') > 0) {
-                        // The Server takes no race of two conditions.
-                        [$first, $second] = $step['names'];
-                        $ctx->waitCondition(fn (): bool => $this->there($ctx, $first) || $this->there($ctx, $second), "either-{$first}-{$second}");
-                        $this->take($ctx, $this->there($ctx, $first) ? $first : $second);
-                    }
-                    break;
-                case 'stream':
-                    $this->receive($ctx, $name, $step['max']);
-                    break;
-                case 'given_up':
-                    $this->givenUp($ctx, fn () => $this->wait($ctx, $name));
-                    break;
-                case 'stoppable':
-                    $this->givenUp($ctx, fn () => in_array($name, ['a', 'b'], true) ? $this->wait($ctx, $name) : $this->receive($ctx, $name, 1), true);
-                    break;
-                case 'given_up_stream':
-                    $this->givenUp($ctx, fn () => $this->receive($ctx, $name, 1));
-                    break;
-                case 'block':
-                    usleep($step['ms'] * 1000);
-                    break;
-                case 'sleep':
-                    $ctx->sleep($seconds);
-                    break;
-                case 'beating':
-                    $ctx->activity('matrix.beating', [$step['ms']]);
-                    break;
-                case 'local':
-                    if (! $this->hasScopes) {
-                        $ctx->localActivity('matrix.busy', [$step['ms']]);
-                        break;
-                    }
-                    // no break
-                case 'activity':
-                    $ctx->activity('matrix.step', ['step']);
-                    break;
-                case 'side_effect':
-                    $ctx->sideEffect(static fn (): int => 1);
-                    break;
-                case 'condition':
-                    $this->until($ctx, 'opens', $count, $seconds);
-                    break;
-                case 'wait_update':
-                    $this->until($ctx, 'updates', $count, $seconds);
-                    break;
-                case 'race_open':
-                    $ctx->select(['open' => $condition('opens'), 'late' => $ctx->deferTimer($seconds)]);
-                    break;
-                case 'race_update':
-                    $ctx->select(['updates' => $condition('updates'), 'late' => $ctx->deferTimer($seconds)]);
-                    break;
-                case 'race_timer':
-                    $won = $ctx->select(['never' => $ctx->deferCondition(static fn (): bool => false, 'never'), 'late' => $ctx->deferTimer($seconds)]);
-                    if ($won->index === 0) {
-                        throw new LogicException("a condition that's never true won the race");
-                    }
-                    break;
-                case 'race_activity':
-                    $ctx->select(['step' => $activity(), 'late' => $ctx->deferTimer(600)]);
-                    break;
-                case 'group_open':
-                case 'group_update':
-                    $what = $op === 'group_open' ? 'opens' : 'updates';
-                    $ctx->all([$ctx->deferCondition(fn (): bool => $this->arrived($ctx, $what) >= $count, "{$what}-{$count}", $seconds), $ctx->deferTimer(1)]);
-                    break;
-                case 'group_activity':
-                case 'group_timer':
-                    $ctx->all([$activity(), $ctx->deferTimer($seconds)]);
-                    break;
-                case 'scope':
-                    $ctx->cancellationScope(fn () => $this->follow($ctx, $step['steps']));
-                    break;
-                case 'shield':
-                    $ctx->cancellationShield(fn () => $this->follow($ctx, $step['steps']));
-                    break;
-                case 'again': // The top level continues as new.
-                    break;
-                default:
-                    throw new LogicException("unknown step {$op}");
-            }
+                }
+                // no break
+            case 'activity':
+                $ctx->activity('matrix.step', ['step']);
+                break;
+            case 'side_effect':
+                $ctx->sideEffect(static fn (): int => 1);
+                break;
+            case 'condition':
+                $this->until($ctx, 'opens', $count, $seconds);
+                break;
+            case 'wait_update':
+                $this->until($ctx, 'updates', $count, $seconds);
+                break;
+            case 'race_open':
+                $ctx->select(['open' => $condition('opens'), 'late' => $ctx->deferTimer($seconds)]);
+                break;
+            case 'race_update':
+                $ctx->select(['updates' => $condition('updates'), 'late' => $ctx->deferTimer($seconds)]);
+                break;
+            case 'race_timer':
+                $won = $ctx->select(['never' => $ctx->deferCondition(static fn (): bool => false, 'never'), 'late' => $ctx->deferTimer($seconds)]);
+                if ($won->index === 0) {
+                    throw new LogicException("a condition that's never true won the race");
+                }
+                break;
+            case 'race_activity':
+                $ctx->select(['step' => $activity(), 'late' => $ctx->deferTimer(600)]);
+                break;
+            case 'group_open':
+            case 'group_update':
+                $what = $op === 'group_open' ? 'opens' : 'updates';
+                $ctx->all([$ctx->deferCondition(fn (): bool => $this->arrived($ctx, $what) >= $count, "{$what}-{$count}", $seconds), $ctx->deferTimer(1)]);
+                break;
+            case 'group_activity':
+            case 'group_timer':
+                $ctx->all([$activity(), $ctx->deferTimer($seconds)]);
+                break;
+            case 'scope':
+                $ctx->cancellationScope(fn () => $this->follow($ctx, $step['steps']));
+                break;
+            case 'shield':
+                $ctx->cancellationShield(fn () => $this->follow($ctx, $step['steps']));
+                break;
+            case 'again': // The top level continues as new.
+                break;
+            default:
+                throw new LogicException("unknown step {$op}");
         }
     }
 
