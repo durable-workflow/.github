@@ -239,12 +239,16 @@ class Check:
             attempt, worker = call["attempt"], call["worker"]
             # The Server counts from when it started the attempt. Of some local activities, it hears only when they have ended.
             began = min(call["at"], started.get(attempt, call["at"]))
-            if call["ended"] is None or self.lost(worker, began, call["ended"] + 2) or worker["told"] and worker["told"] < call["ended"] + 2:
+            spans = [(start, end) for start, end in worker["lost"] if call["ended"] and start < call["ended"] + 2 and (end is None or end > began - 1)]
+            if call["ended"] is None or any(end is None or end - start > 1 for start, end in spans) or worker["told"] and worker["told"] < call["ended"] + 2:
+                self.counts["a time limit, and a worker that was lost or stopped meanwhile"] += 1
                 continue
-            left, text = limit - (call["ended"] - began), f"step {step}, attempt {attempt}: {call['how']} after {call['ended'] - began:.2f} of {limit} seconds"
-            if call["how"] == "stopped" and attempt in over and left > 0.5:
+            # In a short freeze, the worker only loses that time.
+            left, near = limit - (call["ended"] - began), 0.5 + sum(end - start for start, end in spans)
+            text = f"step {step}, attempt {attempt}: {call['how']} after {call['ended'] - began:.2f} of {limit} seconds"
+            if call["how"] == "stopped" and attempt in over and left > near:
                 self.fault("an activity was stopped before its time was up", text, run)
-            elif attempt in over and (0.2 < left if call["how"] == "stopped" else call["how"] == "returned" and abs(left) < 0.5):
+            elif attempt in over and (0.2 < left if call["how"] == "stopped" else call["how"] == "returned" and abs(left) < near):
                 self.counts[f"TOO CLOSE TO ITS TIME LIMIT TO JUDGE: {self.parents.get(run)}, {text}"] += 1
             elif call["how"] == "returned" and attempt in over and left > 0:
                 self.fault("an activity ended in time and lost its result", text, run)
@@ -465,7 +469,7 @@ class Check:
                 continue
             # It was a local activity, and the worker that had the workflow task then was killed or frozen.
             began = max((when for when, start in history.of({"ActivityStarted"}, at) if start["activity_execution_id"] == payload["activity_execution_id"]), default=at)
-            interrupted = payload.get("exception_type") == "interrupted" and (ran := self.holder("run_id", run["run"], began)) is not None and self.lost(ran, began, at)
+            interrupted = payload.get("exception_type") == "interrupted" and (ran := self.holder("run_id", run["run"], began)) is not None and self.lost(ran, began, at, 1)
             if not interrupted and f"unlucky {step}" not in str(payload.get("message")):
                 self.fault("an activity failed for another reason", f"step {step}: {payload.get('exception_type')}: {payload.get('message')}", run["run"])
             elif attempt < self.steps[run["run"], step].get("attempts", 1):
@@ -522,7 +526,10 @@ class Check:
             if at > cancelled or took < 10:
                 continue
             if took - self.paused(key, since, at) < 10:
-                self.known.append({"program": self.parents.get(key), "kind": "an update waited for the next attempt of a local activity", "until": "Server 3.86.0"})
+                # Either the Server knew of that attempt and held the update back, or the worker had kept the task, and the history got all of it at once.
+                knew = any(at - 1 > scheduled for scheduled, _ in history.of({"ActivityRetryScheduled"}))
+                self.known.append({"program": self.parents.get(key), "kind": "an update waited for the next attempt of a local activity",
+                                   "until": "Server 3.86.0" if knew else "durable-workflow/.github#1111 is decided"})
                 continue
             lost = any(self.lost(worker, since - 15, at, 1) for worker in self.report["workers"] for call in worker["calls"] if call["route"] == "poll" and call["run_id"] == key and since - 15 < call["at"] < at)
             self.counts[f"an answer to an update after 10 seconds, {'a worker was lost' if lost else 'NO WORKER WAS LOST'}"] += 1
