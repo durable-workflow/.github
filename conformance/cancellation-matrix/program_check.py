@@ -38,7 +38,9 @@ KNOWN = [
     {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"short\.race\.timer\.(zero|negative)", "faults": "development_selection_shape_unqualified|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2400"},
     {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_retry_preparation_mismatch|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2411"},
     # The Server loses the second error, and its attempt waits for the lease. The run goes on then, and no function runs more often than its attempts allow.
-    {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_previous_attempt_live|for another reason|a run waits for nothing", "until": "Server 3.86.0, durable-workflow/server#2412"},
+    {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_previous_attempt_live|for another reason|a run waits for nothing|an update got its answer late", "until": "Server 3.86.0, durable-workflow/server#2412"},
+    # The worker gives a task back because the next attempt isn't due yet, without an answer to the updates in it. They get it after the lease.
+    {"sdks": ("go",), "program": r"retried\..*\.updates?", "faults": "update_not_answered|a run waits for nothing|an update got its answer late", "until": "Go SDK 1.40.0"},
 ]
 
 
