@@ -31,8 +31,6 @@ class Await:
                 "child": lambda: ctx.start_child_workflow("matrix.sleeper", [{"seconds": case["seconds"]}], cancellation_policy="try_cancel"),
                 "timer": lambda: ctx.start_timer(case["seconds"]),
             }
-            # The Server takes no race of timers alone.
-            quick = ctx.schedule_activity("matrix.step", ["first"]) if case["step"] == "timer" else ctx.start_timer(1)
             if within == "cleanup":
                 yield scope.cancel("stop")
                 try:
@@ -40,6 +38,8 @@ class Await:
                 except WorkflowCancelled:
                     pass
             with ctx.cancellation_shield() if within in ("cleanup", "own_shield") else nullcontext():
+                # The Server takes no race of timers alone.
+                quick = ctx.schedule_activity("matrix.step", ["first"]) if case["step"] == "timer" else ctx.start_timer(1)
                 race = yield ctx.select({"step": steps[case["step"]](), "first": quick})
             if within.endswith("shield") and within != "run_shield":
                 with ctx.cancellation_shield():
