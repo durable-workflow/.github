@@ -37,7 +37,16 @@ var (
 	signalHalt = dw.Signal[signalInput]("halt")
 	queryState = dw.Query[dw.Unit, string]("state")
 	updateAdd  = dw.Update[signalInput, int]("add")
+
+	count    = dw.Workflow[plan, string]("resilience.count")
+	received = dw.Query[dw.Unit, int]("received")
+	check    = dw.Update[expected, int]("check")
 )
+
+// expected is how many "go" signals the caller of "check" has sent.
+type expected struct {
+	Received int `json:"received"`
+}
 
 type (
 	addedKey    struct{}
@@ -163,6 +172,41 @@ func run(ctx workflow.Context, p plan) (string, error) {
 	return "done", nil
 }
 
+// registerCount registers a workflow that counts its signals. Once all are
+// there, it starts a timer that shows in history how many it has seen.
+func registerCount(registry *worker.Registry) error {
+	seen := func(ctx interface{ Value(any) any }) int {
+		counted, _ := ctx.Value(receivedKey{}).(*int)
+		return *counted
+	}
+	return errors.Join(
+		worker.RegisterWorkflow(registry, count, func(ctx workflow.Context, input plan) (string, error) {
+			ctx = workflow.WithValue(ctx, receivedKey{}, new(int))
+			if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "all", Revision: "v1"},
+				func() bool { return seen(ctx) >= input.Signals }); err != nil {
+				return "", err
+			}
+			return "done", workflow.Sleep(ctx, time.Duration(1000+seen(ctx))*time.Second)
+		}),
+		worker.RegisterSignal(registry, count, signalGo, func(ctx workflow.Context, _ signalInput) error {
+			*ctx.Value(receivedKey{}).(*int)++
+			return nil
+		}),
+		worker.RegisterQuery(registry, count, received, func(ctx workflow.ReadOnlyContext, _ dw.Unit) (int, error) {
+			return seen(ctx), nil
+		}),
+		worker.RegisterUpdate(registry, count, check, func(ctx workflow.Context, _ expected) (int, error) {
+			return seen(ctx), nil
+		}),
+		worker.RegisterUpdateValidator(registry, count, check, func(ctx workflow.ReadOnlyContext, sent expected) error {
+			if seen(ctx) != sent.Received {
+				return fmt.Errorf("the validator sees %d signals", seen(ctx))
+			}
+			return nil
+		}),
+	)
+}
+
 // changedValue changes a list after a side effect returned it, or after an activity got it.
 func changedValue(ctx workflow.Context, mode string) (string, error) {
 	items, expected := []string{"book"}, "book"
@@ -242,6 +286,7 @@ func main() {
 	var registry worker.Registry
 	if err := errors.Join(
 		worker.RegisterWorkflow(&registry, runPlan, run),
+		registerCount(&registry),
 		worker.RegisterActivity(&registry, work, doWork),
 		worker.RegisterActivity(&registry, echo, func(_ context.Context, items list) (list, error) { return items, nil }),
 		worker.RegisterActivity(&registry, reserve, func(context.Context, plan) (string, error) {
@@ -285,7 +330,7 @@ func main() {
 		Endpoint: os.Getenv("SERVER_URL"), Token: os.Getenv("TOKEN"), Namespace: "default",
 		TaskQueue: os.Getenv("TASK_QUEUE"), WorkerID: os.Getenv("WORKER_ID"),
 		PollTimeout: seconds(poll), RefusedTokenTimeout: seconds(limit),
-		ShutdownTimeout: seconds(shutdown),
+		ShutdownTimeout: seconds(shutdown), StickyExecution: os.Getenv("KEEP_RUNS") != "",
 	}).Run(ctx)
 	if ctx.Err() == nil || (err != nil && !errors.Is(err, context.Canceled)) {
 		fmt.Println("worker ended:", err)

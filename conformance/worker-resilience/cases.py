@@ -260,6 +260,28 @@ class History:
         return plan(mode="cleanup")
 
 
+# With them, a run has more than 300 events.
+HISTORY_SIGNALS = 110
+
+
+@dataclass(frozen=True)
+class HistoryPages:
+    """A worker answers a query and validates an update on a run with a history of several pages.
+
+    With ``kept``, it still has the run. ``missing`` is the page that never arrives. With ``goes_on``, a workflow task
+    reads the pages, and the run gets another signal meanwhile.
+    """
+
+    name: str
+    kept: bool = False
+    missing: str | None = None
+    goes_on: bool = False
+
+    @property
+    def plan(self) -> dict:
+        return plan(mode="count", signals=HISTORY_SIGNALS)
+
+
 COUNTED_SIGNALS = 15
 CASES = {case.name: case for case in (
     *(Refused(f"refused/{operation}/{reason}", operation, reason)
@@ -297,6 +319,11 @@ CASES = {case.name: case for case in (
     UpdatedCondition("update/earlier-condition", 2, ("typescript",)),
     FailureBeforeStep("step/failure-before-prepared-step"),
     History("history/several-pages"),
+    HistoryPages("history/replayed-by-pages"),
+    HistoryPages("history/replayed-from-a-kept-run", kept=True),
+    HistoryPages("history/last-page-missing", missing="last"),
+    HistoryPages("history/middle-page-missing", missing="middle"),
+    HistoryPages("history/run-goes-on", goes_on=True),
     ChangedValue("value/changed-side-effect", ("go", "php", "python", "rust", "typescript")),
     # Rust's types don't let a workflow change an argument after the call.
     ChangedValue("value/changed-argument", ("go", "php", "python", "typescript")),

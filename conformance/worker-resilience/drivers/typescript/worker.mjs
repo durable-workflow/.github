@@ -15,6 +15,8 @@ const go = defineSignal('go');
 const halt = defineSignal('halt');
 const add = defineUpdate('add');
 const state = defineQuery('state');
+const received = defineQuery('received');
+const check = defineUpdate('check');
 
 const run = defineWorkflow('resilience.run', async (ctx, plan) => {
   ctx.setQueryHandler(state, () => 'done');
@@ -125,6 +127,22 @@ const run = defineWorkflow('resilience.run', async (ctx, plan) => {
   return 'done';
 }, { signals: [go, halt], queries: [state], updates: [add] });
 
+// Counts its signals. Once all are there, it starts a timer that shows in history how many it has seen.
+const count = defineWorkflow('resilience.count', async (ctx, plan) => {
+  let seen = 0;
+  ctx.setSignalHandler(go, () => {
+    seen += 1;
+  });
+  ctx.setQueryHandler(received, () => seen);
+  ctx.setUpdateHandler(check, () => seen, {
+    validator: (sent) => {
+      if (seen !== sent.received) throw new ApplicationFailure(`the validator sees ${seen} signals`);
+    },
+  });
+  await ctx.condition('all', () => seen >= plan.signals);
+  await ctx.sleep(1000 + seen);
+}, { signals: [go], queries: [received], updates: [check], updateValidators: [check] });
+
 // Prints the sequence of each event that the client reads.
 if (process.env.ROLE === 'history') {
   const client = new Client({ endpoint: process.env.SERVER_URL, token: process.env.TOKEN });
@@ -141,7 +159,7 @@ await new Worker({
   token: process.env.TOKEN,
   taskQueue: process.env.TASK_QUEUE,
   workerId: process.env.WORKER_ID,
-  workflows: [run],
+  workflows: [run, count],
   activities: [
     implementActivity(work, async (ctx, plan) => {
       console.log('activity starts');

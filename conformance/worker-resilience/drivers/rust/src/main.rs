@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use durable_workflow::{
-    ActivityContext, ActivityError, ActivityOptions, Client, ConditionWaitOptions, Error, ParallelOperation, Result, Worker,
-    WorkflowContext, WorkflowHistoryOptions, json,
+    ActivityContext, ActivityError, ActivityOptions, Client, ConditionWaitOptions, Error, ParallelOperation, Result, StickyCacheOptions, UpdateRejection,
+    Worker, WorkflowContext, WorkflowHistoryOptions, json,
 };
 use serde::{Deserialize, Serialize};
 
@@ -118,6 +118,15 @@ async fn run(ctx: WorkflowContext, plan: Plan) -> Result<String> {
     Ok("done".to_owned())
 }
 
+/// Counts its signals. Once all are there, it starts a timer that shows in history how many it has seen.
+async fn count(ctx: WorkflowContext, plan: Plan) -> Result<String> {
+    let seen = ctx.clone();
+    let all = move || Ok(seen.signals("go")?.len() >= plan.signals);
+    ctx.wait_condition(ConditionWaitOptions::new("all", "v1"), all).await?;
+    ctx.sleep(Duration::from_secs(1000 + ctx.signals("go")?.len() as u64)).await?;
+    Ok("done".to_owned())
+}
+
 /// Prints the sequence of each event that the client reads.
 async fn read_history(client: Client) -> Result<()> {
     let mut events = client.iter_workflow_history(env("WORKFLOW_ID"), env("RUN_ID"), WorkflowHistoryOptions::new());
@@ -155,11 +164,25 @@ async fn main() -> Result<()> {
         Some(limit) => worker.refused_token_timeout(Duration::from_secs(limit)),
         None => worker,
     };
+    if let Some(runs) = std::env::var("KEEP_RUNS").ok().and_then(|runs| runs.parse().ok()) {
+        worker = worker.sticky_cache(StickyCacheOptions::new(runs))?;
+    }
     worker.register_typed_workflow("resilience.run", run);
     worker.declare_workflow_signal::<Vec<durable_workflow::Value>>("resilience.run", "go")?;
     worker.declare_workflow_signal::<Vec<durable_workflow::Value>>("resilience.run", "halt")?;
     worker.register_query("resilience.run", "state", |_ctx, _input| async { Ok(json!("done")) });
     worker.register_update("resilience.run", "add", |_ctx, _input| async { Ok(json!(1)) });
+    worker.register_typed_workflow("resilience.count", count);
+    worker.declare_workflow_signal::<Vec<durable_workflow::Value>>("resilience.count", "go")?;
+    worker.register_query("resilience.count", "received", |ctx, _input| async move { Ok(json!(ctx.signals("go").len())) });
+    worker.register_update("resilience.count", "check", |ctx, _input| async move { Ok(json!(ctx.signals("go").len())) });
+    worker.register_update_validator("resilience.count", "check", |ctx, input| {
+        let seen = ctx.signals("go").len();
+        if input[0]["received"] != json!(seen) {
+            return Err(UpdateRejection::new(format!("the validator sees {seen} signals")));
+        }
+        Ok(())
+    });
     worker.register_typed_activity("resilience.work", work);
     worker.register_typed_activity("resilience.reserve", reserve);
     // The time that it gets to stop is fixed at 25 seconds.

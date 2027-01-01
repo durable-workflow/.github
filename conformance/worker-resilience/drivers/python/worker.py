@@ -118,6 +118,35 @@ class Run:
         return "done"
 
 
+@workflow.defn(name="resilience.count")
+class Count:
+    """Counts its signals. Once all are there, it starts a timer that shows in history how many it has seen."""
+
+    def __init__(self):
+        self.count = 0
+
+    @workflow.signal("go")
+    def on_go(self, _):
+        self.count += 1
+
+    @workflow.query("received")
+    def received(self):
+        return self.count
+
+    @workflow.update("check")
+    def check(self, sent):
+        return self.count
+
+    @check.validator
+    def validate_check(self, sent):
+        if self.count != sent["received"]:
+            raise ValueError(f"the validator sees {self.count} signals")
+
+    def run(self, ctx, plan):
+        yield ctx.wait_condition(lambda: self.count >= plan["signals"], key="all")
+        yield ctx.sleep(1000 + self.count)
+
+
 async def read_history(client):
     """Print the sequence of each event that the client reads."""
     events = client.iter_history(os.environ["WORKFLOW_ID"], os.environ["RUN_ID"])
@@ -133,7 +162,8 @@ async def main():
             return await read_history(client)
         await Worker(
             client, task_queue=os.environ["TASK_QUEUE"], worker_id=os.environ["WORKER_ID"],
-            workflows=[Run], activities=[work, echo, reserve],
+            workflows=[Run, Count], activities=[work, echo, reserve],
+            **({"sticky_cache_capacity": int(runs)} if (runs := os.environ.get("KEEP_RUNS")) else {}),
             **({"refused_token_timeout": float(limit)} if (limit := os.environ.get("REFUSED_LIMIT_SECONDS")) else {}),
             **({"shutdown_timeout": float(limit)} if (limit := os.environ.get("SHUTDOWN_SECONDS")) else {}),
         ).run()
