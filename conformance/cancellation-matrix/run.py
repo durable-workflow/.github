@@ -2497,7 +2497,7 @@ class ConflictRun(StartRun):
 
     def drive(self) -> list[dict]:
         how = self.case["how"]
-        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"how": how, "idle": f"{self.queue}-idle"}])["run_id"]
+        self.run_id = self.cp.start(self.workflow, self.id, self.queue, [{"idle": f"{self.queue}-idle"} | {key: self.case[key] for key in ("how", "race", "true") if key in self.case}])["run_id"]
         if how == "ready":
             self.cp.signal(self.id, "go", self.dialect.get("input", []))
             self.cp.signal(self.id, "arrive", self.dialect.get("input", []))
@@ -2537,7 +2537,7 @@ class ConflictRun(StartRun):
     def check(self, events: list[dict]) -> list[str]:
         self.trace = [event["event_type"] for event in events]
         shown, wrong, how = self.cp.describe(self.id), [], self.case["how"]
-        said = {"answered": ["cancelled", "after"], "lost_wait": ["inner", "cancelled", "after"], "late_behind": ["once", "child", "after"],
+        said = {"answered": ["cancelled", "after"], "decided": ["went on" if self.case.get("true") else "cancelled", "after"], "lost_wait": ["inner", "cancelled", "after"], "late_behind": ["once", "child", "after"],
                 "ready": ["cancelled", *["activity"] * (self.options.sdk != "go"), "condition", "signal", "cancelled", "after"]}.get(how, ["met", "once", "after"])
         if shown.get("status") != "completed" or shown.get("output") != said:
             wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed with {said}")

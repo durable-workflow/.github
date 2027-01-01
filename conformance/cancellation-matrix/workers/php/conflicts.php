@@ -29,6 +29,21 @@ final class MatrixConflicts
             } catch (WorkflowCancelled) {
                 $said[] = 'cancelled';
             }
+        } elseif ($case['how'] === 'decided') {
+            try {
+                $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, $case): void {
+                    $scope->cancel('stop');
+                    $wait = [static fn (): bool => $case['true'], 'decided', $case['true'] ? null : 0];
+                    match ($case['race']) {
+                        'alone' => $ctx->waitCondition(...$wait),
+                        'first' => $ctx->select([$ctx->deferCondition(...$wait), $ctx->deferTimer(600)]),
+                        'second' => $ctx->select([$ctx->deferTimer(600), $ctx->deferCondition(...$wait)]),
+                    };
+                });
+                $said[] = 'went on';
+            } catch (WorkflowCancelled) {
+                $said[] = 'cancelled';
+            }
         } elseif ($case['how'] === 'ready') {
             $ctx->cancellationScope(static function (CancellationScope $scope) use ($ctx, &$said): void {
                 $activity = $ctx->select([$ctx->deferActivity('matrix.step', ['quick']), $ctx->deferTimer(600)])->winner;
