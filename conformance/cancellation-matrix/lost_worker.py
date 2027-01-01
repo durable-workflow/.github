@@ -385,6 +385,8 @@ def main() -> int:
             cases = [case for case in cases if any(part in case["id"] for part in options.case)]
         # These cases lose their worker themselves, or start other runs that need it.
         cases = [case for case in cases if not any(case.get(own) for own in ("away", "killed", "takeover", "silent_runs")) and case.get("by") not in ("killed", "refused") and options.sdk not in case.get("refused", {})]
+        if suite == "losers":  # a run that waits for corrected code doesn't go on with another worker
+            cases = [case for case in cases if not matrix.waits_for_code(options.sdk, case)]
         if suite == "cases":  # a refused step isn't a run that goes on
             cases = [case for case in cases if not any(matrix.matches(entry, case) for entry in known["refused"].get(options.sdk, []))]
         listed = known["server"] if suite == "cases" else [*known.get(suite, {}).get("server", []), *known.get(suite, {}).get(options.sdk, [])]

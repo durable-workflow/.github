@@ -2,7 +2,7 @@ name: Another worker goes on
 
 # Kills the worker in the middle of each case, and another one of the same version has to go on
 # (conformance/cancellation-matrix/lost_worker.py). Start it before each release of an SDK or of the Server.
-# A pull request that changes the check runs it with each SDK's main.
+# A pull request that changes the check runs it with the pinned versions, which the shared workers are written for.
 
 on:
   pull_request:
@@ -17,7 +17,7 @@ on:
         required: false
         type: string
       sdk_source:
-        description: The SDK's commit, empty for its main branch, or RUN:SHA256 of its package. See conformance/use_sdk.py
+        description: The SDK's commit, main, or RUN:SHA256 of its package. Empty for the pinned version. See conformance/use_sdk.py
         required: false
         type: string
       image:
@@ -49,7 +49,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: lost-worker-${{ github.event_name }}-${{ github.ref }}-${{ inputs.sdk || 'all' }}-${{ inputs.sdk_source || 'main' }}-${{ inputs.server_ref || inputs.image || 'default' }}
+  group: lost-worker-${{ github.event_name }}-${{ github.ref }}-${{ inputs.sdk || 'all' }}-${{ inputs.sdk_source || 'pinned' }}-${{ inputs.server_ref || inputs.image || 'default' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -101,9 +101,10 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/use-sdk # local
+        if: inputs.sdk_source
         with:
           sdk: ${{ matrix.sdk }}
-          source: ${{ inputs.sdk_source || 'main' }}
+          source: ${{ inputs.sdk_source }}
 
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         if: inputs.server_ref
