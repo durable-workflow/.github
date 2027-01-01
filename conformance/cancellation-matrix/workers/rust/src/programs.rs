@@ -59,6 +59,14 @@ fn failed(error: &Error) -> bool {
     matches!(error, Error::ActivityFailed(_) | Error::ChildWorkflowFailed(_) | Error::ParallelFailed(_) | Error::DurableOperationCancelled(_))
 }
 
+/// What failed. Of a group, also which members had completed.
+fn why(error: &Error) -> String {
+    match error {
+        Error::ParallelFailed(group) => format!("{error}, after {:?}", group.completed.iter().map(|member| &member.member_path).collect::<Vec<_>>()),
+        _ => error.to_string(),
+    }
+}
+
 fn fault(what: &str) -> Error {
     Error::WorkerLoop(format!("FAULT {what}"))
 }
@@ -183,7 +191,7 @@ impl Program {
             for step in steps {
                 match self.step(ctx, step).await {
                     Ok(what) => self.see(ctx, step, &what)?,
-                    Err(error) if failed(&error) => self.see(ctx, step, &format!("failed {error}"))?,
+                    Err(error) if failed(&error) => self.see(ctx, step, &format!("failed {}", why(&error)))?,
                     Err(error) => return Err(error),
                 }
             }
@@ -247,7 +255,7 @@ impl Program {
         } else if step["loser"] == "await" {
             match loser.await_result().await {
                 Ok(value) => self.see(ctx, step, &format!("lost {value:?}"))?,
-                Err(error) if failed(&error) => self.see(ctx, step, &format!("lost {error}"))?,
+                Err(error) if failed(&error) => self.see(ctx, step, &format!("lost {}", why(&error)))?,
                 Err(error) => return Err(error),
             }
         } else if step["loser"] == "cancel" && step["members"][1 - first.index]["op"] == "timer" {
