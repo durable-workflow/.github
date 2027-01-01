@@ -5,28 +5,28 @@
   "artifact": {
     "registry": "go-module-proxy",
     "package": "go.durable-workflow.com/sdk",
-    "version": "v1.34.0",
-    "artifact_sha256": "f89d75e5fed150f0c2222dda13a7ab2b6d594167e1d1da02dd946928c533aec9"
+    "version": "v1.35.0",
+    "artifact_sha256": "e6a75a0bd23cb73c320aad52b3253604cca2562a1e20f1f97f8392aa8c652474"
   },
-  "source_revision": "4979c61be0f3e01694e6a980c8b921279c91ab6e",
+  "source_revision": "2b68c7239ac9df5aed59e8fa05daefd8ca6318b0",
   "predecessor": {
     "registry": "go-module-proxy",
     "package": "go.durable-workflow.com/sdk",
-    "version": "v1.33.0",
-    "artifact_sha256": "332adc08e8a2940946119ee67e6378dabf93e82557cb0ac20e97b2c8784e6f04"
+    "version": "v1.34.0",
+    "artifact_sha256": "f89d75e5fed150f0c2222dda13a7ab2b6d594167e1d1da02dd946928c533aec9"
   },
   "fixture_version": 2,
   "runtime": {
     "kind": "native",
     "backend": "sqlite",
-    "version": "3.83.0",
-    "image_index": "sha256:3b73033f94a0ee55791f378e422cad6b39cd0df593cd9e757e00ffa241693cfe"
+    "version": "3.84.0",
+    "image_index": "sha256:6f57029626360f48dca98889061546c93b708ffc876591e73514463ef6046573"
   },
   "cases": {
     "single-activity": {
       "golden_family": "activity",
       "variant": "default",
-      "sha256": "546def1680faffb5e3bf4fdf53051b22c95eaaffd33852f84d1113cae5228e37",
+      "sha256": "5f8d6bad0e748f983dc6ba36fcab79a2479f6348e66654ea2fc0b46966fad58e",
       "checkpoint_history_sequence": 5,
       "decisions": [
         {
@@ -97,7 +97,7 @@
     "signal-wait": {
       "golden_family": "signal-update",
       "variant": "default",
-      "sha256": "03d2e779767af1428a0895b3ce99704c249ba3b19cdad885979d19e196d00c38",
+      "sha256": "2946a0694d5d36ab67da710ff242bcfdf92aad50957e804337459c0014fc91ad",
       "checkpoint_history_sequence": 3,
       "decisions": [
         {
@@ -142,7 +142,7 @@
     "condition-timeout": {
       "golden_family": "wait-condition",
       "variant": "default",
-      "sha256": "a72a524821887c4652c2170269aafab864a5bb01d18aeed8b5b06e3b49f4695c",
+      "sha256": "ccf625738ce8b6d656f48d8679ca14a25765135a1280c570d763b6aa4f0e16fc",
       "checkpoint_history_sequence": 3,
       "decisions": [
         {
@@ -190,7 +190,7 @@
     "update-wait": {
       "golden_family": "wait-condition",
       "variant": "default",
-      "sha256": "668030221d25784eac9a624ae847aeca63453003ff1acb5e390217a3e96ac8c3",
+      "sha256": "bca08bb96fbe81d53a234988e6400cdb31f0489101934849cc9429edb672c8db",
       "checkpoint_history_sequence": 4,
       "decisions": [
         {
@@ -252,7 +252,7 @@
     "version-marker": {
       "golden_family": "version-marker",
       "variant": "default",
-      "sha256": "38f728162cddab4f54f8ddaa33d7c3520bc16eefaddd07e2ff61df2861e1318b",
+      "sha256": "e13dbca48c2824c9775d35329ed4db9c2324a7aef9cbcb60af0bf8abf2b91e35",
       "checkpoint_history_sequence": 3,
       "decisions": [
         {
@@ -309,7 +309,7 @@
     "saga-compensation": {
       "golden_family": "saga-compensation",
       "variant": "default",
-      "sha256": "cab2d8ff4f9839b6d32745e0b1372020d7ef779f9c2a759e4974e12a4ecfc991",
+      "sha256": "7a0c127e7a7b76dac92005acdf8d45aedc5e2a5989b1dae49cee471deead8dfb",
       "checkpoint_history_sequence": 5,
       "decisions": [
         {
@@ -404,7 +404,7 @@
   },
   "controls": {
     "reorder-after-restart": {
-      "sha256": "d9596fd8b3a9b4edfe7df08c796439a12ff9fe5e4377e109216bb7583b243872",
+      "sha256": "3bf08d35f96058adc79752197e6b1abc2b07f735d03a569b72f268672163c827",
       "expected": {
         "type": "workflow_history_shape_mismatch",
         "history_sequence": 6,
