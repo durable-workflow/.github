@@ -68,7 +68,7 @@ class Outside:
             yield from ctx.cancellation_scope(around if case["from"] == "around" else only)
             yield from after()
 
-        def held(scope=None):
+        def held(scope):
             """A shielded scope that nobody cancels: what comes from outside waits until it has ended."""
             yield from start()
             if scope is not None:
@@ -89,7 +89,7 @@ class Outside:
             except WorkflowCancelled:
                 pass
         elif case["run"] == "shielded":
-            yield from held()
+            yield from held(None)
         elif not case["run"]:
             yield from body()
         elif case["run"] == "first":
