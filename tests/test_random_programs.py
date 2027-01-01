@@ -109,6 +109,29 @@ class Check(unittest.TestCase):
         self.assertEqual(found(lines=twice), ["an activity ran twice"])
         self.assertEqual(found(lines=twice, lost=[(1, 2)]), [])
 
+    def test_a_side_effect_runs_again_only_if_the_server_never_got_it(self):
+        twice = [{"at": at, "what": "effect", "run": RUN, "id": 3} for at in (2, 5)]
+        calls = [call(1, "poll"), call(3, "complete"), call(4, "poll", task="t2"), call(6, "complete", task="t2")]
+        waits = [calls[0], call(3, "fail", failure={"type": "WorkflowTaskWaitingForHistory"}), *calls[2:]]
+        refused = [calls[0], call(3, "complete", status=409, answer={"reason": "condition_wait_ended"}), *calls[2:]]
+        told = [event(3, "SignalReceived"), event(9, "WorkflowCompleted")]
+        self.assertEqual(found(lines=twice[:1], calls=calls), [])
+        self.assertEqual(found(lines=twice, calls=calls), ["a side effect ran twice"])
+        self.assertEqual(found(lines=twice, calls=waits), ["a side effect ran twice"])
+        self.assertEqual(found(lines=twice, calls=refused, history=told), [])
+        self.assertEqual(found(lines=twice, calls=calls, lost=[(2, 3)]), [])
+
+    def test_a_cancelled_scope_does_not_wait_for_a_step_from_outside(self):
+        from rawproto import avro
+        program = {"id": "1"} | next(one for one in programs.elsewhere() if one["id"] == "elsewhere.run.activity.outside")
+        began = [event(1, "UpdateApplied", sequence=1, arguments=avro.envelope([5])), event(1, "ActivityScheduled", sequence=1, activity_execution_id="a", arguments=avro.envelope([{"id": 5}])), event(2, "CancellationScopeOpened", sequence=2, scope_id="s"),
+                 event(3, "CancellationScopeRequested", scope_id="s")]
+        ended, told = event(7, "ActivityCompleted", sequence=1, activity_execution_id="a"), event(4, "CancellationScopeDelivered", scope_id="s", sequence=3)
+        left = event(9, "WorkflowCompleted", output=avro.envelope([["", "scope 2 left"]]))
+        kind = "a scope waited for a step although it was cancelled"
+        self.assertIn(kind, found(history=[*began, ended, left], program=program))
+        self.assertNotIn(kind, found(history=[*began, told, ended, left], program=program))
+
     def test_a_run_that_stands_still_is_a_fault(self):
         self.assertEqual(found(stuck=[event(1, "TimerFired")]), ["a run stands still"])
 

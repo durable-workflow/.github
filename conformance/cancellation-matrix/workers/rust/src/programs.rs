@@ -6,7 +6,7 @@ use std::{
     future::Future,
     pin::Pin,
     sync::{atomic::{AtomicUsize, Ordering}, Arc, LazyLock, Mutex},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use durable_workflow::{
@@ -46,8 +46,9 @@ fn text(value: &Value) -> String {
     value.as_str().map_or_else(|| value.to_string(), str::to_string)
 }
 
+/// Rust has no duration below 0.
 fn seconds(value: &Value) -> Duration {
-    Duration::from_secs(value.as_u64().unwrap_or_default())
+    Duration::from_secs_f64(value.as_f64().unwrap_or_default().max(0.0))
 }
 
 fn list(value: &Value) -> &[Value] {
@@ -111,7 +112,7 @@ fn child(step: &Value) -> ChildWorkflowOptions {
 fn condition(ctx: &WorkflowContext, step: &Value) -> (ConditionWaitOptions, impl Fn() -> Result<bool> + Send + Sync + 'static) {
     let (ctx, count) = (ctx.clone(), step["signals"].as_u64().unwrap_or_default() as usize);
     let options = ConditionWaitOptions::new(format!("signals-{}", step["id"]), "v1");
-    let options = if step["seconds"].is_u64() { options.timeout(seconds(&step["seconds"])) } else { options };
+    let options = if step["seconds"].is_number() { options.timeout(seconds(&step["seconds"])) } else { options };
     (options, move || Ok(ctx.signals("go")?.len() >= count))
 }
 
@@ -232,6 +233,14 @@ impl Program {
                     std::thread::sleep(Duration::from_millis(step["ms"].as_u64().unwrap_or_default()));
                 }
                 Ok("blocked".into())
+            }
+            "effect" => {
+                // Another value each time that it runs, so the workflow may see only the first one.
+                let run = ctx.workflow_identity()?.run_id.clone();
+                ctx.side_effect(|| {
+                    println!("program {}", json!({ "what": "effect", "run": run, "id": step["id"] }));
+                    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos().to_string()
+                })
             }
             _ => {
                 let mut waiting = Waiting(step["finally"] == true);

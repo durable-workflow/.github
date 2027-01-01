@@ -207,6 +207,12 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
             }
             return 'blocked';
           }
+          case 'effect':
+            // Another value each time that it runs, so the workflow may see only the first one.
+            return at.sideEffect(() => {
+              say('effect', { run: ctx.runId, id: step.id });
+              return crypto.randomUUID();
+            });
           case 'race':
             return race(at, step);
           case 'start': {

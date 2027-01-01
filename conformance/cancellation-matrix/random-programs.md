@@ -17,11 +17,12 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 | --- | --- |
 | `activity` | Runs for `ms`. `fails` attempts of `attempts` fail. It sends a heartbeat within `heartbeat` seconds, or none if it's `silent`. `on_cancel` is its cancellation policy. With `finally`, an activity follows in a `finally` block. |
 | `child` | Follows `steps`, and `clean` if it's cancelled. `on_cancel` and `on_close` are its policies. |
-| `timer` | Waits `seconds`. |
+| `timer` | Waits `seconds`. They can have a fraction, which the SDK rounds up, and can be below 0, which counts as 0. |
 | `condition` | Waits until the run has got so many `signals`, or for `seconds`. |
 | `group` | Waits for all `members`, with a failure `policy` or none. |
 | `race` | Waits for the first of two `members`. `loser` says what happens to the other one: `leave`, `await` or `cancel`. With `keep`, a later `join` waits for it. With `winner` the workflow first waits for the winner once more. |
 | `block` | The workflow's code takes `ms` milliseconds, the first time that a worker gets there. |
+| `effect` | Runs a side effect. Its function gives another value each time. |
 | `start` | Starts `step` and goes on. A later `join` with the same `keep` waits for it. With `again`, one after that can wait for it once more. |
 | `scope` | Follows `steps` in a cancellation scope, and `clean` if it's cancelled: around the scope, or with `within` in the scope itself, in a shield. With `wrap` another error carries the cancellation out of it. `shield` keeps the cancellation of the scope around it away. |
 | `shield` | Follows `steps` in a shield. |
@@ -36,16 +37,16 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 28 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A step that goes on while the workflow does something else. |
-| PHP | 144 | A child workflow in a group or a race in a scope. |
-| Python | 108 | A condition in a group. |
-| Rust | 132 | A child workflow beside other kinds in a group with a failure policy. |
-| TypeScript | 144 | A group in a group. |
+| Go | 38 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. |
+| PHP | 177 | A child workflow in a group or a race in a scope. |
+| Python | 141 | A condition in a group. |
+| Rust | 165 | A child workflow beside other kinds in a group with a failure policy. |
+| TypeScript | 177 | A group in a group. |
 
 The Server takes only some pairs in a race. An activity can race only a timer.
 
 ## What counts as a fault
 
-A run that stands still or ends wrongly, a whole replay that ends differently, a lost cleanup, and an activity that ran twice or never stopped without a reason.
+A run that stands still or ends wrongly, a whole replay that ends differently, a lost cleanup, an activity that ran twice or never stopped without a reason, and a side effect that ran twice although the Server had got the task of the first time.
 
 **Each refusal of the Server (4xx) and each task without an answer also counts**, unless one of the narrow conditions in `program_check.py` explains it. A run often goes on after either, so nothing else would show it. And when a run has ended, each step of a cancelled scope has to be stopped.

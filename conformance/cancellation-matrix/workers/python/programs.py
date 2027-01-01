@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 import time
+import uuid
 
 from durable_workflow import activity, workflow
 from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, DurableOperationCancelled, WorkflowCancelled
@@ -196,6 +197,13 @@ class Program:
             time.sleep(step["ms"] / 1000)
         return "blocked"
         yield
+
+    def effect(self, step):
+        """Another value each time that it runs, so the workflow may see only the first one."""
+        def note():
+            say("effect", run=self.ctx.run_id, id=step["id"])
+            return uuid.uuid4().hex
+        return (yield self.ctx.side_effect(note))
 
     def fail(self, step):
         raise RuntimeError(f"{step.get('id')} meant to fail")

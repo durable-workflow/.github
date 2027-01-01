@@ -23,7 +23,7 @@ type randomStep struct {
 	Steps    []randomStep `json:"steps,omitempty"`
 	Clean    []randomStep `json:"clean,omitempty"`
 	Members  []randomStep `json:"members,omitempty"`
-	Seconds  int          `json:"seconds,omitempty"`
+	Seconds  float64      `json:"seconds,omitempty"`
 	Signals  int          `json:"signals,omitempty"`
 	Policy   string       `json:"policy,omitempty"`
 	Loser    string       `json:"loser,omitempty"`
@@ -104,7 +104,7 @@ func (step randomStep) child() workflow.ChildWorkflowOptions {
 }
 
 func (step randomStep) condition(run *programRun) (workflow.ConditionOptions, func() bool) {
-	return workflow.ConditionOptions{Key: fmt.Sprint("signals-", step.ID), Revision: "v1", Timeout: time.Duration(step.Seconds) * time.Second}, func() bool { return run.signals >= step.Signals }
+	return workflow.ConditionOptions{Key: fmt.Sprint("signals-", step.ID), Revision: "v1", Timeout: step.seconds()}, func() bool { return run.signals >= step.Signals }
 }
 
 func said[T any](value T, err error) (string, error) { return fmt.Sprint(value), err }
@@ -142,6 +142,10 @@ func (run *programRun) steps(ctx workflow.Context, steps []randomStep) error {
 	return nil
 }
 
+func (step randomStep) seconds() time.Duration {
+	return time.Duration(step.Seconds * float64(time.Second))
+}
+
 func (run *programRun) step(ctx workflow.Context, step randomStep) (string, error) {
 	switch step.Op {
 	case "activity":
@@ -149,7 +153,7 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 	case "child":
 		return said(workflow.CallChildWorkflowWithOptions(ctx, randomProgram, step, step.child()))
 	case "timer":
-		return "fired", workflow.Sleep(ctx, time.Duration(step.Seconds)*time.Second)
+		return "fired", workflow.Sleep(ctx, step.seconds())
 	case "condition":
 		options, isTrue := step.condition(run)
 		return said(workflow.AwaitCondition(ctx, options, isTrue))
@@ -176,6 +180,12 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 			return "", errors.New("FAULT the code isn't in a scope")
 		}
 		return "asked", scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "inside", CleanupTimeout: 10 * time.Minute})
+	case "effect":
+		// Another value each time that it runs, so the workflow may see only the first one.
+		return workflow.SideEffect(ctx, func() (string, error) {
+			tell("effect", map[string]any{"run": ctx.RunID(), "id": step.ID})
+			return fmt.Sprint(time.Now().UnixNano()), nil
+		})
 	case "fail":
 		return "", fmt.Errorf("%v meant to fail", step.ID)
 	}
@@ -193,7 +203,7 @@ func (run *programRun) future(step randomStep) (workflow.Awaitable, func(workflo
 		future, err := workflow.PrepareActivityWithOptions(programWork, run.noted(step), step.activity())
 		return future, func(ctx workflow.Context) (string, error) { return future.Get(ctx) }, err
 	case "timer":
-		future := workflow.PrepareTimer(time.Duration(step.Seconds) * time.Second)
+		future := workflow.PrepareTimer(step.seconds())
 		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }, nil
 	case "condition":
 		future, err := workflow.PrepareCondition(step.condition(run))

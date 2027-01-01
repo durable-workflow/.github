@@ -133,6 +133,7 @@ final class MatrixProgram
             'scope' => $this->scope($step),
             'shield' => $this->ctx->cancellationShield(fn (): mixed => $this->steps($step['steps'])),
             'block' => $this->block($step),
+            'effect' => $this->effect($step),
             'cancel' => $this->scopes[array_key_last($this->scopes)]->cancel('inside', 600),
             'fail' => throw new RuntimeException(($step['id'] ?? '') . ' meant to fail'),
         };
@@ -254,6 +255,18 @@ final class MatrixProgram
         }
 
         return 'blocked';
+    }
+
+    /** Another value each time that it runs, so the workflow may see only the first one. */
+    private function effect(array $step): string
+    {
+        $run = $this->ctx->runId;
+
+        return $this->ctx->sideEffect(static function () use ($run, $step): string {
+            echo 'program '.json_encode(['what' => 'effect', 'run' => $run, 'id' => $step['id']])."\n"; // in one piece, because several processes write here
+
+            return bin2hex(random_bytes(8));
+        });
     }
 
     private function scope(array $step): string

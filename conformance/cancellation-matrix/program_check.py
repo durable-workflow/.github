@@ -6,6 +6,7 @@ A run often goes on after either of them, so nothing else would show it.
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 from collections import Counter
@@ -16,7 +17,7 @@ CLOSED = {"completed", "failed", "cancelled", "terminated", "timed_out", "contin
 ENDS = {"WorkflowCompleted", "WorkflowFailed", "WorkflowCancelled", "WorkflowTerminated", "WorkflowTimedOut"}
 CHILD_ENDS = {"ChildRunCompleted", "ChildRunFailed", "ChildRunCancelled", "ChildRunTerminated", "ChildRunTimedOut"}
 ACTIVITY_ENDS = {"ActivityCompleted", "ActivityFailed", "ActivityCancelled", "ActivityTimedOut"}
-ENDED_BY_ITSELF = {"ActivityCompleted", "ActivityFailed", "ActivityTimedOut", "ChildRunCompleted", "ChildRunFailed"}
+ENDED_BY_ITSELF = {"ActivityCompleted", "ActivityFailed", "ActivityTimedOut", "ChildRunCompleted", "ChildRunFailed", "TimerFired"}
 RUN_CANCELLED = {"CooperativeCancellationRequested", "CancelRequested"}
 # How long a worker that was frozen may still learn that its tasks are gone.
 AFTER_A_FREEZE = 10
@@ -64,6 +65,7 @@ class Check:
             self.process(worker)
             self.calls(worker)
         self.activities()
+        self.effects()
         for run in self.report["runs"]:
             self.run(run)
 
@@ -198,6 +200,27 @@ class Check:
                 if why is None:
                     self.fault("an activity ran twice", f"step {step}: {[(one['at'], one['worker']['name'], one['attempt'], one['how'], one['ended']) for one in (call, again)]}", run)
 
+    def effects(self) -> None:
+        """The function of a side effect runs once. It runs again only if the Server never got the task in which it ran."""
+        ran: dict[tuple, list[tuple[float, dict]]] = {}
+        for worker in self.report["workers"]:
+            for at, line in worker["lines"]:
+                told = json.loads(line)
+                if told["what"] == "effect":
+                    ran.setdefault((told["run"], str(told["id"])), []).append((at, worker))
+        for (run, step), times in ran.items():
+            self.counts["side effect"] += 1
+            times.sort(key=lambda time: time[0])
+            for (at, worker), (again, other) in zip(times, times[1:]):
+                # It ran in the last task of the run that this worker had got by then.
+                task = next((call["task"] for call in reversed(worker["calls"]) if call["route"] == "poll" and call["kind"] == "workflow" and call["run_id"] == run and call["at"] <= at), None)
+                refused = any(call["task"] == task and call["status"] >= 400 and at - 1 <= call["at"] <= again for call in worker["calls"])
+                why = ("its worker was lost" if self.lost(worker, at, again) else "the Server had refused its task" if refused else
+                       "its worker stopped" if worker["told"] and at > worker["told"] - 1 else None)
+                self.counts[f"again, {why or 'WITHOUT A REASON'}: side effect"] += 1
+                if why is None:
+                    self.fault("a side effect ran twice", f"step {step}: {[(at, worker['name']), (again, other['name'])]}", run)
+
     # The runs.
 
     def run(self, run: dict) -> None:
@@ -226,6 +249,7 @@ class Check:
             self.child(child)
         self.scopes(run, history)
         self.undelivered(run, history)
+        self.unheard(run, history)
 
     def child(self, child: dict) -> None:
         history = self.histories[child["run"]]
@@ -282,6 +306,39 @@ class Check:
             if kind in ENDED_BY_ITSELF and steps.get(step) in asked - told and step not in at:
                 self.fault("the cancellation of a scope was lost", f"{steps[step]} was cancelled, then sequence {step} ended in it, and the workflow went on", run["run"])
                 return
+
+
+    def unheard(self, run: dict, history: History) -> None:
+        """The workflow waits in a scope for a step from outside it. When the scope is cancelled, the workflow gets that at once."""
+        from rawproto import avro
+        output = (history.of({"WorkflowCompleted"}) or [(0, {})])[-1][1].get("output")
+        saw = {line[1] for line in avro.decode_envelope(output) or [] if isinstance(line, list)} if output else set()
+        told = history.ids({"CancellationScopeDelivered"}, "scope_id")
+        for scope, step in awaited_from_outside(run["program"]["steps"]):
+            sequence = next((payload["sequence"] for _, payload in history.of({"ActivityScheduled", "ChildWorkflowScheduled", "TimerScheduled"}) if (
+                payload.get("delay_seconds") == max(0, math.ceil(step["seconds"])) if step["op"] == "timer" else line_of(payload) == str(step["id"]))), None)
+            if sequence is None or not any(re.match(rf"scope {scope} .?left", line) for line in saw):
+                continue
+            asked, inside = set(), {payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"}) if payload["sequence"] > sequence}
+            for _, kind, payload in history.events:
+                if kind == "CancellationScopeRequested":
+                    asked.add(payload["scope_id"])
+                elif payload.get("sequence") == sequence and kind in ENDED_BY_ITSELF and asked & inside - told:
+                    self.fault("a scope waited for a step although it was cancelled", f"scope {scope} waited for sequence {sequence}", run["run"])
+                    break
+
+
+def awaited_from_outside(steps: list[dict], scope: int | None = None, began: dict | None = None) -> list[tuple[int, dict]]:
+    """The scopes that wait directly for a step which was started outside of them."""
+    began, found = dict(began or {}), []
+    for step in steps:
+        if step["op"] == "start":
+            began[step["keep"]] = (scope, step["step"])
+        elif step["op"] == "join" and scope is not None and step["keep"] in began and began[step["keep"]][0] != scope:
+            found.append((scope, began[step["keep"]][1]))
+        elif step["op"] == "scope":
+            found += awaited_from_outside(step["steps"], step["id"], began)
+    return found
 
 
 def waited_in_scopes(steps: list[dict], scope: bool = False) -> list[int]:
