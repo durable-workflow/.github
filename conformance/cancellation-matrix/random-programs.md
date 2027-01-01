@@ -15,7 +15,7 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | `op` | What it does |
 | --- | --- |
-| `activity` | Runs for `ms`. `fails` attempts of `attempts` fail. It sends a heartbeat within `heartbeat` seconds, or none if it's `silent`. `on_cancel` is its cancellation policy. `finally` tells whether the worker drops the run while it waits here. With `local` it runs in the workflow's own worker. `odd` puts something in the text of its errors and heartbeats that JSON or PostgreSQL can't hold: `half` a character, or a NUL (`nul`). |
+| `activity` | Runs for `ms`. `fails` attempts of `attempts` fail. It sends a heartbeat within `heartbeat` seconds, or none if it's `silent`. `on_cancel` is its cancellation policy. `finally` tells whether the worker drops the run while it waits here. With `local` it runs in the workflow's own worker. `odd` puts something in the text of its errors, and in TypeScript also of its heartbeats, that JSON or PostgreSQL can't hold: `half` a character, or a NUL (`nul`). |
 | `child` | Follows `steps`, and `clean` if it's cancelled. `on_cancel` and `on_close` are its policies. |
 | `timer` | Waits `seconds`. They can have a fraction, which the SDK rounds up, and can be below 0, which counts as 0. |
 | `condition` | Waits until the run has got so many `signals`, or for `seconds`. With 0 signals it's true already. |

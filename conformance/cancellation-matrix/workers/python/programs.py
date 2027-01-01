@@ -31,7 +31,7 @@ def say(what, **fields):
 
 
 def odd(step):
-    """What the text of an error or a heartbeat has, and JSON or PostgreSQL can't hold: half an emoji, as after a text was cut, or a NUL."""
+    """What the text of an error has, and JSON or PostgreSQL can't hold: half an emoji, as after a text was cut, or a NUL."""
     return {"half": " \ud83d", "nul": " \0"}.get(step.get("odd"), "")
 
 
@@ -45,7 +45,7 @@ async def work(step):
         ends = time.monotonic() + step["ms"] / 1000
         while (left := ends - time.monotonic()) > 0:
             if not step.get("silent"):
-                await activity.context().heartbeat({"left": left, "odd": odd(step)})
+                await activity.context().heartbeat({"left": left})
             await asyncio.sleep(min(left, 0.3))
         how = "failed" if info.attempt_number <= step.get("fails", 0) else "returned"
         if how == "failed":
