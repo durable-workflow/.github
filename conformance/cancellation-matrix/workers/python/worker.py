@@ -548,12 +548,7 @@ def replay(file):
     for closing in reversed(events):
         if closing["type"] in ("WorkflowCancelled", "WorkflowCompleted", "WorkflowContinuedAsNew", "WorkflowFailed", "WorkflowTimedOut"):
             break
-    else:
-        closing = None  # the run was terminated
     print("replayed to", commands)
-    if closing is None:
-        print("replay ok")
-        return
     cancelled = "CooperativeCancellationRequested" in [event["type"] for event in events[:events.index(closing)]]
     if not ends_as_recorded(commands, closing, cancelled):
         raise SystemExit(f"history ends with {closing['type']}: {closing['payload']}")

@@ -801,9 +801,6 @@ if (getenv('REPLAY')) {
     } catch (Throwable $error) {
     }
     $ends = array_filter($body['history_events'], static fn (array $event): bool => in_array($event['type'], ['WorkflowCancelled', 'WorkflowCompleted', 'WorkflowContinuedAsNew', 'WorkflowFailed', 'WorkflowTimedOut'], true));
-    if ($ends === [] && $error === null) {
-        exit("replay ok\n"); // the run was terminated
-    }
     $closing = $ends[array_key_last($ends)];
     $cancelled = in_array('CooperativeCancellationRequested', array_column(array_slice($body['history_events'], 0, array_key_last($ends)), 'type'), true);
     echo 'replayed to ', $error === null ? json_encode($last) : $error::class . ': ' . $error->getMessage(), "\n";

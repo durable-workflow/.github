@@ -811,6 +811,10 @@ class LocalRun(RaceRun):
         self.replays(wrong)
         return wrong
 
+    def replays_whole(self) -> list[str]:
+        # The Server ended the run in the middle of a task. In a replay, the workflow goes on with a step that history doesn't have.
+        return [] if self.case.get("how") == "many_terminated" else super().replays_whole()
+
     def free(self, release: Path, label: str = "1") -> None:
         release.with_name(f"{release.name}-{label}").touch()
 
