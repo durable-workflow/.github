@@ -69,7 +69,12 @@ class Process(Worker):
                     self.output.append(f"{now:.3f} {line}")
 
     def before(self, path: str) -> None:
-        """Sometimes the run is cancelled just as a worker prepares a scope's cancellation. No driver would hit that moment by chance."""
+        """Two moments that no driver would hit by chance: a worker stops as it asks to begin an activity, or the run is cancelled just as a worker prepares a scope's cancellation."""
+        if path.endswith("/admit") and not self.driver.calm and not self.frozen and self in self.driver.slots and random.randrange(100) < 4:
+            # The request goes on to the Server. The worker hears of its answer much later, or never.
+            self.driver.note("freeze at admit", worker=self.name)
+            self.freeze()
+            self.next = time.time() + random.uniform(4, 20)
         if path.endswith("/cancellation-scopes/prepare"):
             task = TASK.search(path)
             workflow = next(call["workflow_id"] for call in reversed(self.calls) if call["task"] == task[2] and call["route"] == "poll")
