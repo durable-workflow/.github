@@ -31,6 +31,14 @@ NO_PROGRESS = {"SignalReceived", "UpdateAccepted", "ActivityHeartbeatRecorded"}
 SHUTDOWN = 10
 
 
+# Faults that somebody already works on, by program and fault, with the version that ends them. One that has gone is a fault too, so that nobody leaves it here.
+KNOWN = [
+    {"sdks": ("php",), "program": "refused\\..*", "faults": "a wrong call ended the run", "until": "PHP SDK 3.81.0"},
+    {"sdks": ("go", "python"), "program": "retried\\.two", "faults": "local_activity_previous_attempt_live|local_activity_retry_preparation_mismatch|for another reason|a run waits for nothing|a run stands still",
+     "until": "Server 3.86.0, durable-workflow/server#2412"},
+]
+
+
 class History:
     """What the Server recorded about one run."""
 
@@ -83,6 +91,13 @@ class Check:
         self.effects()
         for run in self.report["runs"]:
             self.run(run)
+        for known in KNOWN:
+            for program in {run["program"]["id"] for run in self.report["runs"] if self.report.get("sdk") in known["sdks"] and re.fullmatch(known["program"], run["program"]["id"])}:
+                mine = [fault for fault in self.faults if fault["program"] == program and re.search(known["faults"], fault["kind"])]
+                self.faults = [fault for fault in self.faults if fault not in mine]
+                self.counts[f"known until {known['until']}: {program}"] += len(mine)
+                if not mine:
+                    self.faults.append({"kind": "a known fault is gone", "program": program, "text": f"Take it off the list. It was there until {known['until']}."})
 
     # The workers.
 

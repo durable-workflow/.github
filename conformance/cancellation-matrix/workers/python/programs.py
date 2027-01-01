@@ -134,7 +134,7 @@ class Program:
             retries = {"retry_policy": {"max_attempts": step["attempts"], "backoff_seconds": [1, 2]}} if "attempts" in step else {}
             call = ctx.local_activity if step.get("local") else ctx.schedule_activity
             return call("matrix.program.work", [{"seen": self.seen[-1:], **step}], cancellation_policy=step.get("on_cancel"), heartbeat_timeout=step.get("heartbeat"),
-                        schedule_to_close_timeout=step.get("within"), **retries)
+                        schedule_to_close_timeout=step.get("within"), start_to_close_timeout=step.get("limit"), **retries)
         if op == "child":
             return ctx.start_child_workflow("matrix.program", [step], cancellation_policy=step.get("on_cancel"), parent_close_policy=step.get("on_close"))
         if op == "timer":
