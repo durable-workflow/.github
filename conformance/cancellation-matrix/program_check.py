@@ -211,7 +211,10 @@ class Check:
         if reason == "stale_activity_attempt":
             # The Server had ended it at its time limit by itself, just before the worker asked.
             late = {payload.get("activity_attempt_id") for _, payload in history.of({"ActivityTimedOut", "ActivityRetryScheduled"}, at + 0.2) if "deadline expired" in str(payload.get("message"))}
-            return "the attempt's time was up" if call["answer"].get("activity_attempt_id") in late else None
+            attempt = call["answer"].get("activity_attempt_id")
+            # A worker that asks from beside the function can ask just when the function's result arrives.
+            just = history.ids({"ActivityCompleted", "ActivityFailed", "ActivityRetryScheduled"}, "activity_attempt_id", at + 0.2) - history.ids({"ActivityCompleted", "ActivityFailed", "ActivityRetryScheduled"}, "activity_attempt_id", at - 0.5)
+            return "the attempt's time was up" if attempt in late else "the function had just ended" if attempt in just else None
         if reason == "local_activity_retry_not_due":
             # Another step ended meanwhile, and the Server gave a task for that. The worker gives it back and waits (durable-workflow/server#2410).
             return "the next attempt isn't due yet" if history.of({"ActivityRetryScheduled"}, at) else None
