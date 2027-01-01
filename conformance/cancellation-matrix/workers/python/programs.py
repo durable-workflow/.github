@@ -182,9 +182,9 @@ class Program:
             return "nothing"
         try:
             return (yield handle)
-        except CancellationScopeCancelled as cancelled:
-            # The step was cancelled with its own scope, which the workflow has left.
-            if not self.cleaning and (cancelled.scope_id in self.scopes.values() or self.ctx.is_cancellation_requested):
+        except WorkflowCancelled as cancelled:
+            # The step was cancelled with its own scope, which the workflow has left, or with the run.
+            if not self.cleaning and (getattr(cancelled, "scope_id", None) in {None, *self.scopes.values()} or self.ctx.is_cancellation_requested):
                 raise
             return "cancelled"
 
