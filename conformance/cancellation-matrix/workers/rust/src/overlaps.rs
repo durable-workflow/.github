@@ -20,6 +20,10 @@ async fn in_inner(outer: &WorkflowContext, case: &Value) -> Result<()> {
 
 async fn silent(outer: &CancellationScope, at: &WorkflowContext, case: &Value) -> Result<()> {
     let inner = this_scope(at)?;
+    if case["timer"] == true {
+        at.sleep(Duration::from_secs(8)).await?;
+        return at.sleep(Duration::from_secs(600)).await;
+    }
     if case["child"].is_object() {
         let options = ChildWorkflowOptions::new(std::env::var("TASK_QUEUE").unwrap_or_default()).cancellation_policy(CancellationPolicy::WaitCancellationCompleted);
         let child = ParallelOperation::child_workflow("matrix.refund", options, json!([case["child"]]));

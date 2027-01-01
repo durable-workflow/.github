@@ -10,9 +10,12 @@
  },
  "moment": {
   "requested": "the outer cancellation comes when the inner one is only requested",
+  "ended": "the workflow waits for a timer instead. It fires after the first cancellation and before the second one, and no worker answers until both are there.",
   "prepared": "it comes when the Server waits for the activity to stop"
  },
+ "first": "the scope that is cancelled first, if it isn't the inner one",
  "stops": {
+  "timer": "there is no activity",
   "late": "the activity says after three seconds that it stopped",
   "never": "its worker never says so, and the inner scope has four seconds for its cleanup"
  },
@@ -92,6 +95,21 @@
    "by": "signal",
    "moment": "prepared",
    "stops": "late",
+   "takeover": true
+  },
+  {
+   "id": "overlap.ended.inner_first",
+   "by": "update",
+   "moment": "ended",
+   "stops": "timer",
+   "takeover": true
+  },
+  {
+   "id": "overlap.ended.outer_first",
+   "by": "update",
+   "first": "outer",
+   "moment": "ended",
+   "stops": "timer",
    "takeover": true
   },
   {

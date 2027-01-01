@@ -31,6 +31,10 @@ final class MatrixOverlap
                         if ($case['by'] === 'later') {
                             $inner->cancel('stop');
                         }
+                        if ($case['timer']) {
+                            $ctx->sleep(8);
+                            $ctx->sleep(600);
+                        }
                         if ($case['child']) {
                             $child = $ctx->deferChildWorkflow('matrix.refund', [$case['child']], ['cancellation_policy' => 'wait_cancellation_completed']);
                             $ctx->select(['child' => $child, 'timer' => $ctx->deferTimer(1)]);
