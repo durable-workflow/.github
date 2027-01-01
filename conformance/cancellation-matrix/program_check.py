@@ -341,6 +341,29 @@ class Check:
         self.counts["the awaited step was still open" if reached < ended else "NOT TRIED: the awaited step had ended"] += 1
         if reached >= ended:
             self.fault("not tried", f"the awaited step ended {reached - ended:.1f} seconds before the cleanup awaited it", run["run"])
+        elif "gives" in awaits:
+            gave = next((line for line in self.saw(history) if line.startswith("join ")), "join: the cleanup never got on")
+            if "nothing" in gave:
+                self.fault("not tried", "the cancellation came before the step that is awaited", run["run"])
+            elif awaits["gives"] not in gave:
+                self.fault("an await in a shielded scope gave the wrong end", f"{gave}, and not {awaits['gives']}", run["run"])
+            elif awaits.get("own"):
+                shielded = [payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"})][-1]
+                order = [payload.get("scope_id") for _, kind, payload in history.events if kind in {"CancellationScopeDelivered", "CooperativeCancellationDelivered"}]
+                at = next((at for at, payload in history.of({"CancellationScopeDelivered"}) if payload["scope_id"] == shielded), math.inf)
+                held = [scope for scope in order[:order.index(shielded)] if scope not in self.before(history, shielded)] if shielded in order else []
+                if at > ended or held:
+                    self.fault("a shielded scope didn't get its own cancellation at once", "another one came first" if held else "it came after the step's end" if at < math.inf else "it never came", run["run"])
+
+    def before(self, history: History, scope: str) -> set:
+        """The scopes whose cancellation the workflow had when `scope` opened."""
+        told: set = set()
+        for _, kind, payload in history.events:
+            if kind == "CancellationScopeOpened" and payload["scope_id"] == scope:
+                break
+            if kind == "CancellationScopeDelivered":
+                told.add(payload["scope_id"])
+        return told
 
     def missed(self, run: dict, history: History) -> bool:
         """The last step is an activity outside of every scope and shield. Whoever waits for it gets a cancellation that came before its end."""
@@ -441,11 +464,16 @@ class Check:
                 return
 
 
-    def unheard(self, run: dict, history: History) -> None:
-        """The workflow waits in a scope for a step from outside it. When the scope is cancelled, the workflow gets that at once."""
+    def saw(self, history: History) -> list[str]:
+        """What the workflow noted at each step. A completed run returns it, and a cancelled one gives it to its last cleanup."""
         from rawproto import avro
         output = (history.of({"WorkflowCompleted"}) or [(0, {})])[-1][1].get("output")
-        saw = {line[1] for line in avro.decode_envelope(output) or [] if isinstance(line, list)} if output else set()
+        last = next((avro.decode_envelope(payload["arguments"] if "arguments" in payload else payload["activity"]["arguments"])[0] for payload in self.scheduled(history) if line_of(payload) == "cleaned"), {})
+        return [line[1] for line in (avro.decode_envelope(output) if output else last.get("seen")) or [] if isinstance(line, list)]
+
+    def unheard(self, run: dict, history: History) -> None:
+        """The workflow waits in a scope for a step from outside it. When the scope is cancelled, the workflow gets that at once."""
+        saw = self.saw(history)
         told = history.ids({"CancellationScopeDelivered"}, "scope_id")
         for scope, step in awaited_from_outside(run["program"]["steps"]):
             sequence = sequence_of(step, history)

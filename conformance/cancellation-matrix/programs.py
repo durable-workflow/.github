@@ -382,18 +382,38 @@ def noted() -> list[dict]:
 
 
 def guards() -> list[dict]:
-    """A cleanup in a shielded scope waits for a step from outside, or for the loser of a race."""
+    """A cleanup in a shielded scope waits for a step from outside, or for the loser of a race. Meanwhile the scope holds back what is cancelled around it.
+
+    If a cancellation had reached the workflow before, and the step was open in the scope that was cancelled or in the run, it gives that cancellation again.
+    Otherwise it gives its own end. If the shielded scope itself is cancelled, it gets that at once, and what it held back comes after it."""
     made = []
     for form in ("step", "loser"):
+        slow = {"op": "activity", "id": 51, "ms": 8000, "heartbeat": 4}
+        begin = {"op": "start", "step": slow, "keep": "k"} if form == "step" else {"op": "race", "id": 50, "members": [{"op": "timer", "id": 52, "seconds": 1}, slow], "keep": "k"}
+        more, last = {"op": "activity", "id": 53, "ms": 50}, {"op": "activity", "id": 60, "ms": 0}
         for place in ("run", "outer", "scope"):
             for cancelled in ("itself", "scope", "outer", "run"):
                 for within in (False, True):
-                    slow, outside = {"op": "activity", "id": 51, "ms": 6000, "heartbeat": 4}, []
-                    begin = {"op": "start", "step": slow, "keep": "k"} if form == "step" else {"op": "race", "id": 50, "members": [{"op": "timer", "id": 52, "seconds": 1}, slow], "keep": "k"}
+                    outside: list[dict] = []
                     steps = guarded(iter(range(1, 50)).__next__, begin, place, cancelled, within, LONG,
-                                    lambda targets, after: outside.append({"after": after, "ms": 800, "cancel": ["run"] if cancelled == "run" else targets}), [{"op": "activity", "id": 53, "ms": 50}])  # noqa: B023
-                    made.append({"id": f"guarded.{form}.{place}.{cancelled}.{'within' if within else 'around'}", "steps": [*steps, {"op": "activity", "id": 60, "ms": 0}], "clean": [], "outside": outside,
-                                 "awaits": {"step": 51, "scope": 1}})
+                                    lambda targets, after: outside.append({"after": after, "ms": 2000, "cancel": ["run"] if cancelled == "run" else targets}), [more])  # noqa: B023
+                    # The cancellation of the run reaches the workflow in the outer scope first, and as the run's own only after it.
+                    again = place == "scope" or place == "outer" and cancelled in ("outer", "run")
+                    made.append({"id": f"guarded.{form}.{place}.{cancelled}.{'within' if within else 'around'}", "steps": [*steps, last], "clean": [], "outside": outside,
+                                 "awaits": {"step": 51, "scope": 1, "gives": "cancelled" if again else "did 51"}})
+        # Nothing, the outer scope (4) or the run is cancelled after the cleanup has begun, and then the shielded scope.
+        # Once the run is cancelled, the Server holds updates back (server#2390), so there the scope cancels itself.
+        for held, targets in (("alone", None), ("outer", [4]), ("run", ["run"])):
+            steps = guarded(iter(range(1, 50)).__next__, begin, "run", "itself", False, LONG, None, [more])
+            outside = [{"after": 1, "ms": 1000, "cancel": targets}] if targets else []
+            if held == "run":
+                steps[-1]["steps"][0]["clean"][0]["steps"][:0] = [{"op": "activity", "id": 56, "ms": 2500}, {"op": "cancel"}]
+            else:
+                outside.append({"after": 1, "ms": 2500, "cancel": [1]})
+            made.append({"id": f"guarded.{form}.shield.{held}", "steps": [*steps, last], "clean": [], "outside": outside, "awaits": {"step": 51, "scope": 1, "gives": "cancelled", "own": True}})
+        guard = {"op": "scope", "id": 1, "shield": True, "steps": [{"op": "join", "keep": "k"}, more]}
+        made.append({"id": f"guarded.{form}.run.before", "steps": [begin, {"op": "scope", "id": 2, "steps": [{"op": "activity", "id": 54, "ms": 0}]}, {"op": "timer", "id": 55, "seconds": LONG}, last],
+                     "clean": [guard], "outside": [{"after": 2, "ms": 2000, "cancel": ["run"]}], "awaits": {"step": 51, "scope": 1, "gives": "cancelled"}})
     return made
 
 
@@ -433,7 +453,9 @@ def retried(sdk: str) -> list[dict]:
     races = [{"op": "race", "id": 10 * number, "loser": "leave", "members": [{"op": "timer", "id": 10 * number + 1, "seconds": 1}, {"op": "child", "id": 10 * number + 2, "clean": [], "steps": [
         {"op": "timer", "id": 10 * number + 3, "seconds": 3}]}]} for number in range(1, 5)]
     forms = {"alone": local} | ({} if "local policy" in CANNOT[sdk] else {"policy": local | {"on_cancel": "try_cancel"}}) | ({} if "local member" in CANNOT[sdk] else {
-        "group": {"op": "group", "id": 4, "members": [local, {"op": "timer", "id": 6, "seconds": 1}]}}) | ({} if "scoped local" in CANNOT[sdk] else {
+        "group": {"op": "group", "id": 4, "members": [local, {"op": "timer", "id": 6, "seconds": 1}]},
+        # Their retries are due one after the other.
+        "pair": {"op": "group", "id": 4, "members": [local, local | {"id": 7, "ms": 200}, local | {"id": 8, "ms": 400}]}}) | ({} if "scoped local" in CANNOT[sdk] else {
         "scope": {"op": "scope", "id": 2, "steps": [local]}, "cleanup": {"op": "scope", "id": 2, "steps": [{"op": "cancel"}, {"op": "activity", "id": 3, "ms": 50}], "clean": [local]},
         "within": {"op": "scope", "id": 2, "steps": [{"op": "cancel"}, {"op": "activity", "id": 3, "ms": 50}], "clean": [local], "within": True}})
     # Or the losers of a race end, one each second. Some do while the local activity runs.

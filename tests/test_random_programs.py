@@ -198,6 +198,25 @@ class Check(unittest.TestCase):
             race = [*began, event(2, "SelectionResolved"), ended, left]
             self.assertEqual(found(history=race, calls=[call(reached, "poll"), call(reached, "complete")], program=program | {"awaits": {"step": 5, "race": 1}}), wrong)
 
+    def test_an_await_in_a_shielded_scope_gives_what_the_program_expects(self):
+        from rawproto import avro
+        began = event(1, "ActivityScheduled", sequence=1, activity_execution_id="e", arguments=avro.envelope([{"id": 5}]))
+        opened = [{"at": 2, "what": "opened", "run": RUN, "scope": 1}]
+        for gave, wrong in (("did 5", []), ("cancelled", ["an await in a shielded scope gave the wrong end"]), ("nothing", ["not tried"])):
+            history = [began, event(4, "ActivityCompleted", sequence=1, activity_execution_id="e"), event(5, "WorkflowCompleted", output=avro.envelope([["", f"join k {gave}"]]))]
+            program = {"id": "1", "steps": [{"op": "activity", "id": 5, "ms": 3000}], "awaits": {"step": 5, "scope": 1, "gives": "did 5"}}
+            self.assertEqual(found(history=history, lines=opened, program=program), wrong)
+
+    def test_a_shielded_scope_gets_its_own_cancellation_first(self):
+        from rawproto import avro
+        began = [event(1, "ActivityScheduled", sequence=1, activity_execution_id="e", arguments=avro.envelope([{"id": 5}])), event(2, "CancellationScopeOpened", scope_id="outer"), event(2, "CancellationScopeOpened", scope_id="own")]
+        own, other = event(3, "CancellationScopeDelivered", scope_id="own"), event(3, "CancellationScopeDelivered", scope_id="outer")
+        ended, left = event(4, "ActivityCompleted", sequence=1, activity_execution_id="e"), event(5, "WorkflowCompleted", output=avro.envelope([["", "join k cancelled"]]))
+        program = {"id": "1", "steps": [{"op": "activity", "id": 5, "ms": 3000}], "awaits": {"step": 5, "scope": 1, "gives": "cancelled", "own": True}}
+        late = ["a shielded scope didn't get its own cancellation at once"]
+        for history, wrong in (([own, other, ended], []), ([other, own, ended], late), ([other, ended], late), ([ended, event(5, "CancellationScopeDelivered", scope_id="own")], late)):
+            self.assertEqual(found(history=[*began, *history, left], lines=[{"at": 2, "what": "opened", "run": RUN, "scope": 1}], program=program), wrong)
+
     def test_a_task_before_a_retry_is_due_needs_an_answer(self):
         retry = [event(1, "ActivityRetryScheduled", activity_execution_id="a"), event(4, "WorkflowCompleted")]
         refused = [call(1, "poll"), call(2, "local-activities/prepare", status=409, answer={"reason": "local_activity_retry_not_due"})]
