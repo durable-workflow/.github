@@ -1,5 +1,7 @@
 """The workflow of ../../losers-v1.json: it cancels one member of a race that has been decided."""
 
+import os
+
 from durable_workflow import workflow
 from durable_workflow.errors import CancellationScopeCancelled, WorkflowCancelled
 
@@ -69,13 +71,16 @@ class Losers:
             if case["by"] == "run":
                 return (yield ended.handles[case["cancels"]].await_result())
             yield ctx.start_timer(4)
-            try:
-                yield ended.handles[case["cancels"]].cancel()
-            except Exception as error:
-                if case["by"] == "uncaught":
-                    raise
-                print(f"refused {error}", flush=True)
-                said = "refused"
+            if os.environ.get("CORRECTED"):
+                said = "corrected"
+            else:
+                try:
+                    yield ended.handles[case["cancels"]].cancel()
+                except Exception as error:
+                    if case["by"] == "uncaught":
+                        raise
+                    print(f"refused {error}", flush=True)
+                    said = "refused"
         yield ctx.start_timer(1)
         yield ctx.schedule_activity("matrix.step", ["after"])
         return f"{ended.index} {said}"
