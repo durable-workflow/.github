@@ -401,7 +401,7 @@ Go doesn't run this suite: it can't start a step without waiting for it, and its
 
 In `losers-v1.json`, a race of two members is decided, and the workflow then cancels one of them. An activity and a timer can be cancelled like that. For a child, a group or a signal, the call has to fail
 before anything is sent, also if the member has ended, because the Server refuses such a request and the run would stand
-still. In TypeScript the refused call fails the workflow task, whether the workflow handles the error (`*.first`, `*.second`,
+still. In Python and TypeScript the refused call fails the workflow task, whether the workflow handles the error (`*.first`, `*.second`,
 by the order of the members) or not (`*.uncaught`), and the run waits until a worker has the corrected code. In the other
 SDKs, the workflow handles the error and goes on, or the run fails with it. In `*.scope`, the workflow starts the race in a scope and cancels the scope, which
 has to stop the children. A Go scope holds no race, so Go doesn't run those.

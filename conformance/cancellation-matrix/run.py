@@ -2036,7 +2036,7 @@ def waits_for_code(sdk: str, case: dict) -> bool:
 
     The other SDKs still raise an ordinary error. They change with their next versions (durable-workflow/.github#1045).
     """
-    return sdk == "typescript" and case.get("by") in ("handle", "uncaught") and case["members"][case["cancels"]]["kind"] in ("child", "group", "signal")
+    return sdk in ("python", "typescript") and case.get("by") in ("handle", "uncaught") and case["members"][case["cancels"]]["kind"] in ("child", "group", "signal")
 
 
 class LoserRun(Run):
@@ -2056,7 +2056,8 @@ class LoserRun(Run):
             time.sleep(1)  # the workflow goes on to the loser
             self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
         if waits_for_code(self.options.sdk, self.case):
-            self.wait("two failed tasks", lambda: self.closed() or len(self.failed_tasks()) >= 2, 40)
+            self.wait("two failed tasks", lambda: self.closed() or sum(bool(re.search("workflow-tasks/[^/]+/fail 200$", line)) for line in self.proxy.log) >= 2, 40)
+            self.reason = str((self.cp.t.get(f"/workflows/{self.id}/debug")[1].get("latest_workflow_task_failure") or {}).get("message"))
             self.workers[0].stop(35)
             self.excused = len(self.workers[0].output)  # its failed tasks are what the case is about
             self.settings = {"CORRECTED": "1"}
@@ -2067,9 +2068,6 @@ class LoserRun(Run):
 
     def replays_whole(self) -> list[str]:
         return replays_whole(self.cp, self.options.worker, self.queue, self.id, self.run_id, self.settings)
-
-    def failed_tasks(self) -> list[str]:
-        return [line for line in self.workers[0].output if "task failed" in line]
 
     def errors(self) -> list[str]:
         # PHP logs also the error with which the workflow's own code ends a run.
@@ -2092,8 +2090,8 @@ class LoserRun(Run):
         if waits_for_code(self.options.sdk, case):
             if (shown.get("status"), shown.get("output")) != ("completed", f"{case['wins']} corrected"):
                 wrong.append(f"the run is {shown.get('status')} with {shown.get('output')!r}, not completed by the corrected code")
-            if not all("cancel" in line.lower() for line in self.failed_tasks()):
-                wrong.append(f"the failed tasks don't name the refused call: {self.failed_tasks()[:2]}")
+            if "cancel" not in self.reason.lower():
+                wrong.append(f"the Server has another reason why the run waits than the refused call: {self.reason}")
         elif case["by"] == "uncaught":
             if shown.get("status") != "failed" or "cancel" not in str(events[-1]["payload"].get("message")).lower():
                 wrong.append(f"the run is {shown.get('status')} with {events[-1]['payload']}, not failed with the refused call")
