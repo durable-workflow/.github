@@ -11,6 +11,19 @@ type Step = Pin<Box<dyn Future<Output = Result<()>> + Send>>;
 async fn begin(at: &WorkflowContext, case: &Value) -> Result<Step> {
     let first = ParallelOperation::activity("matrix.step", json!(["first"]));
     let idle = ActivityOptions::new().task_queue(case["idle"].as_str().unwrap_or_default());
+    let _shield = if case["within"] == "cleanup" {
+        if let Some(scope) = at.current_cancellation_scope() {
+            scope.cancel(Some("stop"))?;
+        }
+        match at.sleep(Duration::from_secs(600)).await {
+            Err(error) if cancelled(&error) => {}
+            other => other?,
+        }
+        Some(at.cancellation_shield()?)
+    } else {
+        None
+    };
+    let seconds = Duration::from_secs(case["seconds"].as_u64().unwrap_or_default());
     // The Server only takes a race of different kinds of steps.
     let race = match case["step"].as_str().unwrap_or_default() {
         "child" => {
@@ -36,7 +49,7 @@ async fn begin(at: &WorkflowContext, case: &Value) -> Result<Step> {
             return Ok(Box::pin(async move { step.await.map(|_| ()) }));
         }
         "activity" => vec![ParallelOperation::activity_with_options("matrix.step", idle, json!(["idle"])), ParallelOperation::timer(Duration::from_secs(1))],
-        _ => vec![ParallelOperation::timer(Duration::from_secs(600)), first],
+        _ => vec![ParallelOperation::timer(seconds), first],
     };
     let ended = at.select(race).await?;
     Ok(Box::pin(async move {
