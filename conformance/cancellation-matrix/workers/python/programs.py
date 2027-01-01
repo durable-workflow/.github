@@ -131,7 +131,7 @@ class Program:
         """What the workflow yields for this step."""
         ctx, op = self.ctx, step["op"]
         if op == "activity":
-            retries = {"retry_policy": {"max_attempts": step["attempts"], "backoff_seconds": [1, 2][: step["attempts"] - 1]}} if "attempts" in step else {}
+            retries = {"retry_policy": {"max_attempts": step["attempts"], "backoff_seconds": ([step["backoff"]] if "backoff" in step else [1, 2])[: step["attempts"] - 1]}} if "attempts" in step else {}
             call = ctx.local_activity if step.get("local") else ctx.schedule_activity
             return call("matrix.program.work", [{"seen": self.seen[-1:], **step}], cancellation_policy=step.get("on_cancel"), heartbeat_timeout=step.get("heartbeat"),
                         schedule_to_close_timeout=step.get("within"), start_to_close_timeout=step.get("limit"), **retries)
@@ -205,6 +205,7 @@ class Program:
         """The workflow's code takes long, but only once. A replay is quick, so what ended meanwhile comes before the next step in the history."""
         if (self.ctx.run_id, step["id"]) not in blocked:
             blocked.add((self.ctx.run_id, step["id"]))
+            say("block", run=self.ctx.run_id, id=step["id"], ms=step["ms"])
             time.sleep(step["ms"] / 1000)
         return "blocked"
         yield

@@ -28,6 +28,7 @@ interface Step {
   silent?: boolean;
   within?: number | boolean;
   limit?: number;
+  backoff?: number;
   on_cancel?: ActivityOptions['cancellationPolicy'];
   on_close?: ChildWorkflowOptions['parentClosePolicy'];
   finally?: boolean;
@@ -119,7 +120,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
               heartbeatTimeout: step.heartbeat,
               scheduleToCloseTimeout: step.within as number | undefined,
               startToCloseTimeout: step.limit,
-              retryPolicy: step.attempts ? { maxAttempts: step.attempts, backoffSeconds: [1, 2].slice(0, step.attempts - 1) } : undefined,
+              retryPolicy: step.attempts ? { maxAttempts: step.attempts, backoffSeconds: (step.backoff ? [step.backoff] : [1, 2]).slice(0, step.attempts - 1) } : undefined,
             })), { seen: seen.slice(-1), ...step } as Step);
           case 'child':
             return at.child('matrix.program', { args: [step], ...defined({ cancellationPolicy: step.on_cancel, parentClosePolicy: step.on_close }) });
@@ -221,6 +222,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
             const here = `${ctx.runId} ${step.id}`;
             if (!blocked.has(here)) {
               blocked.add(here);
+              say('block', { run: ctx.runId, id: step.id, ms: step.ms });
               Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, step.ms);
             }
             return 'blocked';
