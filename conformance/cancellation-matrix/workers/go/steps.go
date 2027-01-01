@@ -88,10 +88,7 @@ func steps(ctx workflow.Context, input stepsCase) ([]string, error) {
 	said, state := []string{}, &checkpointState{}
 	ctx = workflow.WithValue(ctx, checkpointKey{}, state)
 	leftOpen := func(ctx workflow.Context) (workflow.Selection, error) {
-		idle, err := workflow.PrepareActivityWithOptions(step, labelled{"idle"}, workflow.ActivityOptions{TaskQueue: input.Idle, StartToCloseTimeout: 600 * time.Second})
-		if err != nil {
-			return workflow.Selection{}, err
-		}
+		idle := workflow.PrepareActivityWithOptions(step, labelled{"idle"}, workflow.ActivityOptions{TaskQueue: input.Idle, StartToCloseTimeout: 600 * time.Second})
 		return workflow.Select(ctx, idle, workflow.PrepareTimer(time.Second))
 	}
 	if _, err := leftOpen(ctx); err != nil {
@@ -106,15 +103,11 @@ func steps(ctx workflow.Context, input stepsCase) ([]string, error) {
 	case input.Wakes == "timer":
 		err = workflow.Sleep(ctx, time.Second)
 	case input.Against == "child":
-		condition, failed := workflow.PrepareCondition(options, isOpen)
-		open, other := workflow.PrepareChildWorkflow(sleeper, sleeping{3})
-		if err := errors.Join(failed, other); err != nil {
-			return nil, err
-		}
+		condition := workflow.PrepareCondition(options, isOpen)
+		open := workflow.PrepareChildWorkflow(sleeper, sleeping{3})
 		_, err = workflow.Select(ctx, condition, open)
 	default:
-		options.Timeout = 3 * time.Second
-		_, err = workflow.AwaitCondition(ctx, options, isOpen)
+		_, err = workflow.AwaitConditionFor(ctx, 3*time.Second, options, isOpen)
 	}
 	if err != nil {
 		return nil, err

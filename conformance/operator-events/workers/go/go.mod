@@ -2,4 +2,4 @@ module github.com/durable-workflow/.github/conformance/operator-events/workers/g
 
 go 1.26
 
-require go.durable-workflow.com/sdk v1.36.0
+require go.durable-workflow.com/sdk v1.37.0

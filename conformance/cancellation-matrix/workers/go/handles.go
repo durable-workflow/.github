@@ -32,10 +32,7 @@ func handle(ctx workflow.Context, input handleCase) (string, error) {
 	before := func(ctx workflow.Context) error {
 		switch input.Handle {
 		case "cancelled":
-			member, err := workflow.PrepareActivityWithOptions(step, labelled{"idle"}, idle)
-			if err != nil {
-				return err
-			}
+			member := workflow.PrepareActivityWithOptions(step, labelled{"idle"}, idle)
 			race, err := workflow.Select(ctx, member, workflow.PrepareTimer(time.Second))
 			if err != nil {
 				return err
@@ -82,7 +79,7 @@ func handle(ctx workflow.Context, input handleCase) (string, error) {
 		case "group":
 			_, err = workflow.Parallel(ctx, held, func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, 600*time.Second) })
 		case "condition":
-			_, err = workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
+			err = workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
 		default:
 			err = errors.New("no step " + input.Next)
 		}

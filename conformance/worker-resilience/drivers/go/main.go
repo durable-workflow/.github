@@ -102,11 +102,8 @@ func run(ctx workflow.Context, p plan) (string, error) {
 			races = 2
 		}
 		for range races {
-			condition, err := workflow.PrepareCondition(workflow.ConditionOptions{Key: "halted", Revision: "v1"},
+			condition := workflow.PrepareCondition(workflow.ConditionOptions{Key: "halted", Revision: "v1"},
 				func() bool { return *halted })
-			if err != nil {
-				return "", err
-			}
 			if _, err := workflow.Select(ctx, workflow.PrepareTimer(time.Minute), condition); err != nil {
 				return "", err
 			}
@@ -115,11 +112,10 @@ func run(ctx workflow.Context, p plan) (string, error) {
 	case "signal-false-in-race":
 		halted := new(bool)
 		ctx = workflow.WithValue(ctx, haltedKey{}, halted)
-		condition, err := workflow.PrepareCondition(workflow.ConditionOptions{
-			Key: "halted", Revision: "v1", Timeout: seconds(p.StartToClose),
-		}, func() bool { return *halted })
-		if err != nil {
-			return "", err
+		options, isHalted := workflow.ConditionOptions{Key: "halted", Revision: "v1"}, func() bool { return *halted }
+		var condition workflow.Awaitable = workflow.PrepareCondition(options, isHalted)
+		if p.StartToClose > 0 {
+			condition = workflow.PrepareConditionFor(seconds(p.StartToClose), options, isHalted)
 		}
 		if _, err := workflow.Select(ctx, workflow.PrepareTimer(seconds(p.Seconds)), condition); err != nil {
 			return "", err
@@ -127,21 +123,15 @@ func run(ctx workflow.Context, p plan) (string, error) {
 	case "update-condition-in-race":
 		added := new(bool)
 		ctx = workflow.WithValue(ctx, addedKey{}, added)
-		condition, err := workflow.PrepareCondition(workflow.ConditionOptions{Key: "added", Revision: "v1"},
+		condition := workflow.PrepareCondition(workflow.ConditionOptions{Key: "added", Revision: "v1"},
 			func() bool { return *added })
-		if err != nil {
-			return "", err
-		}
 		if _, err := workflow.Select(ctx, workflow.PrepareTimer(time.Minute), condition); err != nil {
 			return "", err
 		}
 	case "changed-side-effect", "changed-argument":
 		return changedValue(ctx, p.Mode)
 	case "failure-before-step":
-		charge, err := workflow.PrepareActivity(work, p)
-		if err != nil {
-			return "", err
-		}
+		charge := workflow.PrepareActivity(work, p)
 		if _, err := workflow.CallActivity(ctx, reserve, p); err != nil {
 			return "", err
 		}
@@ -151,11 +141,8 @@ func run(ctx workflow.Context, p plan) (string, error) {
 	case "signal-count":
 		received := new(int)
 		ctx = workflow.WithValue(ctx, receivedKey{}, received)
-		never, err := workflow.PrepareCondition(workflow.ConditionOptions{Key: "never", Revision: "v1"},
+		never := workflow.PrepareCondition(workflow.ConditionOptions{Key: "never", Revision: "v1"},
 			func() bool { return false })
-		if err != nil {
-			return "", err
-		}
 		if _, err := workflow.Select(ctx, workflow.PrepareTimer(time.Second), never); err != nil {
 			return "", err
 		}
@@ -164,7 +151,7 @@ func run(ctx workflow.Context, p plan) (string, error) {
 				return "", err
 			}
 		}
-		if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "all", Revision: "v1"},
+		if err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "all", Revision: "v1"},
 			func() bool { return *received >= p.Signals }); err != nil {
 			return "", err
 		}
@@ -182,7 +169,7 @@ func registerCount(registry *worker.Registry) error {
 	return errors.Join(
 		worker.RegisterWorkflow(registry, count, func(ctx workflow.Context, input plan) (string, error) {
 			ctx = workflow.WithValue(ctx, receivedKey{}, new(int))
-			if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "all", Revision: "v1"},
+			if err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "all", Revision: "v1"},
 				func() bool { return seen(ctx) >= input.Signals }); err != nil {
 				return "", err
 			}
@@ -217,10 +204,7 @@ func changedValue(ctx workflow.Context, mode string) (string, error) {
 		}
 		items[0], expected = items[0]+" and pen", "book and pen"
 	} else {
-		echoed, err := workflow.PrepareActivity(echo, list{Items: items})
-		if err != nil {
-			return "", err
-		}
+		echoed := workflow.PrepareActivity(echo, list{Items: items})
 		items[0] = "pen"
 		answers, err := workflow.All(ctx, echoed)
 		if err != nil {

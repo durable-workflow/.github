@@ -160,7 +160,7 @@ func registerChildren(registry *worker.Registry) error {
 			case "wait":
 				state := &waitState{}
 				ctx = workflow.WithValue(ctx, waitKey{}, state)
-				if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "child-finish", Revision: "v1"},
+				if err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "child-finish", Revision: "v1"},
 					func() bool { return state.finished }); err != nil {
 					return childOutput{}, err
 				}
@@ -313,7 +313,7 @@ func registerUpdates(registry *worker.Registry) error {
 		worker.RegisterWorkflow(registry, updates, func(ctx workflow.Context, input requestInput) (updatesOutput, error) {
 			state := &updatesState{counter: counterState{Mutations: []string{}}}
 			ctx = workflow.WithValue(ctx, updatesKey{}, state)
-			if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "updates-finish", Revision: "v1"},
+			if err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "updates-finish", Revision: "v1"},
 				func() bool { return state.finished }); err != nil {
 				return updatesOutput{}, err
 			}
@@ -505,7 +505,7 @@ func runSaga(ctx workflow.Context, input sagaInput, runtime string, waitForResta
 		if waitForRestart && step == "first" {
 			state := &waitState{}
 			waitCtx := workflow.WithValue(ctx, waitKey{}, state)
-			if _, err := workflow.AwaitCondition(waitCtx, workflow.ConditionOptions{Key: "saga-restart-continue", Revision: "v1"},
+			if err := workflow.AwaitCondition(waitCtx, workflow.ConditionOptions{Key: "saga-restart-continue", Revision: "v1"},
 				func() bool { return state.finished }); err != nil {
 				return sagaOutput{}, err
 			}

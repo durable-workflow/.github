@@ -79,11 +79,8 @@ func wait(ctx workflow.Context, input exitCase) error {
 		_, err := workflow.Parallel(ctx, call("member"), func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, long) })
 		return err
 	case "selection":
-		work, err := workflow.PrepareActivityWithOptions(step, labelled{"member"}, options)
-		if err != nil {
-			return err
-		}
-		_, err = workflow.Select(ctx, work, workflow.PrepareTimer(600*time.Second))
+		work := workflow.PrepareActivityWithOptions(step, labelled{"member"}, options)
+		_, err := workflow.Select(ctx, work, workflow.PrepareTimer(600*time.Second))
 		return err
 	}
 	return errors.New("no step " + input.Step)
@@ -251,7 +248,7 @@ type wentKey struct{}
 func giveUp(ctx workflow.Context, late bool) error {
 	return workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
 		if late {
-			if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "late", Revision: "v1"}, func() bool { return true }); err != nil {
+			if err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "late", Revision: "v1"}, func() bool { return true }); err != nil {
 				return handled(err)
 			}
 		}
@@ -307,11 +304,8 @@ func tidy(ctx workflow.Context, kind string, isOpen func(string) (workflow.Condi
 	case "memo":
 		return workflow.UpsertMemo(ctx, map[string]any{"matrix": "tidy"})
 	case "selection_timer":
-		work, err := workflow.PrepareActivityWithOptions(step, labelled{"tidy"}, workflow.ActivityOptions{TaskQueue: "nobody"})
-		if err != nil {
-			return err
-		}
-		_, err = workflow.Select(ctx, work, workflow.PrepareTimer(time.Second))
+		work := workflow.PrepareActivityWithOptions(step, labelled{"tidy"}, workflow.ActivityOptions{TaskQueue: "nobody"})
+		_, err := workflow.Select(ctx, work, workflow.PrepareTimer(time.Second))
 		return err
 	case "children":
 		_, err := workflow.Parallel(ctx, begin, begin)
@@ -335,11 +329,8 @@ func tidy(ctx workflow.Context, kind string, isOpen func(string) (workflow.Condi
 		_, err := workflow.Parallel(ctx, call, func(ctx workflow.Context) (string, error) { return "", workflow.Sleep(ctx, 3*time.Second) })
 		return err
 	case "selection":
-		work, err := workflow.PrepareActivity(step, labelled{"tidy"})
-		if err != nil {
-			return err
-		}
-		_, err = workflow.Select(ctx, work, workflow.PrepareTimer(600*time.Second))
+		work := workflow.PrepareActivity(step, labelled{"tidy"})
+		_, err := workflow.Select(ctx, work, workflow.PrepareTimer(600*time.Second))
 		return err
 	case "child":
 		_, err := workflow.CallChildWorkflow(ctx, child, empty{})
@@ -351,11 +342,10 @@ func tidy(ctx workflow.Context, kind string, isOpen func(string) (workflow.Condi
 		})
 	case "condition":
 		options, predicate := isOpen("tidy")
-		_, err := workflow.AwaitCondition(ctx, options, predicate)
-		return err
+		return workflow.AwaitCondition(ctx, options, predicate)
 	case "limit":
-		options := workflow.ConditionOptions{Key: "tidy", Revision: "v1", Timeout: 6 * time.Second}
-		met, err := workflow.AwaitCondition(ctx, options, func() bool { return false })
+		options := workflow.ConditionOptions{Key: "tidy", Revision: "v1"}
+		met, err := workflow.AwaitConditionFor(ctx, 6*time.Second, options, func() bool { return false })
 		if met {
 			return errors.New("a condition that is false was met")
 		}
@@ -411,51 +401,36 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 			err = giveUp(ctx, true)
 		}
 	case "race":
-		condition, failed := workflow.PrepareCondition(isOpen("go"))
-		if failed != nil {
-			return "", failed
-		}
+		condition := workflow.PrepareCondition(isOpen("go"))
 		_, err = workflow.Select(ctx, workflow.PrepareTimer(600*time.Second), condition)
 	case "condition":
 		if input.Wait != "" {
 			options, predicate := isOpen("go")
-			_, err = workflow.AwaitCondition(ctx, options, predicate)
+			err = workflow.AwaitCondition(ctx, options, predicate)
 			break
 		}
-		condition, failed := workflow.PrepareCondition(isOpen("go"))
-		if failed != nil {
-			return "", failed
-		}
+		condition := workflow.PrepareCondition(isOpen("go"))
 		_, err = workflow.Select(ctx, workflow.PrepareTimer(600*time.Second), condition)
 	case "signal":
 		if input.Wait != "" {
 			_, err = workflow.AwaitSignal(ctx, arrive)
 			break
 		}
-		first, failed := workflow.PrepareSignal(arrive)
-		if failed != nil {
-			return "", failed
-		}
-		second, failed := workflow.PrepareSignal(other)
-		if failed != nil {
-			return "", failed
-		}
+		first := workflow.PrepareSignal(arrive)
+		second := workflow.PrepareSignal(other)
 		_, err = workflow.Select(ctx, first, second)
 	case "child":
 		if input.Wait != "" {
 			_, err = workflow.CallChildWorkflow(ctx, child, empty{})
 			break
 		}
-		work, failed := workflow.PrepareChildWorkflow(child, empty{})
-		if failed != nil {
-			return "", failed
-		}
+		work := workflow.PrepareChildWorkflow(child, empty{})
 		_, err = workflow.Select(ctx, workflow.PrepareTimer(600*time.Second), work)
 	case "conditions":
 		wait := func(key string) func(workflow.Context) (bool, error) {
 			return func(ctx workflow.Context) (bool, error) {
 				options, predicate := isOpen(key)
-				return workflow.AwaitCondition(ctx, options, predicate)
+				return true, workflow.AwaitCondition(ctx, options, predicate)
 			}
 		}
 		_, err = workflow.Parallel(ctx, wait("left"), wait("right"))
@@ -494,7 +469,7 @@ func interrupted(ctx workflow.Context, input raceCase, isOpen func(string) (work
 		var stopped *workflow.CancellationError
 		if err == nil || !errors.As(err, &stopped) {
 			options, predicate := isOpen("held")
-			_, err = workflow.AwaitCondition(ctx, options, predicate)
+			err = workflow.AwaitCondition(ctx, options, predicate)
 		}
 	default:
 		return "", errors.New("no race " + input.Race)

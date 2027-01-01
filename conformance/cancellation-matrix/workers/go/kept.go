@@ -22,16 +22,10 @@ var kept = durableworkflow.Workflow[keptCase, string]("matrix.kept")
 func keep(ctx workflow.Context, input keptCase) (string, error) {
 	var err error
 	if input.First == "loser" || input.First == "decided" {
-		open, failed := workflow.PrepareChildWorkflow(sleeper, sleeping{600})
-		if failed != nil {
-			return "", failed
-		}
+		open := workflow.PrepareChildWorkflow(sleeper, sleeping{600})
 		var quick workflow.Awaitable = workflow.PrepareTimer(time.Second)
 		if input.First == "decided" {
-			quick, failed = workflow.PrepareCondition(workflow.ConditionOptions{Key: "already", Revision: "v1"}, func() bool { return true })
-			if failed != nil {
-				return "", failed
-			}
+			quick = workflow.PrepareCondition(workflow.ConditionOptions{Key: "already", Revision: "v1"}, func() bool { return true })
 		}
 		_, err = workflow.Select(ctx, open, quick)
 	}

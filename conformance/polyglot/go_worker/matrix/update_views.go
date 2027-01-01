@@ -57,7 +57,7 @@ func registerUpdateViews(registry *worker.Registry) error {
 		worker.RegisterWorkflow(registry, views, func(ctx workflow.Context, _ requestInput) (int, error) {
 			state := &updateViewsState{}
 			ctx = workflow.WithValue(ctx, updateViewsKey{}, state)
-			_, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "views-finish", Revision: "v1"},
+			err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "views-finish", Revision: "v1"},
 				func() bool { return state.finished })
 			return len(state.view.Looks), err
 		}),
