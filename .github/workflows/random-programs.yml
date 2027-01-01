@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      SOURCE: ${{ inputs.sdk_source || 'ea10245fa3f613f886bfdd6d90795afee37f7add' }}
+      SOURCE: ${{ inputs.sdk_source || 'e2c40db3bd5d82c99fa864b4aeff5685743b7535' }}
     strategy:
       fail-fast: false
       matrix:

@@ -73,6 +73,8 @@ jobs:
           tests.test_argument_comparison
           tests.test_cross_release_replay_corpus
           tests.test_async_ordering_corpus
+          tests.test_message_driver
+          tests.test_random_programs
           tests.test_worker_lifecycle_fixtures
           tests.test_use_sdk
           tests.test_worker_lifecycle_receipts

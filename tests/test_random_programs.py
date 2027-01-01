@@ -30,7 +30,7 @@ class Programs(unittest.TestCase):
 
     def test_go_and_php_get_no_group_that_they_refuse_in_a_scope(self):
         for seed in range(400):
-            scopes = [step for step in steps(programs.program(seed, "go")) if step["op"] == "scope"]
+            scopes = [step for step in steps(programs.program(seed, "go")) if step["op"] in ("scope", "shield")]
             self.assertFalse([step for step in steps(scopes) if step["op"] in ("group", "race", "start", "join")])
             scopes = [step for step in steps(programs.program(seed, "php")) if step["op"] == "scope"]
             self.assertFalse([member for step in steps(scopes) if step["op"] in ("group", "race") for member in step["members"] if member["op"] == "child"])

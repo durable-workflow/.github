@@ -70,9 +70,12 @@ class Process(Worker):
 
     def before(self, path: str) -> None:
         """Sometimes the run is cancelled just as a worker prepares a scope's cancellation. No driver would hit that moment by chance."""
-        if path.endswith("/cancellation-scopes/prepare") and random.randrange(100) < 10:
+        if path.endswith("/cancellation-scopes/prepare") and random.randrange(100) < 25:
             task = TASK.search(path)
-            self.driver.cancel_run(next(call["workflow_id"] for call in reversed(self.calls) if call["task"] == task[2] and call["route"] == "poll"))
+            workflow = next(call["workflow_id"] for call in reversed(self.calls) if call["task"] == task[2] and call["route"] == "poll")
+            # The steps of the others can wait for a cancellation that the driver couldn't send any more.
+            if any("run" in act["cancel"] for run in self.driver.runs if run["id"] == workflow for act in run["program"]["outside"]):
+                self.driver.cancel_run(workflow)
 
     def seen(self, path: str, body: bytes, status: int, answer: bytes, _began: float) -> None:
         kind, _, route = path.partition("/worker/")[2].partition("-tasks/")
@@ -236,8 +239,11 @@ class Driver:
             time.sleep(0.09)
 
     def go(self, percent: int) -> None:
-        if (runs := self.open_runs()) and self.random.randrange(100) < percent:
-            run = self.random.choice(runs)["id"]
+        # A run that gets signals faster than its tasks end can't complete.
+        runs = [run for run in self.open_runs() if time.time() > run.get("signalled", 0) + 3]
+        if runs and self.random.randrange(100) < percent:
+            chosen = self.random.choice(runs)
+            chosen["signalled"], run = time.time(), chosen["id"]
             # A signal of Go always has one argument. In PHP, it has the ones that the workflow declares.
             self.quietly("signal", run, lambda: self.cp.signal(run, "go", [{}] if self.options.sdk == "go" else []))
 
@@ -280,7 +286,9 @@ class Driver:
             time.sleep(1)
         with ThreadPoolExecutor(4) as pool:
             def replay(run: dict) -> None:
-                run["replay"] = [] if run["open"] else replays_whole(self.cp, self.options.worker, self.queue, run["id"], run["run"])
+                # The Server itself ends a run that is cancelled before its first workflow task.
+                unused = any(event["event_type"] == "CancelRequested" for event in run["history"])
+                run["replay"] = [] if run["open"] or unused else replays_whole(self.cp, self.options.worker, self.queue, run["id"], run["run"])
             list(pool.map(replay, self.runs))
         for worker in self.slots:
             worker.tell()

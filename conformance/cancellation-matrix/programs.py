@@ -56,7 +56,11 @@ class Maker:
             self.scopes -= 1
             return [self.scope(steps, depth - 1)]
         if kind == "shield":
-            return [{"op": "shield", "steps": self.steps(depth - 1, 1, 2, cleanup)}]
+            scope = "scoped group" in self.cannot  # Go's shield is a scope.
+            self.scopes += scope
+            steps = self.steps(depth - 1, 1, 2, cleanup)
+            self.scopes -= scope
+            return [{"op": "shield", "steps": steps}]
         if kind == "join":
             # A name that no step was kept under gives nothing to wait for.
             return [self.shielded({"op": "join", "keep": self.kept.pop(self.random.randrange(len(self.kept)))}, 25)] if self.kept else [self.activity()]

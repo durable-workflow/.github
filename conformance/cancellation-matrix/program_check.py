@@ -100,7 +100,9 @@ class Check:
                     self.fault(f"refused: {label} {reason}", f"{worker['name']} at {call['at']:.3f}: {json.dumps(call['answer'])}", run)
             elif call["route"] == "fail" and call["kind"] == "workflow" and (failure := call["failure"] or {}).get("type") != "WorkflowTaskWaitingForHistory":
                 text = f"{failure.get('type')}: {failure.get('message')}"
-                if task not in refused:
+                # A request that was under way when the worker was frozen has no answer.
+                unanswered = failure.get("type") == "WorkflowTaskRequestFailed" and self.lost(worker, call["at"], call["at"], 1)
+                if task not in refused and not unanswered:
                     self.fault(f"a workflow task failed: {failure.get('type')}", f"{worker['name']} at {call['at']:.3f}: {text}", run)
             if call["route"] in ("complete", "fail") or call.get("answer", {}).get("claim_released") or call["status"] < 300:
                 given.pop(task, None)
@@ -111,10 +113,16 @@ class Check:
         history = self.histories.get(call.get("run_id"))
         why = ("its worker was lost" if self.lost(worker, call["at"], float("inf")) else
                "the Server had refused it" if refused else
+               "its worker had just been asked to stop, and another one got it" if worker["told"] and call["at"] > worker["told"] - 1 and self.went_on(worker, task, call["at"]) else
                "its worker had been asked to stop" if worker["told"] and call["kind"] == "activity" and worker["ended"] and worker["ended"] - worker["told"] > SHUTDOWN - 1 else None)
         self.counts[f"no answer, {why or 'NOT EXPLAINED'}: {call['kind']} task"] += 1
         if why is None:
             self.fault(f"no answer to a {call['kind']} task", f"{worker['name']} got {task} at {call['at']:.3f} and never answered. {history.last() if history else ''}", call.get("run_id"))
+
+    def went_on(self, worker: dict, task: str, since: float) -> bool:
+        """Whether another worker got this task within two seconds. The lease is longer, so the first one had given it back."""
+        return any(call["task"] == task and call["route"] == "poll" and since <= call["at"] < since + 2
+                   for other in self.report["workers"] if other is not worker for call in other["calls"])
 
     def explained(self, call: dict, reason: str, history: History | None, refused: float | None) -> str | None:
         """Why the Server may refuse this. Each reason has its own condition."""
@@ -127,6 +135,10 @@ class Check:
         if reason == "cancellation_scope_activity_stop_not_acknowledged":
             stops = history.ids({"ActivityCancelled"}, "activity_execution_id", at + 0.2) - history.ids({"ActivityCancellationAcknowledged"}, "activity_execution_id", at - 0.5)
             return "an activity still stops" if stops else None
+        if call["route"] == "admit" and reason in ("task_not_leased", "activity_delivery_cancelled"):
+            # It's the worker's first word about this activity, so the history has no start of it.
+            just = history.of({"ActivityCancelled"} | RUN_CANCELLED, at + 0.2)
+            return "the activity was cancelled before its worker began it" if just and just[-1][0] > at - 1 else None
         if activity and reason in ("stale_attempt", "attempt_closed", "run_closed", "run_cancelled"):
             attempt = call["answer"].get("activity_attempt_id") or call.get("activity_attempt_id")
             ended = history.ids(ACTIVITY_ENDS | {"ActivityRetryScheduled"}, "activity_attempt_id", at + 0.2)

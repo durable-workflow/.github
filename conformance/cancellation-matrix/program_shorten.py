@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import random
 from argparse import ArgumentParser
 from collections.abc import Iterator
 from pathlib import Path
@@ -60,6 +61,13 @@ def shorter(program: dict) -> Iterator[dict]:
                 yield made
 
 
+def much_shorter(program: dict) -> dict:
+    """The program without several parts at once. That saves rounds while most parts have nothing to do with the fault."""
+    for _ in range(5):
+        program = random.choice(list(shorter(program)) or [program])
+    return program
+
+
 def size(program: dict) -> int:
     return len(json.dumps(program))
 
@@ -79,9 +87,11 @@ def main() -> int:
     print(f"{options.program} has {size(best)} characters and these faults: {sorted(kinds)}", flush=True)
     tried: set[str] = set()
     while True:
-        candidates = [made for made in sorted(shorter(best), key=size) if json.dumps(made) not in tried][:options.most // options.times]
+        most = options.most // options.times
+        candidates = [made for made in sorted(shorter(best), key=size) if json.dumps(made) not in tried][:most]
         if not kinds or not candidates:
             break
+        candidates = sorted([*candidates[:most // 2], *(much_shorter(best) for _ in range(most // 2))], key=size)
         tried |= {json.dumps(made) for made in candidates}
         chosen = [made | {"id": f"{number}.{time}"} for number, made in enumerate(candidates) for time in range(options.times)]
         found = program_check.check(program_run.Driver(options, chosen).everything())
