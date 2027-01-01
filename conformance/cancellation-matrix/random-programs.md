@@ -5,6 +5,7 @@ A program says what a workflow does, and when the driver cancels its run or its 
 - `programs.py SDK SEED` prints a program. The same seed always gives an SDK the same program.
 - `program_run.py --sdk python --worker "python workers/python/worker.py" --programs 1:30` runs 30 random ones. `--programs named` runs the small ones around faults that random ones have found, and `--programs FILE` a JSON list. `--seconds 0` leaves the workers alone.
 - The *Random programs* workflow runs 2,400 with one SDK. Start it before each release of an SDK or of the Server. `first` picks the programs.
+- `program_shorten.py REPORT PROGRAM` looks for the shortest program that still has the same fault. It takes the options of `program_run.py`, and some minutes.
 
 A fault depends on timing. A program that failed once may pass the next time, so keep the report: it has the program, its history and all calls.
 

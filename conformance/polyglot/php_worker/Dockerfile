@@ -17,24 +17,11 @@ WORKDIR /app
 
 FROM base AS worker
 
-ARG DURABLE_WORKFLOW_PHP_SDK_PIN=
 ARG DURABLE_WORKFLOW_PHP_SDK_VERSION
 
-# The lock matches the qualified tuple. An experiment that selects another
-# SDK version resolves only that package on this image's PHP.
 COPY composer.json composer.lock ./
-RUN test -n "$DURABLE_WORKFLOW_PHP_SDK_VERSION" \
-    && constraint="${DURABLE_WORKFLOW_PHP_SDK_PIN#durable-workflow/sdk:}" \
-    && constraint="${constraint%@*}" \
-    && if [ -z "$constraint" ]; then constraint="$DURABLE_WORKFLOW_PHP_SDK_VERSION"; fi \
-    && locked="$(php -r '$l = json_decode(file_get_contents("composer.lock"), true); foreach ($l["packages"] as $p) { if ($p["name"] === "durable-workflow/sdk") { echo $p["version"]; } }')" \
-    && if [ "$locked" = "$constraint" ]; then \
-        composer install --no-interaction --prefer-dist --optimize-autoloader; \
-    else \
-        composer require --no-interaction --prefer-dist --optimize-autoloader --update-with-all-dependencies \
-            "durable-workflow/sdk:${constraint}"; \
-    fi \
-    && composer show durable-workflow/sdk \
+RUN composer install --no-interaction --prefer-dist --optimize-autoloader \
+    && composer show durable-workflow/sdk "$DURABLE_WORKFLOW_PHP_SDK_VERSION" \
     && ! composer show durable-workflow/workflow \
     && ! composer show laravel/framework
 

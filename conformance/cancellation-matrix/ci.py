@@ -14,7 +14,6 @@ MATRIX_PART   `messages` runs values.py, its errors also on PostgreSQL and MySQL
               `programs` runs random programs while their workers are stopped, killed and frozen (program_run.py).
 MATRIX_SDK    go, php, python, rust or typescript, the default.
 MATRIX_IMAGE  Server image, by default the one in qualified-artifact-tuple.json.
-MATRIX_SOURCE  for `lost-worker` and `programs`, a checkout of the SDK in place of the pinned release.
 MATRIX_SUITES  for `lost-worker`, a comma-separated part of its suites. Empty for all.
 MATRIX_CASES   for `lost-worker`, only the cases whose ID contains one of these, separated by commas. Empty for all.
 MATRIX_POINTS  for `lost-worker`, `middle` (default) or `all`: where the worker is lost.
@@ -22,12 +21,12 @@ MATRIX_STOP    for `lost-worker`, `true` asks the worker to stop in place of kil
 MATRIX_PROGRAMS  for `programs`, `named` or FROM:COUNT. 40 of them run at a time.
 MATRIX_CACHE   for `programs`, how many runs a worker keeps in memory.
 MATRIX_SMALL  `true` runs the small set of cases.py. The other suites always run whole.
+
+For another version of the SDK, run use_sdk.py first.
 """
 import json
 import os
 from pathlib import Path
-import re
-import shutil
 import socket
 import subprocess
 import sys
@@ -36,6 +35,9 @@ import urllib.error
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from install_worker import install_worker  # noqa: E402
+
 PINS = json.loads((HERE.parent / "polyglot/qualified-artifact-tuple.json").read_text(encoding="utf-8"))
 CONTAINER = "cancellation-matrix-server"
 DATABASE = "cancellation-matrix-database"
@@ -53,52 +55,10 @@ SUITES = ("races", "cleanups", "locals", "refunds", "children", "overlaps", "han
 TOKEN = "matrix-token"
 
 
-def install_sdk(sdk: str, build: Path, source: str = "") -> str:
-    """Installs the pinned release, or a checkout, into a copy of the SDK's worker and returns the command that starts it."""
-    version = PINS["artifacts"][f"sdk-{sdk}"]
-    print(f"SDK {sdk} {source or version}", flush=True)
-    worker = build / sdk
-    shutil.rmtree(worker, ignore_errors=True)
-    shutil.copytree(HERE / "workers" / sdk, worker, ignore=shutil.ignore_patterns("node_modules", "target", "vendor"))
-
-    def run(*command: str, cwd: Path = worker) -> None:
-        subprocess.run(command, cwd=cwd, check=True)
-
-    if sdk == "go":
-        if source:
-            run("go", "mod", "edit", "-replace", f"go.durable-workflow.com/sdk={source}")
-            run("go", "mod", "tidy")
-        else:
-            run("go", "get", f"go.durable-workflow.com/sdk@v{version}")
-        run("go", "build", "-o", "worker", ".")
-        return str(worker / "worker")
-    if sdk == "php":
-        if source:
-            (worker / "composer.json").write_text(json.dumps({"repositories": [{"type": "path", "url": source, "options": {"symlink": False}}]}))
-            version = "@dev"
-        run("composer", "require", "--no-interaction", "--no-progress", f"durable-workflow/sdk:{version}")
-        # The runner's PHP has Xdebug, which ends a script whose calls are 512 deep, and so the deepest values.
-        return f"php -d xdebug.mode=off {worker / 'worker.php'}"
-    if sdk == "python":
-        run(sys.executable, "-m", "venv", "venv")
-        run("venv/bin/pip", "install", "--quiet", source or f"durable-workflow=={version}")
-        return f"{worker / 'venv/bin/python'} {worker / 'worker.py'}"
-    if sdk == "rust":
-        manifest = worker / "Cargo.toml"
-        needs = f'{{ path = "{source}" }}' if source else f'"={version}"'
-        manifest.write_text(re.sub(r'(?m)^durable-workflow = ".*"$', f"durable-workflow = {needs}", manifest.read_text()))
-        # The message programs have time limits, which are meant for a worker as users run it.
-        profile = "release" if os.environ.get("MATRIX_PART") == "messages" else "dev"
-        run("cargo", "build", "--quiet", "--profile", profile)
-        return str(worker / "target" / ("release" if profile == "release" else "debug") / "cancellation-matrix-worker")
-    package = f"@durable-workflow/sdk@{version}"
-    if source:
-        run("npm", "ci", cwd=Path(source))
-        run("npm", "run", "build", cwd=Path(source))
-        run("npm", "pack", "--pack-destination", str(worker), cwd=Path(source))
-        package = str(next(worker.glob("*.tgz")))
-    run("npm", "install", "--no-save", "--no-package-lock", "--ignore-scripts", package)
-    return f"node {worker / 'worker.mts'}"
+def install(sdk: str, reports: Path) -> str:
+    print(f"SDK {sdk} {PINS['artifacts'][f'sdk-{sdk}']}", flush=True)
+    # The programs have time limits, which are meant for a worker as users run it.
+    return install_worker(HERE / "workers" / sdk, reports / "workers", "release" if os.environ.get("MATRIX_PART") in ("messages", "programs") else "dev")
 
 
 def start_database(name: str) -> list[str]:
@@ -164,8 +124,7 @@ def keep_server(folder: Path) -> None:
 
 def lost_worker(sdk: str, reports: Path) -> bool:
     """Loses the worker in the middle of each case. Returns whether another one always goes on."""
-    source = os.environ.get("MATRIX_SOURCE")
-    worker = install_sdk(sdk, reports / "workers", str(Path(source).resolve()) if source else None)
+    worker = install(sdk, reports)
     command = [sys.executable, str(HERE / "lost_worker.py"), "--sdk", sdk, "--worker", worker, "--token", TOKEN,
                "--points", os.environ.get("MATRIX_POINTS") or "middle", "--report", str(reports / "lost-worker")]
     for option, value in (("--suite", os.environ.get("MATRIX_SUITES")), ("--case", os.environ.get("MATRIX_CASES"))):
@@ -183,8 +142,7 @@ def lost_worker(sdk: str, reports: Path) -> bool:
 
 def random_programs(sdk: str, reports: Path) -> bool:
     """Runs random programs while their workers are disturbed. Returns whether nothing was wrong."""
-    source = os.environ.get("MATRIX_SOURCE")
-    worker = install_sdk(sdk, reports / "workers", str(Path(source).resolve()) if source else "")
+    worker = install(sdk, reports)
     chosen, cache = os.environ.get("MATRIX_PROGRAMS") or "named", os.environ.get("MATRIX_CACHE") or "0"
     parts = [chosen]
     if chosen != "named":
@@ -215,7 +173,7 @@ def main() -> int:
         return 0 if lost_worker(sdk, reports) else 1
     if os.environ.get("MATRIX_PART") == "programs":
         return 0 if random_programs(sdk, reports) else 1
-    worker = install_sdk(sdk, reports / "workers")
+    worker = install(sdk, reports)
     failed = False
     try:
         image = os.environ.get("MATRIX_IMAGE") or PINS["serverImage"]

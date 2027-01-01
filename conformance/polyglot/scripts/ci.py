@@ -154,7 +154,7 @@ def php_contracts(arguments: list[str]) -> int:
     environment = dict(os.environ, **resolved())
     return subprocess.run([
         "docker", "build", "--target", "contracts", "--build-context", f"polyglot={ROOT}",
-        "--build-arg", "DURABLE_WORKFLOW_PHP_SDK_PIN", "--build-arg", "DURABLE_WORKFLOW_PHP_SDK_VERSION",
+        "--build-arg", "DURABLE_WORKFLOW_PHP_SDK_VERSION",
         str(ROOT / "php_worker"),
     ], env=environment).returncode
 

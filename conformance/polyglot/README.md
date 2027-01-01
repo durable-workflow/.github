@@ -184,7 +184,7 @@ build stage. From the repository root:
 while IFS= read -r assignment; do export "$assignment"; done \
   < <(conformance/polyglot/scripts/resolve-current-artifacts.sh)
 docker build --target contracts --build-context polyglot=conformance/polyglot \
-  --build-arg DURABLE_WORKFLOW_PHP_SDK_PIN --build-arg DURABLE_WORKFLOW_PHP_SDK_VERSION \
+  --build-arg DURABLE_WORKFLOW_PHP_SDK_VERSION \
   conformance/polyglot/php_worker
 ```
 
@@ -265,13 +265,14 @@ DURABLE_WORKFLOW_ARTIFACT_TUPLE_FILE=/path/to/tuple.json \
   scripts/polyglot.sh
 ```
 
-Set `SAMPLE_APP_RUST_SDK_VERSION` to override the Rust crate (stable 2.x, 3.x
-or 4.x). Set `SAMPLE_APP_SERVER_VERSION` or `SAMPLE_APP_SERVER_IMAGE` to select
+Set `SAMPLE_APP_SERVER_VERSION` or `SAMPLE_APP_SERVER_IMAGE` to select
 another Server image; only native 3.x images are accepted, because the Compose
 topology has no PHP bootstrap job, queue worker or scheduler. The resolver
 prints every effective artifact before Compose starts.
 
-To move the Rust SDK pin, run `scripts/pin-rust-sdk.sh <version>`. It updates
-the tuple and the Rust worker's Cargo manifest and lock file together. The
-Sample App keeps its own copy of the tuple for its apps; update both after a
-release.
+To test another version of an SDK, run `python3 -I conformance/use_sdk.py <sdk> <source>`
+at the repository's root. The source is a commit, the package of a
+release-candidate run, or a published version, and the same command moves the
+pin after a release. It updates the tuple and every manifest and lock file
+together. The Sample App keeps its own copy of the tuple for its apps; update
+both after a release.

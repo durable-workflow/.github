@@ -1,0 +1,153 @@
+name: Release suites
+
+# Every shared suite that an SDK version has to pass before its tag, with one result at the end:
+#
+#   gh workflow run release-suites.yml -R durable-workflow/.github -f sdk=go -f sdk_source=COMMIT
+#
+# The result is red if a suite fails or doesn't run, or if a job tested another version. It also lists the known
+# failures that this version no longer has, for the change that moves the pin after the release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sdk:
+        description: The SDK to release
+        required: true
+        type: choice
+        options: [go, php, python, rust, typescript]
+      sdk_source:
+        description: The commit that gets the tag (not `main`, which can move during the run), or RUN:SHA256 of its package. See conformance/use_sdk.py
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-suites-${{ github.ref }}-${{ inputs.sdk }}-${{ inputs.sdk_source }}
+
+jobs:
+  cancellation-matrix:
+    uses: ./.github/workflows/cancellation-matrix.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  lost-worker:
+    uses: ./.github/workflows/lost-worker.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  worker-resilience:
+    uses: ./.github/workflows/worker-resilience.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  operator-events:
+    uses: ./.github/workflows/operator-events.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  codec-differential:
+    uses: ./.github/workflows/codec-differential.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  sdk-activity-recovery:
+    uses: ./.github/workflows/sdk-activity-recovery.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  sdk-children:
+    uses: ./.github/workflows/sdk-children.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  sdk-sagas:
+    uses: ./.github/workflows/sdk-sagas.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  sdk-timers:
+    uses: ./.github/workflows/sdk-timers.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  sdk-updates:
+    uses: ./.github/workflows/sdk-updates.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  sdk-typescript-polyglot:
+    uses: ./.github/workflows/sdk-typescript-polyglot.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  # Neither Go nor TypeScript takes part in these.
+  polyglot-validation:
+    if: contains('php python rust', inputs.sdk)
+    uses: ./.github/workflows/polyglot-validation.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  sdk-external-effects:
+    if: contains('php python rust', inputs.sdk)
+    uses: ./.github/workflows/sdk-external-effects.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  sdk-namespaces:
+    if: contains('php python rust', inputs.sdk)
+    uses: ./.github/workflows/sdk-namespaces.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  sdk-search-attributes:
+    if: contains('php python rust', inputs.sdk)
+    uses: ./.github/workflows/sdk-search-attributes.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  sdk-unversioned-timers:
+    if: contains('php python rust', inputs.sdk)
+    uses: ./.github/workflows/sdk-unversioned-timers.yml # local
+    with:
+      sdk: ${{ inputs.sdk }}
+      sdk_source: ${{ inputs.sdk_source }}
+
+  result:
+    name: Result
+    needs: [cancellation-matrix, lost-worker, worker-resilience, operator-events, codec-differential, sdk-activity-recovery, sdk-children, sdk-sagas, sdk-timers, sdk-updates, sdk-typescript-polyglot, polyglot-validation, sdk-external-effects, sdk-namespaces, sdk-search-attributes, sdk-unversioned-timers]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Say how every suite ended
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          SDK: ${{ inputs.sdk }}
+          SOURCE: ${{ inputs.sdk_source }}
+        run: python3 -I conformance/release_suites.py

@@ -44,8 +44,8 @@ elif $go_suite || $typescript_suite; then
   export DURABLE_WORKFLOW_GO_SDK_VERSION
   DURABLE_WORKFLOW_GO_SDK_VERSION=$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { print $3 }' \
     "$repo_root/go_worker/go.mod")
-  if [[ ! "$DURABLE_WORKFLOW_GO_SDK_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    printf 'Missing released Go SDK pin in go_worker/go.mod.\n' >&2
+  if [[ -z "$DURABLE_WORKFLOW_GO_SDK_VERSION" ]]; then
+    printf 'Missing Go SDK pin in go_worker/go.mod.\n' >&2
     exit 2
   fi
   scenarios=(retry worker-loss total-deadline retry-exhaustion)

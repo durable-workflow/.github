@@ -88,9 +88,10 @@ export function sdkPin(): SdkPin {
   if (
     pinned === undefined || !/^\d+\.\d+\.\d+$/.test(pinned) || locked?.version !== pinned ||
     installed.name !== '@durable-workflow/sdk' || installed.version !== pinned ||
-    pin.resolved !== `https://registry.npmjs.org/@durable-workflow/sdk/-/sdk-${pinned}.tgz` || !pin.integrity.startsWith('sha512-')
+    // use_sdk.py puts the tarball of an unpublished version next to the manifest.
+    ![`https://registry.npmjs.org/@durable-workflow/sdk/-/sdk-${pinned}.tgz`, `file:durable-workflow-sdk-${pinned}.tgz`].includes(pin.resolved) || !pin.integrity.startsWith('sha512-')
   ) {
-    throw new Error(`the installed ${installed.name}@${installed.version} is not the pinned npm release ${JSON.stringify({ pinned, locked })}`);
+    throw new Error(`the installed ${installed.name}@${installed.version} is not the pinned version ${JSON.stringify({ pinned, locked })}`);
   }
   return pin;
 }

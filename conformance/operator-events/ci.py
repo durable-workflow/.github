@@ -1,4 +1,4 @@
-"""Runs the operator-event check the way CI does, with a published SDK and a throwaway Server.
+"""Runs the operator-event check the way CI does, with the pinned SDK and a throwaway Server.
 
 python3 -I conformance/operator-events/ci.py
 
@@ -7,18 +7,20 @@ EVENTS_SCENARIOS  names from run.py, separated by spaces, run one after the othe
 EVENTS_IMAGE      Server image, by default the one in qualified-artifact-tuple.json.
 EVENTS_MINUTES    how long each scenario repeats its event, 6 by default.
 EVENTS_SEED       another seed gives other runs and other moments. By default the date.
-EVENTS_SOURCE     a checkout of the SDK to use instead of the published release.
+
+For another version of the SDK, run use_sdk.py first.
 """
 import json
 import os
 from pathlib import Path
-import re
-import shutil
 import subprocess
 import sys
 import time
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from install_worker import install_worker  # noqa: E402
+
 PINS = json.loads((HERE.parent / "polyglot/qualified-artifact-tuple.json").read_text(encoding="utf-8"))
 # A PHP worker takes one task at a time, so its users start more of them.
 WORKERS = {"php": "10"}
@@ -26,61 +28,16 @@ WORKERS = {"php": "10"}
 GAPS = {"php": "3"}
 
 
-def install_sdk(sdk: str, build: Path) -> str:
-    """Installs the SDK into a copy of its worker and returns the command that starts it."""
-    version, source = PINS["artifacts"][f"sdk-{sdk}"], os.environ.get("EVENTS_SOURCE")
-    source = str(Path(source).resolve()) if source else ""
-    print(f"SDK {sdk} {source or version}", flush=True)
-    worker = build / sdk
-    shutil.rmtree(worker, ignore_errors=True)
-    shutil.copytree(HERE / "workers" / sdk, worker, ignore=shutil.ignore_patterns("node_modules", "target", "vendor"))
-
-    def run(*command: str, cwd: Path = worker) -> None:
-        subprocess.run(command, cwd=cwd, check=True)
-
-    if sdk == "go":
-        if source:
-            run("go", "mod", "edit", "-replace", f"go.durable-workflow.com/sdk={source}")
-            run("go", "mod", "tidy")
-        else:
-            run("go", "get", f"go.durable-workflow.com/sdk@v{version}")
-        run("go", "build", "-o", "worker", ".")
-        return str(worker / "worker")
-    if sdk == "php":
-        if source:
-            (worker / "composer.json").write_text("{}\n")
-            run("composer", "config", "--no-interaction", "repositories.sdk", json.dumps({"type": "path", "url": source, "options": {"symlink": False}}))
-            version = "@dev"
-        run("composer", "require", "--no-interaction", "--no-progress", f"durable-workflow/sdk:{version}")
-        return f"php {worker / 'worker.php'}"
-    if sdk == "python":
-        run(sys.executable, "-m", "venv", "venv")
-        run("venv/bin/pip", "install", "--quiet", source or f"durable-workflow=={version}")
-        return f"{worker / 'venv/bin/python'} {worker / 'worker.py'}"
-    if sdk == "rust":
-        manifest = worker / "Cargo.toml"
-        needs = f'{{ path = "{source}" }}' if source else f'"={version}"'
-        manifest.write_text(re.sub(r'(?m)^durable-workflow = ".*"$', f"durable-workflow = {needs}", manifest.read_text()))
-        run("cargo", "build", "--quiet", "--release")
-        return str(worker / "target/release/operator-events-worker")
-    package = f"@durable-workflow/sdk@{version}"
-    if source:
-        run("npm", "ci", cwd=Path(source))
-        run("npm", "run", "build", cwd=Path(source))
-        run("npm", "pack", "--pack-destination", str(worker), cwd=Path(source))
-        package = str(next(worker.glob("*.tgz")))
-    run("npm", "install", "--no-save", "--no-package-lock", "--ignore-scripts", package)
-    return f"node {worker / 'worker.mts'}"
-
-
 def main() -> int:
     sdk = os.environ["EVENTS_SDK"]
     build = Path("build/operator-events").resolve()
     build.mkdir(parents=True, exist_ok=True)
-    worker = install_sdk(sdk, build / "installed")
-    # Only releases have known faults. A branch or a built image has to do without them.
+    version = PINS["artifacts"][f"sdk-{sdk}"]
+    print(f"SDK {sdk} {version}", flush=True)
+    worker = install_worker(HERE / "workers" / sdk, build / "installed")
+    # Only releases have known faults. A built image has to do without them.
     image = os.environ.get("EVENTS_IMAGE") or PINS["serverImage"]
-    releases = ["--sdk-version", "" if os.environ.get("EVENTS_SOURCE") else PINS["artifacts"][f"sdk-{sdk}"],
+    releases = ["--sdk-version", version,
                 "--server-version", PINS["artifacts"]["server"] if image == PINS["serverImage"] else ""]
     failed = []
     for scenario in os.environ["EVENTS_SCENARIOS"].split():

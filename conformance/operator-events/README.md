@@ -57,7 +57,7 @@ It runs every night with the pinned releases. A finding becomes an issue
 ([nightly failures](../../.github/workflows/nightly-failures.yml)). No pull request waits for the events.
 
 In GitHub Actions, start the [Operator events workflow](../../.github/workflows/operator-events.yml). It can take another
-Server image, and a branch of the SDKs instead of the published releases. Locally, with Docker:
+Server image, and [another version of an SDK](../README.md#check-an-sdk-before-its-release). Locally, with Docker:
 
 ```sh
 EVENTS_SDK=go EVENTS_SCENARIOS="rolling server" python3 -I conformance/operator-events/ci.py

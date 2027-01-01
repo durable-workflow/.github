@@ -26,7 +26,7 @@ while IFS= read -r assignment; do export "${assignment:?}"; done <<< "$assignmen
 scripts/prepare-apt-build-source.sh >&2
 DURABLE_WORKFLOW_GO_SDK_VERSION=$(awk '$1 == "require" && $2 == "go.durable-workflow.com/sdk" { sub(/^v/, "", $3); print $3 }' go_worker/go.mod)
 export DURABLE_WORKFLOW_GO_SDK_VERSION
-[[ "$DURABLE_WORKFLOW_GO_SDK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ -n "$DURABLE_WORKFLOW_GO_SDK_VERSION" ]]
 typescript_pin=$(node -p 'require("./typescript_worker/package.json").dependencies["@durable-workflow/sdk"]')
 if [[ "$typescript_pin" != "$DURABLE_WORKFLOW_TYPESCRIPT_SDK_VERSION" ]]; then
   printf 'typescript_worker/package.json pins @durable-workflow/sdk %s; the tuple names %s.\n' \

@@ -119,11 +119,20 @@ func against(ctx workflow.Context, first workflow.Awaitable, err error, seconds 
 
 func (p *program) run(ctx workflow.Context, steps []programStep) error {
 	for _, s := range steps {
-		if err := p.step(ctx, s); err != nil {
+		if err := p.follow(ctx, s); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (p *program) follow(ctx workflow.Context, s programStep) error {
+	var done *programStep
+	// Panics if the worker drops the run while it waits here. No other run may notice.
+	defer func() { _ = done.Op }()
+	err := p.step(ctx, s)
+	done = &s
+	return err
 }
 
 func (p *program) step(ctx workflow.Context, s programStep) (err error) {
@@ -289,7 +298,7 @@ func messagesFlow(ctx workflow.Context, input programInput) (string, error) {
 				}
 				return "", workflow.ContinueAsNew(ctx, programInput{string(next)})
 			}
-			if err := p.step(ctx, s); err != nil {
+			if err := p.follow(ctx, s); err != nil {
 				return "", err
 			}
 		}
