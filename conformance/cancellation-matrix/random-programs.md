@@ -15,7 +15,7 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | `op` | What it does |
 | --- | --- |
-| `activity` | Runs for `ms`. `fails` attempts of `attempts` fail. It sends a heartbeat within `heartbeat` seconds, or none if it's `silent`. `on_cancel` is its cancellation policy. `finally` tells whether the worker drops the run while it waits here. With `local` it runs in the workflow's own worker. `odd` puts something in the text of its errors, and in TypeScript also of its heartbeats, that JSON or PostgreSQL can't hold: `half` a character, or a NUL (`nul`). |
+| `activity` | Runs for `ms`. `fails` attempts of `attempts` fail. It sends a heartbeat within `heartbeat` seconds, or none if it's `silent`. `on_cancel` is its cancellation policy. `finally` tells whether the worker drops the run while it waits here. With `local` it runs in the workflow's own worker, each attempt for at most `limit` seconds. `odd` puts something in the text of its errors, and in TypeScript also of its heartbeats, that JSON or PostgreSQL can't hold: `half` a character, or a NUL (`nul`). |
 | `child` | Follows `steps`, and `clean` if it's cancelled. `on_cancel` and `on_close` are its policies. |
 | `timer` | Waits `seconds`. They can have a fraction, which the SDK rounds up, and can be below 0, which counts as 0. |
 | `condition` | Waits until the run has got so many `signals`, or for `seconds`. With 0 signals it's true already. |
@@ -47,8 +47,10 @@ The Server takes only some pairs in a race. An activity can race only a timer, a
 
 ## What counts as a fault
 
-A run that stands still or ends wrongly, a run in which nothing happens for 6 seconds longer than its timers, steps and retries take, a run that completes although it was cancelled before its last step had ended, a whole replay that ends differently, a lost cleanup, an activity that ran twice or never stopped without a reason, an activity that failed before its last attempt or whose error lost its text, and a side effect or a local activity that ran twice although the Server had got the task of the first time.
+A run that stands still or ends wrongly, a run in which nothing happens for 6 seconds longer than its timers, steps and retries take, a run that completes although it was cancelled before its last step had ended, a whole replay that ends differently, a lost cleanup, an activity that ran twice or never stopped without a reason or had more attempts than it may, an activity that failed before its last attempt or whose error lost its text, and a side effect or a local activity that ran twice although the Server had got the task of the first time.
 
 **Each refusal of the Server (4xx) and each task without an answer also counts**, unless one of the narrow conditions in `program_check.py` explains it. A run often goes on after either, so nothing else would show it. And when a run has ended, each step of a cancelled scope has to be stopped.
 
 **"not tried" is a fault too.** Some named programs are about a step that is still open when a cleanup awaits it. They name it in `awaits`. If it had already ended, the program showed nothing.
+
+**A fault that somebody already works on** stands in `KNOWN` in `program_check.py`, by program, with the version that ends it. The checker prints each one as `KNOWN` above its total and doesn't count it. Take it off the list with that version.
