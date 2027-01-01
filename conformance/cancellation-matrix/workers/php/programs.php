@@ -13,7 +13,6 @@ use DurableWorkflow\Exception\DurableOperationCancelled;
 use DurableWorkflow\Exception\WorkflowCancelled;
 use DurableWorkflow\Worker\ActivityContext;
 use DurableWorkflow\Worker\CancellationScope;
-use DurableWorkflow\Worker\ParallelOutcome;
 use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\ScopedCancellationContext;
 use DurableWorkflow\Worker\WorkflowContext;
@@ -105,14 +104,31 @@ final class MatrixProgram
     {
         foreach ($steps as $step) {
             try {
-                $value = $this->step($step);
-                // Of a group that goes on after a failure: the values. The failures have details that only the Server's first answer has.
-                $value = is_array($value) ? array_map(static fn (mixed $one): mixed => $one instanceof ParallelOutcome ? $one->value : $one, $value) : $value;
-                $this->see($step, json_encode($value, JSON_THROW_ON_ERROR));
+                $this->see($step, self::text($this->step($step)));
             } catch (ActivityFailed|ChildWorkflowFailed|DurableOperationCancelled $failed) {
                 $this->see($step, self::why($failed));
             }
         }
+    }
+
+    /**
+     * An export has the fields of an activity's failure in another order than a worker gets them, so they are sorted here. That can go when it's
+     * fixed: https://github.com/durable-workflow/server/issues/2398
+     */
+    private static function text(mixed $value): string
+    {
+        $sorted = static function (mixed $part) use (&$sorted): mixed {
+            if (!is_array($part)) {
+                return $part;
+            }
+            if (isset($part['non_retryable'])) {
+                ksort($part);
+            }
+
+            return array_map($sorted, $part);
+        };
+
+        return json_encode($sorted(json_decode(json_encode($value, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR)), JSON_THROW_ON_ERROR);
     }
 
     /** The kind of a failure, and which step it was. Of a group, it's the member that failed first. */
@@ -188,14 +204,14 @@ final class MatrixProgram
         $first = $this->ctx->select(['x' => $this->member($step['members'][0]), 'y' => $this->member($step['members'][1])]);
         $this->see($step, "won by {$first->key}");
         if ($step['winner'] ?? false) {
-            $this->see($step, 'the winner again ' . json_encode($first->handles[$first->key]->await(), JSON_THROW_ON_ERROR));
+            $this->see($step, 'the winner again ' . self::text($first->handles[$first->key]->await()));
         }
         $loser = $first->handles[$first->key === 'x' ? 'y' : 'x'] ?? null;
         if (isset($step['keep'])) {
             $this->kept[$step['keep']] = $loser;
         } elseif ($step['loser'] === 'await' && $loser !== null) {
             try {
-                $this->see($step, 'lost ' . json_encode($loser->await(), JSON_THROW_ON_ERROR));
+                $this->see($step, 'lost ' . self::text($loser->await()));
             } catch (ActivityFailed|ChildWorkflowFailed|DurableOperationCancelled $failed) {
                 $this->see($step, 'lost ' . self::why($failed));
             }

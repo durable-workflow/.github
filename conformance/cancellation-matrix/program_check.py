@@ -185,7 +185,8 @@ class Check:
                 elif told["what"] == "end":
                     last[told["call"]] |= {"ended": at, "how": told["how"]}
         for (run, step), calls in starts.items():
-            calls.sort(key=lambda call: call["at"])
+            # By attempt, because the output of a worker that was frozen is read late, all at once.
+            calls.sort(key=lambda call: (call["attempt"], call["at"]))
             timed_out = self.histories[run].ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id") if run in self.histories else set()
             for call, again in zip(calls, [*calls[1:], None]):
                 lost = self.lost(call["worker"], call["at"], call["ended"] or (again or {}).get("at") or float("inf"))
