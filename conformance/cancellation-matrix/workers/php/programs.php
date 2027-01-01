@@ -69,9 +69,11 @@ final class MatrixProgram
     }
 
     #[Update('cancel')]
-    public function cancelFromOutside(QueryContext $context, string $scope): string
+    public function cancelFromOutside(QueryContext $context, string ...$scopes): string
     {
-        $context->requestScopeCancellation($scope, 'outside', 600);
+        foreach ($scopes as $scope) {
+            $context->requestScopeCancellation($scope, 'outside', 600);
+        }
 
         return 'asked';
     }

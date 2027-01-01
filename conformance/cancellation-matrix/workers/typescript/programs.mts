@@ -50,7 +50,7 @@ const defined = <T extends object>(options: T) => Object.fromEntries(Object.entr
 export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure, defineActivity, defineSignal, defineUpdate, defineWorkflow, implementActivity, withActivityOptions }: Sdk) {
   const work = defineActivity<[step: Step], string>('matrix.program.work');
   const go = defineSignal<unknown[]>('go');
-  const cancel = defineUpdate<[scope: number], string>('cancel');
+  const cancel = defineUpdate<number[], string>('cancel');
   const note = defineUpdate<[], string>('note');
 
   /** A step failed, or the workflow cancelled it alone. The program goes on after that. */
@@ -76,10 +76,12 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
         if (kind > 0) void ctx.sleep(Number.NaN);
         return 'noted';
       });
-      ctx.setUpdateHandler(cancel, (which) => {
-        const scope = scopes.get(which);
-        if (!scope) throw new Error('no such scope is open');
-        scope.cancel('outside', { cleanupTimeoutSeconds: 600 });
+      ctx.setUpdateHandler(cancel, (...which) => {
+        for (const number of which) {
+          const scope = scopes.get(number);
+          if (!scope) throw new Error('no such scope is open');
+          scope.cancel('outside', { cleanupTimeoutSeconds: 600 });
+        }
         return 'asked';
       });
 
@@ -210,7 +212,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
           if (!cancelled(cause)) throw error;
           if (step.clean && !step.within) await cleanScope(at, step);
           // It can have come from further out. Then it goes on.
-          if (ctx.signal.aborted && !before) throw cause;
+          if (ctx.signal.aborted && !before) throw ctx.signal.reason;
           return 'cancelled';
         }
       };

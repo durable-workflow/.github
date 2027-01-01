@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"sync"
 	"time"
 
@@ -48,7 +49,8 @@ type randomStep struct {
 
 // A Go update takes a struct.
 type whichScope struct {
-	Scope any `json:"scope"`
+	Scope any   `json:"scope"`
+	With  []any `json:"with,omitempty"` // other scopes to cancel in the same update
 }
 
 type opened struct {
@@ -103,8 +105,8 @@ func (step randomStep) activity() workflow.ActivityOptions {
 			options.RetryPolicy.Backoff = []time.Duration{time.Duration(step.Backoff) * time.Second}
 		}
 	}
-	if step.OnCancel == "abandon" {
-		options.ScheduleToCloseTimeout = time.Hour
+	if within, err := strconv.Atoi(fmt.Sprint(step.Within)); err == nil {
+		options.ScheduleToCloseTimeout = time.Duration(within) * time.Second
 	}
 	return options
 }
@@ -311,7 +313,7 @@ func (run *programRun) scope(ctx workflow.Context, step randomStep) (string, err
 	key, before := opened{ctx.RunID(), fmt.Sprint(step.ID)}, run.cancelled
 	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: step.Shield}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
 		programScopes.Store(key, scope)
-		tell("opened", map[string]any{"run": key.run, "scope": step.ID, "name": whichScope{step.ID}})
+		tell("opened", map[string]any{"run": key.run, "scope": step.ID, "name": whichScope{Scope: step.ID}})
 		err := run.steps(workflow.WithValue(ctx, opened{}, key), step.Steps)
 		if stopped(err) != nil {
 			if err := run.see(ctx, step, "interrupted"); err != nil {
@@ -414,12 +416,17 @@ func registerPrograms(registry *worker.Registry) error {
 			return "noted", nil
 		}),
 		worker.RegisterUpdate(registry, randomProgram, durableworkflow.Update[whichScope, string]("cancel"), func(ctx workflow.Context, which whichScope) (string, error) {
-			found, _ := programScopes.Load(opened{ctx.RunID(), fmt.Sprint(which.Scope)})
-			scope, ok := found.(*workflow.CancellationScope)
-			if !ok {
-				return "", errors.New("no such scope is open")
+			for _, id := range append([]any{which.Scope}, which.With...) {
+				found, _ := programScopes.Load(opened{ctx.RunID(), fmt.Sprint(id)})
+				scope, ok := found.(*workflow.CancellationScope)
+				if !ok {
+					return "", errors.New("no such scope is open")
+				}
+				if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "outside", CleanupTimeout: 10 * time.Minute}); err != nil {
+					return "", err
+				}
 			}
-			return "asked", scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "outside", CleanupTimeout: 10 * time.Minute})
+			return "asked", nil
 		}),
 	)
 }

@@ -392,7 +392,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second()
 
 
 def elsewhere() -> list[dict]:
@@ -587,6 +587,39 @@ def short(sdk: str) -> list[dict]:
             if kind == "timer" or seconds or "limit of 0" not in CANNOT[sdk]:
                 made += [{"id": f"short.{form}.{kind}.{name}", "steps": [body, {"op": "activity", "id": 9, "ms": 0}], "clean": [], "outside": []}
                          for form, body in (("alone", step), ("race", {"op": "race", "id": 7, "loser": "leave", "members": [step, other]}))]
+    return made
+
+
+def second() -> list[dict]:
+    """Activities that return at once, each with a time limit of one second. The function begins every time."""
+    return [{"id": f"second.{name}", "steps": [{"op": "activity", "id": number, "ms": 0, limit: 1, "attempts": 1} for number in range(1, 7)], "clean": [], "outside": []}
+            for name, limit in (("start_to_close", "limit"), ("schedule_to_close", "within"), ("heartbeat", "heartbeat"))]
+
+
+def gone(sdk: str) -> list[dict]:
+    """A scope is cancelled while the workflow waits for a step in it. The worker with the next task is lost, the step ends, and then the scope around it is cancelled too, or the run.
+
+    The workflow cancels it before it starts the step, or an update does while the step runs. Go gets its own cancellation before it starts another step.
+    """
+    def act(number: int) -> dict:
+        return {"op": "activity", "id": number, "ms": 50}
+
+    def step(kind: str, ends: int) -> dict:
+        child = {"op": "child", "id": 5, "clean": [], "steps": [{"op": "timer", "id": 6, "seconds": ends}]}
+        return {"timer": {"op": "timer", "id": 5, "seconds": ends}, "activity": {"op": "activity", "id": 5, "ms": 7000, "limit": ends, "fails": 0, "attempts": 1},
+                "child": child, "abandon": child | {"on_cancel": "abandon", "on_close": "terminate"}}[kind]
+
+    # In "early", both are cancelled before the step ends. Then only the outer cancellation arrives there. An update would need the task that is lost, so in "together" one update cancels both.
+    forms = {"scope": [[1]], "early": [["run"]], "together": [], "run": [["run"]], "both": [[1], ["run"]], "three": [[2], [1]], "shield": [[1]], "shield_run": [["run"]]}
+    made = []
+    for kind in ("timer", "activity", "child", "abandon"):
+        for by, form in [*(("itself", form) for form in forms if sdk != "go" and form != "together"), *(("update", form) for form in forms if sdk == "go" or form in ("scope", "run", "together"))]:
+            scope = {"op": "scope", "id": 3, "steps": [*([{"op": "cancel"}] if by == "itself" else []), step(kind, 4 if form in ("early", "together") else 2)], "clean": [act(23)]} | ({"shield": True} if form.startswith("shield") else {})
+            if form == "three":
+                scope = {"op": "scope", "id": 2, "steps": [scope, act(12)], "clean": [act(22)]}
+            outer = {"op": "scope", "id": 1, "steps": [scope, act(11)], "clean": [act(21)]}
+            made.append({"id": f"gone.{by}.{form}.{kind}", "steps": [outer, act(10)], "clean": [act(20)], "gone": 5,
+                         "outside": [*([{"after": 3, "ms": 400, "cancel": [3]} | ({"with": [1]} if form == "together" else {})] if by == "update" else []), *({"after": 3, "ms": (1200 if form == "early" else 3500) + 1000 * number, "cancel": targets} for number, targets in enumerate(forms[form]))]})
     return made
 
 
