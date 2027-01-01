@@ -137,7 +137,7 @@ class Check:
         if reason == "cancellation_scope_activity_stop_not_acknowledged":
             stops = history.ids({"ActivityCancelled"}, "activity_execution_id", at + 0.2) - history.ids({"ActivityCancellationAcknowledged"}, "activity_execution_id", at - 0.5)
             return "an activity still stops" if stops else None
-        if call["route"] == "admit" and reason in ("task_not_leased", "activity_delivery_cancelled"):
+        if call["route"] == "admit" and reason in ("task_not_leased", "activity_delivery_cancelled", "stale_activity_delivery"):
             # It's the worker's first word about this activity, so the history has no start of it.
             just = history.of({"ActivityCancelled"} | RUN_CANCELLED, at + 0.2)
             return "the activity was cancelled before its worker began it" if just and (just[-1][0] > at - 1 or self.lost(worker, just[-1][0], at)) else None
