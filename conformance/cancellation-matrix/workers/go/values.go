@@ -236,7 +236,13 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 		before := ctx.Now()
 		options := workflow.ConditionOptions{Key: "go", Revision: "v1"}
 		limit := time.Duration(value.(float64)) * time.Second
-		met, err := workflow.AwaitConditionFor(ctx, limit, options, func() bool { return slices.Contains(*updated, "go") })
+		went, met := func() bool { return slices.Contains(*updated, "go") }, true
+		var err error
+		if limit == 0 { // The case has no time limit.
+			err = workflow.AwaitCondition(ctx, options, went)
+		} else {
+			met, err = workflow.AwaitConditionFor(ctx, limit, options, went)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -295,7 +301,8 @@ func raceOf(ctx workflow.Context, given map[string]any, updated *[]any) (any, er
 		if _, err := workflow.Select(ctx, group, condition); err != nil {
 			return nil, err
 		}
-		return condition.Get(ctx)
+		_, err := condition.Get(ctx)
+		return err == nil, err
 	}
 	group := children("", given["wins"].([]any)...)
 	var open workflow.Awaitable = condition
