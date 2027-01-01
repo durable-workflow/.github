@@ -119,10 +119,9 @@ class Check(unittest.TestCase):
         from rawproto import avro
         program = {"id": "1", "steps": [{"op": "activity", "id": 3, "fails": 3, "attempts": 3}]}
         scheduled = event(1, "ActivityScheduled", activity_execution_id="e", arguments=avro.envelope([{"id": 3}]))
-        for attempt, text, wrong in ((3, "unlucky 3 \ufffd", []), (1, "unlucky 3", ["an activity failed before its last attempt"]), (3, "no text", ["the text of an error was lost"])):
-            lines = [{"at": at, "what": what, "run": RUN, "id": 3, "call": "a", "attempt": attempt, "how": "failed"} for at, what in ((1, "start"), (2, "end"))]
-            failed = event(2, "ActivityFailed", activity_execution_id="e", activity_attempt_id="a", message=text)
-            self.assertEqual(found(lines=lines, program=program, history=[scheduled, failed, event(9, "WorkflowCompleted")]), wrong)
+        for attempt, text, wrong in ((3, "unlucky 3 \ufffd", []), (1, "unlucky 3", ["an activity failed before its last attempt"]), (3, "no handler", ["an activity failed for another reason"])):
+            failed = event(2, "ActivityFailed", activity_execution_id="e", attempt_number=attempt, message=text)
+            self.assertEqual(found(program=program, history=[scheduled, failed, event(9, "WorkflowCompleted")]), wrong)
 
     def test_a_run_cannot_complete_if_it_was_cancelled_before_its_last_step_ended(self):
         from rawproto import avro

@@ -41,7 +41,7 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 | PHP | 264 | A child workflow in a group or a race in a scope. |
 | Python | 228 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
 | Rust | 246 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
-| TypeScript | 264 | A group in a group. A local activity in a scope, or with a cancellation policy. |
+| TypeScript | 258 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
 
 The Server takes only some pairs in a race. An activity can race only a timer, and a local activity nothing.
 

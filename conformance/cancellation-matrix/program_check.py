@@ -212,20 +212,6 @@ class Check:
                 if why is None:
                     self.fault("an activity ran twice", f"step {step}: {[(one['at'], one['worker']['name'], one['attempt'], one['how'], one['ended']) for one in (call, again)]}", run)
 
-            self.attempts(run, step, calls)
-
-    def attempts(self, run: str, step: str, calls: list[dict]) -> None:
-        """An activity that failed had all its attempts, and its text arrived, whatever was in it."""
-        sent = self.steps.get((run, step), {})
-        if run not in self.histories or "attempts" not in sent:
-            return
-        for _, kind, payload in self.histories[run].events:
-            if kind == "ActivityFailed" and payload.get("activity_attempt_id") == calls[-1]["call"] and calls[-1]["how"] == "failed" and payload.get("exception_type") != "activity_lease_expired":  # The report may have met a worker that was frozen.
-                if calls[-1]["attempt"] < sent["attempts"]:
-                    self.fault("an activity failed before its last attempt", f"step {step}: {calls[-1]['attempt']} of {sent['attempts']}", run)
-                if f"unlucky {step}" not in json.dumps(payload):
-                    self.fault("the text of an error was lost", f"step {step}: {json.dumps(payload)}", run)
-
     def ran_again(self, run: str, worker: dict, at: float, other: dict, again: float) -> str | None:
         """Why what ran in a workflow task ran once more: the Server never got the task of the first time, or won't get that of the second."""
         def refused(who: dict, since: float, until: float) -> bool:
@@ -286,6 +272,7 @@ class Check:
             self.fault("a cleanup was lost", history.last(), key)
         for child in run["children"]:
             self.child(child)
+        self.failures(run, history)
         self.scopes(run, history)
         self.protected(run, history)
         self.undelivered(run, history)
@@ -303,6 +290,18 @@ class Check:
             elif kind in ACTIVITY_ENDS and payload.get("activity_execution_id") == execution:
                 return asked
         return False
+
+    def failures(self, run: dict, history: History) -> None:
+        """An activity fails only as its program says, and after all its attempts. Its text arrives, whatever is in it."""
+        ids = {payload["activity_execution_id"]: line_of(payload) for payload in self.scheduled(history)}
+        for _, payload in history.of({"ActivityFailed"}):
+            step = ids.get(payload["activity_execution_id"])
+            if payload.get("exception_type") == "activity_lease_expired":  # Its worker was lost.
+                continue
+            if f"unlucky {step}" not in str(payload.get("message")):
+                self.fault("an activity failed for another reason", f"step {step}: {payload.get('exception_type')}: {payload.get('message')}", run["run"])
+            elif payload["attempt_number"] < self.steps[run["run"], step]["attempts"]:
+                self.fault("an activity failed before its last attempt", f"step {step}: {payload['attempt_number']} of {self.steps[run['run'], step]['attempts']}", run["run"])
 
     def notes(self, run: dict, history: History, key: str) -> None:
         """Two of three `note` updates make a wrong call, and those fail. Each other one has its answer."""
