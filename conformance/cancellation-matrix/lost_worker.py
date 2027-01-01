@@ -53,7 +53,7 @@ class Switch:
         self.options.make_worker, self.options.attach = self.make, self.attach
         self.options.patience = 0 if not after else PATIENCE if options.stop else KILLED_PATIENCE
         self.tasks = 0
-        self.stopped_at, self.gone_at, self.left, self.held = None, None, [], []
+        self.stopped_at, self.gone_at, self.left, self.held, self.let_go = None, None, [], [], False
 
     def attach(self, run) -> None:
         self.run, self.polls = run, run.proxy.gate(r"-tasks/poll$", closed=False)
@@ -109,6 +109,9 @@ class Switch:
             self.left = list(run.proxy.open_tasks.values())
             run.proxy.open_tasks.clear()
             self.gone_at = time.time()
+            # A held activity ends only when one of these files is there.
+            release = getattr(run, "release", None)
+            self.let_go = bool(release and (release.exists() or list(release.parent.glob(f"{release.name}-*"))))
             if any(task["kind"] == "activity" for task in self.left):
                 self.options.patience = KILLED_PATIENCE
             try:
@@ -137,7 +140,7 @@ class Switch:
         if self.outlived:
             result["wrong"].append("a process of the lost worker was still there, so this run shows nothing")
         return {**result, "after": self.after, "switched": self.switched, "events_before": self.events, "tasks": self.tasks, "histories": self.histories,
-                "stopped_at": self.stopped_at, "gone_at": self.gone_at, "left": self.left, "killed": not self.options.stop, "case": self.case}
+                "stopped_at": self.stopped_at, "gone_at": self.gone_at, "left": self.left, "let_go": self.let_go, "killed": not self.options.stop, "case": self.case}
 
 
 class Taken(matrix.Worker):
@@ -261,15 +264,18 @@ def cancelled_before_a_new_attempt(result: dict) -> str | None:
     kinds = [event["event_type"] for event in events]
     if not result["killed"] or not any(task["kind"] == "workflow" for task in result["left"]) or "CooperativeCancellationRequested" not in kinds:
         return None
+    if result["case"].get("first", "").startswith("shield_"):
+        return None  # A cancellation doesn't reach this activity, so it has to run again.
     asked = kinds.index("CooperativeCancellationRequested")
     if kinds[asked + 1:asked + 2] != ["CooperativeCancellationDelivered"] or any((event["payload"].get("activity") or {}).get("type") == "matrix.held" for event in events):
         return None
     if [line for line in printed if line.startswith(("local ", "== "))] != ["local kept", "== the new worker"]:
         return None
     cancelled, delivered = (seconds(event["timestamp"]) for event in events[asked:asked + 2])
-    if not result["stopped_at"] <= cancelled or not result["gone_at"] <= delivered:
-        return None
-    return f"it was cancelled {cancelled - result['stopped_at']:.2f} s after the loss, and another worker delivered that {delivered - cancelled:.1f} s later"
+    if result["let_go"] or not result["gone_at"] <= delivered:
+        return None  # The activity could have ended before the loss, or the lost worker went on with the run.
+    lost = result["stopped_at"] - cancelled
+    return f"it was cancelled {abs(lost):.2f} s {'before' if lost > 0 else 'after'} the loss, and another worker delivered that {delivered - cancelled:.1f} s later"
 
 
 def stopped_with_the_next_step(result: dict) -> str | None:
