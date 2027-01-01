@@ -53,47 +53,5 @@
  "overlaps": {},
  "handles": {},
  "starts": {},
- "losers": {},
- "checkpoints": {
-  "rust": [
-   {
-    "issue": "https://github.com/durable-workflow/.github/issues/1089",
-    "what": "the SDK checks a search attribute itself and ends the run, and the Server's refusal should let it wait",
-    "where": {
-     "id": [
-      "checkpoints.refused.length",
-      "checkpoints.refused.before",
-      "checkpoints.refused.before.group",
-      "checkpoints.refused.before.mixed"
-     ]
-    },
-    "says": [
-     "timed out waiting for the Server's fourth refusal"
-    ],
-    "ends": [
-     "WorkflowFailed"
-    ]
-   }
-  ]
- },
- "stored": {
-  "rust": [
-   {
-    "issue": "https://github.com/durable-workflow/server/issues/2341",
-    "what": "a large argument for a child workflow or the next run isn't handed on by reference: the worker refuses it, and the run waits",
-    "where": {
-     "id": [
-      "stored.child.large",
-      "stored.continue.large"
-     ]
-    },
-    "says": [
-     "payload_encode_failed"
-    ],
-    "ends": [
-     "WorkflowStarted"
-    ]
-   }
-  ]
- }
+ "losers": {}
 }

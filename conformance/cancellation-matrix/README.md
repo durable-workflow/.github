@@ -639,8 +639,7 @@ Four places aren't about a value that the workflow sets:
   a wrapped cancellation counts too, because `%w` is how Go passes an error on. The closed run also answers a query.
 
 `KNOWN` lists the faults of published SDKs, each with the error it causes and the issue. Another error isn't excused,
-and a case that passes has to come off the list. `REFUSES` lists what an SDK refuses with an error of its own before it
-sends anything. `KNOWN` in `message_run.py` does the same for the message programs.
+and a case that passes has to come off the list. `KNOWN` in `message_run.py` does the same for the message programs.
 
 ## Add a test for a fault
 
