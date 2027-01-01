@@ -198,6 +198,15 @@ class Check(unittest.TestCase):
             race = [*began, event(2, "SelectionResolved"), ended, left]
             self.assertEqual(found(history=race, calls=[call(reached, "poll"), call(reached, "complete")], program=program | {"awaits": {"step": 5, "race": 1}}), wrong)
 
+    def test_an_await_in_a_shielded_scope_gives_what_the_program_expects(self):
+        from rawproto import avro
+        began = event(1, "ActivityScheduled", sequence=1, activity_execution_id="e", arguments=avro.envelope([{"id": 5}]))
+        opened = [{"at": 2, "what": "opened", "run": RUN, "scope": 1}]
+        for gave, wrong in (("did 5", []), ("cancelled", ["an await in a shielded scope gave the wrong end"]), ("nothing", ["not tried"])):
+            history = [began, event(4, "ActivityCompleted", sequence=1, activity_execution_id="e"), event(5, "WorkflowCompleted", output=avro.envelope([["", f"join k {gave}"]]))]
+            program = {"id": "1", "steps": [{"op": "activity", "id": 5, "ms": 3000}], "awaits": {"step": 5, "scope": 1, "gives": "did 5"}}
+            self.assertEqual(found(history=history, lines=opened, program=program), wrong)
+
     def test_a_task_before_a_retry_is_due_needs_an_answer(self):
         retry = [event(1, "ActivityRetryScheduled", activity_execution_id="a"), event(4, "WorkflowCompleted")]
         refused = [call(1, "poll"), call(2, "local-activities/prepare", status=409, answer={"reason": "local_activity_retry_not_due"})]
