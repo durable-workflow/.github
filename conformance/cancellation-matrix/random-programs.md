@@ -37,8 +37,8 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 91 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. |
-| PHP | 286 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
+| Go | 97 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. |
+| PHP | 292 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
 | Python | 244 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
 | Rust | 256 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
 | TypeScript | 268 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |

@@ -77,12 +77,13 @@ def event(second: int, kind: str, **payload) -> dict:
 BEGAN = program_check.History([event(0, "x")]).events[0][0]
 
 
-def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict] = (), lost: list = (), **run) -> list[str]:
-    """What is wrong with one run that one worker had."""
+def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict] = (), lost: list = (), before: dict | None = None, **run) -> list[str]:
+    """What is wrong with one run that one worker had. Another one may have had it `before`."""
     worker = {"name": "w1", "calls": [call | {"at": BEGAN + call["at"]} for call in calls], "lines": [(BEGAN + line.pop("at"), json.dumps(line)) for line in map(dict, lines)],
               "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "told": BEGAN + 50, "ended": BEGAN + 51, "code": 0}
+    others = [] if before is None else [worker | {"name": "w0", "lines": [], "calls": [call | {"at": BEGAN + call["at"]} for call in before["calls"]], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in before["lost"]]}]
     run = {"id": "p-1", "run": RUN, "program": {"id": "1", "steps": []}, "history": list(history) or [event(7, "WorkflowCompleted")], "children": [], "replay": [], "open": False, "status": "completed"} | run
-    return [fault["kind"] for fault in program_check.check({"workers": [worker], "runs": [run]}).faults]
+    return [fault["kind"] for fault in program_check.check({"workers": [worker, *others], "runs": [run]}).faults]
 
 
 def call(at: int, route: str, kind: str = "workflow", status: int = 200, **more) -> dict:
@@ -216,6 +217,50 @@ class Check(unittest.TestCase):
         late = ["a shielded scope didn't get its own cancellation at once"]
         for history, wrong in (([own, other, ended], []), ([other, own, ended], late), ([other, ended], late), ([ended, event(5, "CancellationScopeDelivered", scope_id="own")], late)):
             self.assertEqual(found(history=[*began, *history, left], lines=[{"at": 2, "what": "opened", "run": RUN, "scope": 1}], program=program), wrong)
+
+    def test_a_request_without_an_answer_may_fail_the_task_after_a_freeze(self):
+        for name in ("WorkflowClaimAborted", "DurableWorkflow\\Worker\\WorkflowClaimAborted"):
+            calls = [call(1, "poll"), call(9, "fail", failure={"type": name, "message": "no answer"})]
+            self.assertEqual(found(calls=calls, lost=[(2, 8.9)]), [])
+            self.assertEqual(found(calls=calls), [f"a workflow task failed: {name}"])
+
+    def test_a_refused_retry_has_no_excuse(self):
+        def refused(reason: str) -> list[str]:
+            return found(calls=[call(1, "poll"), call(9, "local-activities/prepare", status=409, answer={"reason": reason})], lost=[(2, 8.9)])
+        self.assertEqual(refused("lease_owner_mismatch"), [])
+        self.assertEqual(refused("local_activity_retry_preparation_mismatch"), ["refused: workflow local-activities/prepare local_activity_retry_preparation_mismatch"])
+
+    def test_an_attempt_of_a_frozen_worker_still_counts_for_a_while(self):
+        calls = [call(10, "poll"), call(11, "local-activities/recover", status=409, answer={"reason": "local_activity_previous_attempt_live"})]
+        before = [call(1, "poll"), call(9, "fail", failure={"type": "WorkflowClaimAborted", "message": "no answer"})]
+        late = "refused: workflow local-activities/recover local_activity_previous_attempt_live"
+        self.assertEqual(found(calls=calls, before={"calls": before, "lost": [(2, 8.9)]}), [])
+        self.assertIn(late, found(calls=calls, before={"calls": before, "lost": []}))
+        self.assertEqual(found(calls=calls), [late])
+
+    def test_a_local_activity_is_interrupted_only_if_its_worker_was_lost(self):
+        from rawproto import avro
+        program = {"id": "1", "steps": [{"op": "activity", "local": True, "id": 5, "ms": 900, "attempts": 2, "fails": 1}]}
+
+        def interrupted(attempt: int, lost: list) -> list[str]:
+            history = [event(1, "ActivityScheduled", sequence=1, activity_execution_id="e", arguments=avro.envelope([{"id": 5}])), event(2, "ActivityStarted", activity_execution_id="e"),
+                       event(12, "ActivityFailed", activity_execution_id="e", attempt_number=attempt, exception_type="interrupted", message="interrupted"), event(13, "WorkflowCompleted")]
+            return found(history=history, calls=[call(1, "poll"), call(13, "complete")], lost=lost, program=program)
+        self.assertEqual(interrupted(2, [(3, 11)]), [])
+        self.assertIn("an activity failed for another reason", interrupted(2, []))
+        self.assertEqual(interrupted(1, [(3, 11)]), ["an activity failed before its last attempt"])
+
+    def test_a_step_may_begin_in_a_cancelled_scope_only_in_its_cleanup(self):
+        from rawproto import avro
+        cancelled = {"scope_id": "s"}
+        history = [event(1, "CancellationScopeOpened", **cancelled), event(2, "CancellationScopeRequested", **cancelled), event(3, "CancellationScopeDelivered", **cancelled),
+                   event(4, "ActivityScheduled", sequence=3, activity_execution_id="e", activity={"cancellation_scope_id": "s"}, arguments=avro.envelope([{"id": 5}])),
+                   event(5, "ActivityCompleted", activity_execution_id="e"), event(6, "WorkflowCompleted")]
+        step = {"op": "activity", "id": 5, "ms": 0}
+        group = {"op": "group", "id": 4, "members": [step, {"op": "timer", "id": 6, "seconds": 1}]}
+        for steps, clean, wrong in (([], [group], False), ([], [step], False), ([{"op": "shield", "steps": [group]}], [], False), ([group], [], True), ([], [{"op": "scope", "id": 7, "steps": [group]}], True)):
+            kinds = found(history=history, program={"id": "1", "steps": [{"op": "scope", "id": 2, "steps": steps, "clean": clean}]})
+            self.assertEqual("a step began in a cancelled scope: ActivityScheduled" in kinds, wrong, (steps, clean))
 
     def test_a_task_before_a_retry_is_due_needs_an_answer(self):
         retry = [event(1, "ActivityRetryScheduled", activity_execution_id="a"), event(4, "WorkflowCompleted")]
