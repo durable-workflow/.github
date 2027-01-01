@@ -225,6 +225,9 @@ class Maker:
                                        lambda: self.local(True) | {"ms": self.random.randrange(600), "fails": 1, "attempts": self.random.choice((1, 2, 3))}))()
 
         members = [self.local(True) | {"ms": self.random.randint(1000, 4000), "fails": 0, "attempts": self.random.choice((1, 3))}]
+        if self.chance(25):
+            # It runs longer than its time limit.
+            members[0] |= {"ms": 6000, "limit": 2, "attempts": 1}
         members += [fails()] if self.chance(70) else []
         members += [self.random.choice((lambda: self.timer(self.random.randint(1, 5)), lambda: self.child(True), lambda: self.activity(True)))() for _ in range(self.random.randint(1, 2))]
         self.random.shuffle(members)
@@ -501,6 +504,8 @@ def refused(sdk: str) -> list[dict]:
 def retried(sdk: str) -> list[dict]:
     """Updates arrive, or another step ends, while a local activity runs or waits for its next attempt."""
     local = {"op": "activity", "local": True, "id": 5, "ms": 700, "fails": 2, "attempts": 3}
+    # The Server or the worker ends its attempt.
+    overdue = {"op": "activity", "local": True, "id": 5, "ms": 6000, "limit": 2, "fails": 0, "attempts": 1}
     races = [{"op": "race", "id": 10 * number, "loser": "leave", "members": [{"op": "timer", "id": 10 * number + 1, "seconds": 1}, {"op": "child", "id": 10 * number + 2, "clean": [], "steps": [
         {"op": "timer", "id": 10 * number + 3, "seconds": 3}]}]} for number in range(1, 5)]
     forms = {"alone": local} | ({} if "local policy" in CANNOT[sdk] else {"policy": local | {"on_cancel": "try_cancel"}}) | ({} if "local member" in CANNOT[sdk] else {
@@ -527,11 +532,11 @@ def retried(sdk: str) -> list[dict]:
         for name, other in (("final", local | {"id": 7, "ms": 100, "fails": 1, "attempts": 1}), ("retry", local | {"id": 7, "ms": 100, "fails": 1, "attempts": 2}), ("child", {"op": "child", "id": 8, "clean": [], "steps": [{"op": "fail", "id": 9}]})):
             made += [{"id": f"retried.beside.{name}.{end}", "steps": [{"op": "group", "id": 4, "members": [long, other, {"op": "timer", "id": 6, "seconds": 1}]}, {"op": "timer", "id": 10, "seconds": 2}], "clean": [{"op": "activity", "id": 11, "ms": 50}], "outside": outside}
                      for end, outside in (("ends", []), ("cancelled", [{"ms": 2000, "cancel": ["run"]}]))]
-        # One runs longer than its time limit, so the Server or the worker ends its attempt. Alone, or beside one that gets another attempt.
-        overdue = {"op": "activity", "local": True, "id": 5, "ms": 6000, "limit": 2, "fails": 0, "attempts": 1}
+        # One runs longer than its time limit, alone or beside one that gets another attempt.
         # Both get another attempt. TODO(durable-workflow/server#2412): a known failure until Server 3.86.0.
         for name, members in (("overdue.alone", [overdue]), ("overdue.beside", [overdue, local | {"id": 7, "ms": 100, "fails": 1, "attempts": 2}]), ("two", [local | {"ms": 300, "fails": 1}, local | {"id": 7, "ms": 100, "fails": 1}])):
             made.append({"id": f"retried.{name}", "steps": [{"op": "group", "id": 4, "members": [*members, {"op": "timer", "id": 6, "seconds": 1}]}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []})
+    made += [{"id": f"retried.overdue.plain.{attempts}", "steps": [overdue | {"attempts": attempts}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []} for attempts in (1, 2)]
     # Right behind an attempt whose error nobody can store as it is, a scope opens.
     return made + [{"id": f"retried.odd.{odd}", "steps": [local | {"ms": 50, "fails": 1, "odd": odd}, {"op": "scope", "id": 1, "steps": [{"op": "activity", "id": 9, "ms": 50}]}], "clean": [], "outside": []} for odd in ("half", "nul")]
 

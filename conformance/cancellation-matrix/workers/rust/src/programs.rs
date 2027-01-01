@@ -156,6 +156,9 @@ fn worked(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> ActivityCall {
         return ctx.activity_with_options(WORK, activity(step), input);
     }
     let mut options = LocalActivityOptions::new();
+    if step["limit"].is_u64() {
+        options = options.start_to_close_timeout(seconds(&step["limit"]));
+    }
     if step["heartbeat"].is_u64() {
         options = options.heartbeat_timeout(seconds(&step["heartbeat"]));
     }

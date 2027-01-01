@@ -27,6 +27,7 @@ interface Step {
   heartbeat?: number;
   silent?: boolean;
   within?: number | boolean;
+  limit?: number;
   on_cancel?: ActivityOptions['cancellationPolicy'];
   on_close?: ChildWorkflowOptions['parentClosePolicy'];
   finally?: boolean;
@@ -117,6 +118,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
               cancellationPolicy: step.on_cancel,
               heartbeatTimeout: step.heartbeat,
               scheduleToCloseTimeout: step.within as number | undefined,
+              startToCloseTimeout: step.limit,
               retryPolicy: step.attempts ? { maxAttempts: step.attempts, backoffSeconds: [1, 2] } : undefined,
             })), { seen: seen.slice(-1), ...step } as Step);
           case 'child':
