@@ -53,7 +53,7 @@ class Process(Worker):
         self.ended: float | None = None
         self.frozen = False
         self.next = time.time() + driver.random.uniform(1, 15)
-        self.proxy = Proxy(driver.options.server)
+        self.proxy = Proxy(driver.options.server, *driver.options.also)
         self.proxy.before, self.proxy.seen = self.before, self.seen
         super().__init__(driver.options.worker, self.proxy.url, driver.options.token, driver.queue, driver.options.cache, {})
 
@@ -394,6 +394,7 @@ class Driver:
 
 def add_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--server", default=os.environ.get("DW_SERVER_URL", "http://127.0.0.1:8080"))
+    parser.add_argument("--also", action="append", default=[], metavar="URL", help="another Server on the same database, for example with a clock of its own; the workers' requests go to all of them in turn")
     parser.add_argument("--token", default=os.environ.get("DW_AUTH_TOKEN", ""))
     parser.add_argument("--worker", type=shlex.split, required=True, help="the command that starts the SDK's worker")
     parser.add_argument("--sdk", required=True, choices=tuple(programs.CANNOT))

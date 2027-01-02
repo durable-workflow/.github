@@ -7,7 +7,8 @@ It passes every request on, and does these things on request:
 - lose an answer: the Server handles the request, and the worker's connection
   ends without the answer;
 - refuse uploads, as the Server does while the external payload storage is away;
-- change a byte of each stored value that the worker reads.
+- change a byte of each stored value that the worker reads;
+- send the requests to several Servers with one database in turn, whose clocks can differ.
 
 It also remembers which activity or workflow type each leased task has, so a
 rule can name the activity whose result it holds.
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import gzip
 import http.client
+import itertools
 import json
 import re
 import select
@@ -24,6 +26,7 @@ import socket
 import sys
 import threading
 import time
+from collections import defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -55,9 +58,9 @@ class Gate:
 
 
 class Proxy:
-    def __init__(self, server: str):
-        parts = urlsplit(server)
-        self.host, self.port = parts.hostname, parts.port or 80
+    def __init__(self, *servers: str):
+        parts = [urlsplit(server) for server in servers]
+        self.turns = itertools.cycle([(each.hostname, each.port or 80) for each in parts])
         self.lock = threading.Condition()
         self.gates: list[Gate] = []
         self.answers: list[Gate] = []
@@ -92,7 +95,7 @@ class Proxy:
         self.between_pages = None
         # Connections to the Server that the next request can use, each with the time when it became free. With a new one
         # for each request, a large run uses up the ports of the machine.
-        self.free: list[tuple[http.client.HTTPConnection, float]] = []
+        self.free: dict[tuple, list[tuple[http.client.HTTPConnection, float]]] = defaultdict(list)
         self.recorded: set[str] = set()  # the tasks that have recorded something and go on
         # program_run.py looks at every request: before the Server gets it, and with the answer, which it can replace.
         self.before = lambda _path: None
@@ -176,7 +179,7 @@ class Proxy:
         with self.lock:
             self.stopped = True
             self.lock.notify_all()
-            for connection, _since in self.free:
+            for connection, _since in itertools.chain(*self.free.values()):
                 connection.close()
         self.http.shutdown()
         self.http.server_close()
@@ -313,21 +316,22 @@ class Proxy:
         handler.wfile.write(data)
 
     def connection(self) -> http.client.HTTPConnection:
-        """A free connection to the Server, or a new one."""
+        """A free connection to the Server whose turn it is, or a new one."""
         with self.lock:
-            while self.free:
-                connection, since = self.free.pop()
+            server = next(self.turns)
+            while self.free[server]:
+                connection, since = self.free[server].pop()
                 # Something to read on a free connection is its end.
                 if time.monotonic() - since < 5 and not readable([connection.sock], 0):
                     return connection
                 connection.close()
-        return http.client.HTTPConnection(self.host, self.port, timeout=90)
+        return http.client.HTTPConnection(*server, timeout=90)
 
     def release(self, connection: http.client.HTTPConnection, answer: http.client.HTTPResponse | None) -> None:
         """Keeps a connection whose answer was read to its end. Any other one ends, and so does its request."""
         with self.lock:
             if answer is not None and answer.isclosed() and connection.sock is not None and not self.stopped:
-                self.free.append((connection, time.monotonic()))
+                self.free[connection.host, connection.port].append((connection, time.monotonic()))
             else:
                 connection.close()
 

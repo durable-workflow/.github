@@ -756,7 +756,8 @@ class Check:
                 continue
             asked, arriving, inside = set(), set(), {payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"}) if payload["sequence"] > sequence}
             if self.report.get("sdk") == "typescript" and self.ended_before_the_await(history, sequence):
-                continue  # A promise that is settled already is no wait, so nothing arrives there.
+                self.counts["a promise that is settled already is no wait, so no cancellation arrives there"] += 1
+                continue
             for at, kind, payload in history.events:
                 if kind == "CancellationScopeRequested":
                     asked.add(payload["scope_id"])
