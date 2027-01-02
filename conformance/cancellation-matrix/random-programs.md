@@ -26,7 +26,8 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 | `start` | Starts `step` and goes on. A later `join` with the same `keep` waits for it. With `again`, one after that can wait for it once more. |
 | `scope` | Follows `steps` in a cancellation scope, and `clean` if it's cancelled: around the scope, or with `within` in the scope itself, in a shield. With `bare`, no shield is around it, but it has a shielded scope of its own. With `wrap` another error carries the cancellation out of it. `shield` keeps the cancellation of the scope around it away. |
 | `shield` | Follows `steps` in a shield. |
-| `cancel` | Cancels the scope that the workflow is in. |
+| `caught` | Follows `steps`. If a cancellation arrives there, the workflow takes it and goes on without a shield. |
+| `cancel` | Cancels the scope that the workflow is in, or with `id` the one with this number. |
 | `fail` | Fails. Only children do that. Its text can be `odd`, too. |
 
 `outside` lists what the driver cancels: `cancel` names scopes by their IDs, or `run`. With `nothing`, the driver only sends an update, which the workflow answers in the middle of whatever it waits for. It does so `ms` after the scope `after` has opened, or after the start of the run. With `down`, all workers are frozen meanwhile. `with` names more scopes, which the same update cancels. Once a run has its cancellation, the Server gives its workers no more updates, and the driver cancels a scope with an update. So it leaves the scopes in `clean` alone, and if it cancels the run, every step ends by itself.
@@ -37,11 +38,11 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 406 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. Two branches of code, of which one sets what the other one waits for. |
-| PHP | 658 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. Two such branches. |
-| Python | 567 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. Two such branches. |
-| Rust | 493 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
-| TypeScript | 507 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
+| Go | 430 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. Two branches of code, of which one sets what the other one waits for. |
+| PHP | 686 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. Two such branches. |
+| Python | 594 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. Two such branches. |
+| Rust | 520 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
+| TypeScript | 534 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
 
 The Server takes only some pairs in a race. An activity can race only a timer, and a local activity nothing.
 

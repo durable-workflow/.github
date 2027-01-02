@@ -673,13 +673,14 @@ class Check:
     def missed(self, run: dict, history: History) -> bool:
         """The last step is an activity outside of every scope and shield. Whoever waits for it gets a cancellation that came before its end."""
         last = str((run["program"]["steps"] or [{}])[-1].get("id"))
-        execution, asked = None, False
-        for _, kind, payload in history.events:
+        execution, asked, begun = None, False, None
+        for at, kind, payload in history.events:
             asked = asked or kind in RUN_CANCELLED
             if kind == "ActivityScheduled" and line_of(payload) == last:
-                execution = payload["activity_execution_id"]
+                execution, begun = payload["activity_execution_id"], at
             elif kind in ACTIVITY_ENDS and payload.get("activity_execution_id") == execution:
-                return asked
+                # The worker reports a local activity only with the end of its task. It had ended before the cancellation came.
+                return asked and at != begun
         return False
 
     def failures(self, run: dict, history: History) -> None:

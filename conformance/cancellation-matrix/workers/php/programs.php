@@ -86,6 +86,18 @@ final class MatrixProgram
         return 'asked';
     }
 
+    /** The workflow takes the cancellation here, and goes on without a shield. */
+    private function caught(array $step): string
+    {
+        try {
+            $this->steps($step['steps']);
+        } catch (WorkflowCancelled) {
+            return 'caught';
+        }
+
+        return 'not cancelled';
+    }
+
     /** Nothing may interrupt a cleanup. */
     private function clean(array $steps): void
     {
@@ -159,6 +171,7 @@ final class MatrixProgram
             'join' => $this->join($step),
             'scope' => $this->scope($step),
             'shield' => $this->ctx->cancellationShield(fn (): mixed => $this->steps($step['steps'])),
+            'caught' => $this->caught($step),
             'block' => $this->block($step),
             'effect' => $this->effect($step),
             'cancel' => $this->scopes[$step['id'] ?? array_key_last($this->scopes)]->cancel('inside', 600),

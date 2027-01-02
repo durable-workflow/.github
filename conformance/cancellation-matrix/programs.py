@@ -501,6 +501,34 @@ def nothing(sdk: str) -> list[dict]:
                 # The cancellation has reached the workflow in the scope, and its cleanup asks for it again.
                 inner = {"op": "scope", "id": 2, "steps": [*([{"op": "cancel"}] if place == "scope" else []), {"op": "timer", "id": 12, "seconds": LONG}], "clean": again, "within": True}
                 made.append({"id": f"nothing.again.{when}.{after}.{place}.cleanup", "steps": [{"op": "scope", "id": 1, "steps": [inner, act(10)], "clean": [act(22)]}, act(7)], "clean": [act(23)], "outside": late})
+    return made + late_calls(sdk)
+
+
+def renumbered(step: dict) -> dict:
+    """The same step, with other numbers for its activities."""
+    return step | {key: [renumbered(one) for one in step[key]] for key in ("steps", "members") if key in step} | ({"id": step["id"] + 20} if step["op"] == "activity" else {})
+
+
+def late_calls(sdk: str) -> list[dict]:
+    """In a cancelled scope or run, the workflow makes a call without a shield, and nothing of it is in history. The next call, outside, is the same one or much like it."""
+    def act(number: int, **more) -> dict:
+        return {"op": "activity", "id": number, "ms": 300} | more
+
+    cannot, timer, made = CANNOT[sdk], {"op": "timer", "id": 42, "seconds": 1}, []
+    group = {"op": "group", "id": 40, "members": [act(41), act(43)]}
+    race = {"op": "race", "id": 40, "loser": "leave", "members": [timer, {"op": "condition", "id": 41, "signals": 0}]}
+    limit = {"op": "condition", "id": 41, "signals": 99, "seconds": 1}
+    inner = {"op": "scope", "id": 3, "steps": [act(41), act(43)], "clean": []}
+    same = {"activity": act(41), "timer": timer, "child": {"op": "child", "id": 41, "clean": [], "steps": [act(42)]}, "local": act(41, local=True), "condition": limit, "race": race, "group": group}
+    calls = {kind: (step, step) for kind, step in same.items()} | {"policy": (group, group | {"policy": "cancel_remaining"}), "settle": (group, group | {"policy": "settle"}), "scope": (inner, inner), "shield": (inner, inner | {"shield": True}),
+                                                                   "other": (act(41), group), "timer.activity": (timer, act(41)), "activity.timer": (act(41), timer)}
+    for name, (first, then) in calls.items():
+        after = [then, act(50), act(51)]
+        if not ("scoped group" in cannot and first["op"] in ("group", "race") or name == "local" and "scoped local" in cannot):
+            made.append({"id": f"nothing.late.{name}.scope", "steps": [{"op": "scope", "id": 2, "steps": [{"op": "cancel"}, {"op": "caught", "steps": [act(30)]}, {"op": "caught", "steps": [first]}], "clean": []}, *after], "clean": [], "outside": []})
+        # The run gives its cancellation only once. So it arrives at this call, which may begin, and then the next one is another activity.
+        first = renumbered(first)
+        made.append({"id": f"nothing.late.{name}.run", "steps": [{"op": "shield", "steps": [{"op": "timer", "id": 30, "seconds": 3}]}, first], "clean": after, "outside": [{"ms": 1000, "cancel": ["run"]}]})
     return made
 
 
