@@ -295,7 +295,8 @@ class Check:
         if reason in ("local_activity_deadline_expired", "local_activity_timeout_not_due"):
             # The clocks of the Server and the worker don't agree to the millisecond.
             attempt = call["answer"].get("activity_attempt_id")
-            return "the attempt's time was up" if attempt in history.ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id", at + 5) else None
+            # Before the worker can report that, another member of its list may fail, and then history says that this one was cancelled.
+            return "the attempt's time was up" if attempt in history.ids({"ActivityTimedOut", "ActivityRetryScheduled", "ActivityCancelled"}, "activity_attempt_id", at + 5) else None
         if reason == "stale_activity_attempt":
             # The Server had ended it at its time limit by itself, just before the worker asked.
             late = {payload.get("activity_attempt_id") for _, payload in history.of({"ActivityTimedOut", "ActivityRetryScheduled"}, at + 0.2) if "deadline expired" in str(payload.get("message"))}
