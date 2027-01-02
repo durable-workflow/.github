@@ -597,16 +597,24 @@ def short(sdk: str) -> list[dict]:
 
 
 def crossed(sdk: str) -> list[dict]:
-    """The run is cancelled just as a worker delivers the cancellation of a scope in which the workflow waits. For a step of the scope, or for one from outside."""
+    """A scope is cancelled in which the workflow waits for its own step, or for one from outside. Just before the delivery, the run is cancelled, or the scope around it.
+
+    Only the worker that has the task can cancel the scope around it. So in "behind", an update comes right after the one that cancels the scope inside.
+    In "held", the Server waits with the delivery until an activity has stopped, and the update comes meanwhile.
+    """
     made = []
-    for kind, step in (("timer", {"op": "timer", "id": 5, "seconds": 6}), ("activity", {"op": "activity", "id": 5, "ms": 6000}), ("child", {"op": "child", "id": 5, "clean": [], "steps": [{"op": "timer", "id": 6, "seconds": 6}]})):
+    slow = {"op": "activity", "id": 7, "ms": 6000, "silent": True, "on_cancel": "wait_cancellation_completed", "attempts": 1}
+    for kind, step in (("timer", {"op": "timer", "id": 5, "seconds": 9}), ("activity", {"op": "activity", "id": 5, "ms": 9000}), ("child", {"op": "child", "id": 5, "clean": [], "steps": [{"op": "timer", "id": 6, "seconds": 9}]})):
         start, join = {"op": "start", "step": step, "keep": "k"}, {"op": "join", "keep": "k"}
-        forms = {"inside": [{"op": "scope", "id": 2, "steps": [step], "clean": []}]}
+        by_run, behind, held = ([{"after": 2, "ms": first, "cancel": [2]}, {"after": 2, "ms": then, "cancel": [target]}] for first, then, target in ((500, 4000, "run"), (500, 501, 1), (1800, 3000, 1)))
+        forms = {"inside": ([{"op": "scope", "id": 2, "steps": [step], "clean": []}], by_run)}
         if "open step" not in CANNOT[sdk]:
             waits = {"op": "scope", "id": 2, "steps": [join], "clean": []}
-            forms |= {"outside": [start, waits], "around": [{"op": "scope", "id": 1, "steps": [start, waits], "clean": []}]}
-        made += [{"id": f"crossed.{where}.{kind}", "steps": [*steps, {"op": "activity", "id": 9, "ms": 50}], "clean": [{"op": "activity", "id": 20, "ms": 50}], "meets": 100,
-                  "outside": [{"after": 2, "ms": 500, "cancel": [2]}, {"after": 2, "ms": 4000, "cancel": ["run"]}]} for where, steps in forms.items()]
+            around = [{"op": "scope", "id": 1, "steps": [start, waits], "clean": []}]
+            stops = [{"op": "scope", "id": 1, "steps": [start, waits | {"steps": [{"op": "start", "step": slow, "keep": "s"}, join]}], "clean": []}]
+            forms |= {"outside": ([start, waits], by_run), "around": (around, by_run), "behind": (around, behind), "held": (stops, held)}
+        made += [{"id": f"crossed.{where}.{kind}", "steps": [*steps, {"op": "activity", "id": 9, "ms": 50}], "clean": [{"op": "activity", "id": 20, "ms": 50}], "meets": 100, "outside": outside}
+                 for where, (steps, outside) in forms.items()]
     return made
 
 
@@ -665,7 +673,7 @@ def busy(sdk: str, how: str) -> list[tuple[str, list[dict]]]:
     """
     made = []
     # Between two of them, the worker asks the Server whether it still has the task, and each request takes 1.5 seconds more.
-    for length, ms, numbers in (("short", 450, (25, 22, 15) if how == "answer" else (12, 6, 6)), ("middle", 2400, (16, 12, 12)), ("long", 65_000, (1, 2, 1))):
+    for length, ms, numbers in (("short", 450, (25, 22, 15) if how == "answer" else (12, 6, 15)), ("middle", 2400, (16, 12, 12)), ("long", 65_000, (1, 2, 1))):
         row, group, policy = ([{"op": "activity", "local": True, "id": 20 + at, "ms": ms, "fails": 0, "attempts": 1} for at in range(number)] for number in numbers)
         made.append((f"busy.{length}.alone", row))
         if "local member" not in CANNOT[sdk]:
