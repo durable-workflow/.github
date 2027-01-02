@@ -172,6 +172,9 @@ fn worked(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> ActivityCall {
     if step["limit"].is_u64() {
         options = options.start_to_close_timeout(seconds(&step["limit"]));
     }
+    if step["within"].is_u64() {
+        options = options.schedule_to_close_timeout(seconds(&step["within"]));
+    }
     if step["heartbeat"].is_u64() {
         options = options.heartbeat_timeout(seconds(&step["heartbeat"]));
     }
