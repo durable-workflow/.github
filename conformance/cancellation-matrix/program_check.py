@@ -48,6 +48,7 @@ KNOWN = [
     {"sdks": ("rust",), "program": r"guarded\.(step|loser)\.run\.before", "faults": "an await in a shielded scope gave the wrong end", "until": "the Rust SDK after 6.28.0, durable-workflow/sdk-rust#860"},
     {"sdks": ("rust",), "program": r"guarded\.(step|loser)\.shield\..*", "faults": "an await in a shielded scope gave the wrong end", "until": "the Rust SDK after 6.28.0, durable-workflow/sdk-rust#843"},
     {"sdks": ("typescript",), "program": r"crossed\.behind\..*", "faults": "the cancellations arrived in the wrong order", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#374"},
+    {"sdks": ("typescript",), "program": r"unbegun\.underway\..*", "faults": "a cancellation arrived before the step had stopped", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#381"},
     {"sdks": ("typescript",), "program": r"flag\..*\.close", "faults": "a condition didn't go by the history", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#376"},
     # It goes out while the worker reports the end of the task, and changes nothing.
     {"sdks": ("php",), "program": r"(slow|away)\..*", "faults": "refused: workflow heartbeat task_not_leased", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1058"},
@@ -557,9 +558,7 @@ class Check:
         if run["program"]["id"].startswith("unbegun.") and not history.of({"CancellationScopeDelivered"}) and run["status"] != "cancelled":
             self.fault("not tried", "the cancellation came after the steps", run["run"])
         if run["program"]["id"].startswith("unbegun.underway."):
-            kinds = [kind for _, kind, _ in history.events]
-            if "TimerFired" not in kinds[kinds.index("CancellationScopeDeliveryPrepared") if "CancellationScopeDeliveryPrepared" in kinds else len(kinds):kinds.index("CancellationScopeDelivered") if "CancellationScopeDelivered" in kinds else len(kinds)]:
-                self.fault("not tried", "no timer fired while the cancellation was prepared", run["run"])
+            self.underway(run, history)
         if run["program"]["id"].startswith("crossed."):
             self.crossed(run, history)
         if gone := run["program"].get("gone"):
@@ -577,6 +576,16 @@ class Check:
         self.notes(run, history, key)
         self.flags(run, history)
         self.sessions(run)
+
+    def underway(self, run: dict, history: History) -> None:
+        """While a step still stops, the cancellation is prepared. The workflow gets it, and goes on, only when it's delivered."""
+        kinds = [kind for _, kind, _ in history.events]
+        prepared, delivered = (kinds.index(kind) if kind in kinds else len(kinds) for kind in ("CancellationScopeDeliveryPrepared", "CancellationScopeDelivered"))
+        fired = next((index for index in range(prepared, len(kinds)) if kinds[index] == "TimerFired"), len(kinds))
+        if fired > delivered or fired == len(kinds):
+            self.fault("not tried", "no timer fired while the cancellation was prepared", run["run"])
+        elif any(kind in ("ActivityScheduled", "WorkflowCompleted") for kind in kinds[fired:delivered]):
+            self.fault("a cancellation arrived before the step had stopped", f"the workflow went on before {'its delivery' if delivered < len(kinds) else 'any delivery'}", run["run"])
 
     def flags(self, run: dict, history: History) -> None:
         """A condition waits for what a step changes. It's true if that step ended before its time limit, and the history says which came first."""
