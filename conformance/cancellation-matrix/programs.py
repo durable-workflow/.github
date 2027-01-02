@@ -21,7 +21,7 @@ PAIRS = ("timer activity", "timer child", "timer condition", "child condition", 
 # a step that goes on while the workflow does, such as the loser of a race, a child beside other kinds in a group with a policy, or a group in a group, or a time limit of 0, which means none there.
 # A local activity while a scope is open, in a group, in one in a shield, in one with a failure policy, or with a cancellation policy.
 # Two branches of workflow code beside each other, of which one waits for a variable that the other one sets.
-CANNOT: dict[str, set[str]] = {"go": {"branches", "condition member", "scoped group", "open step", "limit of 0", "local member with a policy"}, "php": {"signal", "branches", "scoped child member", "local member with a policy"}, "python": {"signal", "branches", "condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"scoped local", "child member with a policy", "local member", "local policy"}, "typescript": {"signal", "nested group", "scoped local", "local member", "local policy"}}
+CANNOT: dict[str, set[str]] = {"go": {"branches", "condition member", "scoped group", "open step", "limit of 0", "local member with a policy"}, "php": {"signal", "branches", "scoped child member", "local member with a policy"}, "python": {"signal", "branches", "condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"scoped local", "child member with a policy", "local member", "local policy"}, "typescript": {"activity beside a condition", "signal", "nested group", "scoped local", "local member", "local policy"}}
 
 
 class Maker:
@@ -394,7 +394,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + crossed(sdk) + told() + nothing(sdk) + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + sessions() + flags(sdk) + away(sdk) + slow(sdk) + clocks(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + crossed(sdk) + told() + nothing(sdk) + unbegun(sdk) + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + sessions() + flags(sdk) + away(sdk) + slow(sdk) + clocks(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -412,6 +412,35 @@ def elsewhere() -> list[dict]:
                 steps = [{"op": "start", "step": step(1 if when == "ended" else 7), "keep": "k"}, inside, {"op": "activity", "id": 30, "ms": 20}, join]
                 made.append({"id": f"elsewhere.{place}.{kind}.{when}", "steps": [{"op": "scope", "id": 1, "steps": steps}] if place == "outer" else steps, "clean": [],
                              "outside": [{"after": 2, "ms": 1000, "cancel": [2]}] if when == "outside" else []})
+    return made
+
+
+def unbegun(sdk: str) -> list[dict]:
+    """A race is decided as it begins, by a condition that's true already, so its other member never starts. Its scope or the run is cancelled, and that reaches the workflow at another step.
+    Then the workflow awaits this member: in the same task (`same`), after one more step (`later`, `shielded`), in a shield (`guard`), or still in the scope (`inside`, `held`). No command may come of it.
+
+    In Go, where a scope can't have a race, the workflow only prepares the step there (`prepared`)."""
+    def act(number: int, ms: int = 50) -> dict:
+        return {"op": "activity", "id": number, "ms": ms}
+
+    made, join = [], {"op": "join", "keep": "k"}
+    kinds = {"activity": act(6, 300), "timer": {"op": "timer", "id": 6, "seconds": 1}, "child": {"op": "child", "id": 6, "clean": [], "steps": [act(7)]}}
+    if "activity beside a condition" in CANNOT[sdk]:
+        del kinds["activity"]
+    for kind, member in kinds.items():
+        race = {"op": "race", "id": 4, "loser": "leave", "keep": "k", "members": [{"op": "condition", "id": 5, "signals": 0}, member]}
+        prepared = {"op": "prepare", "step": member, "keep": "k"}
+        ends = {"same": [join], "later": [act(8), join], "shielded": [{"op": "shield", "steps": [act(8)]}, join], "guard": [{"op": "shield", "steps": [join]}]}
+        for form, begin in (("race", race), *([("prepared", prepared)] if "scoped group" in CANNOT[sdk] else [])):
+            for when, after in ends.items():
+                if form == "prepared" or "scoped group" not in CANNOT[sdk]:
+                    made.append({"id": f"unbegun.{form}.{kind}.{when}.scope", "steps": [{"op": "scope", "id": 1, "steps": [begin, {"op": "cancel"}, act(3)], "clean": []}, *after, act(9)], "clean": [], "outside": []})
+                    made.append({"id": f"unbegun.{form}.{kind}.{when}.outside", "steps": [{"op": "scope", "id": 1, "steps": [begin, act(3, 4000)], "clean": []}, *after, act(9)], "clean": [], "outside": [{"after": 1, "ms": 1500, "cancel": [1]}]})
+                    made.append({"id": f"unbegun.{form}.{kind}.{when}.around", "steps": [{"op": "scope", "id": 1, "steps": [begin, act(3, 4000)], "clean": []}], "clean": [*after, act(9)], "outside": [{"after": 1, "ms": 1500, "cancel": ["run"]}]})
+                made.append({"id": f"unbegun.{form}.{kind}.{when}.run", "steps": [begin, act(3, 4000)], "clean": [*after, act(9)], "outside": [{"ms": 1500, "cancel": ["run"]}]})
+            if form == "prepared" or "scoped group" not in CANNOT[sdk]:
+                for when, last in (("inside", {"op": "caught", "steps": [join]}), ("held", {"op": "shield", "steps": [join]})):
+                    made.append({"id": f"unbegun.{form}.{kind}.{when}", "steps": [{"op": "scope", "id": 1, "steps": [begin, {"op": "cancel"}, {"op": "caught", "steps": [act(3)]}, last], "clean": []}, act(9)], "clean": [], "outside": []})
     return made
 
 
