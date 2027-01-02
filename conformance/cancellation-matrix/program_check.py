@@ -794,7 +794,9 @@ class Check:
                     continue  # The worker runs the next attempt by itself, or waits for the other members (durable-workflow/server#2412).
                 if plain and any(when > at and other["what"] == "start" and other["id"] == told["id"] and other["attempt"] == told["attempt"] + 1 for when, other in lines):
                     continue  # It returned after its time limit, so its next attempt is part of the same report.
-                if any(at <= when < at + 0.7 and other["what"] == "start" and other.get("local") for when, other in lines) if plain else not any(f"/{told['call']}/" in what for _, _, what in worker["sent"]):
+                # Before the next function, a worker may ask whether it still has the task.
+                soon = at + 0.7 + 2 * (1.5 if self.programs[run].get("slow") else 0)
+                if any(at <= when < soon and other["what"] == "start" and other.get("local") for when, other in lines) if plain else not any(f"/{told['call']}/" in what for _, _, what in worker["sent"]):
                     continue  # The Server learns of several together, and doesn't count their time.
                 after = [sent for sent, task, what in worker["sent"] if sent > at - 0.1 and task in tasks and (what in ("complete", "fail") or "checkpoint" in what if plain else what.endswith(f"/{told['call']}/outcome"))]
                 if not after or min(after) > at + 0.7:
