@@ -46,7 +46,7 @@ async def work(step):
         while (left := ends - time.monotonic()) > 0:
             if not step.get("silent"):
                 await activity.context().heartbeat({"left": left})
-            await asyncio.sleep(min(left, 0.3))
+            await asyncio.sleep(min(left, step.get("every", 300) / 1000))
         how = "failed" if info.attempt_number <= step.get("fails", 0) else "returned"
         if how == "failed":
             raise RuntimeError(f"unlucky {step['id']}{odd(step)}")

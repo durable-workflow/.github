@@ -424,7 +424,7 @@ async fn work(ctx: ActivityContext, step: Value) -> Result<Value> {
                 return Err(error);
             }
         }
-        tokio::time::sleep(left.min(Duration::from_millis(300))).await;
+        tokio::time::sleep(left.min(Duration::from_millis(step["every"].as_u64().unwrap_or(300)))).await;
     }
     if ctx.attempt_number <= step["fails"].as_u64().unwrap_or_default() {
         say("end", "failed");

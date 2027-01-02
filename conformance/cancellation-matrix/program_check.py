@@ -215,7 +215,9 @@ class Check:
             return "an activity still stops" if stops else None
         if call["route"] in ("admit", "release") and reason in ("task_not_leased", "activity_delivery_cancelled", "stale_activity_delivery", "activity_deadline_expired"):
             # It's the worker's first word about this activity, or it gives it back. A step that blocks the worker can come between.
-            if call.get("activity_attempt_id") in history.ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id", at + 2):
+            # Before the first attempt began, the history only names the task.
+            if call.get("activity_attempt_id") in history.ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id", at + 2) or any(
+                    (payload.get("task") or {}).get("id") == call["task"] for _, payload in history.of({"ActivityTimedOut"}, at + 2)):
                 return "the activity's time was up before its worker began it"
             just = history.of({"ActivityCancelled"} | RUN_CANCELLED, at + 0.2)
             return "the activity was cancelled before its worker began it" if just and just[-1][0] > polled - 1 else None
@@ -328,6 +330,9 @@ class Check:
                 self.limited(run, step, calls)
             for call, again in zip(calls, [*calls[1:], None]):
                 lost = self.lost(call["worker"], call["at"], call["ended"] or (again or {}).get("at") or float("inf"))
+                if again and not lost and not call.get("local") and not any(each.get("activity_attempt_id") == call["call"] and each["route"] in ("complete", "fail") for each in call["worker"]["calls"]):
+                    # Its worker was lost between the function's end and the report of it.
+                    lost = self.lost(call["worker"], call["at"], call["ended"] + 1)
                 stops = call["worker"]["told"] is not None and (call["ended"] or float("inf")) > call["worker"]["told"]
                 if call["attempt"] > self.steps.get((run, step), {}).get("attempts", float("inf")):
                     self.fault("an activity has more attempts than it may", f"step {step}: attempt {call['attempt']} in {call['worker']['name']}", run)
@@ -353,7 +358,8 @@ class Check:
                 history = self.histories.get(call.get("run_id"))
                 if call["route"] != "poll" or call["kind"] != "activity" or call.get("activity_attempt_id") in begun | {None} or history is None:
                     continue
-                later = [each["at"] for each in worker["calls"] if each["task"] == call["task"] and each["at"] > call["at"]]
+                # An answer that the worker never got comes again, with the same attempt.
+                later = [each["at"] for each in worker["calls"] if each["task"] == call["task"] and each["at"] > call["at"] and (each["route"] != "poll" or each.get("activity_attempt_id") != call["activity_attempt_id"])]
                 until = max(later, default=call["at"] + LEASE)
                 mine = {payload["activity_execution_id"] for _, _, payload in history.events if payload.get("activity_attempt_id") == call["activity_attempt_id"] and "activity_execution_id" in payload}
                 # The Server may not even have started it, and then its history doesn't know the attempt.
@@ -447,6 +453,8 @@ class Check:
             self.fault("a cleanup was lost", history.last(), key)
         if awaits := run["program"].get("awaits"):
             self.tried(run, history, awaits)
+        if "away" in run["program"]:
+            self.survived(run)
         if gone := run["program"].get("gone"):
             self.overtaken(run, history, gone)
         for child in run["children"]:
@@ -632,13 +640,17 @@ class Check:
                 continue
             if took - self.paused(key, since, at) < 10:
                 # Either the Server knew of that attempt and held the update back, or the worker had kept the task, and the history got all of it at once.
-                retries = [scheduled for scheduled, _ in history.of({"ActivityRetryScheduled"}) if scheduled < at - 1]
+                local = {payload["activity_execution_id"]: line_of(payload) for payload in self.scheduled(history) if self.local(key, payload)}
+                retries = [(scheduled, each["activity_execution_id"]) for scheduled, each in history.of({"ActivityRetryScheduled"}) if scheduled < at - 1 and each.get("activity_execution_id") in local]
+                # Whether the Server knew of an attempt that wasn't due yet. Of a local activity that runs alone, it only hears at the end of the task.
+                waited = any(local[execution] not in alone(run["program"]["steps"]) and next((begun for begun, each in history.of({"ActivityStarted"}) if begun > scheduled and each.get("activity_execution_id") == execution), math.inf) > since
+                             for scheduled, execution in retries)
                 had = next((applied for applied, each in history.of({"UpdateApplied"}) if each["update_id"] == payload["update_id"]), math.inf)
-                early = any(had < scheduled for scheduled in retries)
+                early = any(had < scheduled for scheduled, _ in retries)
                 if early and self.report.get("sdk") not in ANSWERS_LATE:
                     self.fault("an update got its answer late", f"{payload['update_id']} after {at - since:.1f} seconds, although a worker had it before the attempt", key)
                     continue
-                self.known.append({"program": self.parents.get(key), "until": ANSWERS_LATE[self.report["sdk"]] if early else "Server 3.86.0" if retries else "durable-workflow/.github#1111 is decided",
+                self.known.append({"program": self.parents.get(key), "until": ANSWERS_LATE[self.report["sdk"]] if early else "Server 3.86.0" if waited else "durable-workflow/.github#1111 is decided",
                                    "kind": "a worker had an update before the attempt of a local activity, and answered it after the last one" if early else "an update waited for the next attempt of a local activity"})
                 continue
             lost = any(self.lost(worker, since - 15, at, 1) for worker in self.report["workers"] for call in worker["calls"] if call["route"] == "poll" and call["run_id"] == key and since - 15 < call["at"] < at)
@@ -715,6 +727,19 @@ class Check:
         if missing := cleanups - {line_of(payload) for payload in self.scheduled(history)}:
             self.fault("the cleanup of a scope was lost", f"activities {sorted(missing)} never began", run["run"])
 
+    def survived(self, run: dict) -> None:
+        """The Server was away while this activity ran, and its one attempt completed."""
+        how, step = run["program"]["away"], self.steps[run["run"], "5"]
+        left, back = ([did["at"] for did in self.report["did"] if did["what"] == what and did["how"] == how] for what in ("away", "back"))
+        lines = [(at, told) for worker in self.report["workers"] for at, line in worker["lines"] if (told := json.loads(line)).get("run") == run["run"] and told.get("id") == 5]
+        began, ended = ([at for at, told in lines if told["what"] == what] for what in ("start", "end"))
+        if not (left and back and began and ended and began[0] < left[0] and (left[0] < ended[0] < back[0] if step.get("silent") else back[0] < ended[0])):
+            self.fault("not tried", f"the Server was away from {left} to {back}, and the activity ran from {began} to {ended}", run["run"])
+        elif [told["how"] for _, told in lines if told["what"] == "end"] != ["returned"] or run["status"] != "completed" or self.histories[run["run"]].of({"ActivityFailed", "ActivityTimedOut", "ActivityRetryScheduled"}):
+            self.fault("an activity didn't survive that the Server was away", f"{[(at, told['what'], told.get('how')) for at, told in lines]}", run["run"])
+        else:
+            self.counts[f"an activity went on while the Server was away: {how}"] += 1
+
     def undelivered(self, run: dict, history: History) -> None:
         """A scope is cancelled, then a step ends that the workflow waits for in it: the workflow gets the cancellation there, or the cleanup never runs."""
         if history.of(RUN_CANCELLED) or history.of({"WorkflowFailed"}):
@@ -756,7 +781,8 @@ class Check:
                 continue
             asked, arriving, inside = set(), set(), {payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"}) if payload["sequence"] > sequence}
             if self.report.get("sdk") == "typescript" and self.ended_before_the_await(history, sequence):
-                continue  # A promise that is settled already is no wait, so nothing arrives there.
+                self.counts["a promise that is settled already is no wait, so no cancellation arrives there"] += 1
+                continue
             for at, kind, payload in history.events:
                 if kind == "CancellationScopeRequested":
                     asked.add(payload["scope_id"])

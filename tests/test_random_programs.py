@@ -77,13 +77,13 @@ def event(second: int, kind: str, **payload) -> dict:
 BEGAN = program_check.History([event(0, "x")]).events[0][0]
 
 
-def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict] = (), lost: list = (), before: dict | None = None, **run) -> list[str]:
+def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict] = (), lost: list = (), before: dict | None = None, did: list = (), **run) -> list[str]:
     """What is wrong with one run that one worker had. Another one may have had it `before`."""
     worker = {"name": "w1", "calls": [call | {"at": BEGAN + call["at"]} for call in calls], "lines": [(BEGAN + line.pop("at"), json.dumps(line)) for line in map(dict, lines)],
               "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "told": BEGAN + 50, "ended": BEGAN + 51, "code": 0}
     others = [] if before is None else [worker | {"name": "w0", "lines": [], "calls": [call | {"at": BEGAN + call["at"]} for call in before["calls"]], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in before["lost"]]}]
     run = {"id": "p-1", "run": RUN, "program": {"id": "1", "steps": []}, "history": list(history) or [event(7, "WorkflowCompleted")], "children": [], "replay": [], "open": False, "status": "completed"} | run
-    return [fault["kind"] for fault in program_check.check({"workers": [worker, *others], "runs": [run]}).faults]
+    return [fault["kind"] for fault in program_check.check({"workers": [worker, *others], "runs": [run], "did": list(did)}).faults]
 
 
 def call(at: int, route: str, kind: str = "workflow", status: int = 200, **more) -> dict:
@@ -115,6 +115,33 @@ class Check(unittest.TestCase):
                  for at, what, name in ((1, "start", "a"), (2, "end", "a"), (3, "start", "b"), (4, "end", "b"))]
         self.assertEqual(found(lines=twice), ["an activity ran twice"])
         self.assertEqual(found(lines=twice, lost=[(1, 2)]), [])
+        # It was killed after the function's end, and nothing of it had reached the Server.
+        self.assertEqual(found(lines=twice, lost=[(2.5, None)]), [])
+        self.assertEqual(found(lines=twice, lost=[(3.5, None)]), ["an activity ran twice"])
+        told = [call(2.2, "complete", "activity", activity_attempt_id="a")]
+        self.assertIn("an activity ran twice", found(lines=twice, calls=told, lost=[(2.5, None)]))
+
+    def test_the_same_attempt_can_be_delivered_again(self):
+        began, ended = event(2, "ActivityStarted", activity_execution_id="e", activity_attempt_id="a1"), event(40, "WorkflowCompleted")
+        polls = [call(1, "poll", "activity", activity_attempt_id="a1"), call(2, "poll", "activity", activity_attempt_id="a1")]
+        never = "the function of an activity never began"
+        self.assertNotIn(never, found(calls=polls, history=[began, ended], lost=[(2.1, None)]))
+        self.assertIn(never, found(calls=polls, history=[began, ended]))
+
+    def test_an_activity_survives_that_the_server_is_away(self):
+        program = {"id": "1", "away": "cut", "steps": [{"op": "activity", "id": 5, "attempts": 1}]}
+        def lines(end, how="returned"):
+            return [{"at": 1, "what": "start", "run": RUN, "id": 5, "call": "a", "attempt": 1}, {"at": end, "what": "end", "run": RUN, "id": 5, "call": "a", "how": how}]
+        did = [{"at": BEGAN + 2, "what": "away", "how": "cut"}, {"at": BEGAN + 4, "what": "back", "how": "cut"}]
+        self.assertEqual(found(program=program, lines=lines(5), did=did), [])
+        self.assertEqual(found(program=program, lines=lines(3), did=did), ["not tried"])
+        self.assertEqual(found(program=program, lines=lines(5, "stopped"), did=did), ["an activity didn't survive that the Server was away"])
+
+    def test_an_activity_can_time_out_before_its_first_attempt(self):
+        late = [call(1, "poll", "activity", activity_attempt_id="a1"), call(3, "admit", "activity", 409, activity_attempt_id="a1", answer={"reason": "task_not_leased"})]
+        refused = "refused: activity admit task_not_leased"
+        self.assertNotIn(refused, found(calls=late, history=[event(2, "ActivityTimedOut", activity_execution_id="e", activity_attempt_id=None, task={"id": late[0]["task"]})]))
+        self.assertIn(refused, found(calls=late, history=[event(2, "ActivityTimedOut", activity_execution_id="e", activity_attempt_id=None, task={"id": "other"})]))
 
     def test_only_the_driver_can_have_lost_a_worker(self):
         """An SDK that gives up an activity by itself says the same as the Server does about a dead worker."""
