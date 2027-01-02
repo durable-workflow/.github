@@ -143,8 +143,8 @@ class Proxy:
         # Every "request" of the worker is under way for `delay` seconds, or every "answer" of the Server.
         self.slow: str | None = None
         self.delay = 1.5
-        # Until then, a report about this task gets a 503, and the Server never sees it.
-        self.unready: dict[str, float] = {}
+        # Until then, a report about this task gets a 503, and the Server never sees it: with this answer, or as from a gateway.
+        self.unready: dict[str, tuple[float, dict | None]] = {}
         self.workers: set[socket.socket] = set()  # the connections of the worker
         self.listener = lambda port: Listener(("127.0.0.1", port), Handler)
         self.listen(0)
@@ -279,9 +279,9 @@ class Proxy:
             self.log.append(f"{time.monotonic():.3f} refused upload of {len(body)} bytes")
             self.refuse(handler, {"schema": "durable-workflow.v2.runtime-external-payload-error.v1", "reason": "external_payload_unavailable", "message": "External payload storage is temporarily unavailable.", "retryable": True})
             return
-        if (report := REPORT.search(path)) and time.time() < self.unready.get(report[1], 0):
+        if (report := REPORT.search(path)) and time.time() < self.unready.get(report[1], (0,))[0]:
             self.log.append(f"{time.monotonic():.3f} 503 for {path}")
-            self.refuse(handler, {"reason": "server_not_ready", "message": "The Server isn't ready."})
+            self.refuse(handler, self.unready[report[1]][1])
             return
         task_id, _, step = path.partition("/workflow-tasks/")[2].partition("/")
         if self.between_pages and step == "history" and task_id in self.recorded and json.loads(body).get("next_history_page_token") not in (None, "MA=="):
@@ -373,11 +373,11 @@ class Proxy:
         handler.wfile.write(data)
 
     @staticmethod
-    def refuse(handler: BaseHTTPRequestHandler, answer: dict) -> None:
-        """Answers with 503, as if the Server had."""
-        data = json.dumps(answer).encode()
+    def refuse(handler: BaseHTTPRequestHandler, answer: dict | None) -> None:
+        """Answers with 503: as the Server, or without JSON, as a gateway in front of it."""
+        data = json.dumps(answer).encode() if answer else b"Service Unavailable"
         handler.send_response(503)
-        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Type", "application/json" if answer else "text/plain")
         handler.send_header("Content-Length", str(len(data)))
         handler.end_headers()
         handler.wfile.write(data)
