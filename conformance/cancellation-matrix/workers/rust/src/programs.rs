@@ -164,7 +164,7 @@ fn worked(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> ActivityCall {
     if step["local"] != true {
         let call = ctx.activity_with_options(WORK, activity(step), input);
         return match step["session"].as_u64() {
-            Some(lease) => call.in_worker_session(WorkerSessionOptions::new(ctx.workflow_identity().expect("a run has an ID").run_id).lease_seconds(lease)),
+            Some(lease) => call.in_worker_session(WorkerSessionOptions::new(ctx.workflow_identity().expect("a run has an identity").run_id.unwrap_or_default()).lease_seconds(lease)),
             None => call,
         };
     }
