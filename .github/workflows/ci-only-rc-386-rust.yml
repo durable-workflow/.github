@@ -29,7 +29,7 @@ jobs:
       - uses: ./.github/actions/use-sdk # local
         with:
           sdk: ${{ matrix.sdk }}
-          source: ${{ fromJSON('{"go":"2aa42af567eaa4ff7a7e1e862e21cecd3a1f55af","php":"3273cef97ccb51c3693e33fa4a87630fc7ae0545","python":"bca50ab32a2ae6954e4efc441409eb40e939dc73","rust":"2d6a83ec0014c1a4dd5735d5a85d1f7e03fa764f","typescript":"d4b110099476d4b88d2a4fd96609efca26e29123"}')[matrix.sdk] }}
+          source: ${{ fromJSON('{"go":"2aa42af567eaa4ff7a7e1e862e21cecd3a1f55af","php":"3273cef97ccb51c3693e33fa4a87630fc7ae0545","python":"bca50ab32a2ae6954e4efc441409eb40e939dc73","rust":"faeb8b293438c70bdbb6ff8b7b2c0ef308088985","typescript":"d4b110099476d4b88d2a4fd96609efca26e29123"}')[matrix.sdk] }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: image
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: durable-workflow/sdk-rust
-          ref: 2d6a83ec0014c1a4dd5735d5a85d1f7e03fa764f
+          ref: faeb8b293438c70bdbb6ff8b7b2c0ef308088985
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
