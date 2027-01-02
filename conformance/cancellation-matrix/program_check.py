@@ -43,6 +43,7 @@ KNOWN = [
     {"sdks": ("php",), "program": r"gone\.(itself\.early|update\.together)\..*", "faults": "the cancellations arrived in the wrong order", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1060"},
     {"sdks": ("php",), "program": r"slow\..*\.updates\.(group|policy)", "faults": "an update got its answer late", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1059"},
     {"sdks": ("rust",), "program": r"crossed\.outside\..*", "faults": "a scope's cancellation never arrived", "until": "the Rust SDK after 6.28.0, durable-workflow/sdk-rust#843"},
+    {"sdks": ("typescript",), "program": r"crossed\.behind\..*", "faults": "the cancellations arrived in the wrong order", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#374"},
     # A race with a timer of no time, which the Server doesn't take.
     {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"short\.race\.timer\.(zero|negative)", "faults": "development_selection_shape_unqualified|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2400"},
     {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_retry_preparation_mismatch|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2411"},
@@ -769,6 +770,11 @@ class Check:
         requested, told, run_cancelled = (next((at for at, _ in history.of(kinds)), math.inf) for kinds in ({"CancellationScopeRequested"}, {"CancellationScopeDeliveryPrepared"}, RUN_CANCELLED))
         if requested < math.inf and told == math.inf:
             self.fault("a scope's cancellation never arrived", f"requested at {requested}", run["run"])
+        elif run["program"]["id"].split(".")[1] == "behind":
+            outer = next(payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"}))
+            at, first = next(iter(history.of({"CancellationScopeDeliveryPrepared"})))
+            if first["scope_id"] != outer and any(payload["scope_id"] == outer for _, payload in history.of({"CancellationScopeRequested"}, at)):
+                self.fault("the cancellations arrived in the wrong order", f"the outer scope was cancelled before the inner one got its cancellation at {at}", run["run"])
         elif run["program"]["id"].split(".")[1] in ("inside", "outside", "around") and not requested <= run_cancelled <= told < math.inf:
             self.fault("not tried", f"the scope was cancelled at {requested}, the run at {run_cancelled}, and the delivery was at {told}", run["run"])
 
