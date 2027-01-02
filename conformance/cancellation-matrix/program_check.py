@@ -295,7 +295,8 @@ class Check:
         if reason in ("local_activity_deadline_expired", "local_activity_timeout_not_due"):
             # The clocks of the Server and the worker don't agree to the millisecond.
             attempt = call["answer"].get("activity_attempt_id")
-            return "the attempt's time was up" if attempt in history.ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id", at + 5) else None
+            # Before the worker can report that, another member of its list may fail, and then history says that this one was cancelled.
+            return "the attempt's time was up" if attempt in history.ids({"ActivityTimedOut", "ActivityRetryScheduled", "ActivityCancelled"}, "activity_attempt_id", at + 5) else None
         if reason == "stale_activity_attempt":
             # The Server had ended it at its time limit by itself, just before the worker asked.
             late = {payload.get("activity_attempt_id") for _, payload in history.of({"ActivityTimedOut", "ActivityRetryScheduled"}, at + 0.2) if "deadline expired" in str(payload.get("message"))}
@@ -307,9 +308,13 @@ class Check:
         if reason == "local_activity_retry_not_due":
             # Another step ended meanwhile, and the Server gave a task for that. The worker gives it back and waits (durable-workflow/server#2410).
             return "the next attempt isn't due yet" if history.of({"ActivityRetryScheduled"}, at) else None
+        if reason in ("local_activity_previous_attempt_live", "local_activity_previous_attempt_unresolved"):
+            run = next(each["run_id"] for each in worker["calls"] if each["route"] == "poll" and each["task"] == call["task"])
+        if reason == "local_activity_previous_attempt_unresolved":
+            # The Server has ended that attempt at its time limit meanwhile.
+            return "a second error in a list was lost" if self.second_error(run, history, at) else None
         if reason == "local_activity_previous_attempt_live":
             # Another worker had the task before. It was frozen for a while and gave the task back, and its attempt still counts.
-            run = next(each["run_id"] for each in worker["calls"] if each["route"] == "poll" and each["task"] == call["task"])
             if self.holder("task", call["task"], polled - 0.001) is not None:
                 # Since then, others may have asked as well and given it back.
                 frozen = any(self.lost(before, at, at, 3) for before in self.report["workers"] if before is not worker and any(each["route"] == "poll" and each["task"] == call["task"] and each["at"] < polled for each in before["calls"]))
@@ -330,14 +335,15 @@ class Check:
         return "a condition had ended" if reason == "condition_wait_ended" else None
 
     def second_error(self, run: str, history: History, at: float) -> bool:
-        """Two local activities of a list failed. With the first error, the Server took the task back, so the worker couldn't report the second one."""
+        """Two local activities of a list failed, or ran out of time. With the first error, the Server took the task back, so the worker couldn't report the second one."""
         for worker in self.report["workers"]:
             for failed, line in worker["lines"]:
                 told = json.loads(line)
-                if told["run"] == run and told["what"] == "end" and told.get("local") and told["how"] == "failed" and at - 60 < failed < at and not any(f"/{told['call']}/outcome" in what for _, _, what in worker["sent"]):
+                if told["run"] == run and told["what"] == "end" and told.get("local") and told["how"] in ("failed", "stopped") and at - 60 < failed < at and not any(f"/{told['call']}/outcome" in what for _, _, what in worker["sent"]):
                     step = self.steps.get((run, str(told["id"])), {})
                     retries = [payload for _, payload in history.of({"ActivityRetryScheduled"}, at) if payload.get("activity_attempt_id") != told["call"] and (payload.get("activity") or {}).get("local_activity")]
-                    if told["attempt"] < step.get("attempts", math.inf) and retries:
+                    over = told["call"] in history.ids({"ActivityTimedOut"}, "activity_attempt_id", at + 5)
+                    if (told["attempt"] < step.get("attempts", math.inf) if told["how"] == "failed" else over) and retries:
                         self.known.append({"program": self.parents.get(run), "kind": "a second error in a list was lost", "until": "Server 3.86.0, durable-workflow/server#2412"})
                         return True
         return False
