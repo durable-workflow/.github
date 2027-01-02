@@ -1,5 +1,6 @@
 """The random programs fit their SDK, the checker finds what it has to, and a shortened program still makes sense."""
 
+import itertools
 import json
 import sys
 import unittest
@@ -300,6 +301,17 @@ class Check(unittest.TestCase):
         self.assertNotIn(kind, found(history=[*beside, ended, left], program=program, lines=opened(2)))
         # The step ended first, and the workflow had left the cancelled scope.
         self.assertNotIn(kind, found(history=[*began, ended, left], program=program, lines=opened(8)))
+
+    def test_a_condition_goes_by_the_history(self):
+        from rawproto import avro
+        program = {"id": "1"} | next(one for one in programs.named("typescript") if one["id"] == "flag.timer.beside.close")
+        began = [event(1, "TimerScheduled", sequence=1, timer_id="t", delay_seconds=3, fire_at="2027-01-01T00:00:04+00:00"), event(1, "ConditionWaitOpened", sequence=2, condition_wait_id="c", timeout_seconds=3),
+                 event(1, "TimerScheduled", sequence=2, timer_id="u", delay_seconds=3, timer_kind="condition_timeout", fire_at="2027-01-01T00:00:04+00:00")]
+        step, limit = event(4, "TimerFired", sequence=1, timer_id="t"), event(4, "TimerFired", sequence=2, timer_id="u", timer_kind="condition_timeout")
+        for (first, second), says in itertools.product(((step, limit), (limit, step)), ("true", "false")):
+            left = event(5, "WorkflowCompleted", output=avro.envelope([["", f"group 4 [null,{says}]"]]))
+            faults = found(history=[*began, first, second, left], program=program)
+            self.assertEqual("a condition didn't go by the history" in faults, (says == "true") != (first is step))
 
     def test_an_update_of_an_open_run_is_taken(self):
         ended = event(5, "WorkflowCompleted")

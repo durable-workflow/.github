@@ -18,7 +18,7 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 | `activity` | Runs for `ms`. `fails` attempts of `attempts` fail. With `final`, the first failure is the last one. It sends a heartbeat within `heartbeat` seconds, or none if it's `silent`. `every` says how many milliseconds pass between two of them, otherwise 300. `on_cancel` is its cancellation policy. `finally` tells whether the worker drops the run while it waits here. An attempt may take `limit` seconds, and the next one comes after `backoff`, or else after 1 and then 2. With `local` it runs in the workflow's own worker. `odd` puts something in the text of its errors, and in TypeScript also of its heartbeats, that JSON or PostgreSQL can't hold: `half` a character, or a NUL (`nul`). |
 | `child` | Follows `steps`, and `clean` if it's cancelled. `on_cancel` and `on_close` are its policies. |
 | `timer` | Waits `seconds`. They can have a fraction, which the SDK rounds up, and can be below 0, which counts as 0. |
-| `condition` | Waits until the run has got so many `signals`, or for `seconds`. With 0 signals it's true already. |
+| `condition` | Waits until the run has got so many `signals`, or for `seconds`. With 0 signals it's true already. With `flag`, it waits for what another step with `sets` changes when it has ended. |
 | `group` | Waits for all `members`, with a failure `policy` or none. |
 | `race` | Waits for the first of two `members`. `loser` says what happens to the other one: `leave`, `await` or `cancel`. With `keep`, a later `join` waits for it. With `winner` the workflow first waits for the winner once more. |
 | `block` | The workflow's code takes `ms` milliseconds, the first time that a worker gets there. |
@@ -37,11 +37,11 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 363 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. |
-| PHP | 604 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
-| Python | 523 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
-| Rust | 423 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
-| TypeScript | 437 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
+| Go | 371 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. Two branches of code, of which one sets what the other one waits for. |
+| PHP | 620 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. Two such branches. |
+| Python | 531 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. Two such branches. |
+| Rust | 457 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
+| TypeScript | 471 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
 
 The Server takes only some pairs in a race. An activity can race only a timer, and a local activity nothing.
 
@@ -54,6 +54,8 @@ A run that stands still or ends wrongly, a run in which nothing happens for 6 se
 **"not tried" is a fault too.** Some named programs are about a step that is still open when a cleanup awaits it. They name it in `awaits`. If it had already ended, the program showed nothing.
 
 **Only the driver can have lost a worker.** If the SDK or the Server says that a worker was lost, the driver must have killed or frozen that one while it had the task, or it had asked it to stop, and the worker was gone or had used up its time for that. A worker that is still stopping keeps what it runs. It also has to go on with its heartbeats: 18 seconds without one are a fault, and 20 seconds if nobody asked it to stop. After 30, the Server gives its tasks to another worker. The same goes for an attempt whose function never began. So a worker that gives up by itself shows.
+
+**The programs named `flag`** have a condition on a variable that the workflow sets when a step has ended: afterwards, or beside the condition in another branch of its code. It's true if the step ended before the condition's time limit. In `close` both end at about the same time, so the history says what's right.
 
 **A program with `gone`** is about two cancellations of which a worker hears late: the one of an inner scope, and then one from further out. The worker that gets the task after the first one never hears of it, and the step with this ID ends before the next worker comes.
 

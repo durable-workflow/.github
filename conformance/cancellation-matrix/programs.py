@@ -20,7 +20,8 @@ PAIRS = ("timer activity", "timer child", "timer condition", "child condition", 
 # What an SDK can't write: a group with a condition in it, a group or race with a child while a scope is open, any group or race there,
 # a step that goes on while the workflow does, such as the loser of a race, a child beside other kinds in a group with a policy, or a group in a group, or a time limit of 0, which means none there.
 # A local activity while a scope is open, in a group, in one in a shield, in one with a failure policy, or with a cancellation policy.
-CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "limit of 0", "local member with a policy"}, "php": {"scoped child member", "local member with a policy"}, "python": {"condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"scoped local", "child member with a policy", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
+# Two branches of workflow code beside each other, of which one waits for a variable that the other one sets.
+CANNOT: dict[str, set[str]] = {"go": {"branches", "condition member", "scoped group", "open step", "limit of 0", "local member with a policy"}, "php": {"branches", "scoped child member", "local member with a policy"}, "python": {"branches", "condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"scoped local", "child member with a policy", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
 
 
 class Maker:
@@ -392,7 +393,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + crossed(sdk) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + away(sdk) + slow(sdk) + clocks(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + crossed(sdk) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + flags(sdk) + away(sdk) + slow(sdk) + clocks(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -619,6 +620,27 @@ def crossed(sdk: str) -> list[dict]:
             forms |= {"outside": ([start, waits], by_run), "around": (around, by_run), "behind": (around, behind), "held": (stops, held)}
         made += [{"id": f"crossed.{where}.{kind}", "steps": [*steps, {"op": "activity", "id": 9, "ms": 50}], "clean": [{"op": "activity", "id": 20, "ms": 50}], "meets": 100, "outside": outside}
                  for where, (steps, outside) in forms.items()]
+    return made
+
+
+def flags(sdk: str) -> list[dict]:
+    """The workflow waits for a flag that it sets itself when a step has ended: afterwards, or beside the step in another branch of its code.
+
+    With "close", the step and the time limit end at about the same time, so a worker often gets both in one task. The history says which came first.
+    """
+    made = []
+    for kind, step in (("activity", {"op": "activity", "ms": 3000}), ("local", {"op": "activity", "ms": 3000, "local": True}), ("timer", {"op": "timer", "seconds": 3}), ("child", {"op": "child", "clean": [], "steps": [{"op": "timer", "id": 8, "seconds": 3}]})):
+        step = step | {"id": 5, "sets": True}
+        for form, limit in (("plain", None), ("limit", 6), *(("close", 3),) * (kind != "local")):
+            condition = {"op": "condition", "id": 6, "flag": True, "signals": 0} | ({} if limit is None else {"seconds": limit})
+            bodies = {} if form == "close" else {"after": [step, condition]}
+            if "condition member" not in CANNOT[sdk]:
+                member = condition | {"in": 4}
+                bodies |= {} if form == "close" else {"group": [step, {"op": "group", "id": 4, "members": [member, {"op": "timer", "id": 7, "seconds": 1}]}]}
+                if "branches" not in CANNOT[sdk] and not (kind == "local" and "local member" in CANNOT[sdk]):
+                    bodies["beside"] = [{"op": "group", "id": 4, "members": [step, member]}]
+                    bodies["three"] = [{"op": "group", "id": 4, "members": [step, {"op": "timer", "id": 7, "seconds": 1}, member]}]
+            made += [{"id": f"flag.{kind}.{name}.{form}", "steps": [*body, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []} for name, body in bodies.items()]
     return made
 
 

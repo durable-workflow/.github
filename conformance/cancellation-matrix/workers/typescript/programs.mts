@@ -19,6 +19,8 @@ interface Step {
   session?: number;
   signals: number;
   notes?: number;
+  sets?: boolean;
+  flag?: boolean;
   policy?: 'settle' | 'cancel_remaining';
   loser?: 'leave' | 'await' | 'cancel';
   winner?: boolean;
@@ -69,6 +71,7 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
       const seen: [when: string, what: string][] = [];
       const kept = new Map<string, DurablePromise>();
       const scopes = new Map<number | string, ScopeContext>();
+      let flag = false; // what a step with `sets` changes, and a condition with `flag` waits for
       let [signals, noted, cleaning, notes] = [0, 0, 0, Number(/\d+/.exec(String((program as { id?: string }).id))?.[0] ?? 0)];
       ctx.setSignalHandler(go, () => { signals += 1; });
       // program_check.py knows which ones make a wrong call. Only the update may fail.
@@ -98,6 +101,7 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
         for (const step of steps) {
           try {
             see(step, JSON.stringify(await take(at, step)) ?? 'done');
+            flag ||= step.sets === true;
           } catch (error) {
             if (!failed(error)) throw error;
             see(step, why(error as Error));
@@ -133,9 +137,14 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
           case 'timer':
             return at.sleep(step.seconds!);
           case 'condition':
+            if (step.flag) return at.condition(`flag-${step.id}`, () => flag, defined({ timeout: step.seconds }));
             return at.condition(`signals-${step.id}`, () => signals >= step.signals && noted >= (step.notes ?? 0), defined({ timeout: step.seconds }));
           case 'group': {
-            const members = step.members.map((member) => start(at, member));
+            const members = step.members.map((member) => {
+              const started = start(at, member);
+              if (member.sets) void started.then(() => (flag = true), () => undefined);
+              return started;
+            });
             return step.policy === 'settle' ? at.allSettled(members) : at.all(members, defined({ onFailure: step.policy as 'cancel_remaining' | undefined }));
           }
           default:

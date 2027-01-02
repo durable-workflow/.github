@@ -61,7 +61,7 @@ async def work(step):
 class Program:
     def __init__(self):
         self.ctx, self.seen, self.kept, self.scopes, self.here, self.signals, self.cleaning = None, [], {}, {}, [], 0, 0
-        self.notes = 0
+        self.notes, self.flag = 0, False
 
     @workflow.signal("go")
     def go(self, *_):
@@ -116,6 +116,7 @@ class Program:
         for step in steps:
             try:
                 self.see(step, self.text((yield from getattr(self, step["op"])(step))))
+                self.flag = self.flag or step.get("sets", False)
             except FAILED as failed:
                 self.see(step, self.why(failed))
 
@@ -145,6 +146,8 @@ class Program:
         if op == "timer":
             return ctx.start_timer(step["seconds"])
         if op == "condition":
+            if step.get("flag"):
+                return ctx.wait_condition(lambda: self.flag, key=f"flag-{step['id']}", timeout=step.get("seconds"))
             return ctx.wait_condition(lambda: self.signals >= step["signals"] and self.notes >= step.get("notes", 0), key=f"signals-{step['id']}", timeout=step.get("seconds"))
         members = [self.member(one) for one in step["members"]]
         return ctx.parallel(members, on_failure=step["policy"]) if "policy" in step else members
