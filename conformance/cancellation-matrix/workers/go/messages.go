@@ -254,7 +254,6 @@ func (p *program) rest(ctx workflow.Context) (string, error) {
 	if err := workflow.AwaitCondition(ctx, options, isTrue); err != nil {
 		return "", err
 	}
-	}
 	read, err := json.Marshal(map[string]any{"a": p.Read["a"], "b": p.Read["b"], "s": p.Read["s"], "t": p.Read["t"], "updates": p.Updates})
 	if err != nil {
 		return "", err
