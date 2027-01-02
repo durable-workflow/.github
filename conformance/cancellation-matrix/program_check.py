@@ -41,6 +41,7 @@ KNOWN = [
     {"sdks": ("php",), "program": r"refused\..*", "faults": "a wrong call ended the run", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1055"},
     # Both were cancelled before the step ended, so only the outer cancellation should arrive there. Every cleanup runs.
     {"sdks": ("php",), "program": r"gone\.(itself\.early|update\.together)\..*", "faults": "the cancellations arrived in the wrong order", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1060"},
+    {"sdks": ("php",), "program": r"slow\..*\.updates\.(group|policy)", "faults": "an update got its answer late", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1059"},
     # A race with a timer of no time, which the Server doesn't take.
     {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"short\.race\.timer\.(zero|negative)", "faults": "development_selection_shape_unqualified|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2400"},
     {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_retry_preparation_mismatch|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2411"},

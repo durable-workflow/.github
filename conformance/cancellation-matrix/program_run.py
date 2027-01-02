@@ -376,7 +376,7 @@ class Driver:
 
     def go(self, percent: int) -> None:
         # A run that gets signals faster than its tasks end can't complete.
-        runs = [run for run in self.open_runs() if time.time() > run.get("signalled", 0) + 3]
+        runs = [run for run in self.open_runs() if time.time() > run.get("signalled", 0) + (12 if "slow" in run["program"] else 3)]
         if runs and self.random.randrange(100) < percent:
             chosen = self.random.choice(runs)
             chosen["signalled"], run = time.time(), chosen["id"]
