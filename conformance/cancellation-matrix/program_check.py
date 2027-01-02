@@ -225,7 +225,8 @@ class Check:
 
     def explained(self, worker: dict, call: dict, reason: str, history: History | None, refused: float | None, polled: float) -> str | None:
         """Why the Server may refuse this. Each reason has its own condition."""
-        at, activity = call["at"], call["kind"] == "activity"
+        # Another Server can have recorded it, whose clock is 2 seconds ahead.
+        at, activity = call["at"] + (2.5 if self.report.get("clocks") else 0), call["kind"] == "activity"
         if history is None:
             return None
         if reason == "cancellation_scope_child_completion_not_established":

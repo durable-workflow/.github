@@ -447,7 +447,7 @@ class Driver:
             time.sleep(0.2)
         for worker in self.leaving:
             worker.kill()
-        return {"sdk": self.options.sdk, "queue": self.queue, "runs": self.runs, "did": self.did, "workers": [worker.report() for worker in self.gone + self.leaving]}
+        return {"sdk": self.options.sdk, "queue": self.queue, "runs": self.runs, "did": self.did, "clocks": bool(self.options.also), "workers": [worker.report() for worker in self.gone + self.leaving]}
 
 
 def add_options(parser: argparse.ArgumentParser) -> None:
@@ -478,6 +478,10 @@ def main() -> int:
     else:
         chosen = json.loads(Path(options.programs).read_text())
     chosen = [program for program in chosen if re.search(options.only, program["id"])]
+    if options.also:
+        # Each Server counts a limit by its own clock. If the clocks differ by 2 seconds, that much can be missing.
+        for step in (step for program in chosen if ".overdue" not in program["id"] for step in program_check.every_step(program)):
+            step |= {name: step[name] + 3 for name in ("limit", "heartbeat") if step.get(name)}
     report = Driver(options, chosen).everything()
     options.report.write_text(json.dumps(report) + "\n")
     return program_check.main([str(options.report)])
