@@ -20,11 +20,7 @@ PAIRS = ("timer activity", "timer child", "timer condition", "child condition", 
 # What an SDK can't write: a group with a condition in it, a group or race with a child while a scope is open, any group or race there,
 # a step that goes on while the workflow does, such as the loser of a race, a child beside other kinds in a group with a policy, or a group in a group, or a time limit of 0, which means none there.
 # A local activity while a scope is open, in a group, in one in a shield, in one with a failure policy, or with a cancellation policy.
-<<<<<<< HEAD
-CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "local member with a policy"}, "php": {"scoped child member", "local member with a policy"}, "python": {"condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"child member with a policy", "scoped local", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
-=======
-CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "limit of 0", "local member with a policy"}, "php": {"scoped child member", "local member with a policy"}, "python": {"condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"child member with a policy", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
->>>>>>> general/random-programs
+CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "local member with a policy"}, "php": {"scoped child member", "local member with a policy"}, "python": {"condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"child member with a policy", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
 
 
 class Maker:
