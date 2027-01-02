@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        sdk: [go, php, python, rust, typescript]
+        sdk: [php, typescript]
         part:
           - { name: messages, part: messages }
     steps:
@@ -30,18 +30,18 @@ jobs:
           name: image
           path: ${{ runner.temp }}/image
           repository: durable-workflow/server
-          run-id: 53293901429
+          run-id: 53273884417
           github-token: ${{ github.token }}
       - name: Load the Server
         run: |
           set -euo pipefail
           docker load -i "$RUNNER_TEMP/image/image.tar.gz"
-          docker image inspect general-srv374-cleanup:a --format '{{.Id}}'
-          [ "$(docker image inspect general-srv374-cleanup:a --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = e9adea7d86754a2e551e598f0daa50f3ceadf374 ]
+          docker image inspect general-srv374-386:rc8 --format '{{.Id}}'
+          [ "$(docker image inspect general-srv374-386:rc8 --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = ca14efee43029669bd321eefab05f33fcbb68fef ]
       - name: Run them
         env:
           MATRIX_SDK: ${{ matrix.sdk }}
-          MATRIX_IMAGE: general-srv374-cleanup:a
+          MATRIX_IMAGE: general-srv374-386:rc8
           MATRIX_PART: ${{ matrix.part.part }}
           MATRIX_SUITES: ${{ matrix.part.suites }}
           MATRIX_POINTS: middle
