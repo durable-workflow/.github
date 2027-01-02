@@ -2053,7 +2053,7 @@ class LoserRun(Run):
             time.sleep(1)  # the workflow goes on to the loser
             self.cp.cancel(self.id, REASON, cleanup_timeout_seconds=CLEANUP_SECONDS)
         if waits_for_code(self.options.sdk, self.case):
-            self.wait("two failed tasks", lambda: self.closed() or sum(bool(re.search("workflow-tasks/[^/]+/fail 200$", line)) for line in self.proxy.log) >= 2, 40)
+            self.wait("two failed tasks", lambda: self.closed() or len(self.proxy.failures) >= 2, 40)
             self.reason = str((self.cp.t.get(f"/workflows/{self.id}/debug")[1].get("latest_workflow_task_failure") or {}).get("message"))
             self.workers[0].stop(35)
             self.excused = len(self.workers[0].output)  # its failed tasks are what the case is about
