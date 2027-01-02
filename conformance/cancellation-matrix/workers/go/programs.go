@@ -222,7 +222,7 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 		return "done", shielded(ctx, func(ctx workflow.Context) error { return run.steps(ctx, step.Steps) })
 	case "cancel":
 		key := ctx.Value(opened{})
-		if step.ID != 0 {
+		if step.ID != nil {
 			key = opened{key.(opened).run, fmt.Sprint(step.ID)}
 		}
 		found, _ := programScopes.Load(key)
