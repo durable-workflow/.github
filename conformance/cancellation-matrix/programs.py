@@ -709,8 +709,8 @@ def slow(sdk: str) -> list[dict]:
                ("race", {"op": "race", "id": 4, "loser": "leave", "members": [{"op": "activity", "id": 5, "ms": 2400}, {"op": "timer", "id": 6, "seconds": 3}]}),
                ("stop", {"op": "activity", "local": True, "id": 5, "ms": 12_000, "fails": 0, "attempts": 1})]
     return [{"id": f"slow.{how}.{name}", "slow": how, "clean": [], "steps": [*(body if isinstance(body, list) else [body]), {"op": "activity", "id": 9, "ms": 50}]} | ({"away": "stop"} if name == "stop" else {}) | {
-        "outside": [{"ms": 3000 + 700 * number, "cancel": ["nothing"]} for number in range(8)] if name.startswith("updates") else [{"ms": 500, "cancel": [2]}] if name.endswith(".tidy") else []} | ({
-            "steps": [{"op": "timer", "id": 9, "seconds": LONG}], "clean": body, "outside": [{"ms": 500, "cancel": ["run"]}]} if "cleanup" in name else {}) for how in ("request", "answer") for name, body in [*bodies, *busy(sdk, how)]]
+        "outside": [{"ms": 3000 + 700 * number, "cancel": ["nothing"]} for number in range(8)] if name.startswith("updates") else [{"after": 2, "ms": 500, "cancel": [2]}] if name.endswith(".tidy") else []} | ({
+            "steps": [{"op": "scope", "id": 3, "steps": [{"op": "timer", "id": 9, "seconds": LONG}], "clean": []}], "clean": body, "outside": [{"after": 3, "ms": 500, "cancel": ["run"]}]} if "cleanup" in name else {}) for how in ("request", "answer") for name, body in [*bodies, *busy(sdk, how)]]
 
 
 def every_activity(value) -> list[dict]:
