@@ -221,7 +221,11 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 	case "shield":
 		return "done", shielded(ctx, func(ctx workflow.Context) error { return run.steps(ctx, step.Steps) })
 	case "cancel":
-		found, _ := programScopes.Load(ctx.Value(opened{}))
+		key := ctx.Value(opened{})
+		if step.ID != 0 {
+			key = opened{key.(opened).run, fmt.Sprint(step.ID)}
+		}
+		found, _ := programScopes.Load(key)
 		scope, ok := found.(*workflow.CancellationScope)
 		if !ok {
 			return "", errors.New("FAULT the code isn't in a scope")
