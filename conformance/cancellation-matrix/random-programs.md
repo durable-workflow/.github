@@ -38,11 +38,11 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 430 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. Two branches of code, of which one sets what the other one waits for. |
-| PHP | 686 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. Two such branches. |
-| Python | 594 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. Two such branches. |
-| Rust | 520 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
-| TypeScript | 534 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
+| Go | 432 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. Two branches of code, of which one sets what the other one waits for. |
+| PHP | 690 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. Two such branches. |
+| Python | 598 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. Two such branches. |
+| Rust | 524 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
+| TypeScript | 538 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
 
 The Server takes only some pairs in a race. An activity can race only a timer, and a local activity nothing.
 

@@ -50,7 +50,7 @@ KNOWN = [
     {"sdks": ("typescript",), "program": r"crossed\.behind\..*", "faults": "the cancellations arrived in the wrong order", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#374"},
     {"sdks": ("typescript",), "program": r"flag\..*\.close", "faults": "a condition didn't go by the history", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#376"},
     # It goes out while the worker reports the end of the task, and changes nothing.
-    {"sdks": ("php",), "program": r"slow\..*", "faults": "refused: workflow heartbeat task_not_leased", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1058"},
+    {"sdks": ("php",), "program": r"(slow|away)\..*", "faults": "refused: workflow heartbeat task_not_leased", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1058"},
     # A race with a timer of no time, which the Server doesn't take.
     {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"short\.race\.timer\.(zero|negative)", "faults": "development_selection_shape_unqualified|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2400"},
     {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_retry_preparation_mismatch|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2411"},
@@ -310,8 +310,9 @@ class Check:
         if reason == "local_activity_previous_attempt_live":
             # Another worker had the task before. It was frozen for a while and gave the task back, and its attempt still counts.
             run = next(each["run_id"] for each in worker["calls"] if each["route"] == "poll" and each["task"] == call["task"])
-            if (before := self.holder("task", call["task"], polled - 0.001)) is not None:
-                frozen = self.lost(before, at, at, 3)
+            if self.holder("task", call["task"], polled - 0.001) is not None:
+                # Since then, others may have asked as well and given it back.
+                frozen = any(self.lost(before, at, at, 3) for before in self.report["workers"] if before is not worker and any(each["route"] == "poll" and each["task"] == call["task"] and each["at"] < polled for each in before["calls"]))
             else:  # If that worker reported a failure, the task has another ID now.
                 before = self.holder("run_id", run, polled - 0.001)
                 had = max((each["at"] for each in before["calls"] if each["route"] == "poll" and each["run_id"] == run and each["at"] < polled), default=at) if before else at
