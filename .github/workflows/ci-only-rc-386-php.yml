@@ -29,7 +29,7 @@ jobs:
       - uses: ./.github/actions/use-sdk # local
         with:
           sdk: ${{ matrix.sdk }}
-          source: ${{ fromJSON('{"go":"2aa42af567eaa4ff7a7e1e862e21cecd3a1f55af","php":"0f9cedf3a0f50640fb588ded7f9a3c452c74f329","python":"bca50ab32a2ae6954e4efc441409eb40e939dc73","rust":"d05495b0f508f4f7fc60e6e29750b093d1182031","typescript":"d4b110099476d4b88d2a4fd96609efca26e29123"}')[matrix.sdk] }}
+          source: ${{ fromJSON('{"go":"2aa42af567eaa4ff7a7e1e862e21cecd3a1f55af","php":"f1a59b59ab3cdb451b752ac1b0e66e7e920c4ab9","python":"bca50ab32a2ae6954e4efc441409eb40e939dc73","rust":"d05495b0f508f4f7fc60e6e29750b093d1182031","typescript":"d4b110099476d4b88d2a4fd96609efca26e29123"}')[matrix.sdk] }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: image
@@ -86,7 +86,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: durable-workflow/sdk-php
-          ref: 0f9cedf3a0f50640fb588ded7f9a3c452c74f329
+          ref: f1a59b59ab3cdb451b752ac1b0e66e7e920c4ab9
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
