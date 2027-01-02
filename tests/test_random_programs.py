@@ -77,10 +77,10 @@ def event(second: int, kind: str, **payload) -> dict:
 BEGAN = program_check.History([event(0, "x")]).events[0][0]
 
 
-def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict] = (), lost: list = (), before: dict | None = None, did: list = (), **run) -> list[str]:
+def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict] = (), lost: list = (), before: dict | None = None, did: list = (), stop: tuple[float, float] = (50, 51), **run) -> list[str]:
     """What is wrong with one run that one worker had. Another one may have had it `before`."""
     worker = {"name": "w1", "calls": [call | {"at": BEGAN + call["at"]} for call in calls], "lines": [(BEGAN + line.pop("at"), json.dumps(line)) for line in map(dict, lines)],
-              "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "told": BEGAN + 50, "ended": BEGAN + 51, "code": 0}
+              "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "told": BEGAN + stop[0], "ended": BEGAN + stop[1], "code": 0}
     others = [] if before is None else [worker | {"name": "w0", "lines": [], "calls": [call | {"at": BEGAN + call["at"]} for call in before["calls"]], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in before["lost"]]}]
     run = {"id": "p-1", "run": RUN, "program": {"id": "1", "steps": []}, "history": list(history) or [event(7, "WorkflowCompleted")], "children": [], "replay": [], "open": False, "status": "completed"} | run
     return [fault["kind"] for fault in program_check.check({"workers": [worker, *others], "runs": [run], "did": list(did)}).faults]
@@ -128,6 +128,19 @@ class Check(unittest.TestCase):
         self.assertNotIn(never, found(calls=polls, history=[began, ended], lost=[(2.1, None)]))
         self.assertIn(never, found(calls=polls, history=[began, ended]))
 
+    def test_a_worker_may_be_stopped_while_a_local_activity_runs_alone(self):
+        program = {"id": "1", "steps": [{"op": "activity", "id": 5, "local": True, "attempts": 2}]}
+        attempt = [{"at": 2, "what": "start", "run": RUN, "id": 5, "call": "a", "attempt": 1}, {"at": 3, "what": "end", "run": RUN, "id": 5, "call": "a", "attempt": 1, "how": "failed"}]
+        def faults(next_one, polled=1, **more):
+            return found(**{"program": program, "lines": attempt, "stop": (4, 14), "calls": [call(polled, "poll")], "before": {"calls": [call(next_one, "poll"), call(next_one + 1, "complete")], "lost": []}, "history": [event(40, "WorkflowCompleted")]} | more)
+        never = "no answer to a workflow task"
+        # The worker renewed its lease until it ended at 14, and the lease lasts 10 seconds.
+        for next_one, explained in ((14.5, True), (25, True), (26.5, False)):
+            self.assertEqual(never not in faults(next_one), explained, next_one)
+        self.assertIn(never, faults(25, stop=(4, 5)), "it ended long before the activity's time was up")
+        self.assertIn(never, faults(25, polled=4.5), "it got the task after it was asked to stop")
+        self.assertIn(never, faults(25, lines=[]), "no local activity was running")
+
     def test_an_activity_survives_that_the_server_is_away(self):
         program = {"id": "1", "away": "cut", "steps": [{"op": "activity", "id": 5, "attempts": 1}]}
         def lines(end, how="returned"):
@@ -136,6 +149,10 @@ class Check(unittest.TestCase):
         self.assertEqual(found(program=program, lines=lines(5), did=did), [])
         self.assertEqual(found(program=program, lines=lines(3), did=did), ["not tried"])
         self.assertEqual(found(program=program, lines=lines(5, "stopped"), did=did), ["an activity didn't survive that the Server was away"])
+        # It counts only if a heartbeat was due meanwhile, and could still be repeated in time.
+        for limit, every, tried in ((8, 2500, True), (8, 4500, False), (3, 2500, False)):
+            program["steps"][0].update(heartbeat=limit, every=every)
+            self.assertEqual(found(program=program, lines=lines(5), did=did), [] if tried else ["not tried"])
 
     def test_an_activity_can_time_out_before_its_first_attempt(self):
         late = [call(1, "poll", "activity", activity_attempt_id="a1"), call(3, "admit", "activity", 409, activity_attempt_id="a1", answer={"reason": "task_not_leased"})]

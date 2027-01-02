@@ -633,7 +633,7 @@ def away(sdk: str) -> list[dict]:
     kinds = {"activity": step, "local": local} | ({} if "local member" in CANNOT[sdk] else {"group": local}) | ({} if "local policy" in CANNOT[sdk] else {"policy": local | {"on_cancel": "wait_cancellation_completed"}})
     return [{"id": f"away.{how}.{kind}.{name}", "away": how, "clean": [], "outside": [], "steps": [
         {"op": "group", "id": 4, "members": [body | more, {"op": "timer", "id": 6, "seconds": 1}]} if kind == "group" else body | more, {"op": "activity", "id": 9, "ms": 50}]}
-        for how in ("refused", "silent", "cut") for kind, body in kinds.items() for name, more in (("beats", {"ms": 6000, "heartbeat": 7}), ("rare", {"ms": 9000, "heartbeat": 6, "every": 4000}), ("quiet", {"ms": 2500, "silent": True}))]
+        for how in ("refused", "silent", "cut") for kind, body in kinds.items() for name, more in (("beats", {"ms": 8500, "heartbeat": 7}), ("rare", {"ms": 10_000, "heartbeat": 8, "every": 4500}), ("quiet", {"ms": 4500, "silent": True}))]
 
 
 def every_activity(value) -> list[dict]:
