@@ -106,9 +106,10 @@ class Switch:
             # An answer that was held when its worker left still waits at its gate, but it counts no more.
             self.held = [(gate, gate.waiting) for gate in run.proxy.gates if gate.closed and gate.waiting and gate is not self.polls]
             # The Server gives these to another worker only after the time that the lost one had for them.
-            self.left = list(run.proxy.open_tasks.values())
-            run.proxy.open_tasks.clear()
-            self.gone_at = time.time()
+            with run.proxy.lock:
+                self.left = list(run.proxy.open_tasks.values())
+                run.proxy.open_tasks.clear()
+                self.gone_at = time.time()
             # A held activity ends only when one of these files is there.
             release = getattr(run, "release", None)
             self.let_go = bool(release and (release.exists() or list(release.parent.glob(f"{release.name}-*"))))
@@ -139,6 +140,8 @@ class Switch:
         result = matrix.run_case(self.options, self.case)
         if self.outlived:
             result["wrong"].append("a process of the lost worker was still there, so this run shows nothing")
+        if self.gone_at:  # Tasks that were on their way to the lost worker.
+            self.left += [task for task in self.run.proxy.given if task["polled_at"] < self.gone_at <= task["at"]]
         return {**result, "after": self.after, "switched": self.switched, "events_before": self.events, "tasks": self.tasks, "histories": self.histories,
                 "stopped_at": self.stopped_at, "gone_at": self.gone_at, "left": self.left, "let_go": self.let_go, "killed": not self.options.stop, "case": self.case}
 
