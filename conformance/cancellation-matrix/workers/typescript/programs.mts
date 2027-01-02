@@ -16,6 +16,7 @@ interface Step {
   members: Step[];
   step: Step;
   seconds?: number;
+  session?: number;
   signals: number;
   notes?: number;
   policy?: 'settle' | 'cancel_remaining';
@@ -124,6 +125,7 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
               heartbeatTimeout: step.heartbeat,
               scheduleToCloseTimeout: step.within as number | undefined,
               startToCloseTimeout: step.limit,
+              workerSession: step.session ? { id: ctx.runId, leaseSeconds: step.session } : undefined,
               retryPolicy: step.attempts ? { maxAttempts: step.attempts, backoffSeconds: (step.backoff ? [step.backoff] : [1, 2]).slice(0, step.attempts - 1) } : undefined,
             })), { seen: seen.slice(-1), ...step } as Step);
           case 'child':

@@ -251,7 +251,7 @@ class Check:
             return "the attempt's time was up" if call.get("activity_attempt_id") in history.ids({"ActivityTimedOut", "ActivityRetryScheduled"}, "activity_attempt_id", at + 0.2) else None
         if activity and reason == "run_terminated":
             # Its workflow was a child that ends with its parent. The worker hears of it with its next heartbeat.
-            closed = datetime.fromisoformat(call["answer"]["run_closed_at"]).timestamp()
+            closed = datetime.fromisoformat(call["answer"]["run_closed_at"]).timestamp() - self.report.get("ahead", 0)
             return "the run had just been terminated" if at < closed + 2 else None
         if not activity and reason in ("run_closed", "run_cancelled"):
             return "the run had ended" if history.of(ENDS, at + 0.2) else None
@@ -549,7 +549,7 @@ class Check:
         due: dict[str, float] = {}  # how long each open step may take
         for (at, kind, payload), (then, following, _) in zip(happened, happened[1:]):
             if kind == "TimerScheduled":
-                due[payload["timer_id"]] = datetime.fromisoformat(payload["fire_at"]).timestamp()
+                due[payload["timer_id"]] = datetime.fromisoformat(payload["fire_at"]).timestamp() - self.report.get("ahead", 0)
             elif kind in ("TimerFired", "TimerCancelled"):
                 due.pop(payload["timer_id"], None)
             elif kind == "ConditionWaitOpened":  # Signals come at random.

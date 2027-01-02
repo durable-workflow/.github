@@ -35,6 +35,7 @@ type randomStep struct {
 	Final    bool         `json:"final,omitempty"` // no other attempt follows a failure
 	Attempts int          `json:"attempts,omitempty"`
 	Beats    int          `json:"heartbeat,omitempty"`
+	Session  int          `json:"session,omitempty"`
 	Silent   bool         `json:"silent,omitempty"`
 	Every    int          `json:"every,omitempty"`
 	Limit    int          `json:"limit,omitempty"`   // the seconds of one attempt
@@ -175,7 +176,11 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 				HeartbeatTimeout: options.HeartbeatTimeout, RetryPolicy: options.RetryPolicy, CancellationPolicy: options.CancellationPolicy, StartToCloseTimeout: options.StartToCloseTimeout,
 			})
 		}
-		return workflow.CallActivityWithOptions(ctx, programWork, run.noted(step), step.activity())
+		options := step.activity()
+		if step.Session > 0 {
+			options.WorkerSession = &workflow.WorkerSessionOptions{ID: ctx.RunID(), LeaseDuration: time.Duration(step.Session) * time.Second}
+		}
+		return workflow.CallActivityWithOptions(ctx, programWork, run.noted(step), options)
 	case "child":
 		return said(workflow.CallChildWorkflowWithOptions(ctx, randomProgram, step, step.child()))
 	case "timer":

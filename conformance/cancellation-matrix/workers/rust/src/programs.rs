@@ -11,7 +11,7 @@ use std::{
 
 use durable_workflow::{
     json, ActivityCall, ActivityContext, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, DurableOperationHandle, Error, LocalActivityOptions, ParallelOperation,
-    ParentClosePolicy, Result, Value, Worker, WorkflowContext,
+    ParentClosePolicy, Result, Value, Worker, WorkerSessionOptions, WorkflowContext,
 };
 
 use crate::cancelled;
@@ -162,7 +162,11 @@ async fn said<T: Debug>(step: impl Future<Output = Result<T>>) -> Result<String>
 fn worked(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> ActivityCall {
     let input = json!([noted(step, seen)]);
     if step["local"] != true {
-        return ctx.activity_with_options(WORK, activity(step), input);
+        let call = ctx.activity_with_options(WORK, activity(step), input);
+        return match step["session"].as_u64() {
+            Some(lease) => call.in_worker_session(WorkerSessionOptions::new(ctx.workflow_identity().expect("a run has an ID").run_id).lease_seconds(lease)),
+            None => call,
+        };
     }
     let mut options = LocalActivityOptions::new();
     if step["limit"].is_u64() {
