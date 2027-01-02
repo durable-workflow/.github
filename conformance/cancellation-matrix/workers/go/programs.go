@@ -32,6 +32,7 @@ type randomStep struct {
 	Loser    string       `json:"loser,omitempty"`
 	Ms       int          `json:"ms,omitempty"`
 	Fails    int          `json:"fails,omitempty"`
+	Final    bool         `json:"final,omitempty"` // no other attempt follows a failure
 	Attempts int          `json:"attempts,omitempty"`
 	Beats    int          `json:"heartbeat,omitempty"`
 	Silent   bool         `json:"silent,omitempty"`
@@ -399,6 +400,9 @@ func workOnce(ctx context.Context, step randomStep) (string, error) {
 	}
 	if info.AttemptNumber <= step.Fails {
 		how = "failed"
+		if step.Final {
+			return "", &durableworkflow.ApplicationError{Type: "matrix.final", Message: fmt.Sprintf("unlucky %v", step.ID), NonRetryable: true}
+		}
 		return "", fmt.Errorf("unlucky %v%s", step.ID, step.odd())
 	}
 	how = "returned"

@@ -392,7 +392,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + away(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + away(sdk) + slow(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -562,6 +562,12 @@ def retried(sdk: str) -> list[dict]:
         for name, members in (("final", [late | {"attempts": 1}, healthy | {"attempts": 1}]), ("retry", [late | {"attempts": 2}, healthy | {"attempts": 1}]), ("both", [late | {"attempts": 2}, healthy | {"attempts": 2}]),
                               ("two", [late | {"attempts": 1}, late | {"id": 8, "attempts": 1}, healthy | {"attempts": 1}])):
             made.append({"id": f"retried.healthy.{name}", "steps": [{"op": "group", "id": 4, "members": [*(member if member["id"] == 7 else member | {"limit": 2} for member in members), {"op": "timer", "id": 6, "seconds": 1}]}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []})
+    # One ends well within its time limit, for good, and another one goes on beyond that.
+    early = {"op": "activity", "local": True, "id": 5, "ms": 300, "limit": 2, "attempts": 2}
+    for name, step in (("failure", early | {"fails": 1, "final": True}), ("result", early | {"fails": 0})):
+        made += [{"id": f"retried.early.{name}.{form}", "steps": [body, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []} for form, body in (
+            ("plain", step), *([] if "local member" in CANNOT[sdk] else [
+                (place, {"op": "group", "id": 4, "members": [step, {"op": "activity", "local": True, "id": 7, "ms": 4000, "fails": 0, "attempts": 1}, *more]}) for place, more in (("locals", []), ("group", [{"op": "timer", "id": 6, "seconds": 1}]))]))]
     made += [{"id": f"retried.overdue.plain.{attempts}", "steps": [overdue | {"attempts": attempts}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []} for attempts in (1, 2)]
     # An update arrives long before the next attempt is due, and has its answer before that too.
     later = {"op": "activity", "local": True, "id": 5, "ms": 100, "fails": 1, "attempts": 2, "backoff": 20}
@@ -626,15 +632,36 @@ def gone(sdk: str) -> list[dict]:
 def away(sdk: str) -> list[dict]:
     """The Server is away for 3 seconds while an activity runs that has one attempt. It completes, and runs once: with heartbeats it goes on after that, and without them its function returns meanwhile.
 
-    In "rare", the Server hears only one heartbeat within the time limit if the one in between is lost. In "stop", the activity's worker is asked to stop, has 60 seconds for that, and has to run the activity to its end.
+    In "rare", the Server hears only one heartbeat within the time limit if the one in between is lost. In "stop", the activity's worker is asked to stop, has more time for that than the activity takes, and has to run it to its end.
     """
     step = {"op": "activity", "id": 5, "attempts": 1}
     local = step | {"local": True}
     kinds = {"activity": step, "local": local} | ({} if "local member" in CANNOT[sdk] else {"group": local}) | ({} if "local policy" in CANNOT[sdk] else {"policy": local | {"on_cancel": "wait_cancellation_completed"}})
+    long = 22_000 if sdk == "rust" else 45_000
     outages = (("beats", {"ms": 8500, "heartbeat": 7}), ("rare", {"ms": 10_000, "heartbeat": 8, "every": 4500}), ("quiet", {"ms": 4500, "silent": True}))
     return [{"id": f"away.{how}.{kind}.{name}", "away": how, "clean": [], "outside": [], "steps": [
         {"op": "group", "id": 4, "members": [body | more, {"op": "timer", "id": 6, "seconds": 1}]} if kind == "group" else body | more, {"op": "activity", "id": 9, "ms": 50}]}
-        for how, forms in {"refused": outages, "silent": outages, "cut": outages, "stop": (("beats", {"ms": 45_000}), ("quiet", {"ms": 45_000, "silent": True}))}.items() for kind, body in kinds.items() for name, more in forms]
+        for how, forms in {"refused": outages, "silent": outages, "cut": outages, "stop": (("beats", {"ms": long}), ("quiet", {"ms": long, "silent": True}))}.items() for kind, body in kinds.items() for name, more in forms]
+
+
+def slow(sdk: str) -> list[dict]:
+    """Each request of a worker is under way for 1.5 seconds, or each answer. So the worker's requests overlap with everything else, but nothing runs out."""
+    def forms(more: int) -> dict[str, dict]:
+        local = {"op": "activity", "local": True, "id": 5, "fails": 0, "attempts": 2}
+        return {"intime": local | {"ms": 2400, "limit": 3 + more}, "later": local | {"ms": 6200, "limit": 7 + more}, "overdue": local | {"ms": 6000 + 1000 * more, "limit": 2 + more},
+                "final": local | {"ms": 1500, "limit": 3 + more, "fails": 1, "final": True}, "retry": local | {"ms": 300, "fails": 1, "backoff": 4}, "updates": local | {"ms": 6000}}
+    bodies = [(f"{name}.alone", body) for name, body in forms(0).items()]
+    # In a list or with a policy, the time runs from the moment when the Server admits the attempt. So the admission's answer and the report are part of it.
+    if "local member" not in CANNOT[sdk]:
+        bodies += [(f"{name}.group", {"op": "group", "id": 4, "members": [body, {"op": "timer", "id": 6, "seconds": 1}]}) for name, body in forms(2).items()]
+        bodies.append(("intime.three", {"op": "group", "id": 4, "members": [*(forms(2)["intime"] | {"id": number} for number in (5, 7, 8)), {"op": "timer", "id": 6, "seconds": 1}]}))
+    if "local policy" not in CANNOT[sdk]:
+        bodies += [(f"{name}.policy", body | {"on_cancel": "try_cancel"}) for name, body in forms(2).items()]
+    bodies += [("heartbeats", {"op": "activity", "id": 5, "ms": 6000, "heartbeat": 4, "every": 1000, "attempts": 1}),
+               ("race", {"op": "race", "id": 4, "loser": "leave", "members": [{"op": "activity", "id": 5, "ms": 2400}, {"op": "timer", "id": 6, "seconds": 3}]}),
+               ("stop", {"op": "activity", "local": True, "id": 5, "ms": 12_000, "fails": 0, "attempts": 1})]
+    return [{"id": f"slow.{how}.{name}", "slow": how, "clean": [], "steps": [body, {"op": "activity", "id": 9, "ms": 50}]} | ({"away": "stop"} if name == "stop" else {}) | {
+        "outside": [{"ms": 3000 + 700 * number, "cancel": ["nothing"]} for number in range(8)] if name.startswith("updates") else []} for how in ("request", "answer") for name, body in bodies]
 
 
 def every_activity(value) -> list[dict]:

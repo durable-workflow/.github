@@ -15,7 +15,7 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | `op` | What it does |
 | --- | --- |
-| `activity` | Runs for `ms`. `fails` attempts of `attempts` fail. It sends a heartbeat within `heartbeat` seconds, or none if it's `silent`. `every` says how many milliseconds pass between two of them, otherwise 300. `on_cancel` is its cancellation policy. `finally` tells whether the worker drops the run while it waits here. An attempt may take `limit` seconds, and the next one comes after `backoff`, or else after 1 and then 2. With `local` it runs in the workflow's own worker. `odd` puts something in the text of its errors, and in TypeScript also of its heartbeats, that JSON or PostgreSQL can't hold: `half` a character, or a NUL (`nul`). |
+| `activity` | Runs for `ms`. `fails` attempts of `attempts` fail. With `final`, the first failure is the last one. It sends a heartbeat within `heartbeat` seconds, or none if it's `silent`. `every` says how many milliseconds pass between two of them, otherwise 300. `on_cancel` is its cancellation policy. `finally` tells whether the worker drops the run while it waits here. An attempt may take `limit` seconds, and the next one comes after `backoff`, or else after 1 and then 2. With `local` it runs in the workflow's own worker. `odd` puts something in the text of its errors, and in TypeScript also of its heartbeats, that JSON or PostgreSQL can't hold: `half` a character, or a NUL (`nul`). |
 | `child` | Follows `steps`, and `clean` if it's cancelled. `on_cancel` and `on_close` are its policies. |
 | `timer` | Waits `seconds`. They can have a fraction, which the SDK rounds up, and can be below 0, which counts as 0. |
 | `condition` | Waits until the run has got so many `signals`, or for `seconds`. With 0 signals it's true already. |
@@ -37,11 +37,11 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 224 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. |
-| PHP | 441 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
-| Python | 387 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
-| Rust | 344 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
-| TypeScript | 358 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
+| Go | 274 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. |
+| PHP | 491 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
+| Python | 437 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
+| Rust | 364 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
+| TypeScript | 378 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
 
 The Server takes only some pairs in a race. An activity can race only a timer, and a local activity nothing.
 
@@ -53,11 +53,13 @@ A run that stands still or ends wrongly, a run in which nothing happens for 6 se
 
 **"not tried" is a fault too.** Some named programs are about a step that is still open when a cleanup awaits it. They name it in `awaits`. If it had already ended, the program showed nothing.
 
-**Only the driver can have lost a worker.** If the SDK or the Server says that a worker was lost, the driver must have killed or frozen that one while it had the task, or it had asked it to stop, and the worker was gone or had used up its time for that. A worker that is still stopping keeps what it runs. It also has to go on with its heartbeats: 20 seconds without one are a fault. The same goes for an attempt whose function never began. So a worker that gives up by itself shows.
+**Only the driver can have lost a worker.** If the SDK or the Server says that a worker was lost, the driver must have killed or frozen that one while it had the task, or it had asked it to stop, and the worker was gone or had used up its time for that. A worker that is still stopping keeps what it runs. It also has to go on with its heartbeats: 18 seconds without one are a fault. The same goes for an attempt whose function never began. So a worker that gives up by itself shows.
 
 **A program with `gone`** is about two cancellations of which a worker hears late: the one of an inner scope, and then one from further out. The worker that gets the task after the first one never hears of it, and the step with this ID ends before the next worker comes.
 
-**A program with `away`** is about a Server that is away for 3 seconds while an activity runs that has one attempt: it refuses connections (`refused`), gives no answer until it's back (`silent`), or handles requests and ends their connections without an answer (`cut`). All programs with the same form run together, and the absence begins once all their activities run. In `rare`, the next heartbeat is due just then. With `stop` the Server stays, and the activity's worker is asked to stop while it has 60 seconds for that and the activity takes 45. Each of these completes, and its function began once.
+**A program with `away`** is about a Server that is away for 3 seconds while an activity runs that has one attempt: it refuses connections (`refused`), gives no answer until it's back (`silent`), or handles requests and ends their connections without an answer (`cut`). All programs with the same form run together, and the absence begins once all their activities run. In `rare`, the next heartbeat is due just then. With `stop` the Server stays, and the activity's worker is asked to stop while it has 60 seconds for that and the activity takes 45. In Rust, these are 25 and 22 seconds. Each of these completes, and its function began once.
+
+**A program with `slow`** is about a Server that answers, but slowly: each `request` of a worker is under way for 1.5 seconds, or each `answer`. All programs with the same form run together. They need a Server with its default leases: a lease of 10 seconds runs out after a few such requests. In every program, but here above all, the worker has to report the end of a local activity at once, within 0.7 seconds, and not only when another request has its answer. Only a failure with another attempt to come may wait for the other members of a group. If the Server then counts the activity as timed out, that's no fault. And if the Server has admitted an attempt, its function begins.
 
 **What ends before its time limit keeps its result, after one attempt.** What doesn't is stopped then, and not before. If an activity ended less than half a second before or after its limit and lost its result, the checker can't tell, and lists it under `TOO CLOSE TO ITS TIME LIMIT TO JUDGE`.
 

@@ -7,7 +7,7 @@ import time
 import uuid
 
 from durable_workflow import activity, workflow
-from durable_workflow.errors import ActivityFailed, CancellationScopeCancelled, ChildWorkflowFailed, DurableOperationCancelled, WorkflowCancelled
+from durable_workflow.errors import ActivityFailed, ActivityFailure, CancellationScopeCancelled, ChildWorkflowFailed, DurableOperationCancelled, WorkflowCancelled
 
 FAILED = (ActivityFailed, ChildWorkflowFailed, DurableOperationCancelled)
 
@@ -48,6 +48,8 @@ async def work(step):
                 await activity.context().heartbeat({"left": left})
             await asyncio.sleep(min(left, step.get("every", 300) / 1000))
         how = "failed" if info.attempt_number <= step.get("fails", 0) else "returned"
+        if how == "failed" and step.get("final"):
+            raise ActivityFailure("matrix.final", f"unlucky {step['id']}", non_retryable=True)
         if how == "failed":
             raise RuntimeError(f"unlucky {step['id']}{odd(step)}")
         return f"did {step['id']}"
