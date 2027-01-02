@@ -213,6 +213,9 @@ def named() -> list[dict]:
     for name, step in (("s", stream()), ("a", wait())):
         for gap in (0, 1, 2, 4, 6, 10, 15, 400):
             programs.append(finish(f"cancelled-after.{name}.{gap}", [step, sleep, sleep], sends(f"{name} cancel:{gap} {name}:5"), 0, 1200))
+    # An update comes before the local activity in a shield, and the run is cancelled while that runs (durable-workflow/.github#1115).
+    for name, words in (("update", "update:500 cancel:1700"), ("alone", "cancel:2200")):
+        programs.append(finish(f"cancelled-shield.{name}", [{"op": "beating", "ms": 1500}, {"op": "shield", "steps": [{"op": "local", "ms": 1500}]}], sends(words)))
     # The run is cancelled once the race is decided and its loser is still open.
     for by in ("race_activity", "race_update", "race_open"):
         for gap in (0, 50, 100, 200, 400):
