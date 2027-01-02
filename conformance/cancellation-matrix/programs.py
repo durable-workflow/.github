@@ -392,7 +392,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + away(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + away(sdk) + slow(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -636,6 +636,22 @@ def away(sdk: str) -> list[dict]:
     return [{"id": f"away.{how}.{kind}.{name}", "away": how, "clean": [], "outside": [], "steps": [
         {"op": "group", "id": 4, "members": [body | more, {"op": "timer", "id": 6, "seconds": 1}]} if kind == "group" else body | more, {"op": "activity", "id": 9, "ms": 50}]}
         for how, forms in {"refused": outages, "silent": outages, "cut": outages, "stop": (("beats", {"ms": long}), ("quiet", {"ms": long, "silent": True}))}.items() for kind, body in kinds.items() for name, more in forms]
+
+
+def slow(sdk: str) -> list[dict]:
+    """Each request of a worker is under way for 1.5 seconds, or each answer. So the worker's requests overlap with everything else, but nothing runs out."""
+    local = {"op": "activity", "local": True, "id": 5, "fails": 0, "attempts": 2}
+    forms = {"intime": local | {"ms": 2400, "limit": 3}, "later": local | {"ms": 6200, "limit": 7}, "overdue": local | {"ms": 6000, "limit": 2}, "retry": local | {"ms": 300, "fails": 1, "backoff": 4}, "updates": local | {"ms": 6000}}
+    bodies = [(f"{name}.alone", body) for name, body in forms.items()]
+    if "local member" not in CANNOT[sdk]:
+        bodies += [(f"{name}.group", {"op": "group", "id": 4, "members": [body, {"op": "timer", "id": 6, "seconds": 1}]}) for name, body in forms.items()]
+    if "local policy" not in CANNOT[sdk]:
+        bodies += [(f"{name}.policy", body | {"on_cancel": "try_cancel"}) for name, body in forms.items()]
+    bodies += [("heartbeats", {"op": "activity", "id": 5, "ms": 6000, "heartbeat": 4, "every": 1000, "attempts": 1}),
+               ("race", {"op": "race", "id": 4, "loser": "leave", "members": [{"op": "activity", "id": 5, "ms": 2400}, {"op": "timer", "id": 6, "seconds": 3}]}),
+               ("stop", local | {"ms": 12_000, "attempts": 1})]
+    return [{"id": f"slow.{how}.{name}", "slow": how, "clean": [], "steps": [body, {"op": "activity", "id": 9, "ms": 50}]} | ({"away": "stop"} if name == "stop" else {}) | {
+        "outside": [{"ms": 3000 + 700 * number, "cancel": ["nothing"]} for number in range(8)] if name.startswith("updates") else []} for how in ("request", "answer") for name, body in bodies]
 
 
 def every_activity(value) -> list[dict]:

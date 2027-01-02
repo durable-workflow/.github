@@ -37,11 +37,11 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 222 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. |
-| PHP | 441 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
-| Python | 387 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
-| Rust | 344 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
-| TypeScript | 358 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
+| Go | 258 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. |
+| PHP | 477 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. |
+| Python | 423 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. |
+| Rust | 360 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
+| TypeScript | 374 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
 
 The Server takes only some pairs in a race. An activity can race only a timer, and a local activity nothing.
 
@@ -58,6 +58,8 @@ A run that stands still or ends wrongly, a run in which nothing happens for 6 se
 **A program with `gone`** is about two cancellations of which a worker hears late: the one of an inner scope, and then one from further out. The worker that gets the task after the first one never hears of it, and the step with this ID ends before the next worker comes.
 
 **A program with `away`** is about a Server that is away for 3 seconds while an activity runs that has one attempt: it refuses connections (`refused`), gives no answer until it's back (`silent`), or handles requests and ends their connections without an answer (`cut`). All programs with the same form run together, and the absence begins once all their activities run. In `rare`, the next heartbeat is due just then. With `stop` the Server stays, and the activity's worker is asked to stop while it has 60 seconds for that and the activity takes 45. In Rust, these are 25 and 22 seconds. Each of these completes, and its function began once.
+
+**A program with `slow`** is about a Server that answers, but slowly: each `request` of a worker is under way for 1.5 seconds, or each `answer`. All programs with the same form run together. The worker has to report the end of a local activity at once, within 0.7 seconds, and not only when another request has its answer. If the Server then counts the activity as timed out, that's no fault.
 
 **What ends before its time limit keeps its result, after one attempt.** What doesn't is stopped then, and not before. If an activity ended less than half a second before or after its limit and lost its result, the checker can't tell, and lists it under `TOO CLOSE TO ITS TIME LIMIT TO JUDGE`.
 

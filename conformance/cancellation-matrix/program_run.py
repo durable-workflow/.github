@@ -50,13 +50,14 @@ class Process(Worker):
         self.calls: list[dict] = []
         self.lines: list[tuple[float, str]] = []
         self.lost: list[list[float | None]] = []  # from when until when it was frozen or dead
+        self.sent: list[tuple[float, str, str]] = []  # when the worker sent what about which task
         self.beats: list[float] = []  # when the Server took a heartbeat of the worker itself
         self.told: float | None = None  # when it was asked to stop
         self.ended: float | None = None
         self.frozen = False
         self.next = time.time() + driver.random.uniform(1, 15)
         self.proxy = Proxy(driver.options.server, *driver.options.also)
-        self.proxy.before, self.proxy.seen = self.before, self.seen
+        self.proxy.came, self.proxy.before, self.proxy.seen, self.proxy.slow = self.came, self.before, self.seen, driver.slow
         super().__init__(driver.options.worker, self.proxy.url, driver.options.token, driver.queue, driver.options.cache, {"SHUTDOWN": str(self.shutdown)})
 
     def read(self) -> None:
@@ -72,6 +73,10 @@ class Process(Worker):
                         self.driver.opened.setdefault((told["run"], told["scope"]), (now, told.get("name", told["scope"])))
                 else:
                     self.output.append(f"{now:.3f} {line}")
+
+    def came(self, path: str) -> None:
+        if task := TASK.search(path):
+            self.sent.append((time.time(), task[2], task[3]))
 
     def before(self, path: str) -> None:
         """Two moments that no driver would hit by chance: a worker stops as it asks to begin an activity, or the run is cancelled just as a worker prepares a scope's cancellation."""
@@ -147,7 +152,7 @@ class Process(Worker):
         self.process.send_signal(signal.SIGTERM)
 
     def report(self) -> dict:
-        return {"name": self.name, "calls": self.calls, "lines": self.lines, "output": self.output, "broken": self.proxy.broken, "lost": self.lost, "beats": self.beats, "told": self.told,
+        return {"name": self.name, "calls": self.calls, "lines": self.lines, "output": self.output, "broken": self.proxy.broken, "lost": self.lost, "sent": self.sent, "beats": self.beats, "told": self.told,
                 "shutdown": self.shutdown, "ended": self.ended, "code": self.process.poll()}
 
 
@@ -163,6 +168,7 @@ class Driver:
         self.left: set[str] = set()  # the runs in which the Server has been away because their program asks for it
         self.did: list[dict] = []
         self.calm = False
+        self.slow: str | None = None  # see Proxy.slow
         self.slots: list[Process] = []
         self.leaving: list[Process] = []
         self.gone: list[Process] = []
@@ -236,14 +242,20 @@ class Driver:
         run["started"], run["run"] = time.time(), self.cp.start("matrix.program", run["id"], self.queue, [run["program"]])["run_id"]
 
     def more(self) -> bool:
-        """Starts as many runs as have room. The ones in which the Server goes away in the same way run together, and no others do meanwhile."""
-        how = self.waiting[0]["program"].get("away") if self.waiting else None
-        running = {run["program"].get("away") for run in self.open_runs()}
-        if running and (how or running != {None}):
+        """Starts as many runs as have room. The ones in which the Server goes away or is slow in the same way run together, and no others do meanwhile."""
+        def kind(run: dict) -> tuple:
+            return run["program"].get("away"), run["program"].get("slow")
+        how, slow = kind(self.waiting[0]) if self.waiting else (None, None)
+        running = {kind(run) for run in self.open_runs()}
+        if running and (how or slow or running != {(None, None)}):
             return False
-        together = next((number for number, run in enumerate(self.waiting) if run["program"].get("away") != how), len(self.waiting))
+        together = next((number for number, run in enumerate(self.waiting) if kind(run) != (how, slow)), len(self.waiting))
         room = min(together, max(0, AT_ONCE - len(self.open_runs())))
         chosen, self.waiting = self.waiting[:room], self.waiting[room:]
+        if chosen:
+            self.slow = slow
+            for worker in self.slots:
+                worker.proxy.slow = slow
         if how == "stop":
             self.replace_all(60)
         with ThreadPoolExecutor(8) as pool:

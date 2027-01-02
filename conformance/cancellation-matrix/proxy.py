@@ -99,6 +99,7 @@ class Proxy:
         self.free: dict[tuple, list[tuple[http.client.HTTPConnection, float]]] = defaultdict(list)
         self.recorded: set[str] = set()  # the tasks that have recorded something and go on
         # program_run.py looks at every request: before the Server gets it, and with the answer, which it can replace.
+        self.came = lambda _path: None  # even before that, as soon as it's here
         self.before = lambda _path: None
         self.seen = lambda _path, _body, _status, _answer, _began: None
         proxy = self
@@ -135,6 +136,8 @@ class Proxy:
 
         # How the Server is away at the moment: "refused", "silent" or "cut".
         self.away: str | None = None
+        # Every "request" of the worker is under way for 1.5 seconds, or every "answer" of the Server.
+        self.slow: str | None = None
         self.workers: set[socket.socket] = set()  # the connections of the worker
         self.listener = lambda port: Listener(("127.0.0.1", port), Handler)
         self.listen(0)
@@ -228,6 +231,9 @@ class Proxy:
 
     def handle(self, handler: BaseHTTPRequestHandler, body: bytes) -> None:
         path = handler.path
+        self.came(path)
+        if self.slow == "request":
+            time.sleep(1.5)
         # A completion can ask for the next task in the same request. Without that the worker
         # polls, and the driver decides when it gets a task.
         taken = ("workflow_poll", "activity_poll") if self.says_where_it_waits else ("workflow_poll", "activity_poll", "cancellation_point")
@@ -296,6 +302,8 @@ class Proxy:
         finally:
             self.release(connection, answer)
         data = self.seen(path, body, answer.status, gzip.decompress(data) if answer.getheader("Content-Encoding") == "gzip" else data, began) or data
+        if self.slow == "answer":
+            time.sleep(1.5)
         if answer.status < 300 and step.startswith(("cancellation-scopes/", "local-activities/", "cancellation/")):
             self.recorded.add(task_id)
         if answer.status < 300:
