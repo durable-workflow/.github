@@ -37,6 +37,9 @@ final class MatrixProgram
 
     private int $cleaning = 0;
 
+    /** The worker, which holds the sessions. */
+    public static ?DurableWorkflow\Worker $worker = null;
+
     /** What a step with `sets` changes, and a condition with `flag` waits for. */
     private bool $flag = false;
 
@@ -183,9 +186,15 @@ final class MatrixProgram
     {
         return [$step['local'] ?? false ? 'matrix.program.local' : 'matrix.program.work', [$step + ['seen' => array_slice($this->seen, -1)]], array_filter([
             'cancellation_policy' => $step['on_cancel'] ?? null, 'heartbeat_timeout' => $step['heartbeat'] ?? null, 'schedule_to_close_timeout' => $step['within'] ?? null, 'start_to_close_timeout' => $step['limit'] ?? null,
-            'worker_session' => isset($step['session']) ? (new WorkerSessionOptions($this->ctx->runId, leaseSeconds: $step['session']))->toWire() : null,
+            'worker_session' => isset($step['session']) ? self::session($step, $this->ctx->runId)->toWire() : null,
             'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => array_slice(isset($step['backoff']) ? [$step['backoff']] : [1, 2], 0, $step['attempts'] - 1)] : null,
         ])];
+    }
+
+    /** @param array<string, mixed> $step */
+    private static function session(array $step, string $run): WorkerSessionOptions
+    {
+        return new WorkerSessionOptions($step['sid'] ?? $run, leaseSeconds: $step['session'], ttlSeconds: $step['ttl'] ?? 1800);
     }
 
     /** What the text of an error has, and JSON or PostgreSQL can't hold: a part of an emoji, as after a text was cut, or a NUL. */
@@ -377,6 +386,9 @@ final class MatrixProgram
                 throw new RuntimeException("unlucky {$step['id']}" . self::odd($step));
             }
             $how = 'returned';
+            if ($step['closes'] ?? false) {
+                self::$worker?->workerSession(self::session($step, $context->runId))->close();
+            }
 
             return "did {$step['id']}";
         } finally {

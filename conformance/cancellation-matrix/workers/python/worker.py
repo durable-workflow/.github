@@ -24,7 +24,7 @@ from losers import Late, Losers
 from nested import Nested
 from outside import Outside
 from messages import Messages, beating, busy, report
-from programs import Program, work as program_work
+from programs import Program, holder, work as program_work
 from values import ValueChild, Values, echo, fail, fail_typed
 from reports import Reports, heavy
 from misread import Misread, MisreadChild, number, text
@@ -572,6 +572,7 @@ async def main():
             **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": int(os.environ.get("SHUTDOWN", "10"))}),
             **({"activity_processes": True} if os.environ.get("ACTIVITY_PROCESSES") else {}),
         )
+        holder["worker"] = worker
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, lambda: asyncio.ensure_future(worker.stop()))
         running = asyncio.ensure_future(worker.run())
         print("ready", flush=True)

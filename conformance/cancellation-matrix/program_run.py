@@ -264,6 +264,8 @@ class Driver:
     # The runs.
 
     def start(self, run: dict) -> None:
+        # The ID of a session that several runs use has to be another one each time.
+        run["program"] = json.loads(json.dumps(run["program"]).replace('"sid": "', f'"sid": "{run["id"]}.'))
         run["started"], run["run"] = time.time(), self.cp.start("matrix.program", run["id"], self.queue, [run["program"]])["run_id"]
 
     def more(self) -> bool:

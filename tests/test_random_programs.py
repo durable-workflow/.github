@@ -147,6 +147,14 @@ class Check(unittest.TestCase):
         self.assertIn(never, faults(25, polled=4.5), "it got the task after it was asked to stop")
         self.assertIn(never, faults(25, lines=[]), "no local activity was running")
 
+    def test_an_activity_goes_by_its_session(self):
+        wrong = "an activity didn't go by its session"
+        program = next(one for one in programs.sessions() if one["id"] == "session.closed")
+        ran = [{"at": at, "what": what, "run": RUN, "id": number, "call": str(number), "attempt": 1, "how": "returned"} for number in (5, 6, 9) for at, what in ((number, "start"), (number + 1, "end"))]
+        self.assertIn(wrong, found(program=program, lines=ran), "the session was closed")
+        self.assertNotIn(wrong, found(program=program, lines=[line for line in ran if line["id"] != 6]))
+        self.assertIn(wrong, found(program=program, lines=[line for line in ran if line["id"] == 9]), "the first one never ran")
+
     def test_a_stopping_worker_may_leave_a_cancelled_run_to_another_one(self):
         def faults(cancelled, next_one):
             history = [event(cancelled, "CooperativeCancellationRequested"), event(next_one + 1, "CooperativeCancellationDelivered"), event(next_one + 2, "WorkflowCancelled")]

@@ -17,6 +17,9 @@ interface Step {
   step: Step;
   seconds?: number;
   session?: number;
+  sid?: string;
+  ttl?: number;
+  closes?: boolean;
   signals: number;
   notes?: number;
   sets?: boolean;
@@ -129,7 +132,7 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
               heartbeatTimeout: step.heartbeat,
               scheduleToCloseTimeout: step.within as number | undefined,
               startToCloseTimeout: step.limit,
-              workerSession: step.session ? { id: ctx.runId, leaseSeconds: step.session } : undefined,
+              workerSession: step.session ? { id: step.sid ?? ctx.runId, leaseSeconds: step.session, ...defined({ ttlSeconds: step.ttl }) } : undefined,
               retryPolicy: step.attempts ? { maxAttempts: step.attempts, backoffSeconds: (step.backoff ? [step.backoff] : [1, 2]).slice(0, step.attempts - 1) } : undefined,
             })), { seen: seen.slice(-1), ...step } as Step);
           case 'child':
@@ -317,6 +320,7 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
       how = attemptNumber <= (step.fails ?? 0) ? 'failed' : 'returned';
       if (how === 'failed' && step.final) throw ApplicationFailure.nonRetryable(`unlucky ${step.id}`, 'matrix.final');
       if (how === 'failed') throw new Error(`unlucky ${step.id}${odd(step)}`);
+      if (step.closes) context.closeWorkerSession('done');
       return `did ${step.id}`;
     } finally {
       say('end', { how, ...about });
