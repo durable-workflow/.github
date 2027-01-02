@@ -660,8 +660,9 @@ def slow(sdk: str) -> list[dict]:
     bodies += [("heartbeats", {"op": "activity", "id": 5, "ms": 6000, "heartbeat": 4, "every": 1000, "attempts": 1}),
                ("race", {"op": "race", "id": 4, "loser": "leave", "members": [{"op": "activity", "id": 5, "ms": 2400}, {"op": "timer", "id": 6, "seconds": 3}]}),
                ("stop", {"op": "activity", "local": True, "id": 5, "ms": 12_000, "fails": 0, "attempts": 1})]
-    # A worker is busy with one workflow task for about 40 seconds. Meanwhile the Server has to hear from it, or it gives the task to another one.
-    for length, ms, numbers in (("short", 450, (90, 22, 15)), ("middle", 2400, (16, 12, 12)), ("long", 40_000, (1, 2, 1))):
+    # A worker is busy with one workflow task for 40 seconds or longer. Meanwhile the Server has to hear from it, or it gives the task to another one.
+    # In "long", it ends after more than a minute. What the worker knows of the Server can be too old by then, and the report must not wait for that either.
+    for length, ms, numbers in (("short", 450, (90, 22, 15)), ("middle", 2400, (16, 12, 12)), ("long", 65_000, (1, 2, 1))):
         row, group, policy = ([{"op": "activity", "local": True, "id": 20 + at, "ms": ms, "fails": 0, "attempts": 1} for at in range(number)] for number in numbers)
         bodies.append((f"busy.{length}.alone", row))
         if "local member" not in CANNOT[sdk]:
