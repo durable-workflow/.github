@@ -354,7 +354,7 @@ class Check:
                 self.limited(run, step, calls)
             for call, again in zip(calls, [*calls[1:], None]):
                 lost = self.lost(call["worker"], call["at"], call["ended"] or (again or {}).get("at") or float("inf"))
-                if again and call["ended"] and not lost and not call.get("local") and not any(each.get("activity_attempt_id") == call["call"] and each["route"] in ("complete", "fail") for each in call["worker"]["calls"]):
+                if again and call["ended"] and not lost and not call.get("local") and not any(each.get("activity_attempt_id") == call["call"] and each["route"] in ("complete", "fail") and each["at"] < again["at"] for each in call["worker"]["calls"]):
                     # Its worker was lost between the function's end and the report of it.
                     lost = self.lost(call["worker"], call["at"], call["ended"] + 1)
                 stops = call["worker"]["told"] is not None and (call["ended"] or float("inf")) > call["worker"]["told"]

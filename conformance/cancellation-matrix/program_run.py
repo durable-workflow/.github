@@ -77,6 +77,8 @@ class Process(Worker):
     def came(self, path: str) -> None:
         if task := TASK.search(path):
             self.sent.append((time.time(), task[2], task[3]))
+        elif path.endswith("/cluster/info"):
+            self.sent.append((time.time(), "", "cluster/info"))
 
     def before(self, path: str) -> None:
         """Two moments that no driver would hit by chance: a worker stops as it asks to begin an activity, or the run is cancelled just as a worker prepares a scope's cancellation."""
