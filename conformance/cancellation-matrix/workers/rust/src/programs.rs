@@ -336,7 +336,8 @@ impl Program {
                 let run = ctx.workflow_identity()?.run_id;
                 if BLOCKED.lock().unwrap().insert(format!("{run:?} {}", step["id"])) {
                     println!("program {}", json!({ "what": "block", "run": run, "id": step["id"], "ms": step["ms"] }));
-                    std::thread::sleep(Duration::from_millis(step["ms"].as_u64().unwrap_or_default()));
+                    // Only this workflow. What else runs in the worker gets another thread.
+                    tokio::task::block_in_place(|| std::thread::sleep(Duration::from_millis(step["ms"].as_u64().unwrap_or_default())));
                 }
                 Ok("blocked".into())
             }
