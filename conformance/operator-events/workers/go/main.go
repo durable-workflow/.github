@@ -266,7 +266,7 @@ func pack(ctx workflow.Context, p plan) (string, error) {
 	}
 	for done := 0; ; {
 		options := workflow.ConditionOptions{Key: fmt.Sprintf("item-%d", done), Revision: "v1"}
-		if _, err := workflow.AwaitCondition(ctx, options, func() bool { return mine.closed || len(mine.items) > done }); err != nil {
+		if err := workflow.AwaitCondition(ctx, options, func() bool { return mine.closed || len(mine.items) > done }); err != nil {
 			return "", err
 		}
 		if len(mine.items) == done {

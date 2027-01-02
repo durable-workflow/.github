@@ -47,7 +47,7 @@ func checkpoints(ctx workflow.Context, input checkpointCase) ([]string, error) {
 		}
 	}
 	arrived := func(ctx workflow.Context) (bool, error) {
-		return workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "go", Revision: "v1"}, func() bool { return state.arrived })
+		return true, workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "go", Revision: "v1"}, func() bool { return state.arrived })
 	}
 	if input.By == "killed" {
 		if _, err := arrived(ctx); err != nil {
@@ -167,7 +167,7 @@ func checkpoints(ctx workflow.Context, input checkpointCase) ([]string, error) {
 	case "effect":
 		_, err = workflow.SideEffect(ctx, func() (string, error) { return "effect", nil })
 	case "condition":
-		_, err = workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "already", Revision: "v1"}, func() bool { return true })
+		err = workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "already", Revision: "v1"}, func() bool { return true })
 	default:
 		_, err = workflow.CallLocalActivity(ctx, local, labelled{"once"})
 	}

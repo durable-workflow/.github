@@ -47,8 +47,8 @@ func lateChild(ctx workflow.Context, input lateCase) (string, error) {
 	return "late", nil
 }
 
-func raceMember(form loserMember) (workflow.Awaitable, error) {
-	child := func(seconds int) (*workflow.Future[string], error) {
+func raceMember(form loserMember) workflow.Awaitable {
+	child := func(seconds int) *workflow.Future[string] {
 		return workflow.PrepareChildWorkflow(late, lateCase{max(seconds, -seconds), seconds < 0})
 	}
 	wait := time.Duration(form.Seconds) * time.Second
@@ -56,31 +56,27 @@ func raceMember(form loserMember) (workflow.Awaitable, error) {
 	case "group":
 		var members []*workflow.Future[string]
 		for _, seconds := range form.Group {
-			member, err := child(seconds)
-			if err != nil {
-				return nil, err
-			}
-			members = append(members, member)
+			members = append(members, child(seconds))
 		}
 		return workflow.PrepareChildGroup(members...)
 	case "child":
 		return child(form.Seconds)
 	case "timer":
-		return workflow.PrepareTimer(wait), nil
+		return workflow.PrepareTimer(wait)
 	case "signal":
 		return workflow.PrepareSignal(never)
 	}
-	return workflow.PrepareCondition(workflow.ConditionOptions{Key: "never", Revision: "v1", Timeout: wait}, func() bool { return false })
+	options, isNever := workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false }
+	if form.Seconds == 0 {
+		return workflow.PrepareCondition(options, isNever)
+	}
+	return workflow.PrepareConditionFor(wait, options, isNever)
 }
 
 func loser(ctx workflow.Context, input loserCase) (string, error) {
 	var members []workflow.Awaitable
 	for _, form := range input.Members {
-		member, err := raceMember(form)
-		if err != nil {
-			return "", err
-		}
-		members = append(members, member)
+		members = append(members, raceMember(form))
 	}
 	race, err := workflow.Select(ctx, members...)
 	if err != nil {

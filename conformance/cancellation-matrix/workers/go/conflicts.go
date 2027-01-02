@@ -29,18 +29,12 @@ func conflicts(ctx workflow.Context, input conflictCase) ([]string, error) {
 	case "late_race", "late_limit":
 		isOpen := func() bool { return state.arrived }
 		if input.How == "late_race" {
-			condition, err := workflow.PrepareCondition(workflow.ConditionOptions{Key: "go", Revision: "v1"}, isOpen)
-			if err != nil {
-				return nil, err
-			}
-			open, err := workflow.PrepareChildWorkflow(sleeper, sleeping{4})
-			if err != nil {
-				return nil, err
-			}
+			condition := workflow.PrepareCondition(workflow.ConditionOptions{Key: "go", Revision: "v1"}, isOpen)
+			open := workflow.PrepareChildWorkflow(sleeper, sleeping{4})
 			if _, err := workflow.Select(ctx, condition, open); err != nil {
 				return nil, err
 			}
-		} else if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "go", Revision: "v1", Timeout: 4 * time.Second}, isOpen); err != nil {
+		} else if _, err := workflow.AwaitConditionFor(ctx, 4*time.Second, workflow.ConditionOptions{Key: "go", Revision: "v1"}, isOpen); err != nil {
 			return nil, err
 		}
 		if state.arrived {
@@ -69,7 +63,7 @@ func conflicts(ctx workflow.Context, input conflictCase) ([]string, error) {
 			if err := stopped(workflow.Sleep(ctx, 600*time.Second)); err != nil {
 				return err
 			}
-			if _, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "condition", Revision: "v1"}, func() bool { return state.arrived }); err != nil {
+			if err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "condition", Revision: "v1"}, func() bool { return state.arrived }); err != nil {
 				return err
 			}
 			said = append(said, "condition")
@@ -77,7 +71,7 @@ func conflicts(ctx workflow.Context, input conflictCase) ([]string, error) {
 				return err
 			}
 			said = append(said, "signal")
-			_, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
+			err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
 			return stopped(err)
 		})
 		if err != nil {
@@ -88,8 +82,7 @@ func conflicts(ctx workflow.Context, input conflictCase) ([]string, error) {
 			if err := scope.Cancel(ctx, workflow.ScopeCancelOptions{Reason: "stop"}); err != nil {
 				return err
 			}
-			_, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "decided", Revision: "v1"}, func() bool { return true })
-			return err
+			return workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "decided", Revision: "v1"}, func() bool { return true })
 		})
 		if err != nil {
 			return nil, err

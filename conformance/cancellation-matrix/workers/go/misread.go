@@ -50,7 +50,7 @@ func readValue[T any](ctx workflow.Context, reads string, show func(T) string) (
 		stored, err := workflow.CallActivity(ctx, theText, empty{})
 		return strconv.Itoa(len(stored)), err
 	default:
-		_, err = workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "go", Revision: "v1"}, func() bool { return state.open })
+		err = workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "go", Revision: "v1"}, func() bool { return state.open })
 		return state.value, err
 	}
 	return show(value), err

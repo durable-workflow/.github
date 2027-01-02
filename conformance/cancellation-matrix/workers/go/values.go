@@ -218,7 +218,7 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 		got, err := workflow.ReceiveMessage(ctx, valueStream)
 		return got.Input.Value, err
 	case "update", "update_error":
-		_, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "value", Revision: "v1"}, func() bool { return len(*updated) > 0 })
+		err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "value", Revision: "v1"}, func() bool { return len(*updated) > 0 })
 		if err != nil {
 			return nil, err
 		}
@@ -234,8 +234,15 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 			return nil, err
 		}
 		before := ctx.Now()
-		options := workflow.ConditionOptions{Key: "go", Revision: "v1", Timeout: time.Duration(value.(float64)) * time.Second}
-		met, err := workflow.AwaitCondition(ctx, options, func() bool { return slices.Contains(*updated, "go") })
+		options := workflow.ConditionOptions{Key: "go", Revision: "v1"}
+		limit := time.Duration(value.(float64)) * time.Second
+		went, met := func() bool { return slices.Contains(*updated, "go") }, true
+		var err error
+		if limit == 0 { // The case has no time limit.
+			err = workflow.AwaitCondition(ctx, options, went)
+		} else {
+			met, err = workflow.AwaitConditionFor(ctx, limit, options, went)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -270,7 +277,7 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 		given := value.(map[string]any)
 		return nil, ended(ctx, given["where"].(string), given["how"].(string), given)
 	case "cancel_reason":
-		_, err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
+		err := workflow.AwaitCondition(ctx, workflow.ConditionOptions{Key: "never", Revision: "v1"}, func() bool { return false })
 		if _, cleanup := workflow.CallActivity(ctx, echoes, anyValue{"cleanup"}); cleanup != nil {
 			return nil, cleanup
 		}
@@ -281,35 +288,23 @@ func setValue(ctx workflow.Context, place string, value any, updated *[]any) (an
 
 // raceOf returns what the second member of a race gives while the first one is still open.
 func raceOf(ctx workflow.Context, given map[string]any, updated *[]any) (any, error) {
-	condition, err := workflow.PrepareCondition(workflow.ConditionOptions{Key: "go", Revision: "v1"}, func() bool { return slices.Contains(*updated, "go") })
-	if err != nil {
-		return nil, err
-	}
-	children := func(queue string, results ...any) (*workflow.Future[[]anyValue], error) {
+	condition := workflow.PrepareCondition(workflow.ConditionOptions{Key: "go", Revision: "v1"}, func() bool { return slices.Contains(*updated, "go") })
+	children := func(queue string, results ...any) *workflow.Future[[]anyValue] {
 		var futures []*workflow.Future[anyValue]
 		for _, result := range results {
-			future, err := workflow.PrepareChildWorkflowWithOptions(valuedChild, valueChild{Value: result}, workflow.ChildWorkflowOptions{TaskQueue: queue})
-			if err != nil {
-				return nil, err
-			}
-			futures = append(futures, future)
+			futures = append(futures, workflow.PrepareChildWorkflowWithOptions(valuedChild, valueChild{Value: result}, workflow.ChildWorkflowOptions{TaskQueue: queue}))
 		}
 		return workflow.PrepareChildGroup(futures...)
 	}
 	if given["open"] == "group" {
-		group, err := children("matrix-nowhere", "late", "late")
-		if err != nil {
-			return nil, err
-		}
+		group := children("matrix-nowhere", "late", "late")
 		if _, err := workflow.Select(ctx, group, condition); err != nil {
 			return nil, err
 		}
-		return condition.Get(ctx)
+		_, err := condition.Get(ctx)
+		return err == nil, err
 	}
-	group, err := children("", given["wins"].([]any)...)
-	if err != nil {
-		return nil, err
-	}
+	group := children("", given["wins"].([]any)...)
 	var open workflow.Awaitable = condition
 	if given["open"] == "timer" {
 		open = workflow.PrepareTimer(10 * time.Minute)
