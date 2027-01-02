@@ -106,9 +106,10 @@ class Switch:
             # An answer that was held when its worker left still waits at its gate, but it counts no more.
             self.held = [(gate, gate.waiting) for gate in run.proxy.gates if gate.closed and gate.waiting and gate is not self.polls]
             # The Server gives these to another worker only after the time that the lost one had for them.
-            self.left = list(run.proxy.open_tasks.values())
-            run.proxy.open_tasks.clear()
-            self.gone_at = time.time()
+            with run.proxy.lock:
+                self.left = list(run.proxy.open_tasks.values())
+                run.proxy.open_tasks.clear()
+                self.gone_at = time.time()
             # A held activity ends only when one of these files is there.
             release = getattr(run, "release", None)
             self.let_go = bool(release and (release.exists() or list(release.parent.glob(f"{release.name}-*"))))
@@ -139,6 +140,8 @@ class Switch:
         result = matrix.run_case(self.options, self.case)
         if self.outlived:
             result["wrong"].append("a process of the lost worker was still there, so this run shows nothing")
+        if self.gone_at:  # Tasks that were on their way to the lost worker.
+            self.left += [task for task in self.run.proxy.given if task["polled_at"] < self.gone_at <= task["at"]]
         return {**result, "after": self.after, "switched": self.switched, "events_before": self.events, "tasks": self.tasks, "histories": self.histories,
                 "stopped_at": self.stopped_at, "gone_at": self.gone_at, "left": self.left, "let_go": self.let_go, "killed": not self.options.stop, "case": self.case}
 
@@ -258,6 +261,27 @@ def held_too_long(result: dict) -> str | None:
     return f"{len(held)} answers, for {len(result['wrong'])} failures" if len(held) >= len(result["wrong"]) and result["left"] else None
 
 
+DELIVERY = ("CancellationScopeRequested", "CancellationScopeDeliveryPrepared", "CancellationScopeDelivered")
+
+
+def held_past_the_lease(result: dict) -> str | None:
+    """The case held the new worker's `prepare` until the lost worker's activity had come back. The task was no longer the worker's then.
+
+    The Server refuses it, and the worker delivers the cancellation in the run's next task, once.
+    """
+    events = result["histories"].get("run", [])
+    kinds = [event["event_type"] for event in events]
+    lost = {task["type"].split()[0] for task in result["left"] if task["kind"] == "activity"}
+    if result["case"].get("moment") != "during_delivery" or len(result["wrong"]) != 1 or [kinds.count(kind) for kind in DELIVERY] != [1, 1, 1]:
+        return None
+    asked, prepared, delivered = (kinds.index(kind) for kind in DELIVERY)
+    back = [event for event in events[asked:prepared] if event["event_type"] == "ActivityRetryScheduled" and event["payload"].get("activity_type") in lost]
+    if not back or not delivered > prepared or kinds[-1] != "WorkflowCompleted":
+        return None
+    held = seconds(back[0]["timestamp"]) - seconds(events[asked]["timestamp"])
+    return f"it was held for {held:.0f} s, and a task's lease lasts {KEPT} s" if held > KEPT else None
+
+
 def cancelled_before_a_new_attempt(result: dict) -> str | None:
     """The lost worker had begun a local activity, which history doesn't have. The run was cancelled before another worker could run it again."""
     events, printed = result["histories"].get("run", []), result.get("worker", [])
@@ -276,6 +300,18 @@ def cancelled_before_a_new_attempt(result: dict) -> str | None:
         return None  # The activity could have ended before the loss, or the lost worker went on with the run.
     lost = result["stopped_at"] - cancelled
     return f"it was cancelled {abs(lost):.2f} s {'before' if lost > 0 else 'after'} the loss, and another worker delivered that {delivered - cancelled:.1f} s later"
+
+
+def ran_again(result: dict) -> str | None:
+    """The lost worker had run a local activity, or begun it, and the Server didn't know that yet."""
+    printed = [line for line in result.get("worker", []) if line.startswith(("local ", "== "))]
+    if not result["killed"] or not any(task["kind"] == "workflow" for task in result["left"]) or printed != ["local kept", "== the new worker", "local kept"]:
+        return None
+    began = [seconds(event["timestamp"]) for events in result["histories"].values() for event in events
+             if event["event_type"] == "ActivityStarted" and event["payload"].get("activity_type") == "matrix.held"]
+    if len(began) != 1 or began[0] <= result["gone_at"]:
+        return None
+    return f"the Server learned of it {began[0] - result['gone_at']:.1f} s after the loss, from another worker"
 
 
 def stopped_with_the_next_step(result: dict) -> str | None:
@@ -314,8 +350,12 @@ REASONS = [
      "says": r"^timed out waiting for the activity$"},
     {"name": "the case held an answer longer than the worker waits", "rule": held_too_long,
      "says": r"^the worker logged error workflow task failed .*complete workflow task: request_failed: no complete answer within"},
+    {"name": "the case held the cancellation longer than a task's lease", "rule": held_past_the_lease,
+     "says": r"^the Server refused workflow-tasks/\*/cancellation-scopes/prepare: cancellation_scope_workflow_claim_mismatch$"},
     {"name": "the run was cancelled before another worker began the lost local activity again", "rule": cancelled_before_a_new_attempt,
      "says": r"^history doesn't have one result of each activity: \[\]$"},
+    {"name": "the worker was lost before it could report the local activity", "rule": ran_again,
+     "says": r"^these activities ran: \['local kept', 'local kept'\], not \['local kept'\]$"},
     {"name": "the lost worker had the task that stops the open member", "rule": stopped_with_the_next_step,
      "says": r"^the open member wasn't stopped before the next activity$"},
 ]

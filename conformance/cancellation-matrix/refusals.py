@@ -21,6 +21,7 @@ REPLACED = {
 # The answer to a worker that asks too early: a cancelled scope waits until the cancelled child has ended.
 WAITS = {"workflow-tasks/*/cancellation-scopes/deliver: cancellation_scope_child_completion_not_established"}
 LOGGED = re.compile(r"""\b409\b(?! ?ms).*?(?:\(|\breason[\\"']*[:=] ?[\\"']*)(?P<reason>[a-z]+_[a-z_]+)|\b409\b(?! ?ms)""")
+TASK = re.compile(r"""'task_id': '(\w+)'""")
 
 
 # Python's HTTP client logs a refused heartbeat without its reason. It only ever says that the lease is over.
@@ -51,6 +52,22 @@ def logged(lines: list[str]) -> list[str]:
             why = "heartbeat"
         refusals.append(f"log: {why}")
     return refusals
+
+
+def without_late_reports(lines: list[str]) -> list[str]:
+    """Leaves out a second report of a cancellation: the Server refuses a request with `cancellation_requested`, which ends
+    the claim, and Python still sends a /fail for that attempt. The reason is then `workflow_task_attempt_mismatch` if the
+    worker has the task again already. Each refused request explains one such report of its own task."""
+    told, kept = [], []
+    for line in lines:
+        task = TASK.search(line)
+        if task and "cancellation_requested" in line:
+            told.append(task[1])
+        elif task and "failed to report a refused" in line and "workflow_task_attempt_mismatch" in line and task[1] in told:
+            told.remove(task[1])
+            continue
+        kept.append(line)
+    return kept
 
 
 class Crossings:
