@@ -520,7 +520,8 @@ def late_calls(sdk: str) -> list[dict]:
     limit = {"op": "condition", "id": 41, "signals": 99, "seconds": 1}
     inner = {"op": "scope", "id": 3, "steps": [act(41), act(43)], "clean": []}
     same = {"activity": act(41), "timer": timer, "child": {"op": "child", "id": 41, "clean": [], "steps": [act(42)]}, "local": act(41, local=True), "condition": limit, "race": race, "group": group}
-    calls = {kind: (step, step) for kind, step in same.items()} | {"policy": (group, group | {"policy": "cancel_remaining"}), "settle": (group, group | {"policy": "settle"}), "scope": (inner, inner), "shield": (inner, inner | {"shield": True}),
+    calls = {kind: (step, step) for kind, step in same.items()} | {"policy": (group, group | {"policy": "cancel_remaining"}), "settle": (group, group | {"policy": "settle"}), "failed": (group, {"op": "group", "id": 40, "policy": "cancel_remaining", "members": [act(41, fails=1, attempts=1), act(43, ms=5000, heartbeat=4)]}),
+                                                                   "reversed": (race | {"members": race["members"][::-1]},) * 2, "scope": (inner, inner), "shield": (inner, inner | {"shield": True}),
                                                                    "other": (act(41), group), "timer.activity": (timer, act(41)), "activity.timer": (act(41), timer)}
     for name, (first, then) in calls.items():
         after = [then, act(50), act(51)]
