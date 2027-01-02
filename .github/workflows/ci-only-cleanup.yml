@@ -1,0 +1,59 @@
+name: Updates in a cleanup (server#2390) with five SDKs
+on:
+  push:
+    branches: [general/ci-only-cleanup]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  suites:
+    name: ${{ matrix.part.name }} (${{ matrix.sdk }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        sdk: [go, php, python, rust, typescript]
+        part:
+          - { name: messages, part: messages }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/use-sdk # local
+        with:
+          sdk: ${{ matrix.sdk }}
+          source: ${{ fromJSON('{"go":"c79a7f773a9de6052171d0ac23b5427a993274af","php":"7383b3b109acb3c2c49d873e75717f18459ad6a1","python":"acfc9198e19ed3e95a586d9e6fa30d0a0b35ddf5","rust":"faeb8b293438c70bdbb6ff8b7b2c0ef308088985","typescript":"fdadcf8d0f22ba5e302904a7ffa59d9935651387"}')[matrix.sdk] }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: image
+          path: ${{ runner.temp }}/image
+          repository: durable-workflow/server
+          run-id: 53293901429
+          github-token: ${{ github.token }}
+      - name: Load the Server
+        run: |
+          set -euo pipefail
+          docker load -i "$RUNNER_TEMP/image/image.tar.gz"
+          docker image inspect general-srv374-cleanup:a --format '{{.Id}}'
+          [ "$(docker image inspect general-srv374-cleanup:a --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = e9adea7d86754a2e551e598f0daa50f3ceadf374 ]
+      - name: Run them
+        env:
+          MATRIX_SDK: ${{ matrix.sdk }}
+          MATRIX_IMAGE: general-srv374-cleanup:a
+          MATRIX_PART: ${{ matrix.part.part }}
+          MATRIX_SUITES: ${{ matrix.part.suites }}
+          MATRIX_POINTS: middle
+        run: python3 -I conformance/cancellation-matrix/ci.py
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ${{ matrix.part.name }} ${{ matrix.sdk }}
+          path: |
+            build/cancellation-matrix/*.json
+            build/cancellation-matrix/server*
+            build/cancellation-matrix/lost-worker
+          retention-days: 14
+          if-no-files-found: ignore
