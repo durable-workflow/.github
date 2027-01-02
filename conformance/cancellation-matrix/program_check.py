@@ -198,10 +198,18 @@ class Check:
                "the activity was cancelled" if history and call.get("activity_attempt_id") in history.ids({"ActivityCancellationAcknowledged"}, "activity_attempt_id") else
                "the run had ended" if history and call["kind"] == "activity" and history.of(ENDS) else
                "its worker had been asked to stop" if worker["told"] and call["kind"] == "activity" and worker["ended"] and worker["ended"] - worker["told"] > worker["shutdown"] - 1 else
+               "its worker had been asked to stop, the run was cancelled, and another one got it" if self.stopped_cancelled(worker, task, call, history) else
                "its worker was asked to stop during a local activity that runs alone (durable-workflow/.github#1111)" if self.stopped_alone(worker, task, call) else None)
         self.counts[f"no answer, {why or 'NOT EXPLAINED'}: {call['kind']} task"] += 1
         if why is None:
             self.fault(f"no answer to a {call['kind']} task", f"{worker['name']} got {task} at {call['at']:.3f} and never answered. {history.last() if history else ''}", call.get("run_id"))
+
+    def stopped_cancelled(self, worker: dict, task: str, call: dict, history: History | None) -> bool:
+        """Whether the run was cancelled while its worker, which had been asked to stop, still worked on the task. It gave the task back, and another one had it at once."""
+        if call["kind"] != "workflow" or not history or not worker["told"] or call["at"] > worker["told"]:
+            return False
+        until = worker["ended"] or math.inf
+        return any(worker["told"] <= at <= until and self.went_on(worker, task, at, at + 2) for at, _ in history.of(RUN_CANCELLED))
 
     def stopped_alone(self, worker: dict, task: str, call: dict) -> bool:
         """Whether the worker was asked to stop while a local activity outside of groups and scopes ran or waited for its next attempt, and gave up after its time. Another one got the task when the lease was over at the latest, and the run ended."""
@@ -541,7 +549,7 @@ class Check:
             over = next((index for index, (kind, payload) in enumerate(kinds) if kind == "TimerFired" and payload.get("timer_kind") == "condition_timeout"), math.inf)
             did = next((index for index, (kind, payload) in enumerate(kinds) if kind in ("ActivityCompleted", "ChildRunCompleted", "TimerFired") and payload.get("sequence") == sequence_of(setter, history)), math.inf)
             line = next((line for line in self.saw(history) if re.match(rf"(condition {step['id']}|group {step.get('in', '-')}) ", line)), "")
-            if ("true" in line.lower()) != (did < over):
+            if bool(re.search("[Tt]rue|Satisfied", line)) != (did < over):
                 self.fault("a condition didn't go by the history", f"{line!r}, and the step ended {'before' if did < over else 'after'} the time limit", run["run"])
 
     def idle(self, run: str, program: str, until: float) -> None:

@@ -147,6 +147,15 @@ class Check(unittest.TestCase):
         self.assertIn(never, faults(25, polled=4.5), "it got the task after it was asked to stop")
         self.assertIn(never, faults(25, lines=[]), "no local activity was running")
 
+    def test_a_stopping_worker_may_leave_a_cancelled_run_to_another_one(self):
+        def faults(cancelled, next_one):
+            history = [event(cancelled, "CooperativeCancellationRequested"), event(next_one + 1, "CooperativeCancellationDelivered"), event(next_one + 2, "WorkflowCancelled")]
+            return found(history=history, status="cancelled", stop=(3, 6), calls=[call(1, "poll")], before={"calls": [call(next_one, "poll"), call(next_one + 1, "complete")], "lost": []})
+        never = "no answer to a workflow task"
+        self.assertNotIn(never, faults(4, 5))
+        self.assertIn(never, faults(4, 7), "nobody had it for three seconds")
+        self.assertIn(never, faults(1, 5), "it was cancelled long before")
+
     def test_a_stopping_worker_keeps_what_it_runs(self):
         """It was asked to stop at 3, and its time is 10 seconds. Until then it isn't lost (durable-workflow/.github#1045)."""
         def twice(ended, again, how="stopped", stop=(3, 20), local=True):
