@@ -51,7 +51,7 @@ class Process(Worker):
         self.lines: list[tuple[float, str]] = []
         self.lost: list[list[float | None]] = []  # from when until when it was frozen or dead
         self.sent: list[tuple[float, str, str]] = []  # when the worker sent what about which task
-        self.beats: list[float] = []  # when the Server took a heartbeat of the worker itself
+        self.beats: dict[str, list[float]] = {}  # when the Server heard from which worker: it registered, or sent a heartbeat of its own
         self.told: float | None = None  # when it was asked to stop
         self.ended: float | None = None
         self.frozen = False
@@ -106,8 +106,8 @@ class Process(Worker):
         """Writes the request down. Gives another answer if the worker doesn't get this one."""
         kind, _, route = path.partition("/worker/")[2].partition("-tasks/")
         found = json.loads(answer or b"{}") or {}
-        if path.endswith("/worker/heartbeat") and status < 300:
-            self.beats.append(time.time())
+        if path.endswith(("/worker/heartbeat", "/worker/register")) and status < 300:
+            self.beats.setdefault(json.loads(body)["worker_id"], []).append(time.time())
         if route == "poll":
             if task := found.get("task"):
                 if kind == "workflow" and self.lost_with(task):

@@ -81,7 +81,7 @@ def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict]
     """What is wrong with one run that one worker had. Another one may have had it `before`."""
     said = lambda lines: [(BEGAN + line.pop("at"), json.dumps(line)) for line in map(dict, lines)]
     worker = {"name": "w1", "calls": [call | {"at": BEGAN + call["at"]} for call in calls], "lines": said(lines),
-              "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "beats": [BEGAN + at for at in beats], "sent": [(BEGAN + at, "t1", what) for at, what in sent], "told": BEGAN + stop[0], "shutdown": 10, "ended": BEGAN + stop[1], "code": 0}
+              "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "beats": {"w1": [BEGAN + at for at in beats]}, "sent": [(BEGAN + at, "t1", what) for at, what in sent], "told": BEGAN + stop[0], "shutdown": 10, "ended": BEGAN + stop[1], "code": 0}
     others = [] if before is None else [worker | {"name": "w0", "lines": said(before.get("lines", [])), "calls": [call | {"at": BEGAN + call["at"]} for call in before["calls"]], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in before["lost"]]}]
     run = {"id": "p-1", "run": RUN, "program": {"id": "1", "steps": []}, "history": list(history) or [event(7, "WorkflowCompleted")], "children": [], "replay": [], "open": False, "status": "completed"} | run
     return [fault["kind"] for fault in program_check.check({"workers": [worker, *others], "runs": [run], "did": list(did)}).faults]
@@ -161,6 +161,12 @@ class Check(unittest.TestCase):
         self.assertEqual(found(stop=(3, 48), beats=[1]), [silent])
         self.assertEqual(found(stop=(3, 48), beats=[1, 14, 27]), [silent])
         self.assertEqual(found(stop=(3, 13), beats=[1]), [])
+
+    def test_a_busy_worker_says_that_it_is_alive(self):
+        silent = "a worker fell silent"
+        self.assertEqual(found(beats=[1, 14, 30, 43]), [])
+        self.assertEqual(found(beats=[1, 14, 37, 43]), [silent])
+        self.assertEqual(found(beats=[1, 14, 37, 43], lost=[(20, 22)]), [])
 
     def test_a_worker_reports_the_end_of_a_local_activity_at_once(self):
         """Also while the Server takes its time for another answer."""

@@ -660,7 +660,15 @@ def slow(sdk: str) -> list[dict]:
     bodies += [("heartbeats", {"op": "activity", "id": 5, "ms": 6000, "heartbeat": 4, "every": 1000, "attempts": 1}),
                ("race", {"op": "race", "id": 4, "loser": "leave", "members": [{"op": "activity", "id": 5, "ms": 2400}, {"op": "timer", "id": 6, "seconds": 3}]}),
                ("stop", {"op": "activity", "local": True, "id": 5, "ms": 12_000, "fails": 0, "attempts": 1})]
-    return [{"id": f"slow.{how}.{name}", "slow": how, "clean": [], "steps": [body, {"op": "activity", "id": 9, "ms": 50}]} | ({"away": "stop"} if name == "stop" else {}) | {
+    # A worker is busy with one workflow task for about 40 seconds. Meanwhile the Server has to hear from it, or it gives the task to another one.
+    for length, ms, numbers in (("short", 450, (90, 22, 15)), ("middle", 2400, (16, 12, 12)), ("long", 40_000, (1, 2, 1))):
+        row, group, policy = ([{"op": "activity", "local": True, "id": 20 + at, "ms": ms, "fails": 0, "attempts": 1} for at in range(number)] for number in numbers)
+        bodies.append((f"busy.{length}.alone", row))
+        if "local member" not in CANNOT[sdk]:
+            bodies.append((f"busy.{length}.group", {"op": "group", "id": 4, "members": [*group, {"op": "timer", "id": 6, "seconds": 1}]}))
+        if "local policy" not in CANNOT[sdk]:
+            bodies.append((f"busy.{length}.policy", [step | {"on_cancel": "try_cancel"} for step in policy]))
+    return [{"id": f"slow.{how}.{name}", "slow": how, "clean": [], "steps": [*(body if isinstance(body, list) else [body]), {"op": "activity", "id": 9, "ms": 50}]} | ({"away": "stop"} if name == "stop" else {}) | {
         "outside": [{"ms": 3000 + 700 * number, "cancel": ["nothing"]} for number in range(8)] if name.startswith("updates") else []} for how in ("request", "answer") for name, body in bodies]
 
 

@@ -131,9 +131,15 @@ class Check:
             self.fault("a worker ended by itself", f"{worker['name']} ended with {worker['code']}: {worker['output'][-12:]}")
         # The Server takes a worker for dead that it hasn't heard for 30 seconds. It may notice that only sometimes.
         if (told := worker["told"]) and worker["ended"] and worker["ended"] > told + 18 and not worker["lost"]:
-            moments = [max((at for at in worker["beats"] if at <= told), default=told), *(at for at in worker["beats"] if at > told), worker["ended"]]
+            beats = sorted(itertools.chain(*worker["beats"].values()))
+            moments = [max((at for at in beats if at <= told), default=told), *(at for at in beats if at > told), worker["ended"]]
             if (silence := max(after - before for before, after in itertools.pairwise(moments))) > 18:
                 self.fault("a stopping worker fell silent", f"{worker['name']} was asked to stop at {worker['told']:.3f}, ended at {worker['ended']:.3f}, and sent no heartbeat for {silence:.1f} seconds")
+        # Before that, too. A worker has an ID for each of its processes, or for each time that it registered.
+        for name, beats in worker["beats"].items():
+            for before, after in itertools.pairwise(sorted(beats)):
+                if after - before > 20 and not self.lost(worker, before, after):
+                    self.fault("a worker fell silent", f"{worker['name']} ({name}) sent no heartbeat for {after - before:.1f} seconds from {before:.3f}")
         for what in worker["broken"]:
             self.fault("the proxy couldn't handle a request", f"{worker['name']}: {what}")
         for line in worker["output"]:
@@ -797,6 +803,9 @@ class Check:
     def started(self, run: str, history: History) -> None:
         """If the Server admits an attempt of a local activity, its function begins, and at once: its time runs."""
         began = {told["call"]: at for worker in self.report["workers"] for at, line in worker["lines"] if (told := json.loads(line))["what"] == "start"}
+        for at, _ in history.of({"RepairRequested"}):
+            if history.delay and (worker := self.holder("run_id", run, at)) and not self.hit(worker, at - 30, at):
+                self.fault("the Server took a task from a live worker", f"{worker['name']} had it until {at:.3f}", run)
         stops = history.of({"CancellationScopeRequested"} | RUN_CANCELLED)
         for at, payload in history.of({"ActivityStarted"}):
             if not payload.get("local_preparation") or (late := began.get(payload["activity_attempt_id"], math.inf) - at - history.delay) < 1:
