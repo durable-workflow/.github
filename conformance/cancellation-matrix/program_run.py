@@ -44,8 +44,8 @@ FIELDS = ("workflow_task_attempt", "activity_attempt_id", "attempt_number", "wor
 class Process(Worker):
     """One worker behind a proxy of its own, which writes down what the worker asks and what the Server answers."""
 
-    def __init__(self, driver: Driver, name: str):
-        self.name, self.driver = name, driver
+    def __init__(self, driver: Driver, name: str, shutdown: int):
+        self.name, self.driver, self.shutdown = name, driver, shutdown
         self.calls: list[dict] = []
         self.lines: list[tuple[float, str]] = []
         self.lost: list[list[float | None]] = []  # from when until when it was frozen or dead
@@ -55,7 +55,7 @@ class Process(Worker):
         self.next = time.time() + driver.random.uniform(1, 15)
         self.proxy = Proxy(driver.options.server, *driver.options.also)
         self.proxy.before, self.proxy.seen = self.before, self.seen
-        super().__init__(driver.options.worker, self.proxy.url, driver.options.token, driver.queue, driver.options.cache, {})
+        super().__init__(driver.options.worker, self.proxy.url, driver.options.token, driver.queue, driver.options.cache, {"SHUTDOWN": str(shutdown)})
 
     def read(self) -> None:
         with self.process.stdout as lines:
@@ -144,7 +144,7 @@ class Process(Worker):
 
     def report(self) -> dict:
         return {"name": self.name, "calls": self.calls, "lines": self.lines, "output": self.output, "broken": self.proxy.broken, "lost": self.lost, "told": self.told,
-                "ended": self.ended, "code": self.process.poll()}
+                "shutdown": self.shutdown, "ended": self.ended, "code": self.process.poll()}
 
 
 class Driver:
@@ -182,13 +182,19 @@ class Driver:
 
     # The workers.
 
-    def new(self) -> Process:
-        return Process(self, f"w{len(self.slots) + len(self.leaving) + len(self.gone) + 1}-{self.random.randrange(10**6)}")
+    def new(self, shutdown: int = program_check.SHUTDOWN) -> Process:
+        return Process(self, f"w{len(self.slots) + len(self.leaving) + len(self.gone) + 1}-{self.random.randrange(10**6)}", shutdown)
 
-    def replace(self, place: int) -> None:
+    def replace(self, place: int, *shutdown: int) -> None:
         old = self.slots[place]
         self.leaving.append(old)
-        self.slots[place] = self.new()
+        self.slots[place] = self.new(*shutdown)
+
+    def replace_all(self, *shutdown: int) -> None:
+        for worker in self.slots:
+            worker.tell()
+        for place in range(len(self.slots)):
+            self.replace(place, *shutdown)
 
     def disturb(self) -> None:
         for place, worker in enumerate(self.slots):
@@ -234,6 +240,8 @@ class Driver:
         together = next((number for number, run in enumerate(self.waiting) if run["program"].get("away") != how), len(self.waiting))
         room = min(together, max(0, AT_ONCE - len(self.open_runs())))
         chosen, self.waiting = self.waiting[:room], self.waiting[room:]
+        if how == "stop":
+            self.replace_all(60)
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(self.start, chosen))
         return bool(chosen)
@@ -276,7 +284,7 @@ class Driver:
                 worker.thaw()
 
     def leave(self) -> None:
-        """The Server goes away for 3 seconds once the activities of all the runs that ask for it have begun."""
+        """The Server goes away for 3 seconds once the activities of all the runs that ask for it have begun, or all workers are asked to stop and others take their places."""
         runs = {run["run"]: run["program"]["away"] for run in self.open_runs() if "away" in run["program"]}
         if not runs or runs.keys() & self.left:
             return
@@ -286,6 +294,9 @@ class Driver:
             time.sleep(1.5)
             how = next(iter(runs.values()))
             self.note("away", how=how)
+            if how == "stop":
+                self.replace_all()
+                return
             for worker in self.slots:
                 worker.proxy.leave(how)
             time.sleep(3)

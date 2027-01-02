@@ -821,7 +821,9 @@ func main() {
 	defer done()
 	fmt.Println("ready")
 	shutdown := 10 * time.Second
-	if os.Getenv("SHUTDOWN") == "default" {
+	if seconds, err := strconv.Atoi(os.Getenv("SHUTDOWN")); err == nil {
+		shutdown = time.Duration(seconds) * time.Second
+	} else if os.Getenv("SHUTDOWN") == "default" {
 		shutdown = 0
 	}
 	polls := 2 * time.Second

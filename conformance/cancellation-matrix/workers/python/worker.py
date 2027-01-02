@@ -569,7 +569,7 @@ async def main():
             worker_id=os.environ.get("WORKER_ID"),
             poll_timeout=float(os.environ.get("POLL_SECONDS", "2")),
             sticky_cache_capacity=int(os.environ.get("CACHE_SIZE", "0")),
-            **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": 10}),
+            **({} if os.environ.get("SHUTDOWN") == "default" else {"shutdown_timeout": int(os.environ.get("SHUTDOWN", "10"))}),
             **({"activity_processes": True} if os.environ.get("ACTIVITY_PROCESSES") else {}),
         )
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, lambda: asyncio.ensure_future(worker.stop()))

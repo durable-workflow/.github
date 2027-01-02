@@ -96,9 +96,13 @@ class Check:
         """Whether the worker was killed, or frozen for at least so many seconds, at any time between these."""
         return any(start <= until and (end is None or end + AFTER_A_FREEZE >= since and end - start >= least) for start, end in worker["lost"])
 
-    def hit(self, worker: dict, since: float, until: float, least: float = 0) -> bool:
-        """Whether the driver killed, froze or stopped the worker between these. Nothing else makes the loss of a worker true, whatever the SDK or the Server says."""
-        return any(start <= until and (end is None or end >= since and end - start >= least) for start, end in worker["lost"]) or worker["told"] is not None and worker["told"] <= until
+    def hit(self, worker: dict, since: float, until: float) -> bool:
+        """Whether the driver killed or froze the worker between these, or asked it to stop."""
+        return any(start <= until and (end is None or end >= since) for start, end in worker["lost"]) or worker["told"] is not None and worker["told"] <= until
+
+    def gone(self, worker: dict, at: float) -> bool:
+        """Whether the worker had stopped by then, or its time for that was over. Until then, a worker that was asked to stop keeps what it runs."""
+        return worker["told"] is not None and (at > worker["told"] + worker["shutdown"] - 1 or worker["ended"] is not None and worker["ended"] < at + 1)
 
     def all(self) -> None:
         for worker in self.report["workers"]:
@@ -175,7 +179,7 @@ class Check:
                "its worker had just been asked to stop, and another one got it" if worker["told"] and call["at"] > worker["told"] - 1 and self.went_on(worker, task, call["at"], call["at"] + 2) else
                "the activity was cancelled" if history and call.get("activity_attempt_id") in history.ids({"ActivityCancellationAcknowledged"}, "activity_attempt_id") else
                "the run had ended" if history and call["kind"] == "activity" and history.of(ENDS) else
-               "its worker had been asked to stop" if worker["told"] and call["kind"] == "activity" and worker["ended"] and worker["ended"] - worker["told"] > SHUTDOWN - 1 else
+               "its worker had been asked to stop" if worker["told"] and call["kind"] == "activity" and worker["ended"] and worker["ended"] - worker["told"] > worker["shutdown"] - 1 else
                "its worker was asked to stop during a local activity that runs alone (durable-workflow/.github#1111)" if self.stopped_alone(worker, task, call) else None)
         self.counts[f"no answer, {why or 'NOT EXPLAINED'}: {call['kind']} task"] += 1
         if why is None:
@@ -184,7 +188,7 @@ class Check:
     def stopped_alone(self, worker: dict, task: str, call: dict) -> bool:
         """Whether the worker was asked to stop while a local activity outside of groups and scopes ran or waited for its next attempt, and gave up after its time. Another one got the task when the lease was over at the latest, and the run ended."""
         run, told, ended = call.get("run_id"), worker["told"], worker["ended"]
-        if call["kind"] != "workflow" or run not in self.programs or not told or not ended or ended - told < SHUTDOWN - 1 or call["at"] > told or not self.went_on(worker, task, ended - 1, ended + LEASE + 2) or not self.histories[run].of(ENDS):
+        if call["kind"] != "workflow" or run not in self.programs or not told or not ended or ended - told < worker["shutdown"] - 1 or call["at"] > told or not self.went_on(worker, task, ended - 1, ended + LEASE + 2) or not self.histories[run].of(ENDS):
             return False
         mine = [line for at, text in worker["lines"] if at < ended and (line := json.loads(text))["what"] in ("start", "end") and line["run"] == run and line.get("local", True)]
         if not mine:
@@ -304,10 +308,10 @@ class Check:
             else:
                 self.counts["a time limit, and the right end"] += 1
 
-    def overdue(self, run: str, step: str, call: dict) -> bool:
+    def overdue(self, run: str, step: str, call: dict, again: dict) -> bool:
         """Whether a local activity has another attempt because it ran longer than its time limit. Its `call` isn't the attempt's ID."""
         limit = self.steps.get((run, step), {}).get("limit")
-        return bool(limit and call.get("local") and call["ended"] is not None and limit - 0.2 < call["ended"] - call["at"])
+        return bool(limit and call.get("local") and limit - 0.2 < (call["ended"] or again["at"]) - call["at"])
 
     def activities(self) -> None:
         """Each start of an activity has an end, and a second one has a reason."""
@@ -330,7 +334,7 @@ class Check:
                 self.limited(run, step, calls)
             for call, again in zip(calls, [*calls[1:], None]):
                 lost = self.lost(call["worker"], call["at"], call["ended"] or (again or {}).get("at") or float("inf"))
-                if again and not lost and not call.get("local") and not any(each.get("activity_attempt_id") == call["call"] and each["route"] in ("complete", "fail") for each in call["worker"]["calls"]):
+                if again and call["ended"] and not lost and not call.get("local") and not any(each.get("activity_attempt_id") == call["call"] and each["route"] in ("complete", "fail") for each in call["worker"]["calls"]):
                     # Its worker was lost between the function's end and the report of it.
                     lost = self.lost(call["worker"], call["at"], call["ended"] + 1)
                 stops = call["worker"]["told"] is not None and (call["ended"] or float("inf")) > call["worker"]["told"]
@@ -340,10 +344,10 @@ class Check:
                     self.fault("an activity never stops", f"step {step}, attempt {call['attempt']}, in {call['worker']['name']} since {call['at']:.3f}", run)
                 if again is None:
                     continue
-                why = ("its worker was lost" if lost else "it failed" if call["how"] == "failed" and again["attempt"] > call["attempt"] else "its worker stopped" if stops and call["how"] != "returned" else
+                why = ("its worker was lost" if lost else "it failed" if call["how"] == "failed" and again["attempt"] > call["attempt"] else "its worker stopped" if stops and call["how"] != "returned" and self.gone(call["worker"], again["at"]) else
                        # Between two attempts of a local activity that runs alone. The next worker begins with the first one (durable-workflow/.github#1111).
-                       "its worker stopped" if call.get("local") and call["worker"]["told"] and call["ended"] and call["ended"] < call["worker"]["told"] < again["at"] else
-                       "its time was over" if call["call"] in timed_out or self.overdue(run, step, call) else
+                       "its worker stopped" if call.get("local") and call["ended"] and call["ended"] < (call["worker"]["told"] or 0) and self.gone(call["worker"], again["at"]) else
+                       "its time was over" if call["call"] in timed_out or self.overdue(run, step, call, again) else
                        self.ran_again(run, call["worker"], call["at"], again["worker"], again["at"]) if call.get("local") else None)
                 self.counts[f"again, {why or 'WITHOUT A REASON'}: activity"] += 1
                 if why is None:
@@ -379,7 +383,8 @@ class Check:
             self.holder("run_id", run, began) if self.local(run, payload) else None)
         if had is None:  # The answer with the task reached nobody, so its worker was gone by then.
             return any(self.hit(worker, began - 30, began + 2) for worker in self.report["workers"])
-        return self.hit(had, began - 0.5, at, 1)
+        # Nothing else makes the loss of a worker true, whatever the SDK or the Server says.
+        return self.gone(had, at) or any(start <= at and (end is None or end >= began - 0.5 and end - start >= 1) for start, end in had["lost"])
 
     def local(self, run: str, payload: dict) -> bool:
         return any(each["activity_execution_id"] == payload["activity_execution_id"] and bool(self.steps.get((run, line_of(each)), {}).get("local")) for each in self.scheduled(self.histories[run]))
@@ -393,7 +398,7 @@ class Check:
             return any(call["task"] == task and call["status"] >= 400 and not str((call.get("answer") or {}).get("reason")).startswith("lease_") and since - 1 <= call["at"] <= until for call in who["calls"])
         return ("its worker was lost" if self.lost(worker, at, again) else "the Server had refused its task" if refused(worker, at, again) else
                 "another worker had got the second one's task" if other is not worker and refused(other, again, again + 2) else
-                "its worker stopped" if worker["told"] and at > worker["told"] - 1 else None)
+                "its worker stopped" if self.gone(worker, again) and at > worker["told"] - 1 else None)
 
     def effects(self) -> None:
         """The function of a side effect runs once. It runs again only if the Server never got the task in which it ran."""
@@ -728,22 +733,24 @@ class Check:
             self.fault("the cleanup of a scope was lost", f"activities {sorted(missing)} never began", run["run"])
 
     def survived(self, run: dict) -> None:
-        """The Server was away while this activity ran, and its one attempt completed."""
+        """The Server was away while this activity ran, or its worker was asked to stop. Its one attempt completed."""
         how, step = run["program"]["away"], self.steps[run["run"], "5"]
         left, back = ([did["at"] for did in self.report["did"] if did["what"] == what and did["how"] == how] for what in ("away", "back"))
         lines = [(at, told) for worker in self.report["workers"] for at, line in worker["lines"] if (told := json.loads(line)).get("run") == run["run"] and told.get("id") == 5]
         began, ended = ([at for at, told in lines if told["what"] == what] for what in ("start", "end"))
-        tried = left and back and began and ended and began[0] < left[0] and (left[0] < ended[0] < back[0] if step.get("silent") else back[0] < ended[0])
+        if how == "stop":  # The Server takes a worker for dead that it hasn't heard for 30 seconds.
+            back = [at + 35 for at in left]
+        tried = left and back and began and ended and began[0] < left[0] and (left[0] < ended[0] < back[0] if step.get("silent") and how != "stop" else back[0] < ended[0])
         if tried and "every" in step:
             # A heartbeat was due meanwhile, and the worker had a second left to repeat it.
             heard = [at for at, _ in self.histories[run["run"]].of({"ActivityHeartbeatRecorded"}, left[0] + 0.5)] or began
             tried = left[0] < began[0] + step["every"] / 1000 < back[0] < heard[-1] + step["heartbeat"] - 1
         if not tried:
-            self.fault("not tried", f"the Server was away from {left} to {back}, and the activity ran from {began} to {ended}", run["run"])
+            self.fault("not tried", f"the Server was away, or the worker stopping, from {left} to {back}, and the activity ran from {began} to {ended}", run["run"])
         elif [told["how"] for _, told in lines if told["what"] == "end"] != ["returned"] or run["status"] != "completed" or self.histories[run["run"]].of({"ActivityFailed", "ActivityTimedOut", "ActivityRetryScheduled"}):
-            self.fault("an activity didn't survive that the Server was away", f"{[(at, told['what'], told.get('how')) for at, told in lines]}", run["run"])
+            self.fault(f"an activity didn't survive {'that its worker was asked to stop' if how == 'stop' else 'that the Server was away'}", f"{[(at, told['what'], told.get('how')) for at, told in lines]}", run["run"])
         else:
-            self.counts[f"an activity went on while the Server was away: {how}"] += 1
+            self.counts[f"an activity went on while the Server was away or its worker stopped: {how}"] += 1
 
     def undelivered(self, run: dict, history: History) -> None:
         """A scope is cancelled, then a step ends that the workflow waits for in it: the workflow gets the cancellation there, or the cleanup never runs."""
