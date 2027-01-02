@@ -8,6 +8,7 @@ type Member = { kind: 'child' | 'timer' | 'condition'; seconds: number } | { kin
 interface Case {
   members: Member[];
   cancels: number;
+  pause: number;
   by: 'handle' | 'uncaught' | 'scope' | 'scope_awaited' | 'run' | 'failed_group';
   open: 'activity' | 'child';
   leaves: boolean;
@@ -86,7 +87,7 @@ export function losers({ CancelledError, defineActivity, defineSignal, defineWor
       const ended = await race(ctx);
       if (input.by === 'run') return JSON.stringify(await ended.loser.open);
       index = ended.index;
-      await ctx.sleep(4);
+      await ctx.sleep(input.pause);
       if (process.env['CORRECTED']) {
         said = 'corrected';
       } else {

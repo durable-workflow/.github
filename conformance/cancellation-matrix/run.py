@@ -2042,7 +2042,7 @@ class LoserRun(Run):
     workflow = "matrix.losers"
 
     def drive(self) -> list[dict]:
-        argument = {name: self.case[name] for name in ("members", "cancels", "by", "open", "leaves") if name in self.case} | {"idle": f"{self.queue}-idle"}
+        argument = {name: self.case[name] for name in ("members", "cancels", "by", "open", "leaves") if name in self.case} | {"idle": f"{self.queue}-idle", "pause": self.case.get("pause", 4)}
         self.run_id = self.cp.start(self.workflow, self.id, self.queue, [argument])["run_id"]
         self.start_worker(0)
         if self.case["by"] == "run":

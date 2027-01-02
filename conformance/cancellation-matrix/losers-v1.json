@@ -1,6 +1,6 @@
 {
   "schema": "durable-workflow.cancelled-race-member/v1",
-  "description": "A race of two members is decided. Four seconds later, the workflow cancels the member at `cancels`, and goes on with a timer and an activity. Except in `run`, the run isn't cancelled, and it has to complete, with each step once, and replay.",
+  "description": "A race of two members is decided. Four seconds later, or `pause` seconds, the workflow cancels the member at `cancels`, and goes on with a timer and an activity. Except in `run`, the run isn't cancelled, and it has to complete, with each step once, and replay.",
   "members": "A child with negative seconds fails after them. A condition never holds, and its seconds are its timeout.",
   "by": {
     "handle": "through the member's handle, or in Go and TypeScript with the call that cancels all losers. An activity and a timer can be cancelled like that. A child, a group and a signal can't: the call fails before anything is sent, and the workflow handles the error. In Python and TypeScript the workflow task fails all the same, and the run goes on with corrected code. A condition has no wait left to cancel.",
@@ -37,8 +37,8 @@
   {"id": "losers.child.condition.second", "by": "handle", "members": [{"kind": "child", "seconds": 0}, {"kind": "condition", "seconds": 0}], "cancels": 1, "wins": 0},
   {"id": "losers.child.timer_open.first", "by": "handle", "members": [{"kind": "timer", "seconds": 600}, {"kind": "child", "seconds": 0}], "cancels": 0, "wins": 1},
   {"id": "losers.child.timer_open.second", "by": "handle", "members": [{"kind": "child", "seconds": 0}, {"kind": "timer", "seconds": 600}], "cancels": 1, "wins": 0},
-  {"id": "losers.child.timer_fired.first", "by": "handle", "members": [{"kind": "timer", "seconds": 3}, {"kind": "child", "seconds": 0}], "cancels": 0, "wins": 1},
-  {"id": "losers.child.timer_fired.second", "by": "handle", "members": [{"kind": "child", "seconds": 0}, {"kind": "timer", "seconds": 3}], "cancels": 1, "wins": 0},
+  {"id": "losers.child.timer_fired.first", "by": "handle", "pause": 12, "members": [{"kind": "timer", "seconds": 10}, {"kind": "child", "seconds": 0}], "cancels": 0, "wins": 1},
+  {"id": "losers.child.timer_fired.second", "by": "handle", "pause": 12, "members": [{"kind": "child", "seconds": 0}, {"kind": "timer", "seconds": 10}], "cancels": 1, "wins": 0},
   {"id": "losers.child.signal.first", "by": "handle", "members": [{"kind": "signal"}, {"kind": "child", "seconds": 0}], "cancels": 0, "wins": 1, "only": ["go", "rust", "typescript"]},
   {"id": "losers.child.signal.second", "by": "handle", "members": [{"kind": "child", "seconds": 0}, {"kind": "signal"}], "cancels": 1, "wins": 0, "only": ["go", "rust", "typescript"]},
   {"id": "losers.group.condition.first", "by": "handle", "members": [{"kind": "condition", "seconds": 0}, {"kind": "group", "group": [0, 0]}], "cancels": 0, "wins": 1},
