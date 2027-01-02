@@ -51,9 +51,6 @@ KNOWN = [
     {"sdks": ("typescript",), "program": r"flag\..*\.close", "faults": "a condition didn't go by the history", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#376"},
     # It goes out while the worker reports the end of the task, and changes nothing.
     {"sdks": ("php",), "program": r"(slow|away)\..*", "faults": "refused: workflow heartbeat task_not_leased", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1058"},
-    # A race with a timer of no time, which the Server doesn't take.
-    {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"short\.race\.timer\.(zero|negative)", "faults": "development_selection_shape_unqualified|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2400"},
-    {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_retry_preparation_mismatch|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2411"},
     # An activity waits for a session that has ended.
     {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"session\.(again\.later|closed|closed\.again)", "faults": "a run stands still", "until": "Server 3.86.0, durable-workflow/server#2420"},
     {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"session\.closed\.again", "faults": "an activity didn't go by its session", "until": "Server 3.87.0, durable-workflow/server#2427"},
@@ -62,7 +59,7 @@ KNOWN = [
 ]
 
 # The SDKs that don't answer updates yet before a local activity starts.
-ANSWERS_LATE = {"php": "PHP SDK 3.81.0, durable-workflow/sdk-php#1059", "python": "Python SDK 2.76.0"}
+ANSWERS_LATE = {"php": "PHP SDK 3.81.0, durable-workflow/sdk-php#1059"}
 
 
 class History:

@@ -33,6 +33,8 @@ type randomStep struct {
 	Flag     bool         `json:"flag,omitempty"` // it waits for the flag
 	Policy   string       `json:"policy,omitempty"`
 	Loser    string       `json:"loser,omitempty"`
+	Keep     string       `json:"keep,omitempty"`
+	Step     *randomStep  `json:"step,omitempty"`
 	Ms       int          `json:"ms,omitempty"`
 	Fails    int          `json:"fails,omitempty"`
 	Final    bool         `json:"final,omitempty"` // no other attempt follows a failure
@@ -82,6 +84,7 @@ type programRun struct {
 	notes     int
 	flag      bool
 	cancelled bool // the run's cancellation has reached the workflow
+	kept      map[string]func(workflow.Context) (string, error)
 }
 
 type programRunKey struct{}
@@ -220,6 +223,19 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 		return said(workflow.ParallelWithOptions(ctx, workflow.ParallelOptions{FailurePolicy: workflow.ParallelFailurePolicy(step.Policy)}, branches...))
 	case "race":
 		return run.race(ctx, step)
+	case "prepare":
+		_, run.kept[step.Keep] = run.future(*step.Step)
+		return "prepared", nil
+	case "join":
+		text, err := run.kept[step.Keep](ctx)
+		if errors.Is(err, workflow.ErrSelectionLost) {
+			return "lost its race", nil
+		}
+		// The step was cancelled with its own scope, which the workflow has left, or with the run.
+		if cancelled := stopped(err); cancelled != nil && ctx.Value(opened{}) == nil && (run.cancelled || !cancelled.RunCancelled) {
+			return "cancelled", nil
+		}
+		return text, err
 	case "scope":
 		return run.scope(ctx, step)
 	case "shield":
@@ -320,6 +336,9 @@ func (run *programRun) race(ctx workflow.Context, step randomStep) (string, erro
 			return "", err
 		}
 	}
+	if step.Keep != "" {
+		run.kept[step.Keep] = results[1-first.Index()]
+	}
 	if step.Loser == "cancel" && step.Members[1-first.Index()].Op == "timer" {
 		if err := first.CancelLosers(); err != nil {
 			return "", err
@@ -390,7 +409,7 @@ func (run *programRun) scope(ctx workflow.Context, step randomStep) (string, err
 }
 
 func runProgram(ctx workflow.Context, program randomStep) ([][2]string, error) {
-	run := &programRun{}
+	run := &programRun{kept: map[string]func(workflow.Context) (string, error){}}
 	ctx = workflow.WithValue(ctx, programRunKey{}, run) // for the signal
 	if err := run.see(ctx, randomStep{Op: "run"}, "started"); err != nil {
 		return nil, err
