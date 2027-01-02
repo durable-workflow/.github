@@ -65,6 +65,8 @@ class Proxy:
         self.tasks: dict[str, str] = {}
         # The tasks that a worker has and hasn't answered, with the time when it got them.
         self.open_tasks: dict[str, dict] = {}
+        # Every task that the Server gave away, with that time and the time when the poll for it began.
+        self.given: list[dict] = []
         # Connections that ended because of the proxy or the Server, and not because a worker went or a case asked for it.
         self.broken: list[str] = []
         self.log: list[str] = []
@@ -257,7 +259,7 @@ class Proxy:
             with self.lock:
                 self.open_tasks.pop(path.split("/")[-2], None)
         if path.endswith("-tasks/poll"):
-            if self.remember(data, "activity" if "/activity-tasks/" in path else "workflow") and self.held_back(path, handler.connection):
+            if self.remember(data, "activity" if "/activity-tasks/" in path else "workflow", time.monotonic() - began) and self.held_back(path, handler.connection):
                 self.closed(f"{path}, given up by the worker while a task was on its way")
                 handler.close_connection = True
                 return
@@ -353,8 +355,8 @@ class Proxy:
         except (OSError, ValueError):
             return True
 
-    def remember(self, data: bytes, kind: str) -> bool:
-        """Whether there is a task in the answer."""
+    def remember(self, data: bytes, kind: str, waited: float) -> bool:
+        """Whether there is a task in the answer to a poll that began `waited` seconds ago."""
         try:
             task = json.loads(data).get("task")
         except (ValueError, AttributeError):
@@ -365,7 +367,9 @@ class Proxy:
             label = f" {self.label(task)}" if kind == "activity" else ""
             self.tasks[str(task["task_id"])] = f"{task.get(kind + '_type')}{label}"
             with self.lock:
-                self.open_tasks[str(task["task_id"])] = {"kind": kind, "type": self.tasks[str(task["task_id"])], "at": time.time()}
+                given = {"kind": kind, "type": self.tasks[str(task["task_id"])], "at": time.time(), "polled_at": time.time() - waited}
+                self.open_tasks[str(task["task_id"])] = given
+                self.given.append(given)
         return found
 
     @staticmethod
