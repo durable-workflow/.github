@@ -28,6 +28,8 @@ type randomStep struct {
 	Seconds  *float64     `json:"seconds,omitempty"`
 	Signals  int          `json:"signals,omitempty"`
 	Notes    int          `json:"notes,omitempty"`
+	Sets     bool         `json:"sets,omitempty"` // when it has ended, the flag is set
+	Flag     bool         `json:"flag,omitempty"` // it waits for the flag
 	Policy   string       `json:"policy,omitempty"`
 	Loser    string       `json:"loser,omitempty"`
 	Ms       int          `json:"ms,omitempty"`
@@ -74,6 +76,7 @@ type programRun struct {
 	seen      [][2]string // when, and what
 	signals   int
 	notes     int
+	flag      bool
 	cancelled bool // the run's cancellation has reached the workflow
 }
 
@@ -125,6 +128,9 @@ func (step randomStep) child() workflow.ChildWorkflowOptions {
 }
 
 func (step randomStep) condition(run *programRun) (workflow.ConditionOptions, func() bool) {
+	if step.Flag {
+		return workflow.ConditionOptions{Key: fmt.Sprint("flag-", step.ID), Revision: "v1"}, func() bool { return run.flag }
+	}
 	return workflow.ConditionOptions{Key: fmt.Sprint("signals-", step.ID), Revision: "v1"}, func() bool { return run.signals >= step.Signals && run.notes >= step.Notes }
 }
 
@@ -155,6 +161,8 @@ func (run *programRun) steps(ctx workflow.Context, steps []randomStep) error {
 			text = "failed " + whichFailed.FindString(err.Error())
 		} else if err != nil {
 			return err
+		} else if step.Sets {
+			run.flag = true
 		}
 		if err := run.see(ctx, step, text); err != nil {
 			return err

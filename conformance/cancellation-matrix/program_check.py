@@ -44,6 +44,7 @@ KNOWN = [
     {"sdks": ("php",), "program": r"slow\..*\.updates\.(group|policy)", "faults": "an update got its answer late", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1059"},
     {"sdks": ("rust",), "program": r"crossed\.outside\..*", "faults": "a scope's cancellation never arrived", "until": "the Rust SDK after 6.28.0, durable-workflow/sdk-rust#843"},
     {"sdks": ("typescript",), "program": r"crossed\.behind\..*", "faults": "the cancellations arrived in the wrong order", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#374"},
+    {"sdks": ("typescript",), "program": r"flag\..*\.close", "faults": "a condition didn't go by the history", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#376"},
     # It goes out while the worker reports the end of the task, and changes nothing.
     {"sdks": ("php",), "program": r"slow\..*", "faults": "refused: workflow heartbeat task_not_leased", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1058"},
     # A race with a timer of no time, which the Server doesn't take.
@@ -528,6 +529,20 @@ class Check:
         self.undelivered(run, history)
         self.unheard(run, history)
         self.notes(run, history, key)
+        self.flags(run, history)
+
+    def flags(self, run: dict, history: History) -> None:
+        """A condition waits for what a step changes. It's true if that step ended before its time limit, and the history says which came first."""
+        for step in every_step(run["program"]):
+            if not step.get("flag"):
+                continue
+            setter = next(one for one in every_step(run["program"]) if one.get("sets"))
+            kinds = [(kind, payload) for _, kind, payload in history.events]
+            over = next((index for index, (kind, payload) in enumerate(kinds) if kind == "TimerFired" and payload.get("timer_kind") == "condition_timeout"), math.inf)
+            did = next((index for index, (kind, payload) in enumerate(kinds) if kind in ("ActivityCompleted", "ChildRunCompleted", "TimerFired") and payload.get("sequence") == sequence_of(setter, history)), math.inf)
+            line = next((line for line in self.saw(history) if re.match(rf"(condition {step['id']}|group {step.get('in', '-')}) ", line)), "")
+            if ("true" in line.lower()) != (did < over):
+                self.fault("a condition didn't go by the history", f"{line!r}, and the step ended {'before' if did < over else 'after'} the time limit", run["run"])
 
     def idle(self, run: str, program: str, until: float) -> None:
         """A run goes on soon after its own timers, steps and retries allow it. `program` is the run whose program has the steps."""
@@ -830,6 +845,7 @@ class Check:
         for worker in self.report["workers"]:
             tasks = {call["task"] for call in worker["calls"] if call["route"] == "poll" and call["run_id"] == run}
             lines = [(at, told) for at, line in worker["lines"] if (told := json.loads(line))["run"] == run]
+            blocks = [(at, at + told["ms"] / 1000) for at, line in worker["lines"] if (told := json.loads(line))["what"] == "block"]
             for at, told in lines:
                 if told["what"] != "end" or not told.get("local") or told["how"] not in ("returned", "failed") or self.lost(worker, at - 1, at + 1):
                     continue
@@ -841,11 +857,12 @@ class Check:
                 if plain and any(when > at and other["what"] == "start" and other["id"] == told["id"] and other["attempt"] == told["attempt"] + 1 for when, other in lines):
                     continue  # It returned after its time limit, so its next attempt is part of the same report.
                 # Before the next function, a worker may ask whether it still has the task.
-                soon = at + 0.7 + 2 * (self.report.get("delay", 1.5) if self.programs[run].get("slow") else 0)
+                free = max((end for start, end in blocks if start < at + 0.7 and end > at), default=at)  # A step of another run blocked the worker.
+                soon = free + 0.7 + 2 * (self.report.get("delay", 1.5) if self.programs[run].get("slow") else 0)
                 if any(at <= when < soon and other["what"] == "start" and other.get("local") for when, other in lines) if plain else not admitted:
                     continue  # The Server learns of several together, and doesn't count their time.
                 after = [sent for sent, task, what in worker["sent"] if sent > at - 0.1 and task in tasks and (what in ("complete", "fail") or "checkpoint" in what if plain else what.endswith(f"/{told['call']}/outcome"))]
-                if not after or min(after) > at + 0.7:
+                if not after or min(after) > free + 0.7:
                     self.fault("the end of a local activity was reported late", f"step {told['id']}, attempt {told['attempt']}: {f'{min(after) - at:.1f} seconds later' if after else 'never'}", run)
                 else:
                     self.counts["the end of a local activity was reported at once"] += 1
@@ -904,12 +921,19 @@ class Check:
             sequence = sequence_of(step, history)
             if sequence is None or not any(re.match(rf"scope {scope} .?left", line) for line in saw):
                 continue
-            asked, arriving, inside = set(), set(), {payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"}) if payload["sequence"] > sequence}
+            asked, arriving, parents, around = set(), set(), {}, set()
             if self.report.get("sdk") == "typescript" and self.ended_before_the_await(history, sequence):
                 self.counts["a promise that is settled already is no wait, so no cancellation arrives there"] += 1
                 continue
             for at, kind, payload in history.events:
-                if kind == "CancellationScopeRequested":
+                if kind == "CancellationScopeOpened" and payload["sequence"] > sequence:
+                    # The newest scope and those around it. One beside them has ended, perhaps before its cancellation arrived.
+                    parents[payload["scope_id"]] = payload["parent_scope_id"]
+                    around, parent = set(), payload["scope_id"]
+                    while parent in parents:
+                        around.add(parent)
+                        parent = parents[parent]
+                elif kind == "CancellationScopeRequested":
                     asked.add(payload["scope_id"])
                 elif kind == "CancellationScopeDeliveryPrepared":
                     arriving.add(payload["scope_id"])
@@ -917,7 +941,7 @@ class Check:
                     arriving.discard(payload["scope_id"])
                 elif arriving:
                     continue  # The workflow waits for the end of another step, whose cancellation comes first.
-                elif payload.get("sequence") == sequence and kind in ENDED_BY_ITSELF and at >= self.opened.get((run["run"], scope), math.inf) and asked & inside - told:
+                elif payload.get("sequence") == sequence and kind in ENDED_BY_ITSELF and at >= self.opened.get((run["run"], scope), math.inf) and asked & around - told:
                     self.fault("a scope waited for a step although it was cancelled", f"scope {scope} waited for sequence {sequence}", run["run"])
                     break
 

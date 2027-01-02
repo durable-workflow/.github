@@ -1,5 +1,6 @@
 """The random programs fit their SDK, the checker finds what it has to, and a shortened program still makes sense."""
 
+import itertools
 import json
 import sys
 import unittest
@@ -279,7 +280,7 @@ class Check(unittest.TestCase):
     def test_a_cancelled_scope_does_not_wait_for_a_step_from_outside(self):
         from rawproto import avro
         program = {"id": "1"} | next(one for one in programs.elsewhere() if one["id"] == "elsewhere.run.activity.outside")
-        began = [event(1, "UpdateApplied", sequence=1, arguments=avro.envelope([5])), event(1, "ActivityScheduled", sequence=1, activity_execution_id="a", arguments=avro.envelope([{"id": 5}])), event(2, "CancellationScopeOpened", sequence=2, scope_id="s"),
+        began = [event(1, "UpdateApplied", sequence=1, arguments=avro.envelope([5])), event(1, "ActivityScheduled", sequence=1, activity_execution_id="a", arguments=avro.envelope([{"id": 5}])), event(2, "CancellationScopeOpened", sequence=2, scope_id="s", parent_scope_id="root"),
                  event(3, "CancellationScopeRequested", scope_id="s")]
         ended, told = event(7, "ActivityCompleted", sequence=1, activity_execution_id="a"), event(4, "CancellationScopeDelivered", scope_id="s", sequence=3)
         left = event(9, "WorkflowCompleted", output=avro.envelope([["", "scope 2 left"]]))
@@ -290,8 +291,27 @@ class Check(unittest.TestCase):
         # It ended while the workflow still waited in another cancelled scope for a step that had to stop first.
         other = event(5, "CancellationScopeDeliveryPrepared", scope_id="t", sequence=4), event(8, "CancellationScopeDelivered", scope_id="t", sequence=4)
         self.assertNotIn(kind, found(history=[*began, other[0], ended, other[1], left], program=program, lines=opened(2)))
+        # The scope around the one in which the workflow waits is cancelled.
+        around = [*began[:2], event(2, "CancellationScopeOpened", sequence=2, scope_id="t", parent_scope_id="root"),
+                  event(2, "CancellationScopeOpened", sequence=3, scope_id="s", parent_scope_id="t"), event(3, "CancellationScopeRequested", scope_id="t")]
+        self.assertIn(kind, found(history=[*around, ended, left], program=program, lines=opened(2)))
+        # Another scope, which was over when its cancellation was requested. The workflow waits beside it, not in it.
+        beside = [*began[:2], event(2, "CancellationScopeOpened", sequence=2, scope_id="t", parent_scope_id="root"), event(3, "CancellationScopeRequested", scope_id="t"),
+                  event(3, "CancellationScopeOpened", sequence=3, scope_id="s", parent_scope_id="root")]
+        self.assertNotIn(kind, found(history=[*beside, ended, left], program=program, lines=opened(2)))
         # The step ended first, and the workflow had left the cancelled scope.
         self.assertNotIn(kind, found(history=[*began, ended, left], program=program, lines=opened(8)))
+
+    def test_a_condition_goes_by_the_history(self):
+        from rawproto import avro
+        program = {"id": "1"} | next(one for one in programs.named("typescript") if one["id"] == "flag.timer.beside.close")
+        began = [event(1, "TimerScheduled", sequence=1, timer_id="t", delay_seconds=3, fire_at="2027-01-01T00:00:04+00:00"), event(1, "ConditionWaitOpened", sequence=2, condition_wait_id="c", timeout_seconds=3),
+                 event(1, "TimerScheduled", sequence=2, timer_id="u", delay_seconds=3, timer_kind="condition_timeout", fire_at="2027-01-01T00:00:04+00:00")]
+        step, limit = event(4, "TimerFired", sequence=1, timer_id="t"), event(4, "TimerFired", sequence=2, timer_id="u", timer_kind="condition_timeout")
+        for (first, second), says in itertools.product(((step, limit), (limit, step)), ("true", "false")):
+            left = event(5, "WorkflowCompleted", output=avro.envelope([["", f"group 4 [null,{says}]"]]))
+            faults = found(history=[*began, first, second, left], program=program)
+            self.assertEqual("a condition didn't go by the history" in faults, (says == "true") != (first is step))
 
     def test_an_update_of_an_open_run_is_taken(self):
         ended = event(5, "WorkflowCompleted")

@@ -37,6 +37,9 @@ final class MatrixProgram
 
     private int $cleaning = 0;
 
+    /** What a step with `sets` changes, and a condition with `flag` waits for. */
+    private bool $flag = false;
+
     /** @param array<string, mixed> $program */
     #[Workflow('matrix.program')]
     public function run(WorkflowContext $ctx, array $program): array
@@ -109,6 +112,7 @@ final class MatrixProgram
         foreach ($steps as $step) {
             try {
                 $this->see($step, self::text($this->step($step)));
+                $this->flag = $this->flag || ($step['sets'] ?? false);
             } catch (ActivityFailed|ChildWorkflowFailed|DurableOperationCancelled $failed) {
                 $this->see($step, self::why($failed));
             }
@@ -169,7 +173,7 @@ final class MatrixProgram
             'activity' => $step['local'] ?? false ? fn (): mixed => $ctx->localActivity(...$this->call($step)) : $ctx->deferActivity(...$this->call($step)),
             'child' => $ctx->deferChildWorkflow('matrix.program', [$step], self::childOptions($step)),
             'timer' => $ctx->deferTimer($step['seconds']),
-            'condition' => $ctx->deferCondition(static fn (): bool => count($ctx->signals('go')) >= $step['signals'] && count($ctx->updates('note')) >= ($step['notes'] ?? 0), "signals-{$step['id']}", $step['seconds'] ?? null),
+            'condition' => ($step['flag'] ?? false) ? $ctx->deferCondition(fn (): bool => $this->flag, "flag-{$step['id']}", $step['seconds'] ?? null) : $ctx->deferCondition(static fn (): bool => count($ctx->signals('go')) >= $step['signals'] && count($ctx->updates('note')) >= ($step['notes'] ?? 0), "signals-{$step['id']}", $step['seconds'] ?? null),
             'group' => fn (): array => $ctx->all(array_map($this->member(...), $step['members']), $step['policy'] ?? null),
         };
     }
