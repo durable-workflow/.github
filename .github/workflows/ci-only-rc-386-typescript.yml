@@ -1,4 +1,4 @@
-name: Candidate 7 of Server 3.86.0 with five SDKs
+name: Candidate 8 of Server 3.86.0 with five SDKs
 on:
   push:
     branches: [general/ci-only-rc-386-typescript]
@@ -29,24 +29,24 @@ jobs:
       - uses: ./.github/actions/use-sdk # local
         with:
           sdk: ${{ matrix.sdk }}
-          source: ${{ fromJSON('{"go":"2aa42af567eaa4ff7a7e1e862e21cecd3a1f55af","php":"3273cef97ccb51c3693e33fa4a87630fc7ae0545","python":"bca50ab32a2ae6954e4efc441409eb40e939dc73","rust":"d05495b0f508f4f7fc60e6e29750b093d1182031","typescript":"fdadcf8d0f22ba5e302904a7ffa59d9935651387"}')[matrix.sdk] }}
+          source: ${{ fromJSON('{"go":"2aa42af567eaa4ff7a7e1e862e21cecd3a1f55af","php":"3273cef97ccb51c3693e33fa4a87630fc7ae0545","python":"bca50ab32a2ae6954e4efc441409eb40e939dc73","rust":"d05495b0f508f4f7fc60e6e29750b093d1182031","typescript":"2374de43f320def28693815452342d6e40e5d16e"}')[matrix.sdk] }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: image
           path: ${{ runner.temp }}/image
           repository: durable-workflow/server
-          run-id: 53252763408
+          run-id: 53273884417
           github-token: ${{ github.token }}
       - name: Load the Server
         run: |
           set -euo pipefail
           docker load -i "$RUNNER_TEMP/image/image.tar.gz"
-          docker image inspect general-srv374-386:rc7 --format '{{.Id}}'
-          [ "$(docker image inspect general-srv374-386:rc7 --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = b10e0f1be60ff882f71687a053978fb1508e2df2 ]
+          docker image inspect general-srv374-386:rc8 --format '{{.Id}}'
+          [ "$(docker image inspect general-srv374-386:rc8 --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = ca14efee43029669bd321eefab05f33fcbb68fef ]
       - name: Run them
         env:
           MATRIX_SDK: ${{ matrix.sdk }}
-          MATRIX_IMAGE: general-srv374-386:rc7
+          MATRIX_IMAGE: general-srv374-386:rc8
           MATRIX_PART: ${{ matrix.part.part }}
           MATRIX_SUITES: ${{ matrix.part.suites }}
           MATRIX_POINTS: middle
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: durable-workflow/sdk-typescript
-          ref: fdadcf8d0f22ba5e302904a7ffa59d9935651387
+          ref: 2374de43f320def28693815452342d6e40e5d16e
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -81,17 +81,17 @@ jobs:
           name: image
           path: ${{ runner.temp }}/image
           repository: durable-workflow/server
-          run-id: 53252763408
+          run-id: 53273884417
           github-token: ${{ github.token }}
       - name: Load the Server
         run: |
           set -euo pipefail
           docker load -i "$RUNNER_TEMP/image/image.tar.gz"
-          docker image inspect general-srv374-386:rc7 --format '{{.Id}}'
-          [ "$(docker image inspect general-srv374-386:rc7 --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = b10e0f1be60ff882f71687a053978fb1508e2df2 ]
+          docker image inspect general-srv374-386:rc8 --format '{{.Id}}'
+          [ "$(docker image inspect general-srv374-386:rc8 --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = ca14efee43029669bd321eefab05f33fcbb68fef ]
       - name: Start it
         run: |
-          docker run -d --name server -p 127.0.0.1:8080:8080 -e DB_CONNECTION=sqlite -e DW_AUTH_DRIVER=token -e DW_AUTH_TOKEN=ci-integration-token general-srv374-386:rc7
+          docker run -d --name server -p 127.0.0.1:8080:8080 -e DB_CONNECTION=sqlite -e DW_AUTH_DRIVER=token -e DW_AUTH_TOKEN=ci-integration-token general-srv374-386:rc8
           curl --fail --silent --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/api/ready
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run them
