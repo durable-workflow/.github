@@ -266,7 +266,7 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
           case 'shield':
             return ctx.cancellationShield(() => follow(at, step.steps));
           case 'cancel':
-            return (at as ScopeContext).cancel('inside', { cleanupTimeoutSeconds: 600 });
+            return (scopes.get(step.id) ?? (at as ScopeContext)).cancel('inside', { cleanupTimeoutSeconds: 600 });
           case 'fail':
             throw new Error(`${step.id} meant to fail${odd(step)}`);
           default: {

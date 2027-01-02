@@ -239,9 +239,10 @@ class Program:
         raise RuntimeError(f"{step.get('id')} meant to fail{odd(step)}")
         yield
 
-    def cancel(self, _step):
-        """The workflow cancels the scope that it's in. The next step without a shield gets that."""
-        yield self.here[-1].cancel("inside", cleanup_timeout_seconds=600)
+    def cancel(self, step):
+        """The workflow cancels the scope that it's in, or the one with this number. The next step without a shield gets that."""
+        scope = next((scope for scope in self.here if scope.scope_id == self.scopes.get(step.get("id"))), self.here[-1])
+        yield scope.cancel("inside", cleanup_timeout_seconds=600)
 
     def shield(self, step):
         with self.ctx.cancellation_shield():

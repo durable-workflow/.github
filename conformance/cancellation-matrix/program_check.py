@@ -32,6 +32,7 @@ NO_PROGRESS = {"SignalReceived", "UpdateAccepted", "ActivityHeartbeatRecorded"}
 MESSAGES = {"SignalApplied", "MessageCursorAdvanced", "RepairRequested"}
 # The longest lease.
 LEASE = 10
+ACTIVITY_LEASE = 8
 # A worker that was asked to stop gives its activities this long, and then up.
 SHUTDOWN = 10
 
@@ -43,6 +44,9 @@ KNOWN = [
     {"sdks": ("php",), "program": r"gone\.(itself\.early|update\.together)\..*", "faults": "the cancellations arrived in the wrong order", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1060"},
     {"sdks": ("php",), "program": r"slow\..*\.updates\.(group|policy)", "faults": "an update got its answer late", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1059"},
     {"sdks": ("rust",), "program": r"crossed\.outside\..*", "faults": "a scope's cancellation never arrived", "until": "the Rust SDK after 6.28.0, durable-workflow/sdk-rust#843"},
+    {"sdks": ("rust",), "program": r"elsewhere\..*", "faults": "a scope waited for a step although it was cancelled", "until": "the Rust SDK after 6.28.0, durable-workflow/sdk-rust#843"},
+    {"sdks": ("rust",), "program": r"guarded\.(step|loser)\.run\.before", "faults": "an await in a shielded scope gave the wrong end", "until": "the Rust SDK after 6.28.0, durable-workflow/sdk-rust#860"},
+    {"sdks": ("rust",), "program": r"guarded\.(step|loser)\.shield\..*", "faults": "an await in a shielded scope gave the wrong end", "until": "the Rust SDK after 6.28.0, durable-workflow/sdk-rust#843"},
     {"sdks": ("typescript",), "program": r"crossed\.behind\..*", "faults": "the cancellations arrived in the wrong order", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#374"},
     {"sdks": ("typescript",), "program": r"flag\..*\.close", "faults": "a condition didn't go by the history", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#376"},
     # It goes out while the worker reports the end of the task, and changes nothing.
@@ -247,6 +251,9 @@ class Check:
             return "its activity had just closed the session"
         if reason == "session_not_active" and session.get("failure_reason") == "ttl_expired":
             return "the session's time was over" if datetime.fromisoformat(session["ttl_expires_at"]).timestamp() <= at + 0.2 else None
+        if reason == "session_owner_mismatch" and call["answer"]["session"].get("failure_reason") == "lease_expired":
+            # A worker that stops gives its sessions back, also one that it no longer had.
+            return "the session's lease was over" if datetime.fromisoformat(call["answer"]["session"]["lease_expires_at"]).timestamp() <= at + 0.2 else None
         if history is None:
             return None
         if reason == "cancellation_scope_child_completion_not_established":
@@ -430,7 +437,9 @@ class Check:
                 # The Server may not even have started it, and then its history doesn't know the attempt.
                 cancelled = [at for at, payload in history.of({"ActivityCancelled", "ActivityCancellationRequested"} | RUN_CANCELLED, until + 0.5) if payload.get("activity_execution_id") in mine or not mine and at > call["at"] - 1]
                 why = ("its worker was lost or stopped" if self.hit(worker, call["at"], until) else "the activity was cancelled" if cancelled or history.of(ENDS, until + 0.5) else
-                       "its worker was blocked" if any(start < until and end > call["at"] for start, end in blocks) else None)
+                       "its worker was blocked" if any(start < until and end > call["at"] for start, end in blocks) else
+                       # The worker asked with the same request again after it had stood still, and by then the lease of that answer was over.
+                       "the answer came again after its lease" if any(each["route"] == "poll" and each.get("activity_attempt_id") == call["activity_attempt_id"] and each["at"] < call["at"] - ACTIVITY_LEASE + 0.5 for each in worker["calls"]) else None)
                 self.counts[f"never began, {why or 'WITHOUT A REASON'}: activity"] += 1
                 if why is None:
                     ends = [f"{kind} {payload.get('message')}" for _, kind, payload in history.events if payload.get("activity_attempt_id") == call["activity_attempt_id"] and kind in ACTIVITY_ENDS | {"ActivityRetryScheduled"}]
