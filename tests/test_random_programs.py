@@ -126,6 +126,10 @@ class Check(unittest.TestCase):
         late = [call(3.3, "complete", "activity", activity_attempt_id="a")]
         self.assertNotIn("an activity ran twice", found(lines=twice, calls=late, lost=[(2.5, 3.2)]))
         self.assertIn("an activity ran twice", found(lines=twice, calls=late, lost=[(2.5, 2.8)]))
+        # It stood still until the lease was over that it knew of. Its last renewal counts only a second longer.
+        for lease, explained in ((3, True), (5, False)):
+            again = [event(3, "ActivityRetryScheduled", activity_execution_id="e", activity_attempt_id="a", lease_expires_at=f"2027-01-01T00:00:0{lease}+00:00"), event(7, "WorkflowCompleted")]
+            self.assertEqual("an activity ran twice" not in found(lines=twice, history=again, lost=[(2.1, 2.8)]), explained)
 
     def test_the_same_attempt_can_be_delivered_again(self):
         began, ended = event(2, "ActivityStarted", activity_execution_id="e", activity_attempt_id="a1"), event(40, "WorkflowCompleted")
@@ -273,6 +277,9 @@ class Check(unittest.TestCase):
         ended, left = event(3, "ActivityCompleted", activity_execution_id="e"), event(9, "WorkflowCompleted")
         self.assertEqual(found(program=program, history=[began, asked, ended, left]), ["a run completed although it was cancelled"])
         self.assertEqual(found(program=program, history=[began, ended, asked, left]), [])
+        # A local activity ends before its task does, and history gets both at once.
+        local = event(3, "ActivityScheduled", activity_execution_id="e", arguments=avro.envelope([{"id": 3}]))
+        self.assertEqual(found(program=program, history=[asked, local, ended, left]), [])
 
     def test_a_local_activity_runs_again_only_if_the_server_never_got_it(self):
         twice = [{"at": at, "what": what, "run": RUN, "id": 3, "call": name, "attempt": 1, "how": "returned", "local": True}
@@ -398,6 +405,9 @@ class Check(unittest.TestCase):
         self.assertEqual(found(calls=calls, before={"calls": before, "lost": [(2, 8.9)]}), [])
         self.assertIn(late, found(calls=calls, before={"calls": before, "lost": []}))
         self.assertEqual(found(calls=calls), [late])
+        # A third worker had the task in between and gave it back.
+        between = [call(5, "poll"), call(6, "fail", failure={"type": "WorkflowClaimAborted", "message": "no answer"})]
+        self.assertNotIn(late, found(calls=[*between, *calls], before={"calls": before[:1], "lost": [(2, 8.9)]}))
 
     def test_a_local_activity_is_interrupted_only_if_its_worker_was_lost(self):
         from rawproto import avro

@@ -250,7 +250,7 @@ class Program:
             yield from self.steps(step["steps"])
         except WorkflowCancelled:
             return "caught"
-        return "not cancelled"
+        raise AssertionError("FAULT a call in a cancelled scope went on")
 
     def shield(self, step):
         with self.ctx.cancellation_shield():

@@ -153,6 +153,7 @@ fn member(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> ParallelOperation
         "activity" => ParallelOperation::activity_with_options(WORK, activity(step), json!([noted(step, seen)])),
         "child" => ParallelOperation::child_workflow(WORKFLOW, child(step), json!([step])),
         "timer" => ParallelOperation::timer(seconds(&step["seconds"])),
+        "signal" => ParallelOperation::signal(text(&step["name"])),
         "condition" => {
             let (options, is_true) = condition(ctx, step, seen);
             ParallelOperation::condition(options, is_true)
@@ -205,6 +206,10 @@ fn call(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> Later<'static, Stri
         "activity" => Box::pin(said(ctx.start(worked(ctx, step, seen)))),
         "child" => Box::pin(said(ctx.start(ctx.start_child_workflow(WORKFLOW, child(step), json!([step]))))),
         "timer" => Box::pin(said(ctx.start(ctx.sleep(seconds(&step["seconds"]))))),
+        "signal" => {
+            let signal = ctx.wait_signal(text(&step["name"]));
+            Box::pin(async move { signal.await.map(|_| "came".into()) })
+        }
         "condition" => {
             let (options, is_true) = condition(ctx, step, seen);
             Box::pin(said(ctx.start(ctx.wait_condition(options, is_true))))
@@ -316,7 +321,7 @@ impl Program {
             }
             // The workflow takes the cancellation here, and goes on without a shield.
             "caught" => match self.steps(ctx, list(&step["steps"])).await {
-                Ok(()) => Ok("not cancelled".into()),
+                Ok(()) => Err(fault("a call in a cancelled scope went on")),
                 Err(error) if cancelled(&error) => Ok("caught".into()),
                 Err(error) => Err(error),
             },
@@ -516,7 +521,9 @@ async fn work(ctx: ActivityContext, step: Value) -> Result<Value> {
 
 pub fn register(worker: &mut Worker) -> Result<()> {
     worker.register_workflow(WORKFLOW, |ctx, input: Value| async move { run(ctx, input[0].clone()).await });
-    worker.declare_workflow_signal::<Vec<Value>>(WORKFLOW, "go")?;
+    for name in ["go", "one", "two"] {
+        worker.declare_workflow_signal::<Vec<Value>>(WORKFLOW, name)?;
+    }
     worker.register_update(WORKFLOW, "note", |_, _: Value| async move { Ok(json!("noted")) });
     worker.register_update(WORKFLOW, "cancel", |ctx, input: Value| async move {
         for scope in input.as_array().into_iter().flatten() {

@@ -273,7 +273,7 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
               if (!cancelled(error)) throw error;
               return 'caught';
             }
-            return 'not cancelled';
+            throw new Error('FAULT a call in a cancelled scope went on');
           case 'cancel':
             return (scopes.get(step.id) ?? (at as ScopeContext)).cancel('inside', { cleanupTimeoutSeconds: 600 });
           case 'fail':
