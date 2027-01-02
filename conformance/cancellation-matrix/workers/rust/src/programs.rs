@@ -462,29 +462,45 @@ pub async fn run(ctx: WorkflowContext, program: Value) -> Result<Value> {
     Ok(json!(seen))
 }
 
+/// Says that the function was stopped, if it's dropped while it waits: at its time limit it doesn't get another turn.
+struct Dropped(Option<Value>);
+
+impl Drop for Dropped {
+    fn drop(&mut self) {
+        if let Some(line) = self.0.take() {
+            println!("program {line}");
+        }
+    }
+}
+
 async fn work(ctx: ActivityContext, step: Value) -> Result<Value> {
-    let say = |what: &str, how: &str| {
-        println!("program {}", json!({ "what": what, "run": ctx.run_id(), "id": step["id"], "attempt": ctx.attempt_number, "call": ctx.activity_attempt_id, "local": step["local"] == true, "how": how }));
+    let line = |what: &str, how: &str| {
+        json!({ "what": what, "run": ctx.run_id(), "id": step["id"], "attempt": ctx.attempt_number, "call": ctx.activity_attempt_id, "local": step["local"] == true, "how": how })
     };
-    say("start", "");
+    println!("program {}", line("start", ""));
+    let mut dropped = Dropped(Some(line("end", "stopped")));
+    let mut say = |how: &str| {
+        dropped.0 = None;
+        println!("program {}", line("end", how));
+    };
     let ends = Instant::now() + Duration::from_millis(step["ms"].as_u64().unwrap_or_default());
     while let Some(left) = ends.checked_duration_since(Instant::now()).filter(|left| !left.is_zero()) {
         if step["silent"] != true {
             if let Err(error) = ctx.heartbeat(json!({})).await {
-                say("end", "stopped");
+                say("stopped");
                 return Err(error);
             }
         }
         tokio::time::sleep(left.min(Duration::from_millis(step["every"].as_u64().unwrap_or(300)))).await;
     }
     if ctx.attempt_number <= step["fails"].as_u64().unwrap_or_default() {
-        say("end", "failed");
+        say("failed");
         if step["final"] == true {
             return Err(ActivityError::new("matrix.final", format!("unlucky {}", step["id"])).non_retryable(true).into());
         }
         return Err(Error::WorkerLoop(format!("unlucky {}{}", step["id"], odd(&step))));
     }
-    say("end", "returned");
+    say("returned");
     if let Some(session) = ctx.worker_session().filter(|_| step["closes"] == true) {
         session.close("done").await?;
     }
