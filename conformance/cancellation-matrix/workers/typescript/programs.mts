@@ -74,6 +74,7 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
       const seen: [when: string, what: string][] = [];
       const kept = new Map<string, DurablePromise>();
       const scopes = new Map<number | string, ScopeContext>();
+      const left = new Map<number | string, ScopeContext>();
       let flag = false; // what a step with `sets` changes, and a condition with `flag` waits for
       let [signals, noted, cleaning, notes] = [0, 0, 0, Number(/\d+/.exec(String((program as { id?: string }).id))?.[0] ?? 0)];
       ctx.setSignalHandler(go, () => { signals += 1; });
@@ -208,6 +209,7 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
         const before = ctx.signal.aborted;
         const body = async (scope: ScopeContext) => {
           scopes.set(step.id, scope);
+          left.set(step.id, scope);
           say('opened', { run: ctx.runId, scope: step.id });
           try {
             await follow(scope, step.steps);
@@ -261,6 +263,14 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
           }
           case 'join':
             return join(step);
+          case 'through':
+            // The workflow kept the scope, and uses it after it has left it.
+            try {
+              return await take(left.get(step.id)!, step.step);
+            } catch (error) {
+              if (!cancelled(error)) throw error;
+              return 'cancelled';
+            }
           case 'scope':
             return enter(at, step);
           case 'shield':

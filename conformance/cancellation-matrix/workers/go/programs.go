@@ -85,6 +85,7 @@ type programRun struct {
 	flag      bool
 	cancelled bool // the run's cancellation has reached the workflow
 	kept      map[string]func(workflow.Context) (string, error)
+	left      map[string]workflow.Context // each scope's own
 }
 
 type programRunKey struct{}
@@ -236,6 +237,13 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 			return "cancelled", nil
 		}
 		return text, err
+	case "through":
+		// The workflow kept the scope, and uses it after it has left it.
+		text, err := run.step(run.left[fmt.Sprint(step.ID)], *step.Step)
+		if stopped(err) != nil {
+			return "cancelled", nil
+		}
+		return text, err
 	case "scope":
 		return run.scope(ctx, step)
 	case "shield":
@@ -371,6 +379,7 @@ func (run *programRun) scope(ctx workflow.Context, step randomStep) (string, err
 	key, before := opened{ctx.RunID(), fmt.Sprint(step.ID)}, run.cancelled
 	err := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: step.Shield}, func(ctx workflow.Context, scope *workflow.CancellationScope) error {
 		programScopes.Store(key, scope)
+		run.left[key.scope] = ctx
 		tell("opened", map[string]any{"run": key.run, "scope": step.ID, "name": whichScope{Scope: step.ID}})
 		err := run.steps(workflow.WithValue(ctx, opened{}, key), step.Steps)
 		if stopped(err) != nil {
@@ -409,7 +418,7 @@ func (run *programRun) scope(ctx workflow.Context, step randomStep) (string, err
 }
 
 func runProgram(ctx workflow.Context, program randomStep) ([][2]string, error) {
-	run := &programRun{kept: map[string]func(workflow.Context) (string, error){}}
+	run := &programRun{kept: map[string]func(workflow.Context) (string, error){}, left: map[string]workflow.Context{}}
 	ctx = workflow.WithValue(ctx, programRunKey{}, run) // for the signal
 	if err := run.see(ctx, randomStep{Op: "run"}, "started"); err != nil {
 		return nil, err

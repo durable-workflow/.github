@@ -556,6 +556,10 @@ class Check:
                 self.fault("not tried", f"{len(missing)} functions never ran", run["run"])
         if run["program"]["id"].startswith("unbegun.") and not history.of({"CancellationScopeDelivered"}) and run["status"] != "cancelled":
             self.fault("not tried", "the cancellation came after the steps", run["run"])
+        if run["program"]["id"].startswith("unbegun.underway."):
+            kinds = [kind for _, kind, _ in history.events]
+            if "TimerFired" not in kinds[kinds.index("CancellationScopeDeliveryPrepared") if "CancellationScopeDeliveryPrepared" in kinds else len(kinds):kinds.index("CancellationScopeDelivered") if "CancellationScopeDelivered" in kinds else len(kinds)]:
+                self.fault("not tried", "no timer fired while the cancellation was prepared", run["run"])
         if run["program"]["id"].startswith("crossed."):
             self.crossed(run, history)
         if gone := run["program"].get("gone"):
