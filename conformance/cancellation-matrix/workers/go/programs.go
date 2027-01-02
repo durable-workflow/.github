@@ -129,7 +129,7 @@ func (step randomStep) child() workflow.ChildWorkflowOptions {
 
 func (step randomStep) condition(run *programRun) (workflow.ConditionOptions, func() bool) {
 	if step.Flag {
-		return workflow.ConditionOptions{Key: fmt.Sprint("flag-", step.ID), Revision: "v1"}, func() bool { return run.flag }
+		return workflow.ConditionOptions{Key: fmt.Sprint("flag-", step.ID), Revision: "v1", Timeout: step.seconds()}, func() bool { return run.flag }
 	}
 	return workflow.ConditionOptions{Key: fmt.Sprint("signals-", step.ID), Revision: "v1", Timeout: step.seconds()}, func() bool { return run.signals >= step.Signals && run.notes >= step.Notes }
 }
