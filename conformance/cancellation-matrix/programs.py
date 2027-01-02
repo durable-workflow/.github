@@ -21,7 +21,7 @@ PAIRS = ("timer activity", "timer child", "timer condition", "child condition", 
 # a step that goes on while the workflow does, such as the loser of a race, a child beside other kinds in a group with a policy, or a group in a group, or a time limit of 0, which means none there.
 # A local activity while a scope is open, in a group, in one in a shield, in one with a failure policy, or with a cancellation policy.
 # Two branches of workflow code beside each other, of which one waits for a variable that the other one sets.
-CANNOT: dict[str, set[str]] = {"go": {"activity beside a condition", "branches", "condition member", "scoped group", "open step", "limit of 0", "local member with a policy"}, "php": {"signal", "branches", "scoped child member", "local member with a policy"}, "python": {"signal", "branches", "condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"scoped local", "child member with a policy", "local member", "local policy"}, "typescript": {"activity beside a condition", "signal", "nested group", "scoped local", "local member", "local policy"}}
+CANNOT: dict[str, set[str]] = {"go": {"activity beside a condition", "branches", "condition member", "scoped group", "open step", "limit of 0", "local member with a policy"}, "php": {"kept scope", "signal", "branches", "scoped child member", "local member with a policy"}, "python": {"kept scope", "signal", "branches", "condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"scoped local", "child member with a policy", "local member", "local policy"}, "typescript": {"activity beside a condition", "signal", "nested group", "scoped local", "local member", "local policy"}}
 
 
 class Maker:
@@ -417,9 +417,14 @@ def elsewhere() -> list[dict]:
 
 def unbegun(sdk: str) -> list[dict]:
     """A race is decided as it begins, by a condition that's true already, so its other member never starts. Its scope or the run is cancelled, and that reaches the workflow at another step.
+    `through`: in place of such a member, a new step through the scope that the workflow has kept.
+
     Then the workflow awaits this member: in the same task (`same`), after one more step (`later`, `shielded`), in a shield (`guard`), or still in the scope (`inside`, `held`). No command may come of it.
 
-    In Go, where a scope can't have a race, the workflow only prepares the step there (`prepared`)."""
+    In Go, where a scope can't have a race, the workflow only prepares the step there (`prepared`).
+
+    `left`: the workflow has left the scope, and the cancellation reaches it at a child that it started there without waiting.
+    `underway`: a child or an activity there still takes some seconds to stop, so the cancellation is prepared and can't arrive yet. Meanwhile a timer wakes the workflow, and it awaits the member that never began, or another open step of the scope (`other`)."""
     def act(number: int, ms: int = 50) -> dict:
         return {"op": "activity", "id": number, "ms": ms}
 
@@ -441,6 +446,34 @@ def unbegun(sdk: str) -> list[dict]:
             if form == "prepared" or "scoped group" not in CANNOT[sdk]:
                 for when, last in (("inside", {"op": "caught", "steps": [join]}), ("held", {"op": "shield", "steps": [join]})):
                     made.append({"id": f"unbegun.{form}.{kind}.{when}", "steps": [{"op": "scope", "id": 1, "steps": [begin, {"op": "cancel"}, {"op": "caught", "steps": [act(3)]}, last], "clean": []}, act(9)], "clean": [], "outside": []})
+    through = [{"op": "through", "id": 1, "step": one} for one in (act(6, 300), {"op": "timer", "id": 7, "seconds": 1})]
+    if "kept scope" not in CANNOT[sdk]:
+        made.append({"id": "unbegun.through.scope", "steps": [{"op": "scope", "id": 1, "steps": [{"op": "cancel"}, act(3)], "clean": []}, *through, act(9)], "clean": [], "outside": []})
+        made.append({"id": "unbegun.through.outside", "steps": [{"op": "scope", "id": 1, "steps": [act(3, 9000) | {"heartbeat": 4}], "clean": []}, *through, act(9)], "clean": [], "outside": [{"after": 1, "ms": 1500, "cancel": [1]}]})
+        made.append({"id": "unbegun.through.around", "steps": [{"op": "scope", "id": 1, "steps": [act(3, 9000) | {"heartbeat": 4}], "clean": []}], "clean": [*through, act(9)], "outside": [{"after": 1, "ms": 1500, "cancel": ["run"]}]})
+    if "open step" in CANNOT[sdk]:
+        return made
+    last = [join | {"again": True}, join, act(9)]
+    kinds |= {"condition": {"op": "condition", "id": 6, "signals": 99, "seconds": 1}, "group": {"op": "group", "id": 6, "members": [{"op": "child", "id": number, "clean": [], "steps": [act(number + 1)]} for number in (12, 14)]}}
+    if "activity beside a condition" in CANNOT[sdk]:  # Two conditions are refused there as well.
+        del kinds["condition"]
+    for kind, member in kinds.items():
+        race = {"op": "race", "id": 4, "loser": "leave", "keep": "k", "members": [{"op": "condition", "id": 5, "signals": 0}, member]}
+        for policy in ("try_cancel", "wait_cancellation_completed"):
+            begin = {"op": "start", "keep": "c", "step": {"op": "child", "id": 20, "on_cancel": policy, "steps": [{"op": "timer", "id": 21, "seconds": LONG}], "clean": [{"op": "timer", "id": 22, "seconds": 1}]}}
+            wait, cancel = {"op": "join", "keep": "c"}, {"op": "cancel"}
+            forms = {"await": ([race, begin, cancel], [wait, *last]), "shield": ([race, cancel, {"op": "shield", "steps": [begin]}], [wait, *last]),
+                     "scope": ([race, begin, cancel], [wait, {"op": "scope", "id": 2, "steps": last, "clean": []}])}
+            for form, (steps, after) in forms.items():
+                made.append({"id": f"unbegun.left.{kind}.{policy}.{form}", "steps": [{"op": "scope", "id": 1, "steps": steps, "clean": []}, *after], "clean": [], "outside": []})
+    stops = {"child": {"op": "child", "id": 20, "steps": [{"op": "timer", "id": 21, "seconds": LONG}], "clean": [{"op": "timer", "id": 22, "seconds": 7}]}, "activity": act(20, 10000) | {"silent": True}}
+    for stopping, step in stops.items():
+        begin = {"op": "start", "keep": "c", "step": step | {"on_cancel": "wait_cancellation_completed"}}
+        if "kept scope" not in CANNOT[sdk]:
+            made.append({"id": f"unbegun.underway.{stopping}.through", "steps": [{"op": "scope", "id": 1, "steps": [begin, {"op": "cancel"}], "clean": []}, {"op": "timer", "id": 10, "seconds": 3}, *through, act(9), {"op": "join", "keep": "c"}], "clean": [], "outside": []})
+        for kind, member in {**kinds, "other": None}.items():
+            first = {"op": "start", "keep": "k", "step": act(6, 20000) | {"heartbeat": 4}} if member is None else {"op": "race", "id": 4, "loser": "leave", "keep": "k", "members": [{"op": "condition", "id": 5, "signals": 0}, member]}
+            made.append({"id": f"unbegun.underway.{stopping}.{kind}", "steps": [{"op": "scope", "id": 1, "steps": [begin, first, {"op": "cancel"}], "clean": []}, {"op": "timer", "id": 10, "seconds": 3}, *last, {"op": "join", "keep": "c"}], "clean": [], "outside": []})
     return made
 
 

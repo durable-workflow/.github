@@ -48,6 +48,8 @@ struct Program {
     interrupted: AtomicBool,
     /// The scopes that the workflow is in, with their numbers in the program.
     open: Mutex<Vec<(Value, CancellationScope)>>,
+    /// What each scope gave the workflow, also after it has left it.
+    left: Mutex<HashMap<String, WorkflowContext>>,
 }
 
 fn text(value: &Value) -> String {
@@ -314,6 +316,14 @@ impl Program {
                 Ok("started".into())
             }
             "join" => self.join(ctx, step).await,
+            "through" => {
+                // The workflow kept the scope, and uses it after it has left it.
+                let at = self.left.lock().unwrap().get(&text(&step["id"])).cloned().ok_or_else(|| fault("no such scope"))?;
+                match call(&at, &step["step"], &self.seen).await {
+                    Err(error) if cancelled(&error) => Ok("cancelled".into()),
+                    ended => ended,
+                }
+            }
             "scope" => self.scope(ctx, step).await,
             "shield" => {
                 let _shield = ctx.cancellation_shield()?;
@@ -420,6 +430,7 @@ impl Program {
             .cancellation_scope(step["shield"] == true, |at| async move {
                 let scope = at.current_cancellation_scope().ok_or_else(|| fault("the code isn't in a scope"))?;
                 self.open.lock().unwrap().push((step["id"].clone(), scope.clone()));
+                self.left.lock().unwrap().insert(text(&step["id"]), at.clone());
                 // An update's handler has no access to the workflow's scope. It takes the scope's ID.
                 println!("program {}", json!({ "what": "opened", "run": run, "scope": step["id"], "name": scope.id() }));
                 let ended = self.steps(&at, list(&step["steps"])).await;

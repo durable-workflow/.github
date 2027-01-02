@@ -25,6 +25,7 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 | `block` | The workflow's code takes `ms` milliseconds, the first time that a worker gets there. |
 | `effect` | Runs a side effect. Its function gives another value each time. |
 | `start` | Starts `step` and goes on. A later `join` with the same `keep` waits for it. With `again`, one after that can wait for it once more. |
+| `through` | Takes `step` through the scope `id`, which the workflow has left. Not in PHP and Python, where a scope can only be cancelled. |
 | `prepare` | Prepares `step` without starting it, for a later `join`. Only Go has that. |
 | `scope` | Follows `steps` in a cancellation scope, and `clean` if it's cancelled: around the scope, or with `within` in the scope itself, in a shield. With `bare`, no shield is around it, but it has a shielded scope of its own. With `wrap` another error carries the cancellation out of it. `shield` keeps the cancellation of the scope around it away. |
 | `shield` | Follows `steps` in a shield. |
@@ -40,11 +41,11 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 521 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. Two branches of code, of which one sets what the other one waits for. |
-| PHP | 810 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. Two such branches. |
-| Python | 724 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. Two such branches. |
-| Rust | 656 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
-| TypeScript | 634 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
+| Go | 524 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. Two branches of code, of which one sets what the other one waits for. |
+| PHP | 852 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. Two such branches. |
+| Python | 766 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. Two such branches. |
+| Rust | 703 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
+| TypeScript | 665 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
 
 The Server takes only some pairs in a race. An activity can race only a timer, and a local activity nothing. Go and TypeScript refuse the other pairs even if a condition among them is true already, and the race would end without the Server.
 
