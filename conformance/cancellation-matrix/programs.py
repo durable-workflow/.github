@@ -477,7 +477,7 @@ def nothing(sdk: str) -> list[dict]:
     """Calls that leave nothing in history. So the next step in history belongs to a later call.
 
     `group`, `local`: a scope or the run is cancelled before a step with a local activity begins. The cleanup goes on with a group that has a policy.
-    `again`: the workflow cancels a scope a second time, and another one right after it."""
+    `again`: the workflow cancels a scope a second time, and right after it another one, which is open already or new."""
     def act(number: int, **more) -> dict:
         return {"op": "activity", "id": number, "ms": 300} | more
 
@@ -493,7 +493,7 @@ def nothing(sdk: str) -> list[dict]:
                 steps = [{"op": "scope", "id": 2, "steps": [{"op": "cancel"}, step], "clean": clean}, act(7)] if place == "scope" else [{"op": "shield", "steps": [{"op": "timer", "id": 3, "seconds": 3}]}, step]
                 made.append({"id": f"nothing.{kind}.{place}{policy and '.' + policy}", "steps": steps, "clean": [] if place == "scope" else clean, "outside": late})
         for when, between in (("later", [act(5)]), ("once", [])):
-            for after, other in (("alone", []), ("both", [{"op": "cancel", "id": 1}]), ("open", [{"op": "scope", "id": 3, "steps": [act(11)], "clean": [act(24)]}])):
+            for after, other in (("alone", []), ("both", [{"op": "cancel", "id": 1}]), ("open", [{"op": "scope", "id": 3, "steps": [{"op": "cancel", "id": 2}, {"op": "cancel"}, act(11)], "clean": [act(24)]}])):
                 again = [{"op": "cancel", "id": 2}, *between, {"op": "cancel", "id": 2}, *other, act(8)]
                 shield = {"op": "shield", "steps": [{"op": "timer", "id": 12, "seconds": 3}, *again]}
                 inner = {"op": "scope", "id": 2, "steps": [*([{"op": "cancel"}] if place == "scope" else []), shield, act(9)], "clean": [act(21)]}
