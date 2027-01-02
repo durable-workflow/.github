@@ -23,6 +23,7 @@ type randomStep struct {
 	Op       string       `json:"op,omitempty"`
 	ID       any          `json:"id,omitempty"`
 	Steps    []randomStep `json:"steps,omitempty"`
+	Name     string       `json:"name,omitempty"`
 	Clean    []randomStep `json:"clean,omitempty"`
 	Members  []randomStep `json:"members,omitempty"`
 	Seconds  *float64     `json:"seconds,omitempty"`
@@ -198,6 +199,9 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 		return said(workflow.CallChildWorkflowWithOptions(ctx, randomProgram, step, step.child()))
 	case "timer":
 		return "fired", workflow.Sleep(ctx, step.seconds())
+	case "signal":
+		_, err := workflow.AwaitSignal(ctx, durableworkflow.Signal[empty](step.Name))
+		return "came", err
 	case "condition":
 		options, isTrue := step.condition(run)
 		if step.Seconds == nil {
@@ -223,7 +227,7 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 	case "caught":
 		// The workflow takes the cancellation here, and goes on without a shield.
 		if err := run.steps(ctx, step.Steps); err == nil {
-			return "not cancelled", nil
+			return "", errors.New("FAULT a call in a cancelled scope went on")
 		} else if stopped(err) == nil {
 			return "", err
 		}
@@ -268,6 +272,9 @@ func (run *programRun) future(step randomStep) (workflow.Awaitable, func(workflo
 	case "activity":
 		future := workflow.PrepareActivityWithOptions(programWork, run.noted(step), step.activity())
 		return future, func(ctx workflow.Context) (string, error) { return future.Get(ctx) }
+	case "signal":
+		future := workflow.PrepareSignal(durableworkflow.Signal[empty](step.Name))
+		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }
 	case "timer":
 		future := workflow.PrepareTimer(step.seconds())
 		return future, func(ctx workflow.Context) (string, error) { return said(future.Get(ctx)) }
@@ -447,6 +454,8 @@ func registerPrograms(registry *worker.Registry) error {
 	return errors.Join(
 		worker.RegisterWorkflow(registry, randomProgram, runProgram),
 		worker.RegisterActivity(registry, programWork, workOnce),
+		worker.RegisterSignal(registry, randomProgram, durableworkflow.Signal[empty]("one"), nil),
+		worker.RegisterSignal(registry, randomProgram, durableworkflow.Signal[empty]("two"), nil),
 		worker.RegisterSignal(registry, randomProgram, durableworkflow.Signal[empty]("go"), func(ctx workflow.Context, _ empty) error {
 			ctx.Value(programRunKey{}).(*programRun).signals++
 			return nil

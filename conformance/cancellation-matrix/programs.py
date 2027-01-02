@@ -21,7 +21,7 @@ PAIRS = ("timer activity", "timer child", "timer condition", "child condition", 
 # a step that goes on while the workflow does, such as the loser of a race, a child beside other kinds in a group with a policy, or a group in a group, or a time limit of 0, which means none there.
 # A local activity while a scope is open, in a group, in one in a shield, in one with a failure policy, or with a cancellation policy.
 # Two branches of workflow code beside each other, of which one waits for a variable that the other one sets.
-CANNOT: dict[str, set[str]] = {"go": {"branches", "condition member", "scoped group", "open step", "local member with a policy"}, "php": {"branches", "scoped child member", "local member with a policy"}, "python": {"branches", "condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"scoped local", "child member with a policy", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
+CANNOT: dict[str, set[str]] = {"go": {"branches", "condition member", "scoped group", "open step", "local member with a policy"}, "php": {"signal", "branches", "scoped child member", "local member with a policy"}, "python": {"signal", "branches", "condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"scoped local", "child member with a policy", "local member", "local policy"}, "typescript": {"signal", "nested group", "scoped local", "local member", "local policy"}}
 
 
 class Maker:
@@ -501,7 +501,47 @@ def nothing(sdk: str) -> list[dict]:
                 # The cancellation has reached the workflow in the scope, and its cleanup asks for it again.
                 inner = {"op": "scope", "id": 2, "steps": [*([{"op": "cancel"}] if place == "scope" else []), {"op": "timer", "id": 12, "seconds": LONG}], "clean": again, "within": True}
                 made.append({"id": f"nothing.again.{when}.{after}.{place}.cleanup", "steps": [{"op": "scope", "id": 1, "steps": [inner, act(10)], "clean": [act(22)]}, act(7)], "clean": [act(23)], "outside": late})
-    return made + late_calls(sdk)
+    return made + late_calls(sdk) + counted(sdk)
+
+
+def counted(sdk: str) -> list[dict]:
+    """A cancellation arrives at a race or a group, which takes as many numbers as it has members. Before the next step, the worker records what the task has so far, and has to name the next free number.
+
+    `update`, `true`: that's the answer of the update that woke the workflow, or the end of its wait. `begun`: the members run already when the cancellation arrives.
+    `local`, `opens`: the next step is a local activity, or a scope."""
+    def act(number: int, ms: int = 300, **more) -> dict:
+        return {"op": "activity", "id": number, "ms": ms} | more
+
+    def group(number: int, *members: dict) -> dict:
+        return {"op": "group", "id": number, "members": list(members)}
+
+    def child(number: int, ms: int) -> dict:
+        return {"op": "child", "id": number, "clean": [], "steps": [act(number + 1, ms)]}
+
+    def calls(ms: int) -> dict[str, dict]:
+        first, second, third, timer = act(11, ms), act(12, ms), act(13, ms), {"op": "timer", "id": 10, "seconds": ms // 1000 + 1}
+        race = {"op": "race", "id": 9, "loser": "leave"}
+        # A list in a race takes only children.
+        return {"step": first, "group.two": group(9, first, second), "group.three": group(9, first, second, third), "race.two": race | {"members": [first, timer]}, "race.three": race | {"members": [group(8, child(11, ms), child(13, ms)), timer]}} | (
+            {} if "nested group" in CANNOT[sdk] else {"group.nested": group(9, first, group(7, second, third))})
+
+    # The Server admits the one with a policy, and the other one runs with the task.
+    local, made = [act(20, local=True) | ({} if "local policy" in CANNOT[sdk] else {"on_cancel": "try_cancel"}), act(21), act(22, local=True), act(23)], []
+    opens = [{"op": "scope", "id": 24, "steps": [act(25)], "clean": []}, *local]
+    waits = {"update": ({"op": "condition", "id": 5, "signals": 0, "notes": 1}, {"cancel": ["nothing"]}), "true": ({"op": "condition", "id": 5, "signals": 1}, {"cancel": [], "sends": ["go"]})}
+    for name in calls(0):
+        scoped = name == "step" or "scoped group" not in CANNOT[sdk] and not ("scoped child member" in CANNOT[sdk] and name == "race.three")
+        for then, after in (("local", local), ("opens", opens)):
+            for wakes, (wait, sent) in waits.items():
+                if scoped:
+                    made.append({"id": f"counted.{name}.{wakes}.{then}.scope", "steps": [{"op": "scope", "id": 1, "steps": [act(2), {"op": "cancel"}, {"op": "shield", "steps": [wait]}, calls(300)[name]], "clean": []}, *after], "clean": [], "outside": [{"after": 1, "ms": 2500} | sent]})
+                # The message comes first, while a task is busy. After the run's cancellation, the Server would hold it back (durable-workflow/server#2390).
+                busy = [{"op": "timer", "id": 3, "seconds": 1}, {"op": "block", "id": 4, "ms": 2500}]
+                made.append({"id": f"counted.{name}.{wakes}.{then}.run", "steps": [{"op": "shield", "steps": [*busy, wait]}, calls(300)[name]], "clean": after, "outside": [{"ms": 2000} | sent, {"ms": 2600, "cancel": ["run"]}]})
+            if scoped:
+                made.append({"id": f"counted.{name}.begun.{then}.scope", "steps": [{"op": "scope", "id": 1, "steps": [act(2), calls(4000)[name]], "clean": []}, *after], "clean": [], "outside": [{"after": 1, "ms": 2000, "cancel": [1]}]})
+            made.append({"id": f"counted.{name}.begun.{then}.run", "steps": [act(2), calls(4000)[name]], "clean": after, "outside": [{"ms": 2500, "cancel": ["run"]}]})
+    return made
 
 
 def renumbered(step: dict) -> dict:
@@ -523,13 +563,20 @@ def late_calls(sdk: str) -> list[dict]:
     calls = {kind: (step, step) for kind, step in same.items()} | {"policy": (group, group | {"policy": "cancel_remaining"}), "settle": (group, group | {"policy": "settle"}), "failed": (group, {"op": "group", "id": 40, "policy": "cancel_remaining", "members": [act(41, fails=1, attempts=1), act(43, ms=5000, heartbeat=4)]}),
                                                                    "reversed": (race | {"members": race["members"][::-1]},) * 2, "scope": (inner, inner), "shield": (inner, inner | {"shield": True}),
                                                                    "other": (act(41), group), "timer.activity": (timer, act(41)), "activity.timer": (act(41), timer)}
+    if "signal" not in cannot:
+        # Here the signal has a wait of its own in history.
+        one = {"op": "signal", "id": 41, "name": "one"}
+        both = {"op": "race", "id": 40, "loser": "leave", "members": [{"op": "signal", "id": 42, "name": "two"}, one]}
+        calls |= {"signal": (one, one), "signals": (both, both), "signal.early": (one, one)}
     for name, (first, then) in calls.items():
-        after = [then, act(50), act(51)]
+        # The signal comes while the workflow waits for it, or before, while it waits for an activity.
+        after = [*([act(52, ms=4000)] if name == "signal.early" else []), then, act(50), act(51)]
+        sends = [{"ms": 5000, "cancel": [], "sends": ["one"]}] if name.startswith("signal") else []
         if not ("scoped group" in cannot and first["op"] in ("group", "race") or name == "local" and "scoped local" in cannot):
-            made.append({"id": f"nothing.late.{name}.scope", "steps": [{"op": "scope", "id": 2, "steps": [{"op": "cancel"}, {"op": "caught", "steps": [act(30)]}, {"op": "caught", "steps": [first]}], "clean": []}, *after], "clean": [], "outside": []})
+            made.append({"id": f"nothing.late.{name}.scope", "steps": [{"op": "scope", "id": 2, "steps": [{"op": "cancel"}, {"op": "caught", "steps": [act(30)]}, first if first["op"] == "scope" else {"op": "caught", "steps": [first]}], "clean": []}, *after], "clean": [], "outside": sends})
         # The run gives its cancellation only once. So it arrives at this call, which may begin, and then the next one is another activity.
         first = renumbered(first)
-        made.append({"id": f"nothing.late.{name}.run", "steps": [{"op": "shield", "steps": [{"op": "timer", "id": 30, "seconds": 3}]}, first], "clean": after, "outside": [{"ms": 1000, "cancel": ["run"]}]})
+        made.append({"id": f"nothing.late.{name}.run", "steps": [{"op": "shield", "steps": [{"op": "timer", "id": 30, "seconds": 3}]}, first], "clean": after, "outside": [{"ms": 1000, "cancel": ["run"]}, *([{"ms": 7000, "cancel": [], "sends": ["one"]}] if sends else [])]})
     return made
 
 
