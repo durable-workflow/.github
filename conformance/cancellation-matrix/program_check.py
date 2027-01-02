@@ -60,8 +60,8 @@ ANSWERS_LATE = {"php": "PHP SDK 3.81.0, durable-workflow/sdk-php#1059", "python"
 class History:
     """What the Server recorded about one run."""
 
-    def __init__(self, events: list[dict], slow: bool = False):
-        self.delay = 1.5 if slow else 0  # how long a request or its answer is under way
+    def __init__(self, events: list[dict], delay: float = 0):
+        self.delay = delay  # how long a request or its answer is under way
         self.events = [(datetime.fromisoformat(event["timestamp"]).timestamp(), event["event_type"], event["payload"]) for event in events]
 
     def of(self, types: set[str], until: float = float("inf")) -> list[tuple[float, dict]]:
@@ -89,7 +89,7 @@ class Check:
             if told["what"] == "opened":
                 self.opened.setdefault((told["run"], told["scope"]), at)
         for run in report["runs"]:
-            self.histories[run["run"]], self.parents[run["run"]], self.programs[run["run"]] = History(run["history"], "slow" in run["program"]), run["program"]["id"], run["program"]
+            self.histories[run["run"]], self.parents[run["run"]], self.programs[run["run"]] = History(run["history"], report.get("delay", 1.5) if "slow" in run["program"] else 0), run["program"]["id"], run["program"]
             self.steps |= {(run["run"], str(step.get("id"))): step for step in every_step(run["program"])}
             for child in run["children"]:
                 self.histories[child["run"]], self.parents[child["run"]] = History(child["history"]), run["program"]["id"]
@@ -227,6 +227,9 @@ class Check:
         """Why the Server may refuse this. Each reason has its own condition."""
         # Another Server can have recorded it, whose clock is 2 seconds ahead.
         at, activity = call["at"] + (2.5 if self.report.get("clocks") else 0), call["kind"] == "activity"
+        if reason == "session_not_active" and call["answer"]["session"].get("failure_reason") == "workflows_ended":
+            session = self.histories.get(call["answer"]["session"]["session_id"])  # It has the run's ID. Server 3.86.0 ends it with its last run.
+            return "the session had ended with its run" if session and session.of(ENDS, at + 0.2) else None
         if history is None:
             return None
         if reason == "cancellation_scope_child_completion_not_established":
@@ -834,7 +837,7 @@ class Check:
                 if plain and any(when > at and other["what"] == "start" and other["id"] == told["id"] and other["attempt"] == told["attempt"] + 1 for when, other in lines):
                     continue  # It returned after its time limit, so its next attempt is part of the same report.
                 # Before the next function, a worker may ask whether it still has the task.
-                soon = at + 0.7 + 2 * (1.5 if self.programs[run].get("slow") else 0)
+                soon = at + 0.7 + 2 * (self.report.get("delay", 1.5) if self.programs[run].get("slow") else 0)
                 if any(at <= when < soon and other["what"] == "start" and other.get("local") for when, other in lines) if plain else not admitted:
                     continue  # The Server learns of several together, and doesn't count their time.
                 after = [sent for sent, task, what in worker["sent"] if sent > at - 0.1 and task in tasks and (what in ("complete", "fail") or "checkpoint" in what if plain else what.endswith(f"/{told['call']}/outcome"))]

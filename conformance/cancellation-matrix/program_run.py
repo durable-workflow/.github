@@ -60,6 +60,7 @@ class Process(Worker):
         self.next = time.time() + driver.random.uniform(1, 15)
         self.proxy = Proxy(driver.options.server, *driver.options.also)
         self.proxy.came, self.proxy.before, self.proxy.seen, self.proxy.slow = self.came, self.before, self.seen, driver.slow
+        self.proxy.delay = driver.options.delay
         super().__init__(driver.options.worker, self.proxy.url, driver.options.token, driver.queue, driver.options.cache, {"SHUTDOWN": str(self.shutdown)})
 
     def read(self) -> None:
@@ -475,12 +476,13 @@ class Driver:
             time.sleep(0.2)
         for worker in self.leaving:
             worker.kill()
-        return {"sdk": self.options.sdk, "queue": self.queue, "runs": self.runs, "did": self.did, "clocks": bool(self.options.also), "ahead": self.cp.ahead, "workers": [worker.report() for worker in self.gone + self.leaving]}
+        return {"sdk": self.options.sdk, "queue": self.queue, "runs": self.runs, "did": self.did, "clocks": bool(self.options.also), "ahead": self.cp.ahead, "delay": self.options.delay, "workers": [worker.report() for worker in self.gone + self.leaving]}
 
 
 def add_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--server", default=os.environ.get("DW_SERVER_URL", "http://127.0.0.1:8080"))
     parser.add_argument("--also", action="append", default=[], metavar="URL", help="another Server on the same database, for example with a clock of its own; the workers' requests go to all of them in turn")
+    parser.add_argument("--delay", type=float, default=1.5, help="for how many seconds a slow request or answer is under way")
     parser.add_argument("--token", default=os.environ.get("DW_AUTH_TOKEN", ""))
     parser.add_argument("--worker", type=shlex.split, required=True, help="the command that starts the SDK's worker")
     parser.add_argument("--sdk", required=True, choices=tuple(programs.CANNOT))

@@ -140,8 +140,9 @@ class Proxy:
 
         # How the Server is away at the moment: "refused", "silent" or "cut".
         self.away: str | None = None
-        # Every "request" of the worker is under way for 1.5 seconds, or every "answer" of the Server.
+        # Every "request" of the worker is under way for `delay` seconds, or every "answer" of the Server.
         self.slow: str | None = None
+        self.delay = 1.5
         # Until then, a report about this task gets a 503, and the Server never sees it.
         self.unready: dict[str, float] = {}
         self.workers: set[socket.socket] = set()  # the connections of the worker
@@ -239,7 +240,7 @@ class Proxy:
         path = handler.path
         self.came(path)
         if self.slow == "request":
-            time.sleep(1.5)
+            time.sleep(self.delay)
         # A completion can ask for the next task in the same request. Without that the worker
         # polls, and the driver decides when it gets a task.
         taken = ("workflow_poll", "activity_poll") if self.says_where_it_waits else ("workflow_poll", "activity_poll", "cancellation_point")
@@ -308,7 +309,7 @@ class Proxy:
             self.release(connection, answer)
         data = self.seen(path, body, answer.status, gzip.decompress(data) if answer.getheader("Content-Encoding") == "gzip" else data, began) or data
         if self.slow == "answer":
-            time.sleep(1.5)
+            time.sleep(self.delay)
         if answer.status < 300 and step.startswith(("cancellation-scopes/", "local-activities/", "cancellation/")):
             self.recorded.add(task_id)
         if answer.status < 300:
