@@ -220,6 +220,14 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 		return run.scope(ctx, step)
 	case "shield":
 		return "done", shielded(ctx, func(ctx workflow.Context) error { return run.steps(ctx, step.Steps) })
+	case "caught":
+		// The workflow takes the cancellation here, and goes on without a shield.
+		if err := run.steps(ctx, step.Steps); err == nil {
+			return "not cancelled", nil
+		} else if stopped(err) == nil {
+			return "", err
+		}
+		return "caught", nil
 	case "cancel":
 		key := ctx.Value(opened{})
 		if step.ID != nil {
