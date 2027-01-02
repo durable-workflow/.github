@@ -474,6 +474,8 @@ def unbegun(sdk: str) -> list[dict]:
         for kind, member in {**kinds, "other": None}.items():
             first = {"op": "start", "keep": "k", "step": act(6, 20000) | {"heartbeat": 4}} if member is None else {"op": "race", "id": 4, "loser": "leave", "keep": "k", "members": [{"op": "condition", "id": 5, "signals": 0}, member]}
             made.append({"id": f"unbegun.underway.{stopping}.{kind}", "steps": [{"op": "scope", "id": 1, "steps": [begin, first, {"op": "cancel"}], "clean": []}, {"op": "timer", "id": 10, "seconds": 3}, *last, {"op": "join", "keep": "c"}], "clean": [], "outside": []})
+            if kind in ("timer", "other"):  # The run ends with that await.
+                made.append({"id": f"unbegun.underway.{stopping}.{kind}.last", "steps": [{"op": "scope", "id": 1, "steps": [begin, first, {"op": "cancel"}], "clean": []}, {"op": "timer", "id": 10, "seconds": 3}, join], "clean": [], "outside": []})
     return made
 
 
