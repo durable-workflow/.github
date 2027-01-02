@@ -95,7 +95,7 @@ final class MatrixProgram
             return 'caught';
         }
 
-        return 'not cancelled';
+        throw new LogicException('FAULT a call in a cancelled scope went on');
     }
 
     /** Nothing may interrupt a cleanup. */

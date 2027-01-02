@@ -404,7 +404,8 @@ class Check:
                 if again and call["ended"] and not lost and not call.get("local"):
                     # Its worker was lost between the function's end and the report of it, and until the Server gave the attempt up.
                     told = min((each["at"] for each in call["worker"]["calls"] if each.get("activity_attempt_id") == call["call"] and each["route"] in ("complete", "fail")), default=float("inf"))
-                    up = min((at for at, payload in self.histories[run].of({"ActivityRetryScheduled"}) if payload.get("activity_attempt_id") == call["call"]), default=again["at"]) if run in self.histories else again["at"]
+                    # Or until its lease was over. The worker may not know of the last renewal yet, which got its answer while the worker stood still.
+                    up = min((min(at, datetime.fromisoformat(payload["lease_expires_at"]).timestamp() - 1 if payload.get("lease_expires_at") else at) for at, payload in self.histories[run].of({"ActivityRetryScheduled"}) if payload.get("activity_attempt_id") == call["call"]), default=again["at"]) if run in self.histories else again["at"]
                     lost = any(call["ended"] <= start < min(told, call["ended"] + 1) and (end is None or end >= up) for start, end in call["worker"]["lost"])
                 stops = call["worker"]["told"] is not None and (call["ended"] or float("inf")) > call["worker"]["told"]
                 if call["attempt"] > self.steps.get((run, step), {}).get("attempts", float("inf")):

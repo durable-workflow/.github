@@ -340,6 +340,8 @@ class Driver:
                 else:
                     name = self.opened.get((run["run"], target), [0, target])[1]
                     self.quietly("cancel scope", run["id"], lambda name=name, target=target: self.ask(run, name, act, target), scope=target)
+            for name in act.get("sends", []):
+                self.quietly("signal", run["id"], lambda name=name: self.cp.signal(run["id"], name, self.nothing))
             for worker in awake:
                 worker.thaw()
 
