@@ -793,16 +793,17 @@ class Check:
                     self.counts["the end of a local activity was reported at once"] += 1
 
     def started(self, run: str, history: History) -> None:
-        """If the Server admits an attempt of a local activity, its function begins."""
-        began = {told["call"] for worker in self.report["workers"] for _, line in worker["lines"] if (told := json.loads(line))["what"] == "start"}
+        """If the Server admits an attempt of a local activity, its function begins, and at once: its time runs."""
+        began = {told["call"]: at for worker in self.report["workers"] for at, line in worker["lines"] if (told := json.loads(line))["what"] == "start"}
         stops = history.of({"CancellationScopeRequested"} | RUN_CANCELLED)
         for at, payload in history.of({"ActivityStarted"}):
-            if not payload.get("local_preparation") or payload["activity_attempt_id"] in began:
+            late = began.get(payload["activity_attempt_id"], math.inf) - at - history.delay
+            if not payload.get("local_preparation") or late < 1:
                 continue
             ended = min((when for when, end in history.of(ACTIVITY_ENDS | {"ActivityRetryScheduled"}) if end.get("activity_attempt_id") == payload["activity_attempt_id"]), default=math.inf)
             worker = self.holder("run_id", run, at)
             if not any(when <= ended for when, _ in stops) and not (worker and self.hit(worker, at - 1, ended)):
-                self.fault("an attempt was admitted, but its function never ran", f"sequence {payload.get('sequence')}, attempt {payload.get('attempt_number')}", run)
+                self.fault(f"an attempt was admitted, but its function {'never ran' if late == math.inf else 'began late'}", f"sequence {payload.get('sequence')}, attempt {payload.get('attempt_number')}: {late:.1f} seconds later", run)
 
     def undelivered(self, run: dict, history: History) -> None:
         """A scope is cancelled, then a step ends that the workflow waits for in it: the workflow gets the cancellation there, or the cleanup never runs."""
