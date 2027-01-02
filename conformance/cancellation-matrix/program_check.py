@@ -243,6 +243,8 @@ class Check:
             # It has the run's ID, or the one that the program gives it. Server 3.86.0 ends it with its last run.
             users = {session["session_id"]} | {own for run in self.report["runs"] if f'"sid": "{session["session_id"]}"' in json.dumps(run["program"]) for own in (run["run"], *(child["run"] for child in run["children"]))}
             return "the session had ended with its run" if any(self.histories[user].of(ENDS, at + 0.2) for user in users & self.histories.keys()) else None
+        if reason == "session_not_active" and session.get("status") == "closed" and any(step.get("closes") and step.get("sid") == session["session_id"] for run in self.report["runs"] for step in every_step(run["program"])):
+            return "its activity had just closed the session"
         if reason == "session_not_active" and session.get("failure_reason") == "ttl_expired":
             return "the session's time was over" if datetime.fromisoformat(session["ttl_expires_at"]).timestamp() <= at + 0.2 else None
         if history is None:
