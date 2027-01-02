@@ -42,6 +42,7 @@ KNOWN = [
     # Both were cancelled before the step ended, so only the outer cancellation should arrive there. Every cleanup runs.
     {"sdks": ("php",), "program": r"gone\.(itself\.early|update\.together)\..*", "faults": "the cancellations arrived in the wrong order", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1060"},
     {"sdks": ("php",), "program": r"slow\..*\.updates\.(group|policy)", "faults": "an update got its answer late", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1059"},
+    {"sdks": ("rust",), "program": r"crossed\.outside\..*", "faults": "a scope's cancellation never arrived", "until": "the Rust SDK after 6.28.0, durable-workflow/sdk-rust#843"},
     # A race with a timer of no time, which the Server doesn't take.
     {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"short\.race\.timer\.(zero|negative)", "faults": "development_selection_shape_unqualified|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2400"},
     {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_retry_preparation_mismatch|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2411"},
@@ -486,6 +487,8 @@ class Check:
         if run["program"].get("away", "stop") == "stop":
             self.reported(run["run"])
             self.started(run["run"], history)
+        if run["program"]["id"].startswith("crossed."):
+            self.crossed(run, history)
         if gone := run["program"].get("gone"):
             self.overtaken(run, history, gone)
         for child in run["children"]:
@@ -760,6 +763,14 @@ class Check:
         cleanups = {str(step["clean"][0]["id"]) for step in every_step(run["program"]) if step["op"] == "scope"} | ({str(run["program"]["clean"][0]["id"])} if history.of(RUN_CANCELLED) else set())
         if missing := cleanups - {line_of(payload) for payload in self.scheduled(history)}:
             self.fault("the cleanup of a scope was lost", f"activities {sorted(missing)} never began", run["run"])
+
+    def crossed(self, run: dict, history: History) -> None:
+        """A scope was cancelled and then, just before the delivery, the run. The scope's cancellation still ends the wait in it."""
+        requested, told, run_cancelled = (next((at for at, _ in history.of(kinds)), math.inf) for kinds in ({"CancellationScopeRequested"}, {"CancellationScopeDeliveryPrepared"}, RUN_CANCELLED))
+        if requested < math.inf and told == math.inf:
+            self.fault("a scope's cancellation never arrived", f"requested at {requested}", run["run"])
+        elif run["program"]["id"].split(".")[1] in ("inside", "outside", "around") and not requested <= run_cancelled <= told < math.inf:
+            self.fault("not tried", f"the scope was cancelled at {requested}, the run at {run_cancelled}, and the delivery was at {told}", run["run"])
 
     def survived(self, run: dict) -> None:
         """The Server was away while this activity ran, or its worker was asked to stop. Its one attempt completed."""
