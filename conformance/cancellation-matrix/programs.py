@@ -746,13 +746,15 @@ def clocks(sdk: str) -> list[dict]:
         bodies["scope"] = [{"op": "scope", "id": 2, "steps": [local, again], "clean": []}]
         for name in ("long", "long.silent", *(name for name in bodies if name.startswith("long.group") and "scoped group" not in CANNOT[sdk])):
             bodies[f"{name}.scope"] = [{"op": "scope", "id": 2, "steps": bodies[name], "clean": []}]
+    # What says 503 for 3 seconds when the worker reports an end: a gateway before the Server, or the Server while its database is away.
+    refusing = (("unready", {}), ("unstored", {"says": "storage_unavailable"}))
     return [{"id": f"clocks.{name}", "clean": [], "steps": [*body, {"op": "activity", "id": 9, "ms": 50}], "outside": [{"after": 2, "ms": 500, "cancel": [2]}] if name == "tidy" else []} for name, body in bodies.items()] + [
-        {"id": "clocks.unready", "clean": [], "steps": [remote, local | {"id": 7}, {"op": "activity", "id": 9, "ms": 50}], "outside": [], "unready": [5, 7]},
+        {"id": f"clocks.{name}", "clean": [], "steps": [remote, local | {"id": 7}, {"op": "activity", "id": 9, "ms": 50}], "outside": [], "unready": [5, 7]} | says for name, says in refusing] + [
         # The cleanup has a minute, less than the clocks differ. In one program, the cancellation first stops an activity and waits for its end.
-        # With `unready`, the worker reports that end, or those in the cleanup, to a Server that says 503 for 3 seconds.
-        {"id": f"clocks.{name}", "cleanup": 60, "clean": [remote | {"limit": 30}, local | {"id": 7, "limit": 30}], "steps": [{"op": "scope", "id": 3, "steps": [step], "clean": []}], "outside": [{"after": 3, "ms": 1500, "cancel": ["run"]}], "unready": unready}
+        # In others, the worker reports that end, or those in the cleanup, and gets a 503.
+        {"id": f"clocks.{name}", "cleanup": 60, "clean": [remote | {"limit": 30}, local | {"id": 7, "limit": 30}], "steps": [{"op": "scope", "id": 3, "steps": [step], "clean": []}], "outside": [{"after": 3, "ms": 1500, "cancel": ["run"]}], "unready": [5, 7, 8]} | says
         for name, step in (("cleanup", {"op": "timer", "id": 4, "seconds": LONG}), ("stopping", {"op": "activity", "id": 8, "ms": 60_000, "attempts": 1, "on_cancel": "wait_cancellation_completed"}))
-        for name, unready in ((name, []), (f"{name}.unready", [5, 7, 8]))]
+        for name, says in ((name, {"unready": []}), *((f"{name}.{how}", says) for how, says in refusing))]
 
 
 def every_activity(value) -> list[dict]:
