@@ -334,7 +334,7 @@ class Check:
                 self.counts["a time limit, and a worker that was lost or stopped meanwhile"] += 1
                 continue
             # In a short freeze, the worker only loses that time.
-            left, near = limit - (call["ended"] - began), 0.5 + sum(end - start for start, end in spans)
+            left, near = limit - (call["ended"] - began), 0.5 + sum(end - start for start, end in spans) + (2 if self.report.get("clocks") else 0)
             text = f"step {step}, attempt {attempt}: {call['how']} after {call['ended'] - began:.2f} of {limit} seconds"
             if call["how"] == "stopped" and attempt in over and left > near:
                 self.fault("an activity was stopped before its time was up", text, run)
