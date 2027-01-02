@@ -721,7 +721,7 @@ def clocks(sdk: str) -> list[dict]:
     bodies = {
         "activity": [{"op": "activity", "id": 5, "ms": 6000, "heartbeat": 4, "every": 1000, "attempts": 1}, {"op": "activity", "id": 7, "ms": 300, "limit": 4, "fails": 1, "attempts": 2}],
         "local": [local, again],
-        "long": [local | {"ms": 65_000}],
+        "long": [local | {"ms": 65_000}],  # With a heartbeat three times a second.
         # Each of these limits is shorter than the clocks differ, and long enough.
         "limits": [remote | {"limit": 30}, remote | {"id": 7, "heartbeat": 20, "every": 1000}, remote | {"id": 8, "within": 40}, {"op": "condition", "id": 6, "signals": 3, "seconds": 60}],
         "limits.local": [local | {"limit": 30}, local | {"id": 7, "within": 40}, local | {"id": 8, "heartbeat": 20, "every": 1000}],
@@ -730,18 +730,26 @@ def clocks(sdk: str) -> list[dict]:
         # The second one takes longer than the session's lease, so the worker has to renew that.
         "session": [{"op": "activity", "id": number, "ms": ms, "session": 10, "attempts": 1} for number, ms in ((5, 300), (6, 14_000), (7, 300))],
         "tidy": [{"op": "scope", "id": 2, "steps": [{"op": "timer", "id": 4, "seconds": LONG}], "clean": [local, again]}]}
+    # These run longer than the lease of the workflow task. One sends a heartbeat three times a second, which must not count as the lease's renewal or put it off. One sends none.
+    long = local | {"ms": 65_000}
+    bodies["long.silent"] = [long | {"silent": True}]
     if "local policy" not in CANNOT[sdk]:
         bodies["policy"] = [step | {"on_cancel": "try_cancel"} for step in (local, again)]
         bodies["limits.policy"] = [step | {"on_cancel": "try_cancel"} for step in bodies["limits.local"]]
         bodies["over.policy"] = [step | {"on_cancel": "try_cancel"} for step in bodies["over"]]
-        bodies["long.policy"] = [local | {"ms": 65_000, "on_cancel": "try_cancel"}]
+        bodies["long.policy"], bodies["long.policy.silent"] = ([long | {"on_cancel": "try_cancel"} | silent] for silent in ({}, {"silent": True}))
     if "local member" not in CANNOT[sdk]:
         bodies["group"] = [{"op": "group", "id": 4, "members": [local, again, {"op": "timer", "id": 6, "seconds": 1}]}]
+        for name, members in (("", [long, local | {"id": 7}]), (".turned", [local | {"id": 7}, long]), (".silent", [long | {"silent": True}, local | {"id": 7}]), (".both", [long, long | {"id": 7, "silent": True}])):
+            bodies[f"long.group{name}"] = [{"op": "group", "id": 4, "members": [*members, {"op": "timer", "id": 6, "seconds": 1}]}]
     if "scoped local" not in CANNOT[sdk]:
         bodies["scope"] = [{"op": "scope", "id": 2, "steps": [local, again], "clean": []}]
+        for name in ("long", "long.silent", *(name for name in bodies if name.startswith("long.group") and "scoped group" not in CANNOT[sdk])):
+            bodies[f"{name}.scope"] = [{"op": "scope", "id": 2, "steps": bodies[name], "clean": []}]
     return [{"id": f"clocks.{name}", "clean": [], "steps": [*body, {"op": "activity", "id": 9, "ms": 50}], "outside": [{"after": 2, "ms": 500, "cancel": [2]}] if name == "tidy" else []} for name, body in bodies.items()] + [
+        {"id": "clocks.unready", "clean": [], "steps": [remote, local | {"id": 7}, {"op": "activity", "id": 9, "ms": 50}], "outside": [], "unready": [5, 7]},
         # The cleanup has a minute, less than the clocks differ. In one program, the cancellation first stops an activity and waits for its end.
-        # And in two of them, the worker reports that end, or those in the cleanup, to a Server that says 503 for 3 seconds.
+        # With `unready`, the worker reports that end, or those in the cleanup, to a Server that says 503 for 3 seconds.
         {"id": f"clocks.{name}", "cleanup": 60, "clean": [remote | {"limit": 30}, local | {"id": 7, "limit": 30}], "steps": [{"op": "scope", "id": 3, "steps": [step], "clean": []}], "outside": [{"after": 3, "ms": 1500, "cancel": ["run"]}], "unready": unready}
         for name, step in (("cleanup", {"op": "timer", "id": 4, "seconds": LONG}), ("stopping", {"op": "activity", "id": 8, "ms": 60_000, "attempts": 1, "on_cancel": "wait_cancellation_completed"}))
         for name, unready in ((name, []), (f"{name}.unready", [5, 7, 8]))]
