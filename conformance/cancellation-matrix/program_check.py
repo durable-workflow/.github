@@ -554,6 +554,8 @@ class Check:
             began = {str(told.get("id")) for worker in self.report["workers"] for _, line in worker["lines"] if (told := json.loads(line)).get("run") == run["run"] and told["what"] == "start"}
             if missing := {str(step["id"]) for step in every_step(run["program"]) if step.get("local")} - began:
                 self.fault("not tried", f"{len(missing)} functions never ran", run["run"])
+        if run["program"]["id"].startswith("unbegun.") and not history.of({"CancellationScopeDelivered"}) and run["status"] != "cancelled":
+            self.fault("not tried", "the cancellation came after the steps", run["run"])
         if run["program"]["id"].startswith("crossed."):
             self.crossed(run, history)
         if gone := run["program"].get("gone"):
