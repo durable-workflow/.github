@@ -71,6 +71,11 @@ class Process(Worker):
                 elif line.startswith("program "):
                     self.lines.append((now, line[8:]))
                     told = json.loads(line[8:])
+                    if told["what"] in ("start", "end") and any(told["id"] in run["program"].get("unready", ()) for run in self.driver.runs if run.get("run") == told["run"]):
+                        # From the start on, because the report can be faster than this line. Until then, this task has nothing to report.
+                        task = next(call["task"] for call in reversed(self.calls) if call["route"] == "poll" and (
+                            call["kind"] == "workflow" and call["run_id"] == told["run"] if told["local"] else call.get("activity_attempt_id") == told["call"]))
+                        self.proxy.unready[task] = now + (3 if told["what"] == "end" else 120)
                     if told["what"] == "opened":
                         self.driver.opened.setdefault((told["run"], told["scope"]), (now, told.get("name", told["scope"])))
                 else:

@@ -7,6 +7,7 @@ It passes every request on, and does these things on request:
 - lose an answer: the Server handles the request, and the worker's connection
   ends without the answer;
 - be a Server that is away for a while: it refuses connections, never answers, or handles requests and ends their connections;
+- answer a worker's reports about a task with 503 for a while;
 - refuse uploads, as the Server does while the external payload storage is away;
 - change a byte of each stored value that the worker reads;
 - send the requests to several Servers with one database in turn, whose clocks can differ.
@@ -35,6 +36,9 @@ from refusals import Crossings, reason
 
 # Without accept-encoding the Server answers in plain JSON, which the proxy reads.
 HOP = {"accept-encoding", "connection", "keep-alive", "transfer-encoding", "content-length", "host"}
+
+# What a worker says about a task, or about a local activity in it, when something has ended.
+REPORT = re.compile(r"-tasks/([^/]+)/(?!heartbeat|history|renew-lease|local-activities/[^/]+/(heartbeat|control))")
 
 # Every connection has a thread. With the default stack of 8 MB, about 33 of them reach an address space limit of 3 GB
 # (`ulimit -v`). The next one can't start then, and its connection ends without an answer.
@@ -138,6 +142,8 @@ class Proxy:
         self.away: str | None = None
         # Every "request" of the worker is under way for 1.5 seconds, or every "answer" of the Server.
         self.slow: str | None = None
+        # Until then, a report about this task gets a 503, and the Server never sees it.
+        self.unready: dict[str, float] = {}
         self.workers: set[socket.socket] = set()  # the connections of the worker
         self.listener = lambda port: Listener(("127.0.0.1", port), Handler)
         self.listen(0)
@@ -270,12 +276,11 @@ class Proxy:
             return
         if self.storage_away and handler.command == "POST" and path.endswith("/external-payloads/v1"):
             self.log.append(f"{time.monotonic():.3f} refused upload of {len(body)} bytes")
-            answer = json.dumps({"schema": "durable-workflow.v2.runtime-external-payload-error.v1", "reason": "external_payload_unavailable", "message": "External payload storage is temporarily unavailable.", "retryable": True}).encode()
-            handler.send_response(503)
-            handler.send_header("Content-Type", "application/json")
-            handler.send_header("Content-Length", str(len(answer)))
-            handler.end_headers()
-            handler.wfile.write(answer)
+            self.refuse(handler, {"schema": "durable-workflow.v2.runtime-external-payload-error.v1", "reason": "external_payload_unavailable", "message": "External payload storage is temporarily unavailable.", "retryable": True})
+            return
+        if (report := REPORT.search(path)) and time.time() < self.unready.get(report[1], 0):
+            self.log.append(f"{time.monotonic():.3f} 503 for {path}")
+            self.refuse(handler, {"reason": "server_not_ready", "message": "The Server isn't ready."})
             return
         task_id, _, step = path.partition("/workflow-tasks/")[2].partition("/")
         if self.between_pages and step == "history" and task_id in self.recorded and json.loads(body).get("next_history_page_token") not in (None, "MA=="):
@@ -362,6 +367,16 @@ class Proxy:
         for key, value in answer.getheaders():
             if key.lower() not in HOP:
                 handler.send_header(key, value)
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+
+    @staticmethod
+    def refuse(handler: BaseHTTPRequestHandler, answer: dict) -> None:
+        """Answers with 503, as if the Server had."""
+        data = json.dumps(answer).encode()
+        handler.send_response(503)
+        handler.send_header("Content-Type", "application/json")
         handler.send_header("Content-Length", str(len(data)))
         handler.end_headers()
         handler.wfile.write(data)
