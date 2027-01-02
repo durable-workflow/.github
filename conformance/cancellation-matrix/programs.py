@@ -746,7 +746,7 @@ def clocks(sdk: str) -> list[dict]:
         bodies["scope"] = [{"op": "scope", "id": 2, "steps": [local, again], "clean": []}]
         for name in ("long", "long.silent", *(name for name in bodies if name.startswith("long.group") and "scoped group" not in CANNOT[sdk])):
             bodies[f"{name}.scope"] = [{"op": "scope", "id": 2, "steps": bodies[name], "clean": []}]
-    # What says 503 for 3 seconds when the worker reports an end: a gateway before the Server, or the Server while its database is away.
+    # What says 503 for 6 seconds when the worker reports an end: a gateway before the Server, or the Server while its database is away.
     refusing = (("unready", {}), ("unstored", {"says": "storage_unavailable"}))
     return [{"id": f"clocks.{name}", "clean": [], "steps": [*body, {"op": "activity", "id": 9, "ms": 50}], "outside": [{"after": 2, "ms": 500, "cancel": [2]}] if name == "tidy" else []} for name, body in bodies.items()] + [
         {"id": f"clocks.{name}", "clean": [], "steps": [remote, local | {"id": 7}, {"op": "activity", "id": 9, "ms": 50}], "outside": [], "unready": [5, 7]} | says for name, says in refusing] + [

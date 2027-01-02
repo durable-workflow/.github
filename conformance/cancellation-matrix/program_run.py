@@ -72,11 +72,10 @@ class Process(Worker):
                 elif line.startswith("program "):
                     self.lines.append((now, line[8:]))
                     told = json.loads(line[8:])
-                    if told["what"] in ("start", "end") and (program := next((run["program"] for run in self.driver.runs if run.get("run") == told["run"] and told["id"] in run["program"].get("unready", ())), None)):
-                        # From the start on, because the report can be faster than this line. Until then, this task has nothing to report.
+                    if told["what"] == "start" and (program := next((run["program"] for run in self.driver.runs if run.get("run") == told["run"] and told["id"] in run["program"].get("unready", ())), None)):
                         task = next(call["task"] for call in reversed(self.calls) if call["route"] == "poll" and (
                             call["kind"] == "workflow" and call["run_id"] == told["run"] if told["local"] else call.get("activity_attempt_id") == told["call"]))
-                        self.proxy.unready[task] = now + (3 if told["what"] == "end" else 120), {"reason": program["says"], "message": program["says"]} if "says" in program else None
+                        self.proxy.unready[task] = {"reason": program["says"], "message": program["says"]} if "says" in program else None
                     if told["what"] == "opened":
                         self.driver.opened.setdefault((told["run"], told["scope"]), (now, told.get("name", told["scope"])))
                 else:

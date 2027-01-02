@@ -500,6 +500,8 @@ class Check:
             self.fault("a run completed although it was cancelled", history.last(), key)
         if delivered and not failures and not unclean and not any(line_of(payload) == "cleaned" for payload in self.scheduled(history)):
             self.fault("a cleanup was lost", history.last(), key)
+        if delivered and "cleanup" in run["program"] and (late := history.of({"CooperativeCancellationDelivered"})[0][0] - history.of({"CooperativeCancellationRequested"})[0][0]) > 15:
+            self.fault("a cleanup began late", f"{late:.1f} seconds after the cancellation. By then, every step had stopped, and the worker could say so again", key)
         if awaits := run["program"].get("awaits"):
             self.tried(run, history, awaits)
         if "away" in run["program"]:

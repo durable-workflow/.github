@@ -39,6 +39,9 @@ HOP = {"accept-encoding", "connection", "keep-alive", "transfer-encoding", "cont
 
 # What a worker says about a task, or about a local activity in it, when something has ended.
 REPORT = re.compile(r"-tasks/([^/]+)/(?!heartbeat|history|renew-lease|local-activities/[^/]+/(heartbeat|control))")
+ENDED = re.compile(r"/(complete|fail|outcome|acknowledge-cancellation)$")
+# How long such reports then get a 503. A cleanup that has a minute begins after 20 seconds by itself if nobody says that the step before it has ended.
+UNREADY = 6
 
 # Every connection has a thread. With the default stack of 8 MB, about 33 of them reach an address space limit of 3 GB
 # (`ulimit -v`). The next one can't start then, and its connection ends without an answer.
@@ -143,8 +146,9 @@ class Proxy:
         # Every "request" of the worker is under way for `delay` seconds, or every "answer" of the Server.
         self.slow: str | None = None
         self.delay = 1.5
-        # Until then, a report about this task gets a 503, and the Server never sees it: with this answer, or as from a gateway.
-        self.unready: dict[str, tuple[float, dict | None]] = {}
+        # From the first report about the end of such a task on, each one gets a 503, and the Server never sees it: with this answer, or as from a gateway.
+        self.unready: dict[str, dict | None] = {}
+        self.unready_until: dict[str, float] = {}
         self.workers: set[socket.socket] = set()  # the connections of the worker
         self.listener = lambda port: Listener(("127.0.0.1", port), Handler)
         self.listen(0)
@@ -279,9 +283,9 @@ class Proxy:
             self.log.append(f"{time.monotonic():.3f} refused upload of {len(body)} bytes")
             self.refuse(handler, {"schema": "durable-workflow.v2.runtime-external-payload-error.v1", "reason": "external_payload_unavailable", "message": "External payload storage is temporarily unavailable.", "retryable": True})
             return
-        if (report := REPORT.search(path)) and time.time() < self.unready.get(report[1], (0,))[0]:
+        if (report := REPORT.search(path)) and report[1] in self.unready and (ENDED.search(path) or report[1] in self.unready_until) and time.time() < self.unready_until.setdefault(report[1], time.time() + UNREADY):
             self.log.append(f"{time.monotonic():.3f} 503 for {path}")
-            self.refuse(handler, self.unready[report[1]][1])
+            self.refuse(handler, self.unready[report[1]])
             return
         task_id, _, step = path.partition("/workflow-tasks/")[2].partition("/")
         if self.between_pages and step == "history" and task_id in self.recorded and json.loads(body).get("next_history_page_token") not in (None, "MA=="):
