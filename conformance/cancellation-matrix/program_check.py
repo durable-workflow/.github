@@ -550,7 +550,7 @@ class Check:
             return then - since < LEASE + IDLE and any(start - 2 < since + 1 and (end or math.inf) > since - 2 for worker in self.report["workers"] for start, end in worker["lost"])
 
         # A task takes some requests one after the other: the poll, the beginning of a step, its end, and the task's own end.
-        more = 9 if "slow" in self.programs.get(program, {}) else 0
+        more = 9 if {"slow", "unready"} & set(self.programs.get(program, {})) else 0
         due: dict[str, float] = {}  # how long each open step may take
         for (at, kind, payload), (then, following, _) in zip(happened, happened[1:]):
             if kind in ENDS:
