@@ -55,7 +55,8 @@ ANSWERS_LATE = {"php": "PHP SDK 3.81.0, durable-workflow/sdk-php#1059", "python"
 class History:
     """What the Server recorded about one run."""
 
-    def __init__(self, events: list[dict]):
+    def __init__(self, events: list[dict], slow: bool = False):
+        self.delay = 1.5 if slow else 0  # how long a request or its answer is under way
         self.events = [(datetime.fromisoformat(event["timestamp"]).timestamp(), event["event_type"], event["payload"]) for event in events]
 
     def of(self, types: set[str], until: float = float("inf")) -> list[tuple[float, dict]]:
@@ -83,7 +84,7 @@ class Check:
             if told["what"] == "opened":
                 self.opened.setdefault((told["run"], told["scope"]), at)
         for run in report["runs"]:
-            self.histories[run["run"]], self.parents[run["run"]], self.programs[run["run"]] = History(run["history"]), run["program"]["id"], run["program"]
+            self.histories[run["run"]], self.parents[run["run"]], self.programs[run["run"]] = History(run["history"], "slow" in run["program"]), run["program"]["id"], run["program"]
             self.steps |= {(run["run"], str(step.get("id"))): step for step in every_step(run["program"])}
             for child in run["children"]:
                 self.histories[child["run"]], self.parents[child["run"]] = History(child["history"]), run["program"]["id"]
@@ -181,7 +182,7 @@ class Check:
         ended = [at for at, kind, payload in history.events if kind in ACTIVITY_ENDS | {"ActivityRetryScheduled"} and payload.get("activity_attempt_id") == call.get("activity_attempt_id")] if history and call["kind"] == "activity" else []
         why = ("its worker was lost" if self.lost(worker, call["at"], min([*others, *ended], default=math.inf)) else
                "the Server had refused it" if refused else
-               "its worker had just been asked to stop, and another one got it" if worker["told"] and call["at"] > worker["told"] - 1 and self.went_on(worker, task, call["at"], call["at"] + 2) else
+               "its worker had just been asked to stop, and another one got it" if worker["told"] and call["at"] > worker["told"] - 1 and self.went_on(worker, task, call["at"], call["at"] + 2 + (history.delay if history else 0)) else
                "the activity was cancelled" if history and call.get("activity_attempt_id") in history.ids({"ActivityCancellationAcknowledged"}, "activity_attempt_id") else
                "the run had ended" if history and call["kind"] == "activity" and history.of(ENDS) else
                "its worker had been asked to stop" if worker["told"] and call["kind"] == "activity" and worker["ended"] and worker["ended"] - worker["told"] > worker["shutdown"] - 1 else
@@ -261,7 +262,8 @@ class Check:
             late = {payload.get("activity_attempt_id") for _, payload in history.of({"ActivityTimedOut", "ActivityRetryScheduled"}, at + 0.2) if "deadline expired" in str(payload.get("message"))}
             attempt = call["answer"].get("activity_attempt_id")
             # A worker that asks from beside the function can ask just when the function's result arrives.
-            just = history.ids({"ActivityCompleted", "ActivityFailed", "ActivityRetryScheduled"}, "activity_attempt_id", at + 0.2) - history.ids({"ActivityCompleted", "ActivityFailed", "ActivityRetryScheduled"}, "activity_attempt_id", at - 0.5)
+            ends = {"ActivityCompleted", "ActivityFailed", "ActivityRetryScheduled"}
+            just = history.ids(ends, "activity_attempt_id", at + 0.2) - history.ids(ends, "activity_attempt_id", at - 0.5 - history.delay)
             return "the attempt's time was up" if attempt in late else "the function had just ended" if attempt in just else None
         if reason == "local_activity_retry_not_due":
             # Another step ended meanwhile, and the Server gave a task for that. The worker gives it back and waits (durable-workflow/server#2410).
