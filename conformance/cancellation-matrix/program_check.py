@@ -282,14 +282,14 @@ class Check:
             return "the next attempt isn't due yet" if history.of({"ActivityRetryScheduled"}, at) else None
         if reason == "local_activity_previous_attempt_live":
             # Another worker had the task before. It was frozen for a while and gave the task back, and its attempt still counts.
-            before = self.holder("task", call["task"], polled - 0.001)
-            if before is not None:
-                return "the worker of the attempt before was frozen" if self.lost(before, at, at, 3) else None
-            # If that worker reported a failure, the task has another ID now.
             run = next(each["run_id"] for each in worker["calls"] if each["route"] == "poll" and each["task"] == call["task"])
-            before = self.holder("run_id", run, polled - 0.001)
-            had = max((each["at"] for each in before["calls"] if each["route"] == "poll" and each["run_id"] == run and each["at"] < polled), default=at) if before else at
-            return "the worker of the attempt before was frozen" if before and any(start <= at and (end or math.inf) > had and (end or math.inf) - start >= 3 for start, end in before["lost"]) else None
+            if (before := self.holder("task", call["task"], polled - 0.001)) is not None:
+                frozen = self.lost(before, at, at, 3)
+            else:  # If that worker reported a failure, the task has another ID now.
+                before = self.holder("run_id", run, polled - 0.001)
+                had = max((each["at"] for each in before["calls"] if each["route"] == "poll" and each["run_id"] == run and each["at"] < polled), default=at) if before else at
+                frozen = before and any(start <= at and (end or math.inf) > had and (end or math.inf) - start >= 3 for start, end in before["lost"])
+            return "the worker of the attempt before was frozen" if frozen else "a second error in a list was lost" if self.second_error(run, history, at) else None
         if reason == "operation_cancellation_delivery_reserved" and call["route"] == "complete":
             waiting = history.ids({"CancellationScopeDeliveryPrepared"}, "request_id", at) - history.ids({"CancellationScopeDelivered"}, "request_id", at)
             updates = history.ids({"UpdateAccepted"}, "update_id", at) - history.ids({"UpdateCompleted"}, "update_id", at)
@@ -300,6 +300,19 @@ class Check:
             races = history.of({"SelectionResolved"}, at)
             return "a race had ended during the task" if races and races[-1][0] > claimed - 0.2 else None
         return "a condition had ended" if reason == "condition_wait_ended" else None
+
+    def second_error(self, run: str, history: History, at: float) -> bool:
+        """Two local activities of a list failed. With the first error, the Server took the task back, so the worker couldn't report the second one."""
+        for worker in self.report["workers"]:
+            for failed, line in worker["lines"]:
+                told = json.loads(line)
+                if told["run"] == run and told["what"] == "end" and told.get("local") and told["how"] == "failed" and at - 60 < failed < at and not any(f"/{told['call']}/outcome" in what for _, _, what in worker["sent"]):
+                    step = self.steps.get((run, str(told["id"])), {})
+                    retries = [payload for _, payload in history.of({"ActivityRetryScheduled"}, at) if payload.get("activity_attempt_id") != told["call"] and (payload.get("activity") or {}).get("local_activity")]
+                    if told["attempt"] < step.get("attempts", math.inf) and retries:
+                        self.known.append({"program": self.parents.get(run), "kind": "a second error in a list was lost", "until": "Server 3.86.0, durable-workflow/server#2412"})
+                        return True
+        return False
 
     def limited(self, run: str, step: str, calls: list[dict]) -> None:
         """What ends before its time limit keeps its result, after one attempt. What doesn't is stopped then, and not before."""
