@@ -551,6 +551,8 @@ class Check:
         more = 9 if "slow" in self.programs.get(program, {}) else 0
         due: dict[str, float] = {}  # how long each open step may take
         for (at, kind, payload), (then, following, _) in zip(happened, happened[1:]):
+            if kind in ENDS:
+                break
             if kind == "TimerScheduled":
                 due[payload["timer_id"]] = datetime.fromisoformat(payload["fire_at"]).timestamp() - self.report.get("ahead", 0)
             elif kind in ("TimerFired", "TimerCancelled"):
