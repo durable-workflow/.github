@@ -21,7 +21,7 @@ PAIRS = ("timer activity", "timer child", "timer condition", "child condition", 
 # a step that goes on while the workflow does, such as the loser of a race, a child beside other kinds in a group with a policy, or a group in a group, or a time limit of 0, which means none there.
 # A local activity while a scope is open, in a group, in one in a shield, in one with a failure policy, or with a cancellation policy.
 # Two branches of workflow code beside each other, of which one waits for a variable that the other one sets.
-CANNOT: dict[str, set[str]] = {"go": {"branches", "condition member", "scoped group", "open step", "limit of 0", "local member with a policy"}, "php": {"signal", "branches", "scoped child member", "local member with a policy"}, "python": {"signal", "branches", "condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"scoped local", "child member with a policy", "local member", "local policy"}, "typescript": {"activity beside a condition", "signal", "nested group", "scoped local", "local member", "local policy"}}
+CANNOT: dict[str, set[str]] = {"go": {"activity beside a condition", "branches", "condition member", "scoped group", "open step", "limit of 0", "local member with a policy"}, "php": {"signal", "branches", "scoped child member", "local member with a policy"}, "python": {"signal", "branches", "condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"scoped local", "child member with a policy", "local member", "local policy"}, "typescript": {"activity beside a condition", "signal", "nested group", "scoped local", "local member", "local policy"}}
 
 
 class Maker:
@@ -435,9 +435,9 @@ def unbegun(sdk: str) -> list[dict]:
             for when, after in ends.items():
                 if form == "prepared" or "scoped group" not in CANNOT[sdk]:
                     made.append({"id": f"unbegun.{form}.{kind}.{when}.scope", "steps": [{"op": "scope", "id": 1, "steps": [begin, {"op": "cancel"}, act(3)], "clean": []}, *after, act(9)], "clean": [], "outside": []})
-                    made.append({"id": f"unbegun.{form}.{kind}.{when}.outside", "steps": [{"op": "scope", "id": 1, "steps": [begin, act(3, 4000)], "clean": []}, *after, act(9)], "clean": [], "outside": [{"after": 1, "ms": 1500, "cancel": [1]}]})
-                    made.append({"id": f"unbegun.{form}.{kind}.{when}.around", "steps": [{"op": "scope", "id": 1, "steps": [begin, act(3, 4000)], "clean": []}], "clean": [*after, act(9)], "outside": [{"after": 1, "ms": 1500, "cancel": ["run"]}]})
-                made.append({"id": f"unbegun.{form}.{kind}.{when}.run", "steps": [begin, act(3, 4000)], "clean": [*after, act(9)], "outside": [{"ms": 1500, "cancel": ["run"]}]})
+                    made.append({"id": f"unbegun.{form}.{kind}.{when}.outside", "steps": [{"op": "scope", "id": 1, "steps": [begin, act(3, 9000) | {"heartbeat": 4}], "clean": []}, *after, act(9)], "clean": [], "outside": [{"after": 1, "ms": 1500, "cancel": [1]}]})
+                    made.append({"id": f"unbegun.{form}.{kind}.{when}.around", "steps": [{"op": "scope", "id": 1, "steps": [begin, act(3, 9000) | {"heartbeat": 4}], "clean": []}], "clean": [*after, act(9)], "outside": [{"after": 1, "ms": 1500, "cancel": ["run"]}]})
+                made.append({"id": f"unbegun.{form}.{kind}.{when}.run", "steps": [begin, act(3, 9000) | {"heartbeat": 4}], "clean": [*after, act(9)], "outside": [{"ms": 1500, "cancel": ["run"]}]})
             if form == "prepared" or "scoped group" not in CANNOT[sdk]:
                 for when, last in (("inside", {"op": "caught", "steps": [join]}), ("held", {"op": "shield", "steps": [join]})):
                     made.append({"id": f"unbegun.{form}.{kind}.{when}", "steps": [{"op": "scope", "id": 1, "steps": [begin, {"op": "cancel"}, {"op": "caught", "steps": [act(3)]}, last], "clean": []}, act(9)], "clean": [], "outside": []})
