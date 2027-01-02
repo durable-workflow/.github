@@ -6,7 +6,7 @@ import re
 import time
 import uuid
 
-from durable_workflow import activity, workflow
+from durable_workflow import WorkerSessionOptions, activity, workflow
 from durable_workflow.errors import ActivityFailed, ActivityFailure, CancellationScopeCancelled, ChildWorkflowFailed, DurableOperationCancelled, WorkflowCancelled
 
 FAILED = (ActivityFailed, ChildWorkflowFailed, DurableOperationCancelled)
@@ -135,6 +135,8 @@ class Program:
         ctx, op = self.ctx, step["op"]
         if op == "activity":
             retries = {"retry_policy": {"max_attempts": step["attempts"], "backoff_seconds": ([step["backoff"]] if "backoff" in step else [1, 2])[: step["attempts"] - 1]}} if "attempts" in step else {}
+            if "session" in step:
+                retries["worker_session"] = WorkerSessionOptions(ctx.run_id, lease_seconds=step["session"])
             call = ctx.local_activity if step.get("local") else ctx.schedule_activity
             return call("matrix.program.work", [{"seen": self.seen[-1:], **step}], cancellation_policy=step.get("on_cancel"), heartbeat_timeout=step.get("heartbeat"),
                         schedule_to_close_timeout=step.get("within"), start_to_close_timeout=step.get("limit"), **retries)

@@ -392,7 +392,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + crossed(sdk) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + away(sdk) + slow(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + crossed(sdk) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + away(sdk) + slow(sdk) + clocks(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -711,6 +711,28 @@ def slow(sdk: str) -> list[dict]:
     return [{"id": f"slow.{how}.{name}", "slow": how, "clean": [], "steps": [*(body if isinstance(body, list) else [body]), {"op": "activity", "id": 9, "ms": 50}]} | ({"away": "stop"} if name == "stop" else {}) | {
         "outside": [{"ms": 3000 + 700 * number, "cancel": ["nothing"]} for number in range(8)] if name.startswith("updates") else [{"after": 2, "ms": 500, "cancel": [2]}] if name.endswith(".tidy") else []} | ({
             "steps": [{"op": "scope", "id": 3, "steps": [{"op": "timer", "id": 9, "seconds": LONG}], "clean": []}], "clean": body, "outside": [{"after": 3, "ms": 500, "cancel": ["run"]}]} if "cleanup" in name else {}) for how in ("request", "answer") for name, body in [*bodies, *busy(sdk, how)]]
+
+
+def clocks(sdk: str) -> list[dict]:
+    """What counts time: leases, time limits, waits and a worker session. They are for a Server whose clock is a minute and a half ahead of the worker's, or behind it."""
+    local = {"op": "activity", "local": True, "id": 5, "ms": 6000, "fails": 0, "attempts": 1}
+    again = local | {"id": 7, "ms": 300, "limit": 4, "fails": 1, "attempts": 2}
+    bodies = {
+        "activity": [{"op": "activity", "id": 5, "ms": 6000, "heartbeat": 4, "every": 1000, "attempts": 1}, {"op": "activity", "id": 7, "ms": 300, "limit": 4, "fails": 1, "attempts": 2}],
+        "local": [local, again],
+        "long": [local | {"ms": 65_000}],
+        "waits": [{"op": "timer", "id": 5, "seconds": 3}, {"op": "condition", "id": 6, "signals": 99, "seconds": 3}, {"op": "race", "id": 4, "loser": "leave", "members": [{"op": "activity", "id": 7, "ms": 4000}, {"op": "timer", "id": 8, "seconds": 2}]}],
+        # The second one takes longer than the session's lease, so the worker has to renew that.
+        "session": [{"op": "activity", "id": number, "ms": ms, "session": 10, "attempts": 1} for number, ms in ((5, 300), (6, 14_000), (7, 300))],
+        "tidy": [{"op": "scope", "id": 2, "steps": [{"op": "timer", "id": 4, "seconds": LONG}], "clean": [local, again]}]}
+    if "local policy" not in CANNOT[sdk]:
+        bodies["policy"] = [step | {"on_cancel": "try_cancel"} for step in (local, again)]
+        bodies["long.policy"] = [local | {"ms": 65_000, "on_cancel": "try_cancel"}]
+    if "local member" not in CANNOT[sdk]:
+        bodies["group"] = [{"op": "group", "id": 4, "members": [local, again, {"op": "timer", "id": 6, "seconds": 1}]}]
+    if "scoped local" not in CANNOT[sdk]:
+        bodies["scope"] = [{"op": "scope", "id": 2, "steps": [local, again], "clean": []}]
+    return [{"id": f"clocks.{name}", "clean": [], "steps": [*body, {"op": "activity", "id": 9, "ms": 50}], "outside": [{"after": 2, "ms": 500, "cancel": [2]}] if name == "tidy" else []} for name, body in bodies.items()]
 
 
 def every_activity(value) -> list[dict]:

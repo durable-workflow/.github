@@ -20,8 +20,10 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -158,12 +160,25 @@ class Process(Worker):
                 "shutdown": self.shutdown, "ended": self.ended, "code": self.process.poll()}
 
 
+class OwnTime(ControlPlane):
+    """A control plane whose histories have the times of this machine, also if the Server's clock is ahead or behind."""
+
+    def __init__(self, server: str, token: str) -> None:
+        super().__init__(Transport(server, token))
+        with urllib.request.urlopen(f"{server}/api/ready", timeout=10) as answer:
+            ahead = parsedate_to_datetime(answer.headers["Date"]).timestamp() - time.time()
+        self.ahead = round(ahead) if abs(ahead) > 1.5 else 0
+
+    def history(self, workflow_id, run_id):
+        return [event | {"timestamp": (datetime.fromisoformat(event["timestamp"]) - timedelta(seconds=self.ahead)).isoformat()} for event in super().history(workflow_id, run_id)]
+
+
 class Driver:
     def __init__(self, options, chosen: list[dict]):
         self.options, self.random = options, random.Random()
         self.nothing = [{}] if options.sdk == "go" else []  # A Go handler always has an argument.
         self.queue = f"programs-{options.sdk}-{os.getpid()}-{int(time.time())}"
-        self.cp = ControlPlane(Transport(options.server, options.token))
+        self.cp = OwnTime(options.server, options.token)
         # When a scope of a run opened, and what the update calls it: its number, or the ID from the Server if the SDK's updates need that.
         self.opened: dict[tuple, tuple] = {}
         self.without: set[str] = set()  # the runs that have lost a task because their program asks for it
@@ -447,7 +462,7 @@ class Driver:
             time.sleep(0.2)
         for worker in self.leaving:
             worker.kill()
-        return {"sdk": self.options.sdk, "queue": self.queue, "runs": self.runs, "did": self.did, "clocks": bool(self.options.also), "workers": [worker.report() for worker in self.gone + self.leaving]}
+        return {"sdk": self.options.sdk, "queue": self.queue, "runs": self.runs, "did": self.did, "clocks": bool(self.options.also), "ahead": self.cp.ahead, "workers": [worker.report() for worker in self.gone + self.leaving]}
 
 
 def add_options(parser: argparse.ArgumentParser) -> None:

@@ -16,6 +16,7 @@ use DurableWorkflow\Worker\ActivityContext;
 use DurableWorkflow\Worker\CancellationScope;
 use DurableWorkflow\Worker\QueryContext;
 use DurableWorkflow\Worker\ScopedCancellationContext;
+use DurableWorkflow\Worker\WorkerSessionOptions;
 use DurableWorkflow\Worker\WorkflowContext;
 
 final class MatrixProgram
@@ -178,6 +179,7 @@ final class MatrixProgram
     {
         return [$step['local'] ?? false ? 'matrix.program.local' : 'matrix.program.work', [$step + ['seen' => array_slice($this->seen, -1)]], array_filter([
             'cancellation_policy' => $step['on_cancel'] ?? null, 'heartbeat_timeout' => $step['heartbeat'] ?? null, 'schedule_to_close_timeout' => $step['within'] ?? null, 'start_to_close_timeout' => $step['limit'] ?? null,
+            'worker_session' => isset($step['session']) ? new WorkerSessionOptions($this->ctx->runId, leaseSeconds: $step['session']) : null,
             'retry_policy' => isset($step['attempts']) ? ['max_attempts' => $step['attempts'], 'backoff_seconds' => array_slice(isset($step['backoff']) ? [$step['backoff']] : [1, 2], 0, $step['attempts'] - 1)] : null,
         ])];
     }
