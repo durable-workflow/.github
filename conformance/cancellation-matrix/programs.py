@@ -684,7 +684,8 @@ def busy(sdk: str, how: str) -> list[tuple[str, list[dict]]]:
             made.append((f"busy.{length}.scope", [{"op": "scope", "id": 2, "steps": policy, "clean": []}]))
             if not {"local member", "scoped group"} & CANNOT[sdk]:
                 made.append((f"busy.{length}.scope.group", [{"op": "scope", "id": 2, "steps": [{"op": "group", "id": 4, "members": [*group, {"op": "timer", "id": 6, "seconds": 1}]}], "clean": []}]))
-        # After the run's cancellation, they run in the cleanup.
+        # After a scope's cancellation or the run's, they run in the cleanup.
+        made.append((f"busy.{length}.tidy", [{"op": "scope", "id": 2, "steps": [{"op": "timer", "id": 5, "seconds": LONG}], "clean": policy}]))
         made.append((f"busy.{length}.cleanup", policy))
         if not {"local member", "shielded local member"} & CANNOT[sdk]:
             made.append((f"busy.{length}.cleanup.group", [{"op": "group", "id": 4, "members": [*group, {"op": "timer", "id": 6, "seconds": 1}]}]))
@@ -708,7 +709,7 @@ def slow(sdk: str) -> list[dict]:
                ("race", {"op": "race", "id": 4, "loser": "leave", "members": [{"op": "activity", "id": 5, "ms": 2400}, {"op": "timer", "id": 6, "seconds": 3}]}),
                ("stop", {"op": "activity", "local": True, "id": 5, "ms": 12_000, "fails": 0, "attempts": 1})]
     return [{"id": f"slow.{how}.{name}", "slow": how, "clean": [], "steps": [*(body if isinstance(body, list) else [body]), {"op": "activity", "id": 9, "ms": 50}]} | ({"away": "stop"} if name == "stop" else {}) | {
-        "outside": [{"ms": 3000 + 700 * number, "cancel": ["nothing"]} for number in range(8)] if name.startswith("updates") else []} | ({
+        "outside": [{"ms": 3000 + 700 * number, "cancel": ["nothing"]} for number in range(8)] if name.startswith("updates") else [{"ms": 500, "cancel": [2]}] if name.endswith(".tidy") else []} | ({
             "steps": [{"op": "timer", "id": 9, "seconds": LONG}], "clean": body, "outside": [{"ms": 500, "cancel": ["run"]}]} if "cleanup" in name else {}) for how in ("request", "answer") for name, body in [*bodies, *busy(sdk, how)]]
 
 
