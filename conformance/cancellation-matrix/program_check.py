@@ -830,6 +830,7 @@ class Check:
         for worker in self.report["workers"]:
             tasks = {call["task"] for call in worker["calls"] if call["route"] == "poll" and call["run_id"] == run}
             lines = [(at, told) for at, line in worker["lines"] if (told := json.loads(line))["run"] == run]
+            blocks = [(at, at + told["ms"] / 1000) for at, line in worker["lines"] if (told := json.loads(line))["what"] == "block"]
             for at, told in lines:
                 if told["what"] != "end" or not told.get("local") or told["how"] not in ("returned", "failed") or self.lost(worker, at - 1, at + 1):
                     continue
@@ -841,11 +842,12 @@ class Check:
                 if plain and any(when > at and other["what"] == "start" and other["id"] == told["id"] and other["attempt"] == told["attempt"] + 1 for when, other in lines):
                     continue  # It returned after its time limit, so its next attempt is part of the same report.
                 # Before the next function, a worker may ask whether it still has the task.
-                soon = at + 0.7 + 2 * (self.report.get("delay", 1.5) if self.programs[run].get("slow") else 0)
+                free = max((end for start, end in blocks if start < at + 0.7 and end > at), default=at)  # A step of another run blocked the worker.
+                soon = free + 0.7 + 2 * (self.report.get("delay", 1.5) if self.programs[run].get("slow") else 0)
                 if any(at <= when < soon and other["what"] == "start" and other.get("local") for when, other in lines) if plain else not admitted:
                     continue  # The Server learns of several together, and doesn't count their time.
                 after = [sent for sent, task, what in worker["sent"] if sent > at - 0.1 and task in tasks and (what in ("complete", "fail") or "checkpoint" in what if plain else what.endswith(f"/{told['call']}/outcome"))]
-                if not after or min(after) > at + 0.7:
+                if not after or min(after) > free + 0.7:
                     self.fault("the end of a local activity was reported late", f"step {told['id']}, attempt {told['attempt']}: {f'{min(after) - at:.1f} seconds later' if after else 'never'}", run)
                 else:
                     self.counts["the end of a local activity was reported at once"] += 1
