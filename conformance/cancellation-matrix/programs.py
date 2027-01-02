@@ -664,8 +664,8 @@ def busy(sdk: str, how: str) -> list[tuple[str, list[dict]]]:
     In "long", it ends after more than a minute. What the worker knows of the Server can be too old by then, and the report must not wait for that either.
     """
     made = []
-    # Each short one has several requests. If all of those take 1.5 seconds, a few are enough.
-    for length, ms, numbers in (("short", 450, (90, 22, 15) if how == "answer" else (12, 6, 6)), ("middle", 2400, (16, 12, 12)), ("long", 65_000, (1, 2, 1))):
+    # Between two of them, the worker asks the Server whether it still has the task, and each request takes 1.5 seconds more.
+    for length, ms, numbers in (("short", 450, (25, 22, 15) if how == "answer" else (12, 6, 6)), ("middle", 2400, (16, 12, 12)), ("long", 65_000, (1, 2, 1))):
         row, group, policy = ([{"op": "activity", "local": True, "id": 20 + at, "ms": ms, "fails": 0, "attempts": 1} for at in range(number)] for number in numbers)
         made.append((f"busy.{length}.alone", row))
         if "local member" not in CANNOT[sdk]:
