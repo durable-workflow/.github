@@ -27,6 +27,7 @@ CANNOT: dict[str, set[str]] = {"go": {"branches", "condition member", "scoped gr
 class Maker:
     def __init__(self, seed: int, sdk: str):
         self.random, self.cannot = random.Random(seed), CANNOT[sdk]
+        self.more = random.Random(f"more {seed}")  # For what was added later. So the other seeds keep their programs.
         self.last = 0
         self.outside: list[dict] = []
         self.kept: list[str] = []
@@ -259,8 +260,8 @@ class Maker:
 
     def undo(self, depth: int, cleanup: bool) -> list[dict]:
         """The workflow cancels the scope that it's in, and goes on in a shield."""
-        first = [self.activity()] if self.chance(50) else []
-        return [self.scope([*first, {"op": "cancel"}, {"op": "shield", "steps": self.steps(depth, 1, 2, cleanup)}, *self.steps(depth, 1, 2, cleanup)], outside=False)]
+        first, again = [self.activity()] if self.chance(50) else [], [{"op": "cancel"}] if self.more.randrange(100) < 40 else []
+        return [self.scope([*first, {"op": "cancel"}, {"op": "shield", "steps": [*self.steps(depth, 1, 2, cleanup), *again]}, *self.steps(depth, 1, 2, cleanup)], outside=False)]
 
     def cut(self, _depth: int, _cleanup: bool) -> list[dict]:
         """A scope that is cancelled before its next step."""
@@ -393,7 +394,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + crossed(sdk) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + sessions() + flags(sdk) + away(sdk) + slow(sdk) + clocks(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + crossed(sdk) + told() + nothing(sdk) + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + sessions() + flags(sdk) + away(sdk) + slow(sdk) + clocks(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -470,6 +471,37 @@ def told() -> list[dict]:
     shield = {"op": "shield", "steps": [{"op": "condition", "id": 5, "signals": 2}]}
     return [{"id": f"told.{kind}", "clean": [], "outside": [{"after": 1, "ms": 1500, "cancel": ["nothing"]}],
              "steps": [{"op": "scope", "id": 1, "steps": [{"op": "cancel"}, shield, step], "clean": [{"op": "activity", "id": 21, "ms": 20}]}]} for kind, step in steps.items()]
+
+
+def nothing(sdk: str) -> list[dict]:
+    """Calls that leave nothing in history. So the next step in history belongs to a later call.
+
+    `group`, `local`: a scope or the run is cancelled before a step with a local activity begins. The cleanup goes on with a group that has a policy.
+    `again`: the workflow cancels a scope a second time, and another one right after it."""
+    def act(number: int, **more) -> dict:
+        return {"op": "activity", "id": number, "ms": 300} | more
+
+    cannot, timer, made = CANNOT[sdk], {"op": "timer", "id": 6, "seconds": 1}, []
+    for place in ("scope", "run"):
+        late = [] if place == "scope" else [{"ms": 1000, "cancel": ["run"]}]
+        alone = place == "scope" and "scoped local" in cannot
+        beside = act(5, local=True) if not alone and "local member" not in cannot else act(5)
+        first = {} if place == "scope" and "scoped group" in cannot else {"group": {"op": "group", "id": 4, "members": [beside, timer]}}
+        for kind, step in (first | ({} if alone else {"local": act(5, local=True)})).items():
+            for policy in ("",) if "scoped group" in cannot else ("settle", "cancel_remaining"):
+                clean = [*([{"op": "group", "id": 20, "policy": policy, "members": [act(21), act(22)]}] if policy else []), act(23)]
+                steps = [{"op": "scope", "id": 2, "steps": [{"op": "cancel"}, step], "clean": clean}, act(7)] if place == "scope" else [{"op": "shield", "steps": [{"op": "timer", "id": 3, "seconds": 3}]}, step]
+                made.append({"id": f"nothing.{kind}.{place}{policy and '.' + policy}", "steps": steps, "clean": [] if place == "scope" else clean, "outside": late})
+        for when, between in (("later", [act(5)]), ("once", [])):
+            for after, other in (("alone", []), ("both", [{"op": "cancel", "id": 1}]), ("open", [{"op": "scope", "id": 3, "steps": [act(11)], "clean": [act(24)]}])):
+                again = [{"op": "cancel", "id": 2}, *between, {"op": "cancel", "id": 2}, *other, act(8)]
+                shield = {"op": "shield", "steps": [{"op": "timer", "id": 12, "seconds": 3}, *again]}
+                inner = {"op": "scope", "id": 2, "steps": [*([{"op": "cancel"}] if place == "scope" else []), shield, act(9)], "clean": [act(21)]}
+                made.append({"id": f"nothing.again.{when}.{after}.{place}", "steps": [{"op": "scope", "id": 1, "steps": [inner, act(10)], "clean": [act(22)]}, act(7)], "clean": [act(23)], "outside": late})
+                # The cancellation has reached the workflow in the scope, and its cleanup asks for it again.
+                inner = {"op": "scope", "id": 2, "steps": [*([{"op": "cancel"}] if place == "scope" else []), {"op": "timer", "id": 12, "seconds": LONG}], "clean": again, "within": True}
+                made.append({"id": f"nothing.again.{when}.{after}.{place}.cleanup", "steps": [{"op": "scope", "id": 1, "steps": [inner, act(10)], "clean": [act(22)]}, act(7)], "clean": [act(23)], "outside": late})
+    return made
 
 
 def updated(sdk: str) -> list[dict]:

@@ -11,8 +11,8 @@ use std::{
 };
 
 use durable_workflow::{
-    json, ActivityCall, ActivityContext, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, DurableOperationHandle, Error, LocalActivityOptions, ParallelOperation,
-    ParentClosePolicy, Result, Value, Worker, WorkerSessionOptions, WorkflowContext,
+    json, ActivityCall, ActivityContext, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, CancellationScope, ChildWorkflowOptions, ConditionWaitOptions, DurableOperationHandle, Error, LocalActivityOptions,
+    ParallelOperation, ParentClosePolicy, Result, Value, Worker, WorkerSessionOptions, WorkflowContext,
 };
 
 use crate::cancelled;
@@ -46,8 +46,8 @@ struct Program {
     cleaning: AtomicUsize,
     /// The run's cancellation reached the workflow. Only asked for, it can still wait for the end of a shield.
     interrupted: AtomicBool,
-    /// The IDs of the scopes that the workflow is in.
-    open: Mutex<Vec<String>>,
+    /// The scopes that the workflow is in, with their numbers in the program.
+    open: Mutex<Vec<(Value, CancellationScope)>>,
 }
 
 fn text(value: &Value) -> String {
@@ -315,7 +315,8 @@ impl Program {
                 self.steps(ctx, list(&step["steps"])).await.map(|()| "done".into())
             }
             "cancel" => {
-                let scope = ctx.current_cancellation_scope().ok_or_else(|| fault("the code isn't in a scope"))?;
+                let named = self.open.lock().unwrap().iter().find(|(number, _)| *number == step["id"]).map(|(_, scope)| scope.clone());
+                let scope = named.or_else(|| ctx.current_cancellation_scope()).ok_or_else(|| fault("the code isn't in a scope"))?;
                 scope.cancel_with_cleanup_timeout(Some("inside"), Duration::from_secs(600)).map(|()| "asked".into())
             }
             "fail" => Err(Error::WorkerLoop(format!("{} meant to fail{}", step["id"], odd(step)))),
@@ -387,7 +388,7 @@ impl Program {
         match ended {
             // The step was cancelled with its own scope, which the workflow has left.
             Err(Error::CancellationScopeRequested(stopped)) => {
-                let in_it = self.open.lock().unwrap().iter().any(|id| id == stopped.context.scope_id());
+                let in_it = self.open.lock().unwrap().iter().any(|(_, scope)| scope.id() == stopped.context.scope_id());
                 if self.cleaning.load(Ordering::SeqCst) == 0 && (in_it || ctx.is_cancellation_requested()?) {
                     return Err(Error::CancellationScopeRequested(stopped));
                 }
@@ -406,7 +407,7 @@ impl Program {
         let left = ctx
             .cancellation_scope(step["shield"] == true, |at| async move {
                 let scope = at.current_cancellation_scope().ok_or_else(|| fault("the code isn't in a scope"))?;
-                self.open.lock().unwrap().push(scope.id().to_string());
+                self.open.lock().unwrap().push((step["id"].clone(), scope.clone()));
                 // An update's handler has no access to the workflow's scope. It takes the scope's ID.
                 println!("program {}", json!({ "what": "opened", "run": run, "scope": step["id"], "name": scope.id() }));
                 let ended = self.steps(&at, list(&step["steps"])).await;

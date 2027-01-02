@@ -161,7 +161,7 @@ final class MatrixProgram
             'shield' => $this->ctx->cancellationShield(fn (): mixed => $this->steps($step['steps'])),
             'block' => $this->block($step),
             'effect' => $this->effect($step),
-            'cancel' => $this->scopes[array_key_last($this->scopes)]->cancel('inside', 600),
+            'cancel' => $this->scopes[$step['id'] ?? array_key_last($this->scopes)]->cancel('inside', 600),
             'fail' => throw new RuntimeException(($step['id'] ?? '') . ' meant to fail' . self::odd($step)),
         };
     }
