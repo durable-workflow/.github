@@ -50,6 +50,9 @@ KNOWN = [
     # A race with a timer of no time, which the Server doesn't take.
     {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"short\.race\.timer\.(zero|negative)", "faults": "development_selection_shape_unqualified|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2400"},
     {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_retry_preparation_mismatch|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2411"},
+    # An activity waits for a session that has ended.
+    {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"session\.(again\.later|closed|closed\.again)", "faults": "a run stands still", "until": "Server 3.86.0, durable-workflow/server#2420"},
+    {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"session\.closed\.again", "faults": "an activity didn't go by its session", "until": "Server 3.87.0, durable-workflow/server#2427"},
     # The Server loses the second error, and its attempt waits for the lease. The run goes on then, and no function runs more often than its attempts allow.
     {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_previous_attempt_live|for another reason|a run waits for nothing|an update got its answer late", "until": "Server 3.86.0, durable-workflow/server#2412"},
 ]
@@ -236,9 +239,12 @@ class Check:
         """Why the Server may refuse this. Each reason has its own condition."""
         # Another Server can have recorded it, whose clock is 2 seconds ahead.
         at, activity = call["at"] + (2.5 if self.report.get("clocks") else 0), call["kind"] == "activity"
-        if reason == "session_not_active" and call["answer"]["session"].get("failure_reason") == "workflows_ended":
-            session = self.histories.get(call["answer"]["session"]["session_id"])  # It has the run's ID. Server 3.86.0 ends it with its last run.
-            return "the session had ended with its run" if session and session.of(ENDS, at + 0.2) else None
+        if reason == "session_not_active" and (session := call["answer"]["session"]).get("failure_reason") == "workflows_ended":
+            # It has the run's ID, or the one that the program gives it. Server 3.86.0 ends it with its last run.
+            users = {session["session_id"]} | {own for run in self.report["runs"] if f'"sid": "{session["session_id"]}"' in json.dumps(run["program"]) for own in (run["run"], *(child["run"] for child in run["children"]))}
+            return "the session had ended with its run" if any(self.histories[user].of(ENDS, at + 0.2) for user in users & self.histories.keys()) else None
+        if reason == "session_not_active" and session.get("failure_reason") == "ttl_expired":
+            return "the session's time was over" if datetime.fromisoformat(session["ttl_expires_at"]).timestamp() <= at + 0.2 else None
         if history is None:
             return None
         if reason == "cancellation_scope_child_completion_not_established":
@@ -538,6 +544,7 @@ class Check:
         self.unheard(run, history)
         self.notes(run, history, key)
         self.flags(run, history)
+        self.sessions(run)
 
     def flags(self, run: dict, history: History) -> None:
         """A condition waits for what a step changes. It's true if that step ended before its time limit, and the history says which came first."""
@@ -551,6 +558,17 @@ class Check:
             line = next((line for line in self.saw(history) if re.match(rf"(condition {step['id']}|group {step.get('in', '-')}) ", line)), "")
             if bool(re.search("[Tt]rue|Satisfied", line)) != (did < over):
                 self.fault("a condition didn't go by the history", f"{line!r}, and the step ended {'before' if did < over else 'after'} the time limit", run["run"])
+
+    def sessions(self, run: dict) -> None:
+        """Each activity in a session runs, unless the same run has closed that session before."""
+        runs = {run["run"], *(child["run"] for child in run["children"])}
+        began = {line["id"] for worker in self.report["workers"] for _, text in worker["lines"] if (line := json.loads(text))["what"] == "start" and line["run"] in runs}
+        for level in [run["program"], *(step for step in every_step(run["program"]) if step["op"] == "child")]:
+            closed = False
+            for step in (step for step in level.get("steps", []) if step.get("sid")):
+                if (step["id"] in began) == closed:
+                    self.fault("an activity didn't go by its session", f"step {step['id']} {'ran, although the session was closed' if closed else 'never ran'}", run["run"])
+                closed = closed or step.get("closes", False)
 
     def idle(self, run: str, program: str, until: float) -> None:
         """A run goes on soon after its own timers, steps and retries allow it. `program` is the run whose program has the steps."""
@@ -669,7 +687,9 @@ class Check:
             # It was a local activity, and the worker that had the workflow task then was killed or frozen.
             began = max((when for when, start in history.of({"ActivityStarted"}, at) if start["activity_execution_id"] == payload["activity_execution_id"]), default=at)
             interrupted = payload.get("exception_type") == "interrupted" and (ran := self.holder("run_id", run["run"], began)) is not None and self.lost(ran, began, at, 1)
-            if not interrupted and f"unlucky {step}" not in str(payload.get("message")):
+            # The run had closed the session of this activity itself.
+            closed = payload.get("exception_type") == "worker_session_ended" and any(one.get("closes") and one.get("sid") and f"its worker session {one['sid']} has ended" in payload["message"] for one in every_step(run["program"]))
+            if not interrupted and not closed and f"unlucky {step}" not in str(payload.get("message")):
                 self.fault("an activity failed for another reason", f"step {step}: {payload.get('exception_type')}: {payload.get('message')}", run["run"])
             elif attempt < self.steps[run["run"], step].get("attempts", 1) and not self.steps[run["run"], step].get("final"):
                 self.fault("an activity failed before its last attempt", f"step {step}: {payload['attempt_number']} of {self.steps[run['run'], step]['attempts']}", run["run"])

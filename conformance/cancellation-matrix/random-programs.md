@@ -37,11 +37,11 @@ A program is `{"id", "steps", "clean", "outside"}`. `clean` is what the workflow
 
 | SDK | Named programs | What is left out |
 | --- | --- | --- |
-| Go | 371 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. Two branches of code, of which one sets what the other one waits for. |
-| PHP | 620 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. Two such branches. |
-| Python | 531 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. Two such branches. |
-| Rust | 457 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
-| TypeScript | 471 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
+| Go | 377 | A group or a race in a scope. Waiting for the loser of a race. A condition in a group. A local activity in a group with a failure policy. A step that goes on while the workflow does something else. A condition with a time limit of 0, which means no limit there. Two branches of code, of which one sets what the other one waits for. |
+| PHP | 626 | A child workflow in a group or a race in a scope. A local activity in a group with a failure policy. Two such branches. |
+| Python | 537 | A condition in a group. A local activity in a scope, in a group with a failure policy, or beside other steps in a shield. Two such branches. |
+| Rust | 463 | A child workflow beside other kinds in a group with a failure policy. A local activity in a scope or a group, or with a cancellation policy. Half a character in a text, so `odd` is always a NUL there. |
+| TypeScript | 477 | A group in a group. A local activity in a scope or a group, or with a cancellation policy. |
 
 The Server takes only some pairs in a race. An activity can race only a timer, and a local activity nothing.
 
@@ -54,6 +54,8 @@ A run that stands still or ends wrongly, a run in which nothing happens for 6 se
 **"not tried" is a fault too.** Some named programs are about a step that is still open when a cleanup awaits it. They name it in `awaits`. If it had already ended, the program showed nothing.
 
 **Only the driver can have lost a worker.** If the SDK or the Server says that a worker was lost, the driver must have killed or frozen that one while it had the task, or it had asked it to stop, and the worker was gone or had used up its time for that. A worker that is still stopping keeps what it runs. It also has to go on with its heartbeats: 18 seconds without one are a fault, and 20 seconds if nobody asked it to stop. After 30, the Server gives its tasks to another worker. The same goes for an attempt whose function never began. So a worker that gives up by itself shows.
+
+**The programs named `session`** have activities in a worker session with a name of its own (`sid`), which one run uses or two, one after the other. A session can be over (`ttl`), or an activity closes it (`closes`). What comes after that in the same run fails, and another run can use the name again.
 
 **The programs named `flag`** have a condition on a variable that the workflow sets when a step has ended: afterwards, or beside the condition in another branch of its code. It's true if the step ended before the condition's time limit. In `close` both end at about the same time, so the history says what's right.
 

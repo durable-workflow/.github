@@ -171,7 +171,10 @@ fn worked(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> ActivityCall {
     if step["local"] != true {
         let call = ctx.activity_with_options(WORK, activity(step), input);
         return match step["session"].as_u64() {
-            Some(lease) => call.in_worker_session(WorkerSessionOptions::new(ctx.workflow_identity().expect("a run has an identity").run_id.unwrap_or_default()).lease_seconds(lease)),
+            Some(lease) => {
+                let id = step["sid"].as_str().map_or_else(|| ctx.workflow_identity().expect("a run has an identity").run_id.unwrap_or_default(), str::to_string);
+                call.in_worker_session(WorkerSessionOptions::new(id).lease_seconds(lease).ttl_seconds(step["ttl"].as_u64().unwrap_or(1800)))
+            }
             None => call,
         };
     }
@@ -482,6 +485,9 @@ async fn work(ctx: ActivityContext, step: Value) -> Result<Value> {
         return Err(Error::WorkerLoop(format!("unlucky {}{}", step["id"], odd(&step))));
     }
     say("end", "returned");
+    if let Some(session) = ctx.worker_session().filter(|_| step["closes"] == true) {
+        session.close("done").await?;
+    }
     Ok(json!(format!("did {}", text(&step["id"]))))
 }
 

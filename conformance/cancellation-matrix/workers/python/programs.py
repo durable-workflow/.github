@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import re
 import time
 import uuid
@@ -35,6 +36,13 @@ def odd(step):
     return {"half": " \ud83d", "nul": " \0"}.get(step.get("odd"), "")
 
 
+holder = {}  # "worker": what worker.py runs, which holds the sessions
+
+
+def session(step, run):
+    return WorkerSessionOptions(step.get("sid", run), queue=os.environ["TASK_QUEUE"], lease_seconds=step["session"], ttl_seconds=step.get("ttl", 1800))
+
+
 @activity.defn(name="matrix.program.work")
 async def work(step):
     info = activity.context().info
@@ -52,6 +60,8 @@ async def work(step):
             raise ActivityFailure("matrix.final", f"unlucky {step['id']}", non_retryable=True)
         if how == "failed":
             raise RuntimeError(f"unlucky {step['id']}{odd(step)}")
+        if step.get("closes"):
+            await holder["worker"].worker_session(session(step, info.run_id)).close()
         return f"did {step['id']}"
     finally:
         say("end", how=how, **about)
@@ -137,7 +147,7 @@ class Program:
         if op == "activity":
             retries = {"retry_policy": {"max_attempts": step["attempts"], "backoff_seconds": ([step["backoff"]] if "backoff" in step else [1, 2])[: step["attempts"] - 1]}} if "attempts" in step else {}
             if "session" in step:
-                retries["worker_session"] = WorkerSessionOptions(ctx.run_id, lease_seconds=step["session"])
+                retries["worker_session"] = session(step, ctx.run_id)
             call = ctx.local_activity if step.get("local") else ctx.schedule_activity
             return call("matrix.program.work", [{"seen": self.seen[-1:], **step}], cancellation_policy=step.get("on_cancel"), heartbeat_timeout=step.get("heartbeat"),
                         schedule_to_close_timeout=step.get("within"), start_to_close_timeout=step.get("limit"), **retries)

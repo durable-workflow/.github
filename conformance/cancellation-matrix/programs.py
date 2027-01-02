@@ -393,7 +393,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + crossed(sdk) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + flags(sdk) + away(sdk) + slow(sdk) + clocks(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + crossed(sdk) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + sessions() + flags(sdk) + away(sdk) + slow(sdk) + clocks(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -648,6 +648,27 @@ def second() -> list[dict]:
     """Activities that return at once, each with a time limit of one second. The function begins every time."""
     return [{"id": f"second.{name}", "steps": [{"op": "activity", "id": number, "ms": 0, limit: 1, "attempts": 1} for number in range(1, 7)], "clean": [], "outside": []}
             for name, limit in (("start_to_close", "limit"), ("schedule_to_close", "within"), ("heartbeat", "heartbeat"))]
+
+
+def sessions() -> list[dict]:
+    """Activities in worker sessions: of one run or of two, one after the other, with the same ID. Each session has a lease of 10 seconds."""
+    def act(number: int, **more) -> dict:
+        return {"op": "activity", "id": number, "ms": 300, "attempts": 1, "session": 10, "sid": "s", **more}
+
+    def child(number: int, *steps: dict) -> dict:
+        return {"op": "child", "id": number, "clean": [], "steps": list(steps)}
+
+    pause = {"op": "timer", "id": 3, "seconds": 8}
+    return [{"id": f"session.{name}", "clean": [], "steps": [*steps, {"op": "activity", "id": 9, "ms": 50}], "outside": outside} for name, steps, outside in (
+        ("again", [child(1, act(5), act(6)), child(2, act(7), act(8))], []),
+        ("again.later", [child(1, act(5, ttl=5)), pause, child(2, act(7, ttl=5))], []),
+        ("held", [act(5), pause | {"seconds": 14}, act(6, ms=14_000), act(7)], []),
+        # Nobody may take over a closed session. So what comes after that in the same run fails, and another run may use its ID again.
+        ("closed", [act(5, closes=True), act(6)], []),
+        ("closed.again", [child(1, act(5, closes=True)), child(2, act(7))], []),
+        # The run ends, and the session with it. The activity goes on for longer than the lease.
+        ("abandoned", [{"op": "scope", "id": 2, "steps": [act(5, ms=14_000, on_cancel="abandon", within=60)], "clean": []}], [{"after": 2, "ms": 800, "cancel": [2]}]),
+    )]
 
 
 def gone(sdk: str) -> list[dict]:

@@ -836,6 +836,7 @@ $serve = static function (bool $workflows, int $process): never {
         workerId: getenv('WORKER_ID') ? getenv('WORKER_ID') . "-{$process}" : null,
         stickyCacheCapacity: max(1, (int) getenv('CACHE_SIZE')), stickyCacheTtlSeconds: (int) getenv('CACHE_SIZE') > 0 ? 300 : 1, diagnosticListener: $log,
         activityProcesses: (bool) getenv('PREPARED'));
+    MatrixProgram::$worker = $worker;
     $refund = static function (ActivityContext $ctx, string $label, int $seconds): string {
         echo "refund {$label}\n";
         sleep($seconds);
