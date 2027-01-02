@@ -3,9 +3,10 @@ use std::{
     collections::{HashMap, HashSet},
     env,
     fmt::Debug,
-    future::Future,
+    future::{poll_fn, Future},
     pin::Pin,
     sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc, LazyLock, Mutex},
+    task::Poll,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -31,7 +32,12 @@ enum Kept {
 }
 
 /// What the workflow saw, and when.
-type Seen = Mutex<Vec<(String, String)>>;
+#[derive(Default)]
+struct Seen {
+    lines: Mutex<Vec<(String, String)>>,
+    /// What a step with `sets` changes, and a condition with `flag` waits for.
+    flag: Arc<AtomicBool>,
+}
 
 #[derive(Default)]
 struct Program {
@@ -120,19 +126,20 @@ fn child(step: &Value) -> ChildWorkflowOptions {
     }
 }
 
-fn condition(ctx: &WorkflowContext, step: &Value) -> (ConditionWaitOptions, impl Fn() -> Result<bool> + Send + Sync + 'static) {
+fn condition(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> (ConditionWaitOptions, impl Fn() -> Result<bool> + Send + Sync + 'static) {
     let (ctx, count) = (ctx.clone(), |what: &str| step[what].as_u64().unwrap_or_default() as usize);
     let (signals, notes) = (count("signals"), count("notes"));
     let options = ConditionWaitOptions::new(format!("signals-{}", step["id"]), "v1");
     let options = if step["seconds"].is_number() { options.timeout(seconds(&step["seconds"])) } else { options };
-    (options, move || Ok(ctx.signals("go")?.len() >= signals && ctx.updates("note")?.len() >= notes))
+    let flag = (step["flag"] == true).then(|| seen.flag.clone());
+    (options, move || Ok(flag.as_ref().map_or(true, |flag| flag.load(Ordering::SeqCst)) && ctx.signals("go")?.len() >= signals && ctx.updates("note")?.len() >= notes))
 }
 
 /// An activity's argument. With what the workflow saw last, a replay that sees something else doesn't fit its history.
 fn noted(step: &Value, seen: &Seen) -> Value {
     let mut step = step.clone();
     if step["seen"].is_null() {
-        step["seen"] = json!(seen.lock().unwrap().last());
+        step["seen"] = json!(seen.lines.lock().unwrap().last());
     }
     step
 }
@@ -147,7 +154,7 @@ fn member(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> ParallelOperation
         "child" => ParallelOperation::child_workflow(WORKFLOW, child(step), json!([step])),
         "timer" => ParallelOperation::timer(seconds(&step["seconds"])),
         "condition" => {
-            let (options, is_true) = condition(ctx, step);
+            let (options, is_true) = condition(ctx, step, seen);
             ParallelOperation::condition(options, is_true)
         }
         _ => ParallelOperation::group(members(ctx, step, seen)),
@@ -196,15 +203,44 @@ fn call(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> Later<'static, Stri
         "child" => Box::pin(said(ctx.start(ctx.start_child_workflow(WORKFLOW, child(step), json!([step]))))),
         "timer" => Box::pin(said(ctx.start(ctx.sleep(seconds(&step["seconds"]))))),
         "condition" => {
-            let (options, is_true) = condition(ctx, step);
+            let (options, is_true) = condition(ctx, step, seen);
             Box::pin(said(ctx.start(ctx.wait_condition(options, is_true))))
         }
+        _ if list(&step["members"]).iter().any(|one| one["sets"] == true) => beside(ctx, step, seen),
         _ => match step["policy"].as_str() {
             Some("settle") => Box::pin(said(ctx.start(ctx.parallel_settled(members(ctx, step, seen))))),
             Some(_) => Box::pin(said(ctx.start(ctx.parallel_cancel_remaining(members(ctx, step, seen))))),
             None => Box::pin(said(ctx.start(ctx.parallel(members(ctx, step, seen))))),
         },
     }
+}
+
+/// The members are branches of workflow code beside each other. One of them sets the flag that another one waits for.
+fn beside(ctx: &WorkflowContext, step: &Value, seen: &Seen) -> Later<'static, String> {
+    let mut branches: Vec<Later<'static, String>> = Vec::new();
+    for one in list(&step["members"]) {
+        let (branch, flag) = (call(ctx, one, seen), (one["sets"] == true).then(|| seen.flag.clone()));
+        branches.push(Box::pin(async move {
+            let said = branch.await;
+            if let Some(flag) = flag.filter(|_| said.is_ok()) {
+                flag.store(true, Ordering::SeqCst);
+            }
+            said
+        }));
+    }
+    let mut said: Vec<Option<Result<String>>> = branches.iter().map(|_| None).collect();
+    Box::pin(async move {
+        poll_fn(|context| {
+            for (branch, said) in branches.iter_mut().zip(&mut said).filter(|(_, said)| said.is_none()) {
+                if let Poll::Ready(ended) = branch.as_mut().poll(context) {
+                    *said = Some(ended);
+                }
+            }
+            if said.iter().all(Option::is_some) { Poll::Ready(()) } else { Poll::Pending }
+        })
+        .await;
+        said.into_iter().flatten().collect::<Result<Vec<_>>>().map(|said| format!("{said:?}"))
+    })
 }
 
 /// Panics if the worker drops the run while it waits for the step. No other run may notice.
@@ -222,7 +258,7 @@ impl Program {
     fn see(&self, ctx: &WorkflowContext, step: &Value, what: &str) -> Result<()> {
         let name = if step["id"].is_null() { &step["keep"] } else { &step["id"] };
         let now = format!("{:.6}", ctx.replay_now()?);
-        let mut seen = self.seen.lock().unwrap();
+        let mut seen = self.seen.lines.lock().unwrap();
         if let Some((last, _)) = seen.last().filter(|(last, _)| now < *last) {
             return Err(fault(&format!("the clock went back from {last} to {now}")));
         }
@@ -234,7 +270,12 @@ impl Program {
         Box::pin(async move {
             for step in steps {
                 match self.step(ctx, step).await {
-                    Ok(what) => self.see(ctx, step, &what)?,
+                    Ok(what) => {
+                        self.see(ctx, step, &what)?;
+                        if step["sets"] == true {
+                            self.seen.flag.store(true, Ordering::SeqCst);
+                        }
+                    }
                     Err(error) if failed(&error) => self.see(ctx, step, &format!("failed {}", why(&error)))?,
                     Err(error) => return Err(error),
                 }
@@ -410,11 +451,11 @@ pub async fn run(ctx: WorkflowContext, program: Value) -> Result<Value> {
         }
         made.see(&ctx, &json!({ "op": "run" }), "interrupted")?;
         made.clean(&ctx, list(&program["clean"])).await?;
-        let seen = made.seen.lock().unwrap().clone();
+        let seen = made.seen.lines.lock().unwrap().clone();
         made.clean(&ctx, &[json!({ "op": "activity", "id": "cleaned", "ms": 0, "seen": seen })]).await?;
         return Err(error);
     }
-    let seen = made.seen.lock().unwrap().clone();
+    let seen = made.seen.lines.lock().unwrap().clone();
     Ok(json!(seen))
 }
 
