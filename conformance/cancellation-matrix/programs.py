@@ -20,7 +20,7 @@ PAIRS = ("timer activity", "timer child", "timer condition", "child condition", 
 # What an SDK can't write: a group with a condition in it, a group or race with a child while a scope is open, any group or race there,
 # a step that goes on while the workflow does, such as the loser of a race, a child beside other kinds in a group with a policy, or a group in a group, or a time limit of 0, which means none there.
 # A local activity while a scope is open, in a group, in one in a shield, in one with a failure policy, or with a cancellation policy.
-CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "local member with a policy"}, "php": {"scoped child member", "local member with a policy"}, "python": {"condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"child member with a policy", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
+CANNOT: dict[str, set[str]] = {"go": {"condition member", "scoped group", "open step", "local member with a policy"}, "php": {"scoped child member", "local member with a policy"}, "python": {"condition member", "scoped local", "shielded local member", "local member with a policy"}, "rust": {"scoped local", "child member with a policy", "local member", "local policy"}, "typescript": {"nested group", "scoped local", "local member", "local policy"}}
 
 
 class Maker:
@@ -540,7 +540,7 @@ def retried(sdk: str) -> list[dict]:
         ("updates", [{"op": "timer", "id": 1, "seconds": 1}], [{"ms": 1000 + 250 * number, "cancel": ["nothing"]} for number in range(1, 13)]), ("loser", races, []))]
     if "scoped local" not in CANNOT[sdk]:
         # An update arrives before the first retry is due, so its task is the retry's. (The Server takes updates once it has the first task of a run.) It cancels the scope, the one around it, or nothing.
-        # Python and TypeScript allow no local activity in a scope, so their other programs say nothing about it.
+        # Only Go and PHP can write this. The others allow no local activity in a scope, so their other programs say nothing about it.
         made += [{"id": f"retried.update.{place}.{name}", "clean": [], "outside": [{"after": 2, "ms": 1200, "cancel": [target]}], "steps": [{"op": "activity", "id": 7, "ms": 50}, {"op": "scope", "id": 1, "steps": [
             {"op": "scope", "id": 2, "steps": [{"op": "shield", "steps": [local]} if place == "shield" else local]}, {"op": "activity", "id": 8, "ms": 50}]}, {"op": "activity", "id": 9, "ms": 50}]}
             for place in ("scope", "shield") for name, target in (("own", 2), ("around", 1), ("nothing", "nothing"))]
