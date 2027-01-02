@@ -37,7 +37,10 @@ type randomStep struct {
 	Final    bool         `json:"final,omitempty"` // no other attempt follows a failure
 	Attempts int          `json:"attempts,omitempty"`
 	Beats    int          `json:"heartbeat,omitempty"`
-	Session  int          `json:"session,omitempty"`
+	Session  int          `json:"session,omitempty"` // the lease of its worker session, in seconds
+	Sid      string       `json:"sid,omitempty"`     // the session's ID, if it isn't the run's
+	TTL      int          `json:"ttl,omitempty"`     // how long the session lasts, in seconds
+	Closes   bool         `json:"closes,omitempty"`  // it closes its session at its end
 	Silent   bool         `json:"silent,omitempty"`
 	Every    int          `json:"every,omitempty"`
 	Limit    int          `json:"limit,omitempty"`   // the seconds of one attempt
@@ -129,7 +132,7 @@ func (step randomStep) child() workflow.ChildWorkflowOptions {
 
 func (step randomStep) condition(run *programRun) (workflow.ConditionOptions, func() bool) {
 	if step.Flag {
-		return workflow.ConditionOptions{Key: fmt.Sprint("flag-", step.ID), Revision: "v1", Timeout: step.seconds()}, func() bool { return run.flag }
+		return workflow.ConditionOptions{Key: fmt.Sprint("flag-", step.ID), Revision: "v1"}, func() bool { return run.flag }
 	}
 	return workflow.ConditionOptions{Key: fmt.Sprint("signals-", step.ID), Revision: "v1"}, func() bool { return run.signals >= step.Signals && run.notes >= step.Notes }
 }
@@ -188,7 +191,7 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 		}
 		options := step.activity()
 		if step.Session > 0 {
-			options.WorkerSession = &workflow.WorkerSessionOptions{ID: ctx.RunID(), LeaseDuration: time.Duration(step.Session) * time.Second}
+			options.WorkerSession = &workflow.WorkerSessionOptions{ID: cmp.Or(step.Sid, ctx.RunID()), LeaseDuration: time.Duration(step.Session) * time.Second, TTL: time.Duration(step.TTL) * time.Second}
 		}
 		return workflow.CallActivityWithOptions(ctx, programWork, run.noted(step), options)
 	case "child":
@@ -420,6 +423,11 @@ func workOnce(ctx context.Context, step randomStep) (string, error) {
 		return "", fmt.Errorf("unlucky %v%s", step.ID, step.odd())
 	}
 	how = "returned"
+	if step.Closes {
+		if err := worker.CloseWorkerSession(ctx); err != nil {
+			return "", err
+		}
+	}
 	return fmt.Sprint("did ", step.ID), nil
 }
 
