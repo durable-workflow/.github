@@ -44,6 +44,8 @@ KNOWN = [
     {"sdks": ("php",), "program": r"slow\..*\.updates\.(group|policy)", "faults": "an update got its answer late", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1059"},
     {"sdks": ("rust",), "program": r"crossed\.outside\..*", "faults": "a scope's cancellation never arrived", "until": "the Rust SDK after 6.28.0, durable-workflow/sdk-rust#843"},
     {"sdks": ("typescript",), "program": r"crossed\.behind\..*", "faults": "the cancellations arrived in the wrong order", "until": "the TypeScript SDK after 0.15.0, durable-workflow/sdk-typescript#374"},
+    # It goes out while the worker reports the end of the task, and changes nothing.
+    {"sdks": ("php",), "program": r"slow\..*", "faults": "refused: workflow heartbeat task_not_leased", "until": "PHP SDK 3.81.0, durable-workflow/sdk-php#1058"},
     # A race with a timer of no time, which the Server doesn't take.
     {"sdks": ("go", "php", "python", "rust", "typescript"), "program": r"short\.race\.timer\.(zero|negative)", "faults": "development_selection_shape_unqualified|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2400"},
     {"sdks": ("go", "python"), "program": r"retried\.(two|pair\..*)", "faults": "local_activity_retry_preparation_mismatch|a run stands still", "until": "Server 3.85.0, durable-workflow/server#2411"},
