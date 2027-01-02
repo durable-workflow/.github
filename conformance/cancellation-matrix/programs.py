@@ -658,6 +658,23 @@ def away(sdk: str) -> list[dict]:
         for how, forms in {"refused": outages, "silent": outages, "cut": outages, "stop": (("beats", {"ms": long}), ("quiet", {"ms": long, "silent": True}))}.items() for kind, body in kinds.items() for name, more in forms]
 
 
+def busy(sdk: str, how: str) -> list[tuple[str, list[dict]]]:
+    """A worker is busy with one workflow task for 40 seconds or longer. Meanwhile the Server has to hear from it, or it gives the task to another one.
+
+    In "long", it ends after more than a minute. What the worker knows of the Server can be too old by then, and the report must not wait for that either.
+    """
+    made = []
+    # Each short one has several requests. If all of those take 1.5 seconds, a few are enough.
+    for length, ms, numbers in (("short", 450, (90, 22, 15) if how == "answer" else (12, 6, 6)), ("middle", 2400, (16, 12, 12)), ("long", 65_000, (1, 2, 1))):
+        row, group, policy = ([{"op": "activity", "local": True, "id": 20 + at, "ms": ms, "fails": 0, "attempts": 1} for at in range(number)] for number in numbers)
+        made.append((f"busy.{length}.alone", row))
+        if "local member" not in CANNOT[sdk]:
+            made.append((f"busy.{length}.group", [{"op": "group", "id": 4, "members": [*group, {"op": "timer", "id": 6, "seconds": 1}]}]))
+        if "local policy" not in CANNOT[sdk]:
+            made.append((f"busy.{length}.policy", [step | {"on_cancel": "try_cancel"} for step in policy]))
+    return made
+
+
 def slow(sdk: str) -> list[dict]:
     """Each request of a worker is under way for 1.5 seconds, or each answer. So the worker's requests overlap with everything else, but nothing runs out."""
     def forms(more: int) -> dict[str, dict]:
@@ -674,17 +691,8 @@ def slow(sdk: str) -> list[dict]:
     bodies += [("heartbeats", {"op": "activity", "id": 5, "ms": 6000, "heartbeat": 4, "every": 1000, "attempts": 1}),
                ("race", {"op": "race", "id": 4, "loser": "leave", "members": [{"op": "activity", "id": 5, "ms": 2400}, {"op": "timer", "id": 6, "seconds": 3}]}),
                ("stop", {"op": "activity", "local": True, "id": 5, "ms": 12_000, "fails": 0, "attempts": 1})]
-    # A worker is busy with one workflow task for 40 seconds or longer. Meanwhile the Server has to hear from it, or it gives the task to another one.
-    # In "long", it ends after more than a minute. What the worker knows of the Server can be too old by then, and the report must not wait for that either.
-    for length, ms, numbers in (("short", 450, (90, 22, 15)), ("middle", 2400, (16, 12, 12)), ("long", 65_000, (1, 2, 1))):
-        row, group, policy = ([{"op": "activity", "local": True, "id": 20 + at, "ms": ms, "fails": 0, "attempts": 1} for at in range(number)] for number in numbers)
-        bodies.append((f"busy.{length}.alone", row))
-        if "local member" not in CANNOT[sdk]:
-            bodies.append((f"busy.{length}.group", {"op": "group", "id": 4, "members": [*group, {"op": "timer", "id": 6, "seconds": 1}]}))
-        if "local policy" not in CANNOT[sdk]:
-            bodies.append((f"busy.{length}.policy", [step | {"on_cancel": "try_cancel"} for step in policy]))
     return [{"id": f"slow.{how}.{name}", "slow": how, "clean": [], "steps": [*(body if isinstance(body, list) else [body]), {"op": "activity", "id": 9, "ms": 50}]} | ({"away": "stop"} if name == "stop" else {}) | {
-        "outside": [{"ms": 3000 + 700 * number, "cancel": ["nothing"]} for number in range(8)] if name.startswith("updates") else []} for how in ("request", "answer") for name, body in bodies]
+        "outside": [{"ms": 3000 + 700 * number, "cancel": ["nothing"]} for number in range(8)] if name.startswith("updates") else []} for how in ("request", "answer") for name, body in [*bodies, *busy(sdk, how)]]
 
 
 def every_activity(value) -> list[dict]:
