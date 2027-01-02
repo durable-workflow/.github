@@ -4,6 +4,8 @@ name: Random programs
 # (conformance/cancellation-matrix/random-programs.md). Start it before each release of an SDK or of the Server.
 
 on:
+  push:
+    branches: [general/ci-only-random-programs]
   workflow_dispatch:
     inputs:
       sdk:
@@ -30,11 +32,11 @@ permissions:
 
 jobs:
   programs:
-    name: Random programs (${{ inputs.sdk }}, ${{ matrix.part }}, cache ${{ matrix.cache }})
+    name: Random programs (php, ${{ matrix.part }}, cache ${{ matrix.cache }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      SOURCE: ${{ inputs.sdk_source }}
+      SOURCE: 36677f6322092888eeed700c9db814191c6920d4
     strategy:
       fail-fast: false
       matrix:
@@ -48,21 +50,21 @@ jobs:
       - uses: ./.github/actions/use-sdk # local
         if: env.SOURCE
         with:
-          sdk: ${{ inputs.sdk }}
+          sdk: php
           source: ${{ env.SOURCE }}
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        if: inputs.sdk == 'typescript'
+        if: false
         with:
           node-version: 24.22.1
 
       - name: Run the programs
         env:
           MATRIX_PART: programs
-          MATRIX_SDK: ${{ inputs.sdk }}
-          MATRIX_IMAGE: ${{ inputs.image }}
+          MATRIX_SDK: php
+          MATRIX_IMAGE: ghcr.io/durable-workflow/server@sha256:6f57029626360f48dca98889061546c93b708ffc876591e73514463ef6046573
           MATRIX_CACHE: ${{ matrix.cache }}
-          FIRST: ${{ inputs.first }}
+          FIRST: '900001'
           PART: ${{ matrix.part }}
           CACHE: ${{ matrix.cache }}
         # 200 programs in each job, and no two jobs have the same ones.
@@ -73,7 +75,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: random-programs-${{ inputs.sdk }}-${{ matrix.part }}-${{ matrix.cache }}
+          name: random-programs-php-${{ matrix.part }}-${{ matrix.cache }}
           path: |
             build/cancellation-matrix/*.json
             build/cancellation-matrix/server*
