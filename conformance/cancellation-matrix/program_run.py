@@ -57,6 +57,7 @@ class Process(Worker):
         self.told: float | None = None  # when it was asked to stop
         self.ended: float | None = None
         self.frozen = False
+        self.changing = threading.Lock()  # The proxy freezes it from another thread than the one that asks it to stop.
         self.next = time.time() + driver.random.uniform(1, 15)
         self.proxy = Proxy(driver.options.server, *driver.options.also)
         self.proxy.came, self.proxy.before, self.proxy.seen, self.proxy.slow = self.came, self.before, self.seen, driver.slow
@@ -91,9 +92,9 @@ class Process(Worker):
         """Two moments that no driver would hit by chance: a worker stops as it asks to begin an activity, or the run is cancelled just as a worker prepares a scope's cancellation."""
         if path.endswith("/admit") and not self.driver.calm and not self.frozen and self in self.driver.slots and random.randrange(100) < 4:
             # The request goes on to the Server. The worker hears of its answer much later, or never.
-            self.driver.note("freeze at admit", worker=self.name)
-            self.freeze()
-            self.next = time.time() + random.uniform(4, 20)
+            if self.freeze():
+                self.driver.note("freeze at admit", worker=self.name)
+                self.next = time.time() + random.uniform(4, 20)
         if path.endswith("/cancellation-scopes/prepare"):
             task = TASK.search(path)
             workflow = next(call["workflow_id"] for call in reversed(self.calls) if call["task"] == task[2] and call["route"] == "poll")
@@ -141,10 +142,14 @@ class Process(Worker):
         except ProcessLookupError:
             pass
 
-    def freeze(self) -> None:
-        self.frozen = True
-        self.lost.append([time.time(), None])
-        self.signal(signal.SIGSTOP)
+    def freeze(self) -> bool:
+        with self.changing:
+            if self.told is not None:
+                return False  # Nothing would thaw it any more.
+            self.frozen = True
+            self.lost.append([time.time(), None])
+            self.signal(signal.SIGSTOP)
+        return True
 
     def thaw(self) -> None:
         self.frozen = False
@@ -157,8 +162,11 @@ class Process(Worker):
         self.signal(signal.SIGKILL)
 
     def tell(self) -> None:
-        self.told = time.time()
-        self.process.send_signal(signal.SIGTERM)
+        with self.changing:
+            if self.frozen:
+                self.thaw()
+            self.told = time.time()
+            self.process.send_signal(signal.SIGTERM)
 
     def report(self) -> dict:
         return {"name": self.name, "calls": self.calls, "lines": self.lines, "output": self.output, "broken": self.proxy.broken, "lost": self.lost, "sent": self.sent, "beats": self.beats, "told": self.told,
