@@ -25,6 +25,7 @@ interface Step {
   fails?: number;
   attempts?: number;
   heartbeat?: number;
+  every?: number;
   silent?: boolean;
   within?: number | boolean;
   limit?: number;
@@ -299,7 +300,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
           await context.heartbeat({ message: `goes on${odd(step)}`, details: { left, odd: odd(step) } });
           context.signal.throwIfAborted();
         }
-        await new Promise((resolve) => setTimeout(resolve, Math.min(left, 300)));
+        await new Promise((resolve) => setTimeout(resolve, Math.min(left, step.every ?? 300)));
       }
       how = attemptNumber <= (step.fails ?? 0) ? 'failed' : 'returned';
       if (how === 'failed') throw new Error(`unlucky ${step.id}${odd(step)}`);

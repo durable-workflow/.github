@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,7 @@ type randomStep struct {
 	Attempts int          `json:"attempts,omitempty"`
 	Beats    int          `json:"heartbeat,omitempty"`
 	Silent   bool         `json:"silent,omitempty"`
+	Every    int          `json:"every,omitempty"`
 	Limit    int          `json:"limit,omitempty"`   // the seconds of one attempt
 	Backoff  int          `json:"backoff,omitempty"` // the seconds before each next one
 	Within   any          `json:"within,omitempty"`  // an activity's seconds, or whether a scope's cleanup is in it
@@ -389,7 +391,7 @@ func workOnce(ctx context.Context, step randomStep) (string, error) {
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
-		case <-time.After(min(time.Until(ends), 300*time.Millisecond)):
+		case <-time.After(min(time.Until(ends), time.Duration(cmp.Or(step.Every, 300))*time.Millisecond)):
 		}
 	}
 	if info.AttemptNumber <= step.Fails {

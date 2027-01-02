@@ -359,7 +359,7 @@ final class MatrixProgram
                 if (!($step['silent'] ?? false)) {
                     $context->heartbeat();
                 }
-                usleep((int) max(1, min(300_000, ($end - hrtime(true)) / 1000)));
+                usleep((int) max(1, min(($step['every'] ?? 300) * 1000, ($end - hrtime(true)) / 1000)));
             }
             if ($context->attemptNumber <= ($step['fails'] ?? 0)) {
                 $how = 'failed';

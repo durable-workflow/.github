@@ -392,7 +392,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second()
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + away(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -621,6 +621,19 @@ def gone(sdk: str) -> list[dict]:
             made.append({"id": f"gone.{by}.{form}.{kind}", "steps": [outer, act(10)], "clean": [act(20)], "gone": 5,
                          "outside": [*([{"after": 3, "ms": 400, "cancel": [3]} | ({"with": [1]} if form == "together" else {})] if by == "update" else []), *({"after": 3, "ms": (1200 if form == "early" else 3500) + 1000 * number, "cancel": targets} for number, targets in enumerate(forms[form]))]})
     return made
+
+
+def away(sdk: str) -> list[dict]:
+    """The Server is away for 3 seconds while an activity runs that has one attempt. It completes, and runs once: with heartbeats it goes on after that, and without them its function returns meanwhile.
+
+    In "rare", the Server hears only one heartbeat within the time limit if the one in between is lost.
+    """
+    step = {"op": "activity", "id": 5, "attempts": 1}
+    local = step | {"local": True}
+    kinds = {"activity": step, "local": local} | ({} if "local member" in CANNOT[sdk] else {"group": local}) | ({} if "local policy" in CANNOT[sdk] else {"policy": local | {"on_cancel": "wait_cancellation_completed"}})
+    return [{"id": f"away.{how}.{kind}.{name}", "away": how, "clean": [], "outside": [], "steps": [
+        {"op": "group", "id": 4, "members": [body | more, {"op": "timer", "id": 6, "seconds": 1}]} if kind == "group" else body | more, {"op": "activity", "id": 9, "ms": 50}]}
+        for how in ("refused", "silent", "cut") for kind, body in kinds.items() for name, more in (("beats", {"ms": 6000, "heartbeat": 7}), ("rare", {"ms": 9000, "heartbeat": 6, "every": 4000}), ("quiet", {"ms": 2500, "silent": True}))]
 
 
 def every_activity(value) -> list[dict]:

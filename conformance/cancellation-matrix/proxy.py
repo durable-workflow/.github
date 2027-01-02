@@ -6,6 +6,7 @@ It passes every request on, and does these things on request:
 - lose a request: the Server never sees it, and the worker's connection ends;
 - lose an answer: the Server handles the request, and the worker's connection
   ends without the answer;
+- be a Server that is away for a while: it refuses connections, never answers, or handles requests and ends their connections;
 - refuse uploads, as the Server does while the external payload storage is away;
 - change a byte of each stored value that the worker reads;
 - send the requests to several Servers with one database in turn, whose clocks can differ.
@@ -110,8 +111,20 @@ class Proxy:
             def log_message(self, *_args):
                 pass
 
+            def setup(self):
+                super().setup()
+                proxy.workers.add(self.connection)
+
+            def finish(self):
+                proxy.workers.discard(self.connection)
+                super().finish()
+
             def handle_any(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if proxy.away in ("silent", "refused"):
+                    proxy.wait_for_the_server(self.connection)
+                    self.close_connection = True
+                    return
                 proxy.handle(self, body)
 
             do_GET = do_POST = do_DELETE = do_PUT = do_PATCH = handle_any
@@ -120,11 +133,12 @@ class Proxy:
             # With Python's 5, the system resets connections when the polls of many runs come at once.
             request_queue_size = 1024
 
-        self.http = Listener(("127.0.0.1", 0), Handler)
-        self.http.daemon_threads = True
-        self.http.handle_error = lambda *_args: self.failed(sys.exc_info()[1])
+        # How the Server is away at the moment: "refused", "silent" or "cut".
+        self.away: str | None = None
+        self.workers: set[socket.socket] = set()  # the connections of the worker
+        self.listener = lambda port: Listener(("127.0.0.1", port), Handler)
+        self.listen(0)
         self.url = f"http://127.0.0.1:{self.http.server_address[1]}"
-        threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
 
     def gate(self, path: str, task_type: str | None = None, label: str | None = None, closed: bool = True) -> Gate:
         """Holds requests whose path matches, for one task type and argument label if given."""
@@ -174,6 +188,34 @@ class Proxy:
         with self.lock:
             self.losses.append(loss)
         return loss
+
+    def listen(self, port: int) -> None:
+        self.http = self.listener(port)
+        self.http.daemon_threads = True
+        self.http.handle_error = lambda *_args: self.failed(sys.exc_info()[1])
+        threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
+
+    def leave(self, how: str) -> None:
+        """The Server is away from now on. A request that it has already ends without an answer."""
+        self.away = how
+        if how == "refused":
+            self.http.shutdown()
+            self.http.server_close()
+            for connection in list(self.workers):
+                try:
+                    connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def wait_for_the_server(self, worker: socket.socket) -> None:
+        """A worker that hears nothing learns that its connection has ended when the Server is back, or it gives up before."""
+        while self.away == "silent" and not self.stopped and not self.gone(worker):
+            time.sleep(0.05)
+
+    def come_back(self) -> None:
+        how, self.away = self.away, None
+        if how == "refused":
+            self.listen(int(self.url.rpartition(":")[2]))
 
     def close(self) -> None:
         with self.lock:
@@ -303,7 +345,8 @@ class Proxy:
             self.log.append(f"{time.monotonic():.3f} changed a stored value of {len(data)} bytes")
             middle = len(data) // 2
             data = data[:middle] + bytes([data[middle] ^ 1]) + data[middle + 1:]
-        if loss is not None:
+        if loss is not None or self.away:
+            self.wait_for_the_server(handler.connection)
             self.log.append(f"lost answer {answer.status} {path}")
             handler.close_connection = True
             return

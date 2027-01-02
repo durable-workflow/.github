@@ -156,6 +156,7 @@ class Driver:
         # When a scope of a run opened, and what the update calls it: its number, or the ID from the Server if the SDK's updates need that.
         self.opened: dict[tuple, tuple] = {}
         self.without: set[str] = set()  # the runs that have lost a task because their program asks for it
+        self.left: set[str] = set()  # the runs in which the Server has been away because their program asks for it
         self.did: list[dict] = []
         self.calm = False
         self.slots: list[Process] = []
@@ -225,8 +226,13 @@ class Driver:
         run["started"], run["run"] = time.time(), self.cp.start("matrix.program", run["id"], self.queue, [run["program"]])["run_id"]
 
     def more(self) -> bool:
-        """Starts as many runs as have room."""
-        room = max(0, AT_ONCE - len(self.open_runs()))
+        """Starts as many runs as have room. The ones in which the Server goes away in the same way run together, and no others do meanwhile."""
+        how = self.waiting[0]["program"].get("away") if self.waiting else None
+        running = {run["program"].get("away") for run in self.open_runs()}
+        if running and (how or running != {None}):
+            return False
+        together = next((number for number, run in enumerate(self.waiting) if run["program"].get("away") != how), len(self.waiting))
+        room = min(together, max(0, AT_ONCE - len(self.open_runs())))
         chosen, self.waiting = self.waiting[:room], self.waiting[room:]
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(self.start, chosen))
@@ -269,6 +275,24 @@ class Driver:
             for worker in awake:
                 worker.thaw()
 
+    def leave(self) -> None:
+        """The Server goes away for 3 seconds once the activities of all the runs that ask for it have begun."""
+        runs = {run["run"]: run["program"]["away"] for run in self.open_runs() if "away" in run["program"]}
+        if not runs or runs.keys() & self.left:
+            return
+        begun = {told["run"] for worker in self.slots for _, line in list(worker.lines) if (told := json.loads(line))["what"] == "start" and told["id"] == 5}
+        if runs.keys() <= begun:
+            self.left |= runs.keys()
+            time.sleep(1.5)
+            how = next(iter(runs.values()))
+            self.note("away", how=how)
+            for worker in self.slots:
+                worker.proxy.leave(how)
+            time.sleep(3)
+            self.note("back", how=how)
+            for worker in self.slots:
+                worker.proxy.come_back()
+
     def open_runs(self) -> list[dict]:
         return [run for run in self.runs if run["open"] and "run" in run]
 
@@ -310,6 +334,7 @@ class Driver:
                 until = time.time() + seconds
             for run in self.open_runs():
                 self.outside(run)
+            self.leave()
             self.collect()
             if time.time() - looked > 2.5:
                 self.look()
