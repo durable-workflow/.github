@@ -311,7 +311,7 @@ class Batch:
             says, issue = KNOWN.get(self.options.sdk, {}).get(result["id"], ("", ""))
             if says and not result["wrong"]:
                 result["wrong"] = f"it passed: take it off the list of known faults ({issue})"
-            elif says and re.match(r"it stands still|\S+ started \d+ times$|another worker went on only after \d+ s$|the activity failed after \d+ s without having run$", result["wrong"]) and any(says in line for line in [*result["worker"], *self.requests, *reasons]):
+            elif says and re.match(r"it (stands still|ended without a report)|\S+ started \d+ times$|another worker went on only after \d+ s$|the activity failed after \d+ s without having run$", result["wrong"]) and any(says in line for line in [*result["worker"], *self.requests, *reasons]):
                 result |= {"known": f"{result['wrong']}, {says}: {issue}", "wrong": ""}
         return results
 
@@ -343,8 +343,10 @@ class Batch:
             result["wrong"] = self.errors[program["id"]]
         elif again and "completes" in program.get("held", {}):
             result["wrong"] = ", ".join(again)
-        elif status in OPEN or not reports:
+        elif status in OPEN:
             result["wrong"] = f"it stands still ({status})"
+        elif not reports:
+            result["wrong"] = f"it ended without a report ({status})"
         else:
             read = arguments(reports[-1])
             result["read"] = read

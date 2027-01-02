@@ -132,33 +132,6 @@
     ]
    }
   ],
-  "python": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-python/issues/883",
-    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
-    "where": {
-     "by": [
-      "workflow",
-      "update"
-     ]
-    },
-    "says": [
-     "the awaits gave"
-    ]
-   },
-   {
-    "issue": "https://github.com/durable-workflow/sdk-python/issues/883",
-    "what": "the cancellation of a scope around a shielded one arrives in it, at a step that was started before it",
-    "where": {
-     "by": [
-      "around"
-     ]
-    },
-    "says": [
-     "the awaits gave"
-    ]
-   }
-  ],
   "rust": [
    {
     "issue": "https://github.com/durable-workflow/sdk-rust/issues/843",
@@ -192,23 +165,6 @@
   "php": [
    {
     "issue": "https://github.com/durable-workflow/sdk-php/pull/1047",
-    "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
-    "where": {
-     "start": [
-      "root"
-     ],
-     "ends": [
-      "scope"
-     ]
-    },
-    "says": [
-     "timed out waiting for the run to close"
-    ]
-   }
-  ],
-  "python": [
-   {
-    "issue": "https://github.com/durable-workflow/sdk-python/issues/883",
     "what": "a cancelled scope gets its cancellation only when the step from outside has ended. Needs Server 3.85.0",
     "where": {
      "start": [
