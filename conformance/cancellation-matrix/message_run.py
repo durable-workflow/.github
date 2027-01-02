@@ -30,7 +30,7 @@ from rawproto.client import ControlPlane  # noqa: E402
 from rawproto.http import ProtocolError, Transport  # noqa: E402
 from rawproto.worker import Worker as RawWorker  # noqa: E402
 from proxy import Proxy  # noqa: E402
-from refusals import logged, unexplained  # noqa: E402
+from refusals import logged, unexplained, without_late_reports  # noqa: E402
 from run import Failed, Worker, end_workers_when_stopped, replays_whole  # noqa: E402
 
 WORKFLOW = "matrix.messages"
@@ -296,7 +296,7 @@ class Batch:
             # A line that names no program counts for all of them.
             others = set().union(*names[:index], *names[index + 1:]) - names[index]
             another = re.compile(rf"\b(?:{'|'.join(map(re.escape, others)) or '(?!)'})\b")
-            refused = unexplained(logged([line for line in worker.output if not another.search(line)]), "held" in program or "stopping" in program)
+            refused = unexplained(logged(without_late_reports([line for line in worker.output if not another.search(line)])), "held" in program or "stopping" in program)
             if "CooperativeCancellationRequested" in result["events"]:
                 # Go's log leaves out that the run was cancelled while the worker had the task.
                 refused = [refusal for refusal in refused if refusal != "log: task_not_leased"]
@@ -305,7 +305,7 @@ class Batch:
             if not result["wrong"]:
                 result.pop("history", None)
             else:
-                result["log"] = [line for line in worker.output if line.strip() != "ready"][-8:]
+                result["log"] = [line for line in worker.output if line.strip() != "ready"]
                 result["requests"] = [line for line in self.requests if not re.search(r"/(status|heartbeat) 200$", line)][-20:]
                 result["worker"] = [line for line in worker.output if self.id({"id": result["id"]}) in line or result["run"] in line][-3:]
             says, issue = KNOWN.get(self.options.sdk, {}).get(result["id"], ("", ""))
