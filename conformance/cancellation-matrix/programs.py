@@ -740,8 +740,9 @@ def clocks(sdk: str) -> list[dict]:
     if "scoped local" not in CANNOT[sdk]:
         bodies["scope"] = [{"op": "scope", "id": 2, "steps": [local, again], "clean": []}]
     return [{"id": f"clocks.{name}", "clean": [], "steps": [*body, {"op": "activity", "id": 9, "ms": 50}], "outside": [{"after": 2, "ms": 500, "cancel": [2]}] if name == "tidy" else []} for name, body in bodies.items()] + [
-        # The cleanup has a minute, less than the clocks differ.
-        {"id": "clocks.cleanup", "cleanup": 60, "clean": [remote | {"limit": 30}, local | {"id": 7, "limit": 30}], "steps": [{"op": "scope", "id": 3, "steps": [{"op": "timer", "id": 4, "seconds": LONG}], "clean": []}], "outside": [{"after": 3, "ms": 500, "cancel": ["run"]}]}]
+        # The cleanup has a minute, less than the clocks differ. In one program, the cancellation first stops an activity and waits for its end.
+        {"id": f"clocks.{name}", "cleanup": 60, "clean": [remote | {"limit": 30}, local | {"id": 7, "limit": 30}], "steps": [{"op": "scope", "id": 3, "steps": [step], "clean": []}], "outside": [{"after": 3, "ms": 1500, "cancel": ["run"]}]}
+        for name, step in (("cleanup", {"op": "timer", "id": 4, "seconds": LONG}), ("stopping", {"op": "activity", "id": 8, "ms": 60_000, "attempts": 1, "on_cancel": "wait_cancellation_completed"}))]
 
 
 def every_activity(value) -> list[dict]:
