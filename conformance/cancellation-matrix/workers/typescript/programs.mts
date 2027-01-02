@@ -23,6 +23,7 @@ interface Step {
   winner?: boolean;
   ms: number;
   fails?: number;
+  final?: boolean;
   attempts?: number;
   heartbeat?: number;
   every?: number;
@@ -48,7 +49,7 @@ const odd = (step: Step) => (step.odd ? { half: ' \ud83d', nul: ' \0' }[step.odd
 const blocked = new Set<string>();
 const defined = <T extends object>(options: T) => Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
 
-export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure, defineActivity, defineSignal, defineUpdate, defineWorkflow, implementActivity, withActivityOptions }: Sdk) {
+export function programs({ ActivityFailure, ApplicationFailure, CancelledError, ChildWorkflowFailure, defineActivity, defineSignal, defineUpdate, defineWorkflow, implementActivity, withActivityOptions }: Sdk) {
   const work = defineActivity<[step: Step], string>('matrix.program.work');
   const go = defineSignal<unknown[]>('go');
   const cancel = defineUpdate<number[], string>('cancel');
@@ -303,6 +304,7 @@ export function programs({ ActivityFailure, CancelledError, ChildWorkflowFailure
         await new Promise((resolve) => setTimeout(resolve, Math.min(left, step.every ?? 300)));
       }
       how = attemptNumber <= (step.fails ?? 0) ? 'failed' : 'returned';
+      if (how === 'failed' && step.final) throw ApplicationFailure.nonRetryable(`unlucky ${step.id}`, 'matrix.final');
       if (how === 'failed') throw new Error(`unlucky ${step.id}${odd(step)}`);
       return `did ${step.id}`;
     } finally {

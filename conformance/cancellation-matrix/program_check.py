@@ -472,8 +472,9 @@ class Check:
             self.tried(run, history, awaits)
         if "away" in run["program"]:
             self.survived(run)
-        if "slow" in run["program"]:
+        if run["program"].get("away", "stop") == "stop":
             self.reported(run["run"])
+            self.started(run["run"], history)
         if gone := run["program"].get("gone"):
             self.overtaken(run, history, gone)
         for child in run["children"]:
@@ -605,7 +606,7 @@ class Check:
             interrupted = payload.get("exception_type") == "interrupted" and (ran := self.holder("run_id", run["run"], began)) is not None and self.lost(ran, began, at, 1)
             if not interrupted and f"unlucky {step}" not in str(payload.get("message")):
                 self.fault("an activity failed for another reason", f"step {step}: {payload.get('exception_type')}: {payload.get('message')}", run["run"])
-            elif attempt < self.steps[run["run"], step].get("attempts", 1):
+            elif attempt < self.steps[run["run"], step].get("attempts", 1) and not self.steps[run["run"], step].get("final"):
                 self.fault("an activity failed before its last attempt", f"step {step}: {payload['attempt_number']} of {self.steps[run['run'], step]['attempts']}", run["run"])
 
     def notes(self, run: dict, history: History, key: str) -> None:
@@ -657,9 +658,10 @@ class Check:
         for at, payload in history.of({"UpdateCompleted"}):
             since = accepted.get(payload["update_id"], at)
             took = at - since - self.busy(key, since, at)
-            if at > cancelled or took < 10:
+            most = 15 if "slow" in run["program"] else 10  # There, it can have missed a task that goes on for several requests.
+            if at > cancelled or took < most:
                 continue
-            if took - self.paused(key, since, at) < 10:
+            if took - self.paused(key, since, at) < most:
                 # Either the Server knew of that attempt and held the update back, or the worker had kept the task, and the history got all of it at once.
                 local = {payload["activity_execution_id"]: line_of(payload) for payload in self.scheduled(history) if self.local(key, payload)}
                 retries = [(scheduled, each["activity_execution_id"]) for scheduled, each in history.of({"ActivityRetryScheduled"}) if scheduled < at - 1 and each.get("activity_execution_id") in local]
@@ -772,19 +774,33 @@ class Check:
         """A worker reports the end of a local activity at once, also while it waits for the answer to another request."""
         for worker in self.report["workers"]:
             tasks = {call["task"] for call in worker["calls"] if call["route"] == "poll" and call["run_id"] == run}
-            for at, line in worker["lines"]:
-                told = json.loads(line)
-                if told["what"] != "end" or told["run"] != run or not told.get("local") or told["how"] not in ("returned", "failed"):
+            lines = [(at, told) for at, line in worker["lines"] if (told := json.loads(line))["run"] == run]
+            for at, told in lines:
+                if told["what"] != "end" or not told.get("local") or told["how"] not in ("returned", "failed") or self.lost(worker, at - 1, at + 1):
                     continue
-                step = self.steps[run, str(told["id"])]
+                step = self.steps.get((run, str(told["id"])), {})
                 plain = str(told["id"]) in alone(self.programs[run]) and "on_cancel" not in step
-                if plain and told["how"] == "failed" and told["attempt"] < step.get("attempts", math.inf):
-                    continue  # The worker runs the next attempt by itself.
+                if told["how"] == "failed" and told["attempt"] < step.get("attempts", math.inf) and not step.get("final") and (plain or str(told["id"]) not in alone(self.programs[run])):
+                    continue  # The worker runs the next attempt by itself, or waits for the other members (durable-workflow/server#2412).
+                if any(at <= when < at + 0.7 and other["what"] == "start" and other.get("local") for when, other in lines) if plain else not any(f"/{told['call']}/" in what for _, _, what in worker["sent"]):
+                    continue  # The Server learns of several together, and doesn't count their time.
                 after = [sent for sent, task, what in worker["sent"] if sent > at - 0.1 and task in tasks and (what in ("complete", "fail") or "checkpoint" in what if plain else what.endswith(f"/{told['call']}/outcome"))]
                 if not after or min(after) > at + 0.7:
                     self.fault("the end of a local activity was reported late", f"step {told['id']}, attempt {told['attempt']}: {f'{min(after) - at:.1f} seconds later' if after else 'never'}", run)
                 else:
                     self.counts["the end of a local activity was reported at once"] += 1
+
+    def started(self, run: str, history: History) -> None:
+        """If the Server admits an attempt of a local activity, its function begins."""
+        began = {told["call"] for worker in self.report["workers"] for _, line in worker["lines"] if (told := json.loads(line))["what"] == "start"}
+        stops = history.of({"CancellationScopeRequested"} | RUN_CANCELLED)
+        for at, payload in history.of({"ActivityStarted"}):
+            if not payload.get("local_preparation") or payload["activity_attempt_id"] in began:
+                continue
+            ended = min((when for when, end in history.of(ACTIVITY_ENDS | {"ActivityRetryScheduled"}) if end.get("activity_attempt_id") == payload["activity_attempt_id"]), default=math.inf)
+            worker = self.holder("run_id", run, at)
+            if not any(when <= ended for when, _ in stops) and not (worker and self.hit(worker, at - 1, ended)):
+                self.fault("an attempt was admitted, but its function never ran", f"sequence {payload.get('sequence')}, attempt {payload.get('attempt_number')}", run)
 
     def undelivered(self, run: dict, history: History) -> None:
         """A scope is cancelled, then a step ends that the workflow waits for in it: the workflow gets the cancellation there, or the cleanup never runs."""

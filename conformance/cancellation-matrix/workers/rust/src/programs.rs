@@ -10,7 +10,7 @@ use std::{
 };
 
 use durable_workflow::{
-    json, ActivityCall, ActivityContext, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, DurableOperationHandle, Error, LocalActivityOptions, ParallelOperation,
+    json, ActivityCall, ActivityContext, ActivityError, ActivityOptions, ActivityRetryPolicy, CancellationPolicy, ChildWorkflowOptions, ConditionWaitOptions, DurableOperationHandle, Error, LocalActivityOptions, ParallelOperation,
     ParentClosePolicy, Result, Value, Worker, WorkflowContext,
 };
 
@@ -428,6 +428,9 @@ async fn work(ctx: ActivityContext, step: Value) -> Result<Value> {
     }
     if ctx.attempt_number <= step["fails"].as_u64().unwrap_or_default() {
         say("end", "failed");
+        if step["final"] == true {
+            return Err(ActivityError::new("matrix.final", format!("unlucky {}", step["id"])).non_retryable(true).into());
+        }
         return Err(Error::WorkerLoop(format!("unlucky {}{}", step["id"], odd(&step))));
     }
     say("end", "returned");

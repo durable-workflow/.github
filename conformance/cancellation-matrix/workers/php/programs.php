@@ -8,6 +8,7 @@ use DurableWorkflow\Attribute\Signal;
 use DurableWorkflow\Attribute\Update;
 use DurableWorkflow\Attribute\Workflow;
 use DurableWorkflow\Exception\ActivityFailed;
+use DurableWorkflow\Exception\ActivityFailure;
 use DurableWorkflow\Exception\ChildWorkflowFailed;
 use DurableWorkflow\Exception\DurableOperationCancelled;
 use DurableWorkflow\Exception\WorkflowCancelled;
@@ -363,6 +364,9 @@ final class MatrixProgram
             }
             if ($context->attemptNumber <= ($step['fails'] ?? 0)) {
                 $how = 'failed';
+                if ($step['final'] ?? false) {
+                    throw ActivityFailure::nonRetryable('matrix.final', "unlucky {$step['id']}");
+                }
 
                 throw new RuntimeException("unlucky {$step['id']}" . self::odd($step));
             }
