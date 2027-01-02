@@ -258,6 +258,10 @@ class Driver:
                 worker.proxy.slow = slow
         if how == "stop":
             self.replace_all(60)
+            until = time.time() + 30  # One that is leaving could still get the task, and is never asked to stop again.
+            while self.leaving and time.time() < until:
+                self.collect()
+                time.sleep(0.1)
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(self.start, chosen))
         return bool(chosen)
