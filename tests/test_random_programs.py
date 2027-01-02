@@ -115,6 +115,24 @@ class Check(unittest.TestCase):
                  for at, what, name in ((1, "start", "a"), (2, "end", "a"), (3, "start", "b"), (4, "end", "b"))]
         self.assertEqual(found(lines=twice), ["an activity ran twice"])
         self.assertEqual(found(lines=twice, lost=[(1, 2)]), [])
+        # It was killed after the function's end, and nothing of it had reached the Server.
+        self.assertEqual(found(lines=twice, lost=[(2.5, None)]), [])
+        self.assertEqual(found(lines=twice, lost=[(3.5, None)]), ["an activity ran twice"])
+        told = [call(2.2, "complete", "activity", activity_attempt_id="a")]
+        self.assertIn("an activity ran twice", found(lines=twice, calls=told, lost=[(2.5, None)]))
+
+    def test_the_same_attempt_can_be_delivered_again(self):
+        began, ended = event(2, "ActivityStarted", activity_execution_id="e", activity_attempt_id="a1"), event(40, "WorkflowCompleted")
+        polls = [call(1, "poll", "activity", activity_attempt_id="a1"), call(2, "poll", "activity", activity_attempt_id="a1")]
+        never = "the function of an activity never began"
+        self.assertNotIn(never, found(calls=polls, history=[began, ended], lost=[(2.1, None)]))
+        self.assertIn(never, found(calls=polls, history=[began, ended]))
+
+    def test_an_activity_can_time_out_before_its_first_attempt(self):
+        late = [call(1, "poll", "activity", activity_attempt_id="a1"), call(3, "admit", "activity", 409, activity_attempt_id="a1", answer={"reason": "task_not_leased"})]
+        refused = "refused: activity admit task_not_leased"
+        self.assertNotIn(refused, found(calls=late, history=[event(2, "ActivityTimedOut", activity_execution_id="e", activity_attempt_id=None, task={"id": late[0]["task"]})]))
+        self.assertIn(refused, found(calls=late, history=[event(2, "ActivityTimedOut", activity_execution_id="e", activity_attempt_id=None, task={"id": "other"})]))
 
     def test_only_the_driver_can_have_lost_a_worker(self):
         """An SDK that gives up an activity by itself says the same as the Server does about a dead worker."""
