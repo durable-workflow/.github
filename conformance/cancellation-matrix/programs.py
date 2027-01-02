@@ -648,15 +648,15 @@ def slow(sdk: str) -> list[dict]:
     """Each request of a worker is under way for 1.5 seconds, or each answer. So the worker's requests overlap with everything else, but nothing runs out."""
     def forms(more: int) -> dict[str, dict]:
         local = {"op": "activity", "local": True, "id": 5, "fails": 0, "attempts": 2}
-        return {"intime": local | {"ms": 2400, "limit": 3 + more}, "later": local | {"ms": 6200, "limit": 7 + more}, "overdue": local | {"ms": 6000 + 1000 * more, "limit": 2 + more},
-                "final": local | {"ms": 1500, "limit": 3 + more, "fails": 1, "final": True}, "retry": local | {"ms": 300, "fails": 1, "backoff": 4}, "updates": local | {"ms": 6000}}
+        return {"intime": local | {"ms": 2400, "limit": 4 + more}, "later": local | {"ms": 6200, "limit": 8 + more}, "overdue": local | {"ms": 6000 + 1000 * more, "limit": 2 + more},
+                "final": local | {"ms": 1500, "limit": 4 + more, "fails": 1, "final": True}, "retry": local | {"ms": 300, "fails": 1, "backoff": 4}, "updates": local | {"ms": 6000}}
     bodies = [(f"{name}.alone", body) for name, body in forms(0).items()]
     # In a list or with a policy, the time runs from the moment when the Server admits the attempt. So the admission's answer and the report are part of it.
     if "local member" not in CANNOT[sdk]:
-        bodies += [(f"{name}.group", {"op": "group", "id": 4, "members": [body, {"op": "timer", "id": 6, "seconds": 1}]}) for name, body in forms(2).items()]
-        bodies.append(("intime.three", {"op": "group", "id": 4, "members": [*(forms(2)["intime"] | {"id": number} for number in (5, 7, 8)), {"op": "timer", "id": 6, "seconds": 1}]}))
+        bodies += [(f"{name}.group", {"op": "group", "id": 4, "members": [body, {"op": "timer", "id": 6, "seconds": 1}]}) for name, body in forms(3).items()]
+        bodies.append(("intime.three", {"op": "group", "id": 4, "members": [*(forms(3)["intime"] | {"id": number} for number in (5, 7, 8)), {"op": "timer", "id": 6, "seconds": 1}]}))
     if "local policy" not in CANNOT[sdk]:
-        bodies += [(f"{name}.policy", body | {"on_cancel": "try_cancel"}) for name, body in forms(2).items()]
+        bodies += [(f"{name}.policy", body | {"on_cancel": "try_cancel"}) for name, body in forms(3).items()]
     bodies += [("heartbeats", {"op": "activity", "id": 5, "ms": 6000, "heartbeat": 4, "every": 1000, "attempts": 1}),
                ("race", {"op": "race", "id": 4, "loser": "leave", "members": [{"op": "activity", "id": 5, "ms": 2400}, {"op": "timer", "id": 6, "seconds": 3}]}),
                ("stop", {"op": "activity", "local": True, "id": 5, "ms": 12_000, "fails": 0, "attempts": 1})]
