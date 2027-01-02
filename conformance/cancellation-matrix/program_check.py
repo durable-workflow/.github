@@ -797,8 +797,7 @@ class Check:
         began = {told["call"]: at for worker in self.report["workers"] for at, line in worker["lines"] if (told := json.loads(line))["what"] == "start"}
         stops = history.of({"CancellationScopeRequested"} | RUN_CANCELLED)
         for at, payload in history.of({"ActivityStarted"}):
-            late = began.get(payload["activity_attempt_id"], math.inf) - at - history.delay
-            if not payload.get("local_preparation") or late < 1:
+            if not payload.get("local_preparation") or (late := began.get(payload["activity_attempt_id"], math.inf) - at - history.delay) < 1:
                 continue
             ended = min((when for when, end in history.of(ACTIVITY_ENDS | {"ActivityRetryScheduled"}) if end.get("activity_attempt_id") == payload["activity_attempt_id"]), default=math.inf)
             worker = self.holder("run_id", run, at)
