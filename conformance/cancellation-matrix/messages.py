@@ -203,7 +203,7 @@ def named() -> list[dict]:
                     words = " ".join([f"{first}!", *["s!"] * unread, f"s!:{late}"])
                     programs.append(finish(f"continued-repeated.{first}.{unread}.{late}", [stream(first), sleep, {"op": "again"}, stream(), stream(most=10)], sends(words), 0, 500))
                 programs.append(finish(f"continued.{first}.{unread}.{late}", [stream(first), sleep, {"op": "again"}, stream(), stream(most=10)], sends(" ".join([first, *["s"] * unread, f"s:{late}"])), 0, 500))
-    for name, step in (("s", stream()), ("a", wait())):
+    for name, step in (("s", stream()), ("a", wait()), ("update", {"op": "sleep", "seconds": 600})):
         for where in ("plain", "scope"):
             for gap in (0, 1, 2, 4, 6, 10, 15, 400):
                 steps = [step] if where == "plain" else [{"op": "scope", "steps": [step]}]

@@ -181,10 +181,10 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
             throw new Error(`unknown step ${one.op}`);
         }
       };
-      const rest = async (cancelled: boolean): Promise<string> => {
+      const rest = async (): Promise<string> => {
         for (const name of ['s', 't']) while (left(name) > 0) await take(ctx, name, 2);
         for (const name of ['b', 'a']) while (left(name) > 0) await wait(ctx, name);
-        if (!cancelled) await updated(ctx, program.totals['updates']!);
+        await updated(ctx, program.totals['updates']!);
         const result = JSON.stringify({ ...read, updates });
         await ctx.activity(report, result);
         return result;
@@ -197,10 +197,10 @@ export function messages({ CancelledError, defineActivity, defineSignal, defineU
           }
           await follow(ctx, [one]);
         }
-        return await rest(false);
+        return await rest();
       } catch (error) {
         if (!(error instanceof CancelledError)) throw error;
-        await ctx.cancellationShield(() => rest(true));
+        await ctx.cancellationShield(() => rest());
         throw error;
       }
     },

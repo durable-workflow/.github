@@ -349,7 +349,7 @@ class Batch:
             read = arguments(reports[-1])
             result["read"] = read
             wrong = [f"{name}: {read[name]} of {program['totals'][name]}" for name in NAMES if read[name] != list(range(program["totals"][name]))]
-            if not cancelled and read["updates"] != program["totals"]["updates"]:
+            if read["updates"] != program["totals"]["updates"]:
                 wrong.append(f"updates: {read['updates']} of {program['totals']['updates']}")
             until = result["events"].index("CooperativeCancellationDelivered") if "CooperativeCancellationDelivered" in result["events"] else len(events)
             done = result["events"][:until].count("ActivityCompleted")

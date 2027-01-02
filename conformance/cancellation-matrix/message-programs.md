@@ -51,7 +51,7 @@ The workflow keeps a list of what it has read for each name. It leaves out a ste
 | `scope`, `shield` | runs `steps` in a cancellation scope or a shield |
 | `again` | continues as new with the steps that follow, if no signal of `a` and `b` is left. Otherwise it does nothing |
 
-After the last step the workflow reads the rest, waits for all updates, and passes its lists to the activity `matrix.report`. A cancelled workflow reads the rest in a shield, without the updates, and reports as well.
+After the last step the workflow reads the rest, waits for all updates, and passes its lists to the activity `matrix.report`. A cancelled workflow reads the rest in a shield, also the updates, and reports as well.
 
 ## Where an SDK does something else
 

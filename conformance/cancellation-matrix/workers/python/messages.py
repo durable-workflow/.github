@@ -186,15 +186,14 @@ class Messages:
             elif op != "again":
                 raise ValueError(f"unknown step {op}")
 
-        def rest(cancelled):
+        def rest():
             for name in "st":
                 while left(name):
                     yield from receive(name, 2)
             for name in "ba":
                 while left(name):
                     yield from wait(name)
-            if not cancelled:
-                yield updated(totals["updates"])
+            yield updated(totals["updates"])
             result = json.dumps({**read, "updates": self.updates})
             yield ctx.schedule_activity("matrix.report", [result])
             return result
@@ -206,8 +205,8 @@ class Messages:
                     following = {**program, "steps": program["steps"][index + 1:], "read": read, "opens": self.opens, "updates": self.updates}
                     return ctx.continue_as_new(json.dumps(following))
                 yield from follow([one])
-            return (yield from rest(False))
+            return (yield from rest())
         except (CancellationScopeCancelled, WorkflowCancelled):
             with ctx.cancellation_shield():
-                yield from rest(True)
+                yield from rest()
             raise

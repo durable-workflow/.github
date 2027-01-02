@@ -48,9 +48,9 @@ final class MatrixMessages
                 $this->follow($ctx, [$step]);
             }
 
-            return $this->rest($ctx, false);
+            return $this->rest($ctx);
         } catch (WorkflowCancelled $cancelled) {
-            $ctx->cancellationShield(fn (): string => $this->rest($ctx, true));
+            $ctx->cancellationShield(fn (): string => $this->rest($ctx));
 
             throw $cancelled;
         }
@@ -249,7 +249,7 @@ final class MatrixMessages
     }
 
     /** Reads what the steps left, and reports everything. */
-    private function rest(WorkflowContext $ctx, bool $cancelled): string
+    private function rest(WorkflowContext $ctx): string
     {
         foreach (['s', 't'] as $name) {
             while ($this->left($name) > 0) {
@@ -261,9 +261,7 @@ final class MatrixMessages
                 $this->wait($ctx, $name);
             }
         }
-        if (! $cancelled) {
-            $this->until($ctx, 'updates', $this->program['totals']['updates']);
-        }
+        $this->until($ctx, 'updates', $this->program['totals']['updates']);
         $read = json_encode($this->read + ['updates' => $this->arrived($ctx, 'updates')], JSON_THROW_ON_ERROR);
         $ctx->activity('matrix.report', [$read]);
 

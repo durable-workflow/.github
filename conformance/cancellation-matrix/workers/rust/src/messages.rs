@@ -173,7 +173,7 @@ impl Program {
     }
 
     /// Reads what the steps left, and reports everything.
-    async fn rest(&self, ctx: &WorkflowContext, cancelled: bool) -> Result<Value> {
+    async fn rest(&self, ctx: &WorkflowContext) -> Result<Value> {
         for name in ["s", "t"] {
             while self.left(name) > 0 {
                 self.take(ctx, name, 2).await?;
@@ -184,9 +184,7 @@ impl Program {
                 self.wait(ctx, name).await?;
             }
         }
-        if !cancelled {
-            self.until(ctx, "updates", self.program["totals"]["updates"].as_u64().unwrap_or_default(), None).await?;
-        }
+        self.until(ctx, "updates", self.program["totals"]["updates"].as_u64().unwrap_or_default(), None).await?;
         let [a, b, s, t] = ["a", "b", "s", "t"].map(|name| self.reads(name));
         let read = json!({"a": a, "b": b, "s": s, "t": t, "updates": self.arrived(ctx, "updates")?}).to_string();
         ctx.activity("matrix.report", json!([read])).await?;
@@ -207,7 +205,7 @@ impl Program {
             }
             self.follow_one(ctx, step).await?;
         }
-        self.rest(ctx, false).await
+        self.rest(ctx).await
     }
 }
 
@@ -229,7 +227,7 @@ pub fn register(worker: &mut Worker) -> Result<()> {
         match program.run(&ctx).await {
             Err(error) if is_cancelled(&error) => {
                 let _shield = ctx.cancellation_shield()?;
-                program.rest(&ctx, true).await?;
+                program.rest(&ctx).await?;
                 Err(error)
             }
             result => result,

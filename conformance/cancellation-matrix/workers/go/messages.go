@@ -244,7 +244,7 @@ func (p *program) step(ctx workflow.Context, s programStep) (err error) {
 }
 
 // rest reads what the steps left, and reports everything.
-func (p *program) rest(ctx workflow.Context, cancelled bool) (string, error) {
+func (p *program) rest(ctx workflow.Context) (string, error) {
 	for _, name := range []string{"s", "t"} {
 		for p.left(name) > 0 {
 			if err := p.take(ctx, name, 2); err != nil {
@@ -259,11 +259,9 @@ func (p *program) rest(ctx workflow.Context, cancelled bool) (string, error) {
 			}
 		}
 	}
-	if !cancelled {
-		options, isTrue := p.updated(p.Totals["updates"], 0)
-		if _, err := workflow.AwaitCondition(ctx, options, isTrue); err != nil {
-			return "", err
-		}
+	options, isTrue := p.updated(p.Totals["updates"], 0)
+	if _, err := workflow.AwaitCondition(ctx, options, isTrue); err != nil {
+		return "", err
 	}
 	read, err := json.Marshal(map[string]any{"a": p.Read["a"], "b": p.Read["b"], "s": p.Read["s"], "t": p.Read["t"], "updates": p.Updates})
 	if err != nil {
@@ -302,14 +300,14 @@ func messagesFlow(ctx workflow.Context, input programInput) (string, error) {
 				return "", err
 			}
 		}
-		return p.rest(ctx, false)
+		return p.rest(ctx)
 	}()
 	var cancelled *workflow.CancellationError
 	if !errors.As(err, &cancelled) {
 		return read, err
 	}
 	if failed := workflow.WithCancellationScope(ctx, workflow.CancellationScopeOptions{Shielded: true}, func(ctx workflow.Context, _ *workflow.CancellationScope) error {
-		_, err := p.rest(ctx, true)
+		_, err := p.rest(ctx)
 		return err
 	}); failed != nil {
 		return "", failed
