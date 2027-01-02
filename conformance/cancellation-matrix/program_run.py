@@ -207,8 +207,8 @@ class Driver:
         except (ProtocolError, OSError) as error:
             self.note(what, run=run, refused=str(error)[:300], **more)
 
-    def cancel_run(self, run: str) -> None:
-        self.quietly("cancel", run, lambda: self.cp.cancel(run, "outside", CLEANUP_SECONDS))
+    def cancel_run(self, run: str, cleanup: int = CLEANUP_SECONDS) -> None:
+        self.quietly("cancel", run, lambda: self.cp.cancel(run, "outside", cleanup))
 
     # The workers.
 
@@ -290,7 +290,12 @@ class Driver:
         names = [name, *(self.opened[run["run"], other][1] for other in act.get("with", []))]
         # Go has one argument.
         names = [name | {"with": [other["scope"] for other in names[1:]]}] if isinstance(name, dict) else names
-        answer = self.cp.update(run["id"], "cancel", names, wait_for="accepted", timeout=10)[1]
+        try:
+            answer = self.cp.update(run["id"], "cancel", names, wait_for="accepted", timeout=10)[1]
+        except ProtocolError as error:
+            if "contract_pending" in str(error):  # The Server doesn't know the run's updates before its first workflow task has ended.
+                run["left"].append(act | {"ms": act["ms"] + 500})
+            raise
         if not act.get("again"):
             run.setdefault("asked", {})[answer["update_id"]] = target
 
@@ -314,7 +319,7 @@ class Driver:
                 worker.freeze()
             for target in act["cancel"]:
                 if target == "run":
-                    self.cancel_run(run["id"])
+                    self.cancel_run(run["id"], run["program"].get("cleanup", CLEANUP_SECONDS))
                 elif target == "nothing":
                     self.quietly("note", run["id"], lambda: self.cp.update(run["id"], "note", self.nothing, wait_for="accepted", timeout=10))
                 else:

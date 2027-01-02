@@ -717,22 +717,31 @@ def clocks(sdk: str) -> list[dict]:
     """What counts time: leases, time limits, waits and a worker session. They are for a Server whose clock is a minute and a half ahead of the worker's, or behind it."""
     local = {"op": "activity", "local": True, "id": 5, "ms": 6000, "fails": 0, "attempts": 1}
     again = local | {"id": 7, "ms": 300, "limit": 4, "fails": 1, "attempts": 2}
+    remote = {"op": "activity", "id": 5, "ms": 6000, "attempts": 1}
     bodies = {
         "activity": [{"op": "activity", "id": 5, "ms": 6000, "heartbeat": 4, "every": 1000, "attempts": 1}, {"op": "activity", "id": 7, "ms": 300, "limit": 4, "fails": 1, "attempts": 2}],
         "local": [local, again],
         "long": [local | {"ms": 65_000}],
+        # Each of these limits is shorter than the clocks differ, and long enough.
+        "limits": [remote | {"limit": 30}, remote | {"id": 7, "heartbeat": 20, "every": 1000}, remote | {"id": 8, "within": 40}, {"op": "condition", "id": 6, "signals": 3, "seconds": 60}],
+        "limits.local": [local | {"limit": 30}, local | {"id": 7, "within": 40}, local | {"id": 8, "heartbeat": 20, "every": 1000}],
+        "over": [remote | {"limit": 3}, local | {"id": 7, "limit": 3}],  # And these are too short.
         "waits": [{"op": "timer", "id": 5, "seconds": 3}, {"op": "condition", "id": 6, "signals": 99, "seconds": 3}, {"op": "race", "id": 4, "loser": "leave", "members": [{"op": "activity", "id": 7, "ms": 4000}, {"op": "timer", "id": 8, "seconds": 2}]}],
         # The second one takes longer than the session's lease, so the worker has to renew that.
         "session": [{"op": "activity", "id": number, "ms": ms, "session": 10, "attempts": 1} for number, ms in ((5, 300), (6, 14_000), (7, 300))],
         "tidy": [{"op": "scope", "id": 2, "steps": [{"op": "timer", "id": 4, "seconds": LONG}], "clean": [local, again]}]}
     if "local policy" not in CANNOT[sdk]:
         bodies["policy"] = [step | {"on_cancel": "try_cancel"} for step in (local, again)]
+        bodies["limits.policy"] = [step | {"on_cancel": "try_cancel"} for step in bodies["limits.local"]]
+        bodies["over.policy"] = [step | {"on_cancel": "try_cancel"} for step in bodies["over"]]
         bodies["long.policy"] = [local | {"ms": 65_000, "on_cancel": "try_cancel"}]
     if "local member" not in CANNOT[sdk]:
         bodies["group"] = [{"op": "group", "id": 4, "members": [local, again, {"op": "timer", "id": 6, "seconds": 1}]}]
     if "scoped local" not in CANNOT[sdk]:
         bodies["scope"] = [{"op": "scope", "id": 2, "steps": [local, again], "clean": []}]
-    return [{"id": f"clocks.{name}", "clean": [], "steps": [*body, {"op": "activity", "id": 9, "ms": 50}], "outside": [{"after": 2, "ms": 500, "cancel": [2]}] if name == "tidy" else []} for name, body in bodies.items()]
+    return [{"id": f"clocks.{name}", "clean": [], "steps": [*body, {"op": "activity", "id": 9, "ms": 50}], "outside": [{"after": 2, "ms": 500, "cancel": [2]}] if name == "tidy" else []} for name, body in bodies.items()] + [
+        # The cleanup has a minute, less than the clocks differ.
+        {"id": "clocks.cleanup", "cleanup": 60, "clean": [remote | {"limit": 30}, local | {"id": 7, "limit": 30}], "steps": [{"op": "scope", "id": 3, "steps": [{"op": "timer", "id": 4, "seconds": LONG}], "clean": []}], "outside": [{"after": 3, "ms": 500, "cancel": ["run"]}]}]
 
 
 def every_activity(value) -> list[dict]:

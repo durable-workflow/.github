@@ -175,6 +175,7 @@ func (run *programRun) step(ctx workflow.Context, step randomStep) (string, erro
 			options := step.activity()
 			return workflow.CallLocalActivityWithOptions(ctx, programWork, run.noted(step), workflow.LocalActivityOptions{
 				HeartbeatTimeout: options.HeartbeatTimeout, RetryPolicy: options.RetryPolicy, CancellationPolicy: options.CancellationPolicy, StartToCloseTimeout: options.StartToCloseTimeout,
+				ScheduleToCloseTimeout: options.ScheduleToCloseTimeout,
 			})
 		}
 		options := step.activity()
