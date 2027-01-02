@@ -53,7 +53,7 @@ A run that stands still or ends wrongly, a run in which nothing happens for 6 se
 
 **"not tried" is a fault too.** Some named programs are about a step that is still open when a cleanup awaits it. They name it in `awaits`. If it had already ended, the program showed nothing.
 
-**Only the driver can have lost a worker.** If the SDK or the Server says that a worker was lost, the driver must have killed or frozen that one while it had the task, or it had asked it to stop, and the worker was gone or had used up its time for that. A worker that is still stopping keeps what it runs. The same goes for an attempt whose function never began. So a worker that gives up by itself shows.
+**Only the driver can have lost a worker.** If the SDK or the Server says that a worker was lost, the driver must have killed or frozen that one while it had the task, or it had asked it to stop, and the worker was gone or had used up its time for that. A worker that is still stopping keeps what it runs. It also has to go on with its heartbeats: 20 seconds without one are a fault. The same goes for an attempt whose function never began. So a worker that gives up by itself shows.
 
 **A program with `gone`** is about two cancellations of which a worker hears late: the one of an inner scope, and then one from further out. The worker that gets the task after the first one never hears of it, and the step with this ID ends before the next worker comes.
 

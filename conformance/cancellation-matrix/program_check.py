@@ -128,6 +128,11 @@ class Check:
             self.fault("a worker doesn't end", f"{worker['name']} still ran long after it was asked to stop: {worker['output'][-3:]}")
         elif not killed and (worker["told"] is None or worker["code"]):
             self.fault("a worker ended by itself", f"{worker['name']} ended with {worker['code']}: {worker['output'][-12:]}")
+        # The Server takes a worker for dead that it hasn't heard for 30 seconds. It may notice that only sometimes.
+        if (told := worker["told"]) and worker["ended"] and worker["ended"] > told + 20 and not worker["lost"]:
+            moments = [max((at for at in worker["beats"] if at <= told), default=told), *(at for at in worker["beats"] if at > told), worker["ended"]]
+            if (silence := max(after - before for before, after in itertools.pairwise(moments))) > 20:
+                self.fault("a stopping worker fell silent", f"{worker['name']} was asked to stop at {worker['told']:.3f}, ended at {worker['ended']:.3f}, and sent no heartbeat for {silence:.1f} seconds")
         for what in worker["broken"]:
             self.fault("the proxy couldn't handle a request", f"{worker['name']}: {what}")
         for line in worker["output"]:
@@ -237,6 +242,11 @@ class Check:
             return "the run had just been terminated" if at < closed + 2 else None
         if not activity and reason in ("run_closed", "run_cancelled"):
             return "the run had ended" if history.of(ENDS, at + 0.2) else None
+        if call["route"] == "heartbeat" and reason == "task_not_leased" and call["answer"].get("task_status") == "completed":
+            # A process beside the function can send it while the worker reports the function's end, and that answers the task.
+            reported = {each["route"].split("/")[-2] for each in worker["calls"] if each["task"] == call["task"] and each["route"].endswith("/outcome") and each["status"] < 300 and at - 0.5 <= each["at"] <= at}
+            if any(when < at and (line := json.loads(text))["what"] == "end" and line["call"] in reported for when, text in worker["lines"]):
+                return "the end of its local activity had just answered the task"
         if reason in ("task_not_leased", "claim_released", "cancellation_requested"):
             if refused and at - refused < 5:
                 return "the refusal before it had ended the claim"

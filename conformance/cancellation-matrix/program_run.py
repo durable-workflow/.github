@@ -49,6 +49,7 @@ class Process(Worker):
         self.calls: list[dict] = []
         self.lines: list[tuple[float, str]] = []
         self.lost: list[list[float | None]] = []  # from when until when it was frozen or dead
+        self.beats: list[float] = []  # when the Server took a heartbeat of the worker itself
         self.told: float | None = None  # when it was asked to stop
         self.ended: float | None = None
         self.frozen = False
@@ -99,6 +100,8 @@ class Process(Worker):
         """Writes the request down. Gives another answer if the worker doesn't get this one."""
         kind, _, route = path.partition("/worker/")[2].partition("-tasks/")
         found = json.loads(answer or b"{}") or {}
+        if path.endswith("/worker/heartbeat") and status < 300:
+            self.beats.append(time.time())
         if route == "poll":
             if task := found.get("task"):
                 if kind == "workflow" and self.lost_with(task):
@@ -143,7 +146,7 @@ class Process(Worker):
         self.process.send_signal(signal.SIGTERM)
 
     def report(self) -> dict:
-        return {"name": self.name, "calls": self.calls, "lines": self.lines, "output": self.output, "broken": self.proxy.broken, "lost": self.lost, "told": self.told,
+        return {"name": self.name, "calls": self.calls, "lines": self.lines, "output": self.output, "broken": self.proxy.broken, "lost": self.lost, "beats": self.beats, "told": self.told,
                 "shutdown": self.shutdown, "ended": self.ended, "code": self.process.poll()}
 
 

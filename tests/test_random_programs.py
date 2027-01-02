@@ -77,11 +77,11 @@ def event(second: int, kind: str, **payload) -> dict:
 BEGAN = program_check.History([event(0, "x")]).events[0][0]
 
 
-def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict] = (), lost: list = (), before: dict | None = None, did: list = (), stop: tuple[float, float] = (50, 51), **run) -> list[str]:
+def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict] = (), lost: list = (), before: dict | None = None, did: list = (), stop: tuple[float, float] = (50, 51), beats: list[float] = (), **run) -> list[str]:
     """What is wrong with one run that one worker had. Another one may have had it `before`."""
     said = lambda lines: [(BEGAN + line.pop("at"), json.dumps(line)) for line in map(dict, lines)]
     worker = {"name": "w1", "calls": [call | {"at": BEGAN + call["at"]} for call in calls], "lines": said(lines),
-              "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "told": BEGAN + stop[0], "shutdown": 10, "ended": BEGAN + stop[1], "code": 0}
+              "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "beats": [BEGAN + at for at in beats], "told": BEGAN + stop[0], "shutdown": 10, "ended": BEGAN + stop[1], "code": 0}
     others = [] if before is None else [worker | {"name": "w0", "lines": said(before.get("lines", [])), "calls": [call | {"at": BEGAN + call["at"]} for call in before["calls"]], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in before["lost"]]}]
     run = {"id": "p-1", "run": RUN, "program": {"id": "1", "steps": []}, "history": list(history) or [event(7, "WorkflowCompleted")], "children": [], "replay": [], "open": False, "status": "completed"} | run
     return [fault["kind"] for fault in program_check.check({"workers": [worker, *others], "runs": [run], "did": list(did)}).faults]
@@ -154,6 +154,27 @@ class Check(unittest.TestCase):
             self.assertTrue(twice(6, 7, local=local), "the worker ended it too early")
             self.assertFalse(twice(13, 13.5, local=local), "its time was over")
             self.assertFalse(twice(None, 5, stop=(3, 4), local=local), "the worker was gone")
+
+    def test_a_stopping_worker_says_that_it_is_alive(self):
+        silent = "a stopping worker fell silent"
+        self.assertEqual(found(stop=(3, 48), beats=[1, 14, 30, 43]), [])
+        self.assertEqual(found(stop=(3, 48), beats=[1]), [silent])
+        self.assertEqual(found(stop=(3, 48), beats=[1, 14, 27]), [silent])
+        self.assertEqual(found(stop=(3, 13), beats=[1]), [])
+
+    def test_a_heartbeat_may_cross_the_end_of_a_local_activity(self):
+        """A process beside the function had sent it, and the end of the function answered the workflow task."""
+        def faults(at=3.3, outcome=3, ended=2.9, task="t1", status="completed"):
+            lines = [{"at": 1, "what": "start", "run": RUN, "id": 5, "call": "a", "attempt": 1, "local": True}, {"at": ended, "what": "end", "run": RUN, "id": 5, "call": "a", "attempt": 1, "how": "returned", "local": True}]
+            calls = [call(0.5, "poll"), call(outcome, "local-activities/a/outcome") | {"task": task}, call(at, "heartbeat", status=409, answer={"reason": "task_not_leased", "task_status": status})]
+            return [fault for fault in found(calls=calls, lines=lines, program={"id": "1", "steps": [{"op": "activity", "id": 5, "local": True}]}) if fault.startswith("refused")]
+        refused = ["refused: workflow heartbeat task_not_leased"]
+        self.assertEqual(faults(), [])
+        self.assertEqual(faults(at=3.6), refused, "it came too late")
+        self.assertEqual(faults(outcome=3.4), refused, "nothing had answered the task by then")
+        self.assertEqual(faults(ended=3.4), refused, "the function still ran")
+        self.assertEqual(faults(task="t2"), refused, "another task was answered")
+        self.assertEqual(faults(status="ready"), refused, "the worker had lost the task")
 
     def test_an_activity_survives_that_the_server_is_away(self):
         program = {"id": "1", "away": "cut", "steps": [{"op": "activity", "id": 5, "attempts": 1}]}
