@@ -1,0 +1,123 @@
+name: Candidate 8 of Server 3.86.0 with five SDKs
+on:
+  push:
+    branches: [general/ci-only-rc-386-php]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  suites:
+    name: ${{ matrix.part.name }} (${{ matrix.sdk }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        sdk: [php]
+        part:
+          - { name: suites }
+          - { name: messages, part: messages }
+          - { name: lost worker (cleanups), part: lost-worker, suites: cleanups }
+          - { name: lost worker (cases), part: lost-worker, suites: 'cases,exits' }
+          - { name: lost worker (children), part: lost-worker, suites: children }
+          - { name: lost worker (others), part: lost-worker, suites: 'races,locals,refunds,overlaps,handles,starts,kept,awaits,losers,nested,checkpoints,layers,conflicts' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/use-sdk # local
+        with:
+          sdk: ${{ matrix.sdk }}
+          source: ${{ fromJSON('{"go":"2aa42af567eaa4ff7a7e1e862e21cecd3a1f55af","php":"0f9cedf3a0f50640fb588ded7f9a3c452c74f329","python":"bca50ab32a2ae6954e4efc441409eb40e939dc73","rust":"d05495b0f508f4f7fc60e6e29750b093d1182031","typescript":"d4b110099476d4b88d2a4fd96609efca26e29123"}')[matrix.sdk] }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: image
+          path: ${{ runner.temp }}/image
+          repository: durable-workflow/server
+          run-id: 53273884417
+          github-token: ${{ github.token }}
+      - name: Load the Server
+        run: |
+          set -euo pipefail
+          docker load -i "$RUNNER_TEMP/image/image.tar.gz"
+          docker image inspect general-srv374-386:rc8 --format '{{.Id}}'
+          [ "$(docker image inspect general-srv374-386:rc8 --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = ca14efee43029669bd321eefab05f33fcbb68fef ]
+      - name: Run them
+        env:
+          MATRIX_SDK: ${{ matrix.sdk }}
+          MATRIX_IMAGE: general-srv374-386:rc8
+          MATRIX_PART: ${{ matrix.part.part }}
+          MATRIX_SUITES: ${{ matrix.part.suites }}
+          MATRIX_POINTS: middle
+        run: python3 -I conformance/cancellation-matrix/ci.py
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ${{ matrix.part.name }} ${{ matrix.sdk }}
+          path: |
+            build/cancellation-matrix/*.json
+            build/cancellation-matrix/server*
+            build/cancellation-matrix/lost-worker
+          retention-days: 14
+          if-no-files-found: ignore
+
+  live-php:
+    name: Live tests (PHP 3.80.0, ${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: cancellation
+            filter: --filter=CooperativeCancellationTest
+          - part: low limits
+            filter: --filter=ActivityContinuationV2Test|QueryTaskAuthorityTest
+            low_limits: '1'
+          - part: other classes, A to K
+            filter: --filter=Integration.(?!CooperativeCancellationTest|ActivityContinuationV2Test)[A-K]
+          - part: other classes, L and M
+            filter: --filter=Integration.[LM]
+          - part: other classes, N to Z
+            filter: --filter=Integration.(?!QueryTaskAuthorityTest)[N-Z]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/sdk-php
+          ref: 0f9cedf3a0f50640fb588ded7f9a3c452c74f329
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: durable-workflow/.github
+          ref: 18783be6bef737cc778e4c7282a8797e39daa61a
+          path: .central-apt-source
+          persist-credentials: false
+      - run: echo /usr/bin >> "$GITHUB_PATH"
+      - uses: durable-workflow/.github/.github/actions/bootstrap-patched-pip@242c2a7fb23459db2e1ada5f84dbee6d61d9b1e5 # clean-trust
+        with:
+          clients: pip,python,composer,curl,git
+      - run: echo 'Acquire::Retries "0";' | sudo tee /etc/apt/apt.conf.d/99-no-retries >/dev/null
+      - run: bash "$GITHUB_WORKSPACE/scripts/ci/setup-php-container.sh" prepare --cache-downloads "8.3"
+      - uses: durable-workflow/.github/.github/actions/verify-composer-trust@242c2a7fb23459db2e1ada5f84dbee6d61d9b1e5 # clean-trust
+      - run: composer install --no-interaction --prefer-dist
+      - uses: durable-workflow/.github/.github/actions/verify-composer-trust@242c2a7fb23459db2e1ada5f84dbee6d61d9b1e5 # clean-trust
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: image
+          path: ${{ runner.temp }}/image
+          repository: durable-workflow/server
+          run-id: 53273884417
+          github-token: ${{ github.token }}
+      - name: Load the Server
+        run: |
+          set -euo pipefail
+          docker load -i "$RUNNER_TEMP/image/image.tar.gz"
+          docker image inspect general-srv374-386:rc8 --format '{{.Id}}'
+          [ "$(docker image inspect general-srv374-386:rc8 --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = ca14efee43029669bd321eefab05f33fcbb68fef ]
+      - name: Run them
+        env:
+          LIVE_TESTS_LOW_LIMITS: ${{ matrix.low_limits }}
+        run: scripts/ci/live-tests.sh "general-srv374-386:rc8" "${{ matrix.filter }}"
+
