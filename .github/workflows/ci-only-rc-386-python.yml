@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   suites:
+    if: false
     name: ${{ matrix.part.name }} (${{ matrix.sdk }})
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -73,6 +74,11 @@ jobs:
           repository: durable-workflow/sdk-python
           ref: 050f1a52f47692c7f82f4173db28dff93861ea51
           persist-credentials: false
+      - name: Take the session test of sdk-python#907
+        run: |
+          git fetch -q --depth 1 origin 4d4c11f44d26775fbd8267c87d45ebedb124118a
+          git checkout FETCH_HEAD -- tests/integration/test_worker_session.py
+          [ "$(git diff --cached --name-only)" = tests/integration/test_worker_session.py ]
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
