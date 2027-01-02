@@ -79,9 +79,10 @@ BEGAN = program_check.History([event(0, "x")]).events[0][0]
 
 def found(*, history: list[dict] = (), calls: list[dict] = (), lines: list[dict] = (), lost: list = (), before: dict | None = None, did: list = (), stop: tuple[float, float] = (50, 51), **run) -> list[str]:
     """What is wrong with one run that one worker had. Another one may have had it `before`."""
-    worker = {"name": "w1", "calls": [call | {"at": BEGAN + call["at"]} for call in calls], "lines": [(BEGAN + line.pop("at"), json.dumps(line)) for line in map(dict, lines)],
-              "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "told": BEGAN + stop[0], "ended": BEGAN + stop[1], "code": 0}
-    others = [] if before is None else [worker | {"name": "w0", "lines": [], "calls": [call | {"at": BEGAN + call["at"]} for call in before["calls"]], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in before["lost"]]}]
+    said = lambda lines: [(BEGAN + line.pop("at"), json.dumps(line)) for line in map(dict, lines)]
+    worker = {"name": "w1", "calls": [call | {"at": BEGAN + call["at"]} for call in calls], "lines": said(lines),
+              "output": [], "broken": [], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in lost], "told": BEGAN + stop[0], "shutdown": 10, "ended": BEGAN + stop[1], "code": 0}
+    others = [] if before is None else [worker | {"name": "w0", "lines": said(before.get("lines", [])), "calls": [call | {"at": BEGAN + call["at"]} for call in before["calls"]], "lost": [(BEGAN + since, until and BEGAN + until) for since, until in before["lost"]]}]
     run = {"id": "p-1", "run": RUN, "program": {"id": "1", "steps": []}, "history": list(history) or [event(7, "WorkflowCompleted")], "children": [], "replay": [], "open": False, "status": "completed"} | run
     return [fault["kind"] for fault in program_check.check({"workers": [worker, *others], "runs": [run], "did": list(did)}).faults]
 
@@ -140,6 +141,19 @@ class Check(unittest.TestCase):
         self.assertIn(never, faults(25, stop=(4, 5)), "it ended long before the activity's time was up")
         self.assertIn(never, faults(25, polled=4.5), "it got the task after it was asked to stop")
         self.assertIn(never, faults(25, lines=[]), "no local activity was running")
+
+    def test_a_stopping_worker_keeps_what_it_runs(self):
+        """It was asked to stop at 3, and its time is 10 seconds. Until then it isn't lost (durable-workflow/.github#1045)."""
+        def twice(ended, again, how="stopped", stop=(3, 20), local=True):
+            program = {"id": "1", "steps": [{"op": "activity", "id": 5, "local": local, "attempts": 3}]}
+            own = [{"at": 2, "what": "start", "run": RUN, "id": 5, "call": "a", "attempt": 1, "local": local}] + ([{"at": ended, "what": "end", "run": RUN, "id": 5, "call": "a", "attempt": 1, "how": how}] if ended else [])
+            other = {"lines": [{"at": again, "what": "start", "run": RUN, "id": 5, "call": "b", "attempt": 2, "local": local}, {"at": again + 1, "what": "end", "run": RUN, "id": 5, "call": "b", "attempt": 2, "how": "returned"}]}
+            return "an activity ran twice" in found(program=program, lines=own, stop=stop, before={"calls": [], "lost": []} | other, history=[event(40, "WorkflowCompleted")])
+        for local in (True, False):
+            self.assertTrue(twice(8, 7, local=local), "another worker got it while the first one still ran it")
+            self.assertTrue(twice(6, 7, local=local), "the worker ended it too early")
+            self.assertFalse(twice(13, 13.5, local=local), "its time was over")
+            self.assertFalse(twice(None, 5, stop=(3, 4), local=local), "the worker was gone")
 
     def test_an_activity_survives_that_the_server_is_away(self):
         program = {"id": "1", "away": "cut", "steps": [{"op": "activity", "id": 5, "attempts": 1}]}

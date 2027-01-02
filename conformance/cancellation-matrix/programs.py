@@ -626,14 +626,15 @@ def gone(sdk: str) -> list[dict]:
 def away(sdk: str) -> list[dict]:
     """The Server is away for 3 seconds while an activity runs that has one attempt. It completes, and runs once: with heartbeats it goes on after that, and without them its function returns meanwhile.
 
-    In "rare", the Server hears only one heartbeat within the time limit if the one in between is lost.
+    In "rare", the Server hears only one heartbeat within the time limit if the one in between is lost. In "stop", the activity's worker is asked to stop, has 60 seconds for that, and has to run the activity to its end.
     """
     step = {"op": "activity", "id": 5, "attempts": 1}
     local = step | {"local": True}
     kinds = {"activity": step, "local": local} | ({} if "local member" in CANNOT[sdk] else {"group": local}) | ({} if "local policy" in CANNOT[sdk] else {"policy": local | {"on_cancel": "wait_cancellation_completed"}})
+    outages = (("beats", {"ms": 8500, "heartbeat": 7}), ("rare", {"ms": 10_000, "heartbeat": 8, "every": 4500}), ("quiet", {"ms": 4500, "silent": True}))
     return [{"id": f"away.{how}.{kind}.{name}", "away": how, "clean": [], "outside": [], "steps": [
         {"op": "group", "id": 4, "members": [body | more, {"op": "timer", "id": 6, "seconds": 1}]} if kind == "group" else body | more, {"op": "activity", "id": 9, "ms": 50}]}
-        for how in ("refused", "silent", "cut") for kind, body in kinds.items() for name, more in (("beats", {"ms": 8500, "heartbeat": 7}), ("rare", {"ms": 10_000, "heartbeat": 8, "every": 4500}), ("quiet", {"ms": 4500, "silent": True}))]
+        for how, forms in {"refused": outages, "silent": outages, "cut": outages, "stop": (("beats", {"ms": 45_000}), ("quiet", {"ms": 45_000, "silent": True}))}.items() for kind, body in kinds.items() for name, more in forms]
 
 
 def every_activity(value) -> list[dict]:
