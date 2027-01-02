@@ -562,6 +562,10 @@ def retried(sdk: str) -> list[dict]:
         for name, members in (("final", [late | {"attempts": 1}, healthy | {"attempts": 1}]), ("retry", [late | {"attempts": 2}, healthy | {"attempts": 1}]), ("both", [late | {"attempts": 2}, healthy | {"attempts": 2}]),
                               ("two", [late | {"attempts": 1}, late | {"id": 8, "attempts": 1}, healthy | {"attempts": 1}])):
             made.append({"id": f"retried.healthy.{name}", "steps": [{"op": "group", "id": 4, "members": [*(member if member["id"] == 7 else member | {"limit": 2} for member in members), {"op": "timer", "id": 6, "seconds": 1}]}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []})
+        # One gets its next attempt just when the time limit of the other one is over.
+        made.append({"id": "retried.limit", "steps": [{"op": "group", "id": 4, "members": [
+            {"op": "activity", "local": True, "id": 2, "ms": 338, "fails": 1, "attempts": 3}, {"op": "activity", "local": True, "id": 3, "ms": 6000, "limit": 3, "fails": 0, "attempts": 1},
+            {"op": "activity", "id": 5, "ms": 273}]}, {"op": "activity", "id": 9, "ms": 50}], "clean": [], "outside": []})
     # One ends well within its time limit, for good, and another one goes on beyond that.
     early = {"op": "activity", "local": True, "id": 5, "ms": 300, "limit": 2, "attempts": 2}
     for name, step in (("failure", early | {"fails": 1, "final": True}), ("result", early | {"fails": 0})):
