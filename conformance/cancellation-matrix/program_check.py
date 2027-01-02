@@ -114,6 +114,10 @@ class Check:
         """Whether the driver killed or froze the worker between these, or asked it to stop."""
         return any(start <= until and (end is None or end >= since) for start, end in worker["lost"]) or worker["told"] is not None and worker["told"] <= until
 
+    def awake(self, worker: dict, at: float) -> bool:
+        """Whether the worker takes tasks then."""
+        return min((call["at"] for call in worker["calls"]), default=-math.inf) <= at < (worker["told"] or math.inf) and not any(start <= at < (end or math.inf) for start, end in worker["lost"])
+
     def gone(self, worker: dict, at: float) -> bool:
         """Whether the worker had stopped by then, or its time for that was over. Until then, a worker that was asked to stop keeps what it runs."""
         return worker["told"] is not None and (at > worker["told"] + worker["shutdown"] - 1 or worker["ended"] is not None and worker["ended"] < at + 1)
@@ -605,6 +609,9 @@ class Check:
         def waited(since: float, then: float) -> bool:
             """Whether the run waited for a worker that the driver had killed, frozen or stopped: one that had a task of it, or all of them."""
             if any(self.hit(worker, max(since - LEASE, begun), min(then, ended)) for worker, begun, ended in held if begun < then and ended > since - LEASE):
+                return True
+            # Or for anyone at all, in tenths of a second.
+            if sum(any(self.awake(worker, since + tenth / 10) for worker in self.report["workers"]) for tenth in range(int((then - since) * 10))) < IDLE * 10:
                 return True
             # A task can go to a poll whose worker was lost just then. Nobody hears of it before its lease is over.
             return then - since < LEASE + IDLE and any(start - 2 < since + 1 and (end or math.inf) > since - 2 for worker in self.report["workers"] for start, end in worker["lost"])
