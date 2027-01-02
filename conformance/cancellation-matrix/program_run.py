@@ -165,9 +165,12 @@ class OwnTime(ControlPlane):
 
     def __init__(self, server: str, token: str) -> None:
         super().__init__(Transport(server, token))
-        with urllib.request.urlopen(f"{server}/api/ready", timeout=10) as answer:
-            ahead = parsedate_to_datetime(answer.headers["Date"]).timestamp() - time.time()
-        self.ahead = round(ahead) if abs(ahead) > 1.5 else 0
+        seen = []
+        for _ in range(25):  # The header has whole seconds, cut off: the largest difference in a good second is the right one.
+            with urllib.request.urlopen(f"{server}/api/ready", timeout=10) as answer:
+                seen.append(parsedate_to_datetime(answer.headers["Date"]).timestamp() - time.time())
+            time.sleep(0.05)
+        self.ahead = round(max(seen)) if abs(max(seen)) > 1.5 else 0
 
     def history(self, workflow_id, run_id):
         return [event | {"timestamp": (datetime.fromisoformat(event["timestamp"]) - timedelta(seconds=self.ahead)).isoformat()} for event in super().history(workflow_id, run_id)]
