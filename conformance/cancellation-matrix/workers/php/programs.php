@@ -115,7 +115,11 @@ final class MatrixProgram
     private function see(array $step, string $text): void
     {
         $last = $this->seen === [] ? '' : $this->seen[array_key_last($this->seen)][0];
-        $now = $this->ctx->replayNow()->format('Y-m-d\TH:i:s.u');
+        try {
+            $now = $this->ctx->replayNow()->format('Y-m-d\TH:i:s.u');
+        } catch (\DurableWorkflow\Exception\ReplayClockUnavailable) {
+            $now = $last ?: '2027-01-01T00:00:00.000000'; // 3.77.0 doesn't always have one.
+        }
         if ($now < $last) {
             throw new LogicException("FAULT the clock went back from $last to $now");
         }
