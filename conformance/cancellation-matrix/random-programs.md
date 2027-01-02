@@ -57,7 +57,7 @@ A run that stands still or ends wrongly, a run in which nothing happens for 6 se
 
 **A program with `gone`** is about two cancellations of which a worker hears late: the one of an inner scope, and then one from further out. The worker that gets the task after the first one never hears of it, and the step with this ID ends before the next worker comes.
 
-**A program with `away`** is about a Server that is away for 3 seconds while an activity runs that has one attempt: it refuses connections (`refused`), gives no answer until it's back (`silent`), or handles requests and ends their connections without an answer (`cut`). All programs with the same form run together, and the absence begins once all their activities run. Each of these completes, and its function began once.
+**A program with `away`** is about a Server that is away for 3 seconds while an activity runs that has one attempt: it refuses connections (`refused`), gives no answer until it's back (`silent`), or handles requests and ends their connections without an answer (`cut`). All programs with the same form run together, and the absence begins once all their activities run. In `rare`, the next heartbeat is due just then. Each of these completes, and its function began once.
 
 **What ends before its time limit keeps its result, after one attempt.** What doesn't is stopped then, and not before. If an activity ended less than half a second before or after its limit and lost its result, the checker can't tell, and lists it under `TOO CLOSE TO ITS TIME LIMIT TO JUDGE`.
 
