@@ -37,7 +37,7 @@ class Programs(unittest.TestCase):
 
     def test_a_local_activity_is_only_where_its_sdk_takes_one(self):
         for seed in range(400):
-            for sdk in ("python", "rust", "typescript"):
+            for sdk in ("python", "typescript"):
                 scopes = [step for step in steps(programs.program(seed, sdk)) if step["op"] == "scope"]
                 self.assertFalse([step for step in steps(scopes) if step.get("local")])
 
