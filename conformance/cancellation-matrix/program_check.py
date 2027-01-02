@@ -129,9 +129,9 @@ class Check:
         elif not killed and (worker["told"] is None or worker["code"]):
             self.fault("a worker ended by itself", f"{worker['name']} ended with {worker['code']}: {worker['output'][-12:]}")
         # The Server takes a worker for dead that it hasn't heard for 30 seconds. It may notice that only sometimes.
-        if (told := worker["told"]) and worker["ended"] and worker["ended"] > told + 20 and not worker["lost"]:
+        if (told := worker["told"]) and worker["ended"] and worker["ended"] > told + 18 and not worker["lost"]:
             moments = [max((at for at in worker["beats"] if at <= told), default=told), *(at for at in worker["beats"] if at > told), worker["ended"]]
-            if (silence := max(after - before for before, after in itertools.pairwise(moments))) > 20:
+            if (silence := max(after - before for before, after in itertools.pairwise(moments))) > 18:
                 self.fault("a stopping worker fell silent", f"{worker['name']} was asked to stop at {worker['told']:.3f}, ended at {worker['ended']:.3f}, and sent no heartbeat for {silence:.1f} seconds")
         for what in worker["broken"]:
             self.fault("the proxy couldn't handle a request", f"{worker['name']}: {what}")
@@ -749,7 +749,7 @@ class Check:
         lines = [(at, told) for worker in self.report["workers"] for at, line in worker["lines"] if (told := json.loads(line)).get("run") == run["run"] and told.get("id") == 5]
         began, ended = ([at for at, told in lines if told["what"] == what] for what in ("start", "end"))
         if how == "stop":  # The Server takes a worker for dead that it hasn't heard for 30 seconds.
-            back = [at + 35 for at in left]
+            back = [at + step["ms"] / 1000 - 10 for at in left]
         tried = left and back and began and ended and began[0] < left[0] and (left[0] < ended[0] < back[0] if step.get("silent") and how != "stop" else back[0] < ended[0])
         if tried and "every" in step:
             # A heartbeat was due meanwhile, and the worker had a second left to repeat it.

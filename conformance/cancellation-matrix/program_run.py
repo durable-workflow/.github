@@ -45,7 +45,8 @@ class Process(Worker):
     """One worker behind a proxy of its own, which writes down what the worker asks and what the Server answers."""
 
     def __init__(self, driver: Driver, name: str, shutdown: int):
-        self.name, self.driver, self.shutdown = name, driver, shutdown
+        self.name, self.driver = name, driver
+        self.shutdown = 25 if driver.options.sdk == "rust" else shutdown  # A Rust worker has a fixed time to stop.
         self.calls: list[dict] = []
         self.lines: list[tuple[float, str]] = []
         self.lost: list[list[float | None]] = []  # from when until when it was frozen or dead
@@ -56,7 +57,7 @@ class Process(Worker):
         self.next = time.time() + driver.random.uniform(1, 15)
         self.proxy = Proxy(driver.options.server, *driver.options.also)
         self.proxy.before, self.proxy.seen = self.before, self.seen
-        super().__init__(driver.options.worker, self.proxy.url, driver.options.token, driver.queue, driver.options.cache, {"SHUTDOWN": str(shutdown)})
+        super().__init__(driver.options.worker, self.proxy.url, driver.options.token, driver.queue, driver.options.cache, {"SHUTDOWN": str(self.shutdown)})
 
     def read(self) -> None:
         with self.process.stdout as lines:
