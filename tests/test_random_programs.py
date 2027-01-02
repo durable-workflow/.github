@@ -279,7 +279,7 @@ class Check(unittest.TestCase):
     def test_a_cancelled_scope_does_not_wait_for_a_step_from_outside(self):
         from rawproto import avro
         program = {"id": "1"} | next(one for one in programs.elsewhere() if one["id"] == "elsewhere.run.activity.outside")
-        began = [event(1, "UpdateApplied", sequence=1, arguments=avro.envelope([5])), event(1, "ActivityScheduled", sequence=1, activity_execution_id="a", arguments=avro.envelope([{"id": 5}])), event(2, "CancellationScopeOpened", sequence=2, scope_id="s"),
+        began = [event(1, "UpdateApplied", sequence=1, arguments=avro.envelope([5])), event(1, "ActivityScheduled", sequence=1, activity_execution_id="a", arguments=avro.envelope([{"id": 5}])), event(2, "CancellationScopeOpened", sequence=2, scope_id="s", parent_scope_id="root"),
                  event(3, "CancellationScopeRequested", scope_id="s")]
         ended, told = event(7, "ActivityCompleted", sequence=1, activity_execution_id="a"), event(4, "CancellationScopeDelivered", scope_id="s", sequence=3)
         left = event(9, "WorkflowCompleted", output=avro.envelope([["", "scope 2 left"]]))
@@ -290,6 +290,14 @@ class Check(unittest.TestCase):
         # It ended while the workflow still waited in another cancelled scope for a step that had to stop first.
         other = event(5, "CancellationScopeDeliveryPrepared", scope_id="t", sequence=4), event(8, "CancellationScopeDelivered", scope_id="t", sequence=4)
         self.assertNotIn(kind, found(history=[*began, other[0], ended, other[1], left], program=program, lines=opened(2)))
+        # The scope around the one in which the workflow waits is cancelled.
+        around = [*began[:2], event(2, "CancellationScopeOpened", sequence=2, scope_id="t", parent_scope_id="root"),
+                  event(2, "CancellationScopeOpened", sequence=3, scope_id="s", parent_scope_id="t"), event(3, "CancellationScopeRequested", scope_id="t")]
+        self.assertIn(kind, found(history=[*around, ended, left], program=program, lines=opened(2)))
+        # Another scope, which was over when its cancellation was requested. The workflow waits beside it, not in it.
+        beside = [*began[:2], event(2, "CancellationScopeOpened", sequence=2, scope_id="t", parent_scope_id="root"), event(3, "CancellationScopeRequested", scope_id="t"),
+                  event(3, "CancellationScopeOpened", sequence=3, scope_id="s", parent_scope_id="root")]
+        self.assertNotIn(kind, found(history=[*beside, ended, left], program=program, lines=opened(2)))
         # The step ended first, and the workflow had left the cancelled scope.
         self.assertNotIn(kind, found(history=[*began, ended, left], program=program, lines=opened(8)))
 

@@ -906,12 +906,19 @@ class Check:
             sequence = sequence_of(step, history)
             if sequence is None or not any(re.match(rf"scope {scope} .?left", line) for line in saw):
                 continue
-            asked, arriving, inside = set(), set(), {payload["scope_id"] for _, payload in history.of({"CancellationScopeOpened"}) if payload["sequence"] > sequence}
+            asked, arriving, parents, around = set(), set(), {}, set()
             if self.report.get("sdk") == "typescript" and self.ended_before_the_await(history, sequence):
                 self.counts["a promise that is settled already is no wait, so no cancellation arrives there"] += 1
                 continue
             for at, kind, payload in history.events:
-                if kind == "CancellationScopeRequested":
+                if kind == "CancellationScopeOpened" and payload["sequence"] > sequence:
+                    # The newest scope and those around it. One beside them has ended, perhaps before its cancellation arrived.
+                    parents[payload["scope_id"]] = payload["parent_scope_id"]
+                    around, parent = set(), payload["scope_id"]
+                    while parent in parents:
+                        around.add(parent)
+                        parent = parents[parent]
+                elif kind == "CancellationScopeRequested":
                     asked.add(payload["scope_id"])
                 elif kind == "CancellationScopeDeliveryPrepared":
                     arriving.add(payload["scope_id"])
@@ -919,7 +926,7 @@ class Check:
                     arriving.discard(payload["scope_id"])
                 elif arriving:
                     continue  # The workflow waits for the end of another step, whose cancellation comes first.
-                elif payload.get("sequence") == sequence and kind in ENDED_BY_ITSELF and at >= self.opened.get((run["run"], scope), math.inf) and asked & inside - told:
+                elif payload.get("sequence") == sequence and kind in ENDED_BY_ITSELF and at >= self.opened.get((run["run"], scope), math.inf) and asked & around - told:
                     self.fault("a scope waited for a step although it was cancelled", f"scope {scope} waited for sequence {sequence}", run["run"])
                     break
 
