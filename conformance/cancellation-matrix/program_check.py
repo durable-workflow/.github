@@ -741,12 +741,16 @@ class Check:
             self.slow_answers(run, history, key)
 
     def paused(self, run: str, since: float, until: float) -> float:
-        """For how many seconds between these a local activity of the run waited for its next attempt."""
-        told = sorted(((at, told) for worker in self.report["workers"] for at, line in worker["lines"] if (told := json.loads(line)).get("local") and told["run"] == run), key=lambda one: one[0])
+        """For how many seconds between these a local activity of the run waited for its next attempt, while its worker wasn't lost."""
+        told = sorted(((at, told, worker) for worker in self.report["workers"] for at, line in worker["lines"] if (told := json.loads(line)).get("local") and told["run"] == run), key=lambda one: one[0])
         total = 0.0
-        for step in {told["id"] for _, told in told}:
-            mine = [(at, told["what"]) for at, told in told if told["id"] == step]
-            total += sum(max(0.0, min(again, until) - max(at, since)) for (at, what), (again, _) in zip(mine, mine[1:]) if what == "end")
+        for step in {told["id"] for _, told, _ in told}:
+            mine = [(at, told, worker) for at, told, worker in told if told["id"] == step]
+            for (at, last, worker), (again, following, _) in zip(mine, mine[1:]):
+                if last["what"] != "end" or following["attempt"] <= last["attempt"]:  # Or the same attempt runs again, because its task was lost.
+                    continue
+                begun, over = max(at, since), min(again, until)
+                total += max(0.0, over - begun - sum(max(0.0, min(end or math.inf, over) - max(start, begun)) for start, end in worker["lost"]))
         return total
 
     def busy(self, run: str, since: float, until: float) -> float:
