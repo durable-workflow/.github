@@ -77,7 +77,7 @@ pub async fn run(ctx: WorkflowContext, case: Value) -> Result<Value> {
         if case["by"] == "run" {
             return race.handles[which].await_result().await.map(|value| json!(format!("{value:?}")));
         }
-        ctx.sleep(Duration::from_secs(4)).await?;
+        ctx.sleep(Duration::from_secs(case["pause"].as_u64().unwrap_or_default())).await?;
         if let Err(error) = race.handles[which].cancel().await {
             if case["by"] == "uncaught" {
                 return Err(error);

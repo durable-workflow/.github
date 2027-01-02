@@ -83,7 +83,7 @@ final class MatrixLosers
             if ($case['by'] === 'run') {
                 return json_encode($ended->handles[$case['cancels']]->await());
             }
-            $ctx->sleep(4);
+            $ctx->sleep($case['pause']);
             try {
                 $ended->handles[$case['cancels']]->cancel();
             } catch (Throwable $error) {

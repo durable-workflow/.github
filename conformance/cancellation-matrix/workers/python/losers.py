@@ -70,7 +70,7 @@ class Losers:
             ended = yield race()
             if case["by"] == "run":
                 return (yield ended.handles[case["cancels"]].await_result())
-            yield ctx.start_timer(4)
+            yield ctx.start_timer(case["pause"])
             if os.environ.get("CORRECTED"):
                 said = "corrected"
             else:

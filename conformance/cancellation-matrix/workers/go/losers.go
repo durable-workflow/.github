@@ -22,6 +22,7 @@ type loserMember struct {
 type loserCase struct {
 	Members []loserMember `json:"members"`
 	By      string        `json:"by"`
+	Pause   int           `json:"pause"`
 }
 
 type lateCase struct {
@@ -86,7 +87,7 @@ func loser(ctx workflow.Context, input loserCase) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := workflow.Sleep(ctx, 4*time.Second); err != nil {
+	if err := workflow.Sleep(ctx, time.Duration(input.Pause)*time.Second); err != nil {
 		return "", err
 	}
 	said := "taken"
