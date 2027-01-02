@@ -354,9 +354,11 @@ class Check:
                 self.limited(run, step, calls)
             for call, again in zip(calls, [*calls[1:], None]):
                 lost = self.lost(call["worker"], call["at"], call["ended"] or (again or {}).get("at") or float("inf"))
-                if again and call["ended"] and not lost and not call.get("local") and not any(each.get("activity_attempt_id") == call["call"] and each["route"] in ("complete", "fail") for each in call["worker"]["calls"]):
-                    # Its worker was lost between the function's end and the report of it.
-                    lost = self.lost(call["worker"], call["at"], call["ended"] + 1)
+                if again and call["ended"] and not lost and not call.get("local"):
+                    # Its worker was lost between the function's end and the report of it, and until the Server gave the attempt up.
+                    told = min((each["at"] for each in call["worker"]["calls"] if each.get("activity_attempt_id") == call["call"] and each["route"] in ("complete", "fail")), default=float("inf"))
+                    up = min((at for at, payload in self.histories[run].of({"ActivityRetryScheduled"}) if payload.get("activity_attempt_id") == call["call"]), default=again["at"]) if run in self.histories else again["at"]
+                    lost = any(call["ended"] <= start < min(told, call["ended"] + 1) and (end is None or end >= up) for start, end in call["worker"]["lost"])
                 stops = call["worker"]["told"] is not None and (call["ended"] or float("inf")) > call["worker"]["told"]
                 if call["attempt"] > self.steps.get((run, step), {}).get("attempts", float("inf")):
                     self.fault("an activity has more attempts than it may", f"step {step}: attempt {call['attempt']} in {call['worker']['name']}", run)

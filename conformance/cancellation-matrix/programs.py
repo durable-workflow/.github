@@ -392,7 +392,7 @@ def named(sdk: str) -> list[dict]:
                         scope = {"op": "scope", "id": 1, "steps": [scope]}
                     made.append({"id": f"{place}.{cancelled}.{form}.{kind}", "steps": [scope, act(70, 0)], "clean": [], "outside": [{"after": 2, "ms": 500, "cancel": ["run" if cancelled == "run" else scope["id"]]}]}
                                 | ({"awaits": {"step": 52, "race": 50}} if form == "await" else {}))
-    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + away(sdk) + slow(sdk)
+    return made + ([] if "open step" in CANNOT[sdk] else [*elsewhere(), *noted(), *guards()]) + crossed(sdk) + told() + updated(sdk) + answered(sdk) + refused(sdk) + retried(sdk) + short(sdk) + gone(sdk) + second() + away(sdk) + slow(sdk)
 
 
 def elsewhere() -> list[dict]:
@@ -593,6 +593,20 @@ def short(sdk: str) -> list[dict]:
             if kind == "timer" or seconds or "limit of 0" not in CANNOT[sdk]:
                 made += [{"id": f"short.{form}.{kind}.{name}", "steps": [body, {"op": "activity", "id": 9, "ms": 0}], "clean": [], "outside": []}
                          for form, body in (("alone", step), ("race", {"op": "race", "id": 7, "loser": "leave", "members": [step, other]}))]
+    return made
+
+
+def crossed(sdk: str) -> list[dict]:
+    """The run is cancelled just as a worker delivers the cancellation of a scope in which the workflow waits. For a step of the scope, or for one from outside."""
+    made = []
+    for kind, step in (("timer", {"op": "timer", "id": 5, "seconds": 6}), ("activity", {"op": "activity", "id": 5, "ms": 6000}), ("child", {"op": "child", "id": 5, "clean": [], "steps": [{"op": "timer", "id": 6, "seconds": 6}]})):
+        start, join = {"op": "start", "step": step, "keep": "k"}, {"op": "join", "keep": "k"}
+        forms = {"inside": [{"op": "scope", "id": 2, "steps": [step], "clean": []}]}
+        if "open step" not in CANNOT[sdk]:
+            waits = {"op": "scope", "id": 2, "steps": [join], "clean": []}
+            forms |= {"outside": [start, waits], "around": [{"op": "scope", "id": 1, "steps": [start, waits], "clean": []}]}
+        made += [{"id": f"crossed.{where}.{kind}", "steps": [*steps, {"op": "activity", "id": 9, "ms": 50}], "clean": [{"op": "activity", "id": 20, "ms": 50}], "meets": 100,
+                  "outside": [{"after": 2, "ms": 500, "cancel": [2]}, {"after": 2, "ms": 4000, "cancel": ["run"]}]} for where, steps in forms.items()]
     return made
 
 

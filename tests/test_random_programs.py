@@ -121,6 +121,10 @@ class Check(unittest.TestCase):
         self.assertEqual(found(lines=twice, lost=[(3.5, None)]), ["an activity ran twice"])
         told = [call(2.2, "complete", "activity", activity_attempt_id="a")]
         self.assertIn("an activity ran twice", found(lines=twice, calls=told, lost=[(2.5, None)]))
+        # A worker that stood still sends its report later. The Server has given the activity to another one.
+        late = [call(3.3, "complete", "activity", activity_attempt_id="a")]
+        self.assertNotIn("an activity ran twice", found(lines=twice, calls=late, lost=[(2.5, 3.2)]))
+        self.assertIn("an activity ran twice", found(lines=twice, calls=late, lost=[(2.5, 2.8)]))
 
     def test_the_same_attempt_can_be_delivered_again(self):
         began, ended = event(2, "ActivityStarted", activity_execution_id="e", activity_attempt_id="a1"), event(40, "WorkflowCompleted")
