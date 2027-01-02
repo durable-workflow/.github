@@ -265,6 +265,15 @@ export function programs({ ActivityFailure, ApplicationFailure, CancelledError, 
             return enter(at, step);
           case 'shield':
             return ctx.cancellationShield(() => follow(at, step.steps));
+          case 'caught':
+            // The workflow takes the cancellation here, and goes on without a shield.
+            try {
+              await follow(at, step.steps);
+            } catch (error) {
+              if (!cancelled(error)) throw error;
+              return 'caught';
+            }
+            return 'not cancelled';
           case 'cancel':
             return (scopes.get(step.id) ?? (at as ScopeContext)).cancel('inside', { cleanupTimeoutSeconds: 600 });
           case 'fail':

@@ -314,6 +314,12 @@ impl Program {
                 let _shield = ctx.cancellation_shield()?;
                 self.steps(ctx, list(&step["steps"])).await.map(|()| "done".into())
             }
+            // The workflow takes the cancellation here, and goes on without a shield.
+            "caught" => match self.steps(ctx, list(&step["steps"])).await {
+                Ok(()) => Ok("not cancelled".into()),
+                Err(error) if cancelled(&error) => Ok("caught".into()),
+                Err(error) => Err(error),
+            },
             "cancel" => {
                 let named = self.open.lock().unwrap().iter().find(|(number, _)| *number == step["id"]).map(|(_, scope)| scope.clone());
                 let scope = named.or_else(|| ctx.current_cancellation_scope()).ok_or_else(|| fault("the code isn't in a scope"))?;

@@ -244,6 +244,14 @@ class Program:
         scope = next((scope for scope in self.here if scope.scope_id == self.scopes.get(step.get("id"))), self.here[-1])
         yield scope.cancel("inside", cleanup_timeout_seconds=600)
 
+    def caught(self, step):
+        """The workflow takes the cancellation here, and goes on without a shield."""
+        try:
+            yield from self.steps(step["steps"])
+        except WorkflowCancelled:
+            return "caught"
+        return "not cancelled"
+
     def shield(self, step):
         with self.ctx.cancellation_shield():
             yield from self.steps(step["steps"])
