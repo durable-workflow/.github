@@ -281,6 +281,18 @@ def cancelled_before_a_new_attempt(result: dict) -> str | None:
     return f"it was cancelled {abs(lost):.2f} s {'before' if lost > 0 else 'after'} the loss, and another worker delivered that {delivered - cancelled:.1f} s later"
 
 
+def ran_again(result: dict) -> str | None:
+    """The lost worker had run a local activity, or begun it, and the Server didn't know that yet."""
+    printed = [line for line in result.get("worker", []) if line.startswith(("local ", "== "))]
+    if not result["killed"] or not any(task["kind"] == "workflow" for task in result["left"]) or printed != ["local kept", "== the new worker", "local kept"]:
+        return None
+    began = [seconds(event["timestamp"]) for events in result["histories"].values() for event in events
+             if event["event_type"] == "ActivityStarted" and event["payload"].get("activity_type") == "matrix.held"]
+    if len(began) != 1 or began[0] <= result["gone_at"]:
+        return None
+    return f"the Server learned of it {began[0] - result['gone_at']:.1f} s after the loss, from another worker"
+
+
 def stopped_with_the_next_step(result: dict) -> str | None:
     """The lost worker had the task for a scope's cancellation. The next worker got it after the wait for the next step, and did both in it."""
     events = result["histories"].get("run", [])
@@ -319,6 +331,8 @@ REASONS = [
      "says": r"^the worker logged error workflow task failed .*complete workflow task: request_failed: no complete answer within"},
     {"name": "the run was cancelled before another worker began the lost local activity again", "rule": cancelled_before_a_new_attempt,
      "says": r"^history doesn't have one result of each activity: \[\]$"},
+    {"name": "the worker was lost before it could report the local activity", "rule": ran_again,
+     "says": r"^these activities ran: \['local kept', 'local kept'\], not \['local kept'\]$"},
     {"name": "the lost worker had the task that stops the open member", "rule": stopped_with_the_next_step,
      "says": r"^the open member wasn't stopped before the next activity$"},
 ]

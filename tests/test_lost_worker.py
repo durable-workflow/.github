@@ -55,5 +55,24 @@ class OnlyLocalAttempt(unittest.TestCase):
         self.assertFalse(self.known(began=2), "it began after the loss")
 
 
+class RanAgain(unittest.TestCase):
+    def known(self, *, began: tuple = (30,), printed: tuple = ("local kept", "== the new worker", "local kept"), left: str = "workflow") -> bool:
+        """The worker is gone after a second."""
+        at = "2026-12-31T14:18:{:09.6f}Z".format
+        history = [{"event_type": "ActivityStarted", "timestamp": at(each), "payload": {"activity_type": "matrix.held"}} for each in began]
+        wrong = ["these activities ran: ['local kept', 'local kept'], not ['local kept']"]
+        return lost_worker.reason({"killed": True, "gone_at": lost_worker.seconds(at(1)), "histories": {"run": history}, "wrong": wrong,
+                                   "worker": list(printed), "left": [{"kind": left}]}) is not None
+
+    def test_the_next_worker_runs_what_was_never_reported(self) -> None:
+        self.assertTrue(self.known())
+
+    def test_other_second_runs_stay_unexplained(self) -> None:
+        self.assertFalse(self.known(began=(0.5,)), "the Server knew of it")
+        self.assertFalse(self.known(began=(30, 31)), "history has it twice")
+        self.assertFalse(self.known(printed=("== the new worker", "local kept", "local kept")), "the same worker ran it twice")
+        self.assertFalse(self.known(left="activity"), "the lost worker had no workflow task")
+
+
 if __name__ == "__main__":
     unittest.main()
