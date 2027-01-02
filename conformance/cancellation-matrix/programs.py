@@ -708,6 +708,16 @@ def slow(sdk: str) -> list[dict]:
     bodies += [("heartbeats", {"op": "activity", "id": 5, "ms": 6000, "heartbeat": 4, "every": 1000, "attempts": 1}),
                ("race", {"op": "race", "id": 4, "loser": "leave", "members": [{"op": "activity", "id": 5, "ms": 2400}, {"op": "timer", "id": 6, "seconds": 3}]}),
                ("stop", {"op": "activity", "local": True, "id": 5, "ms": 12_000, "fails": 0, "attempts": 1})]
+    # None of these has a time limit of its own, so they also get through with a longer `--delay`, one that is longer than a worker waits for some answers.
+    step, local = {"op": "activity", "id": 5, "ms": 300}, {"op": "activity", "local": True, "id": 7, "ms": 3000, "fails": 0, "attempts": 1}
+    bodies += [("plain", [step, step | {"id": 6, "attempts": 1}]), ("plain.local", local), ("plain.cleanup", [step | {"attempts": 1}, local]),
+               ("plain.tidy", [{"op": "scope", "id": 2, "steps": [{"op": "activity", "id": 4, "ms": 60_000, "attempts": 1}], "clean": [step | {"attempts": 1}, local]}])]
+    if "local member" not in CANNOT[sdk]:
+        bodies.append(("plain.group", {"op": "group", "id": 4, "members": [step | {"attempts": 1}, local, local | {"id": 8}]}))
+    if "local policy" not in CANNOT[sdk]:
+        bodies.append(("plain.policy", local | {"on_cancel": "try_cancel"}))
+    if "scoped local" not in CANNOT[sdk]:
+        bodies.append(("plain.scope", [{"op": "scope", "id": 2, "steps": [local, step | {"attempts": 1}], "clean": []}]))
     return [{"id": f"slow.{how}.{name}", "slow": how, "clean": [], "steps": [*(body if isinstance(body, list) else [body]), {"op": "activity", "id": 9, "ms": 50}]} | ({"away": "stop"} if name == "stop" else {}) | {
         "outside": [{"ms": 3000 + 700 * number, "cancel": ["nothing"]} for number in range(8)] if name.startswith("updates") else [{"after": 2, "ms": 500, "cancel": [2]}] if name.endswith(".tidy") else []} | ({
             "steps": [{"op": "scope", "id": 3, "steps": [{"op": "timer", "id": 9, "seconds": LONG}], "clean": []}], "clean": body, "outside": [{"after": 3, "ms": 500, "cancel": ["run"]}]} if "cleanup" in name else {}) for how in ("request", "answer") for name, body in [*bodies, *busy(sdk, how)]]
