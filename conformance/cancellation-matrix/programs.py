@@ -680,6 +680,8 @@ def busy(sdk: str, how: str) -> list[tuple[str, list[dict]]]:
             made.append((f"busy.{length}.group", [{"op": "group", "id": 4, "members": [*group, {"op": "timer", "id": 6, "seconds": 1}]}]))
         if "local policy" not in CANNOT[sdk]:
             made.append((f"busy.{length}.policy", [step | {"on_cancel": "try_cancel"} for step in policy]))
+        if "scoped local" not in CANNOT[sdk]:
+            made.append((f"busy.{length}.scope", [{"op": "scope", "id": 2, "steps": policy, "clean": []}]))
     return made
 
 
