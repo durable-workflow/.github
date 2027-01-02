@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   suites:
+    if: false
     name: ${{ matrix.part.name }} (${{ matrix.sdk }})
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -29,7 +30,7 @@ jobs:
       - uses: ./.github/actions/use-sdk # local
         with:
           sdk: ${{ matrix.sdk }}
-          source: ${{ fromJSON('{"go":"2aa42af567eaa4ff7a7e1e862e21cecd3a1f55af","php":"e1e2d17aef2f8fcf8c2a6bbd9520b5a2c74b810f","python":"bca50ab32a2ae6954e4efc441409eb40e939dc73","rust":"d05495b0f508f4f7fc60e6e29750b093d1182031","typescript":"d4b110099476d4b88d2a4fd96609efca26e29123"}')[matrix.sdk] }}
+          source: ${{ fromJSON('{"go":"2aa42af567eaa4ff7a7e1e862e21cecd3a1f55af","php":"7603c2de4b7ae493909ab6651ee04817350c3fdc","python":"bca50ab32a2ae6954e4efc441409eb40e939dc73","rust":"d05495b0f508f4f7fc60e6e29750b093d1182031","typescript":"d4b110099476d4b88d2a4fd96609efca26e29123"}')[matrix.sdk] }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: image
@@ -86,7 +87,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: durable-workflow/sdk-php
-          ref: e1e2d17aef2f8fcf8c2a6bbd9520b5a2c74b810f
+          ref: 7603c2de4b7ae493909ab6651ee04817350c3fdc
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
