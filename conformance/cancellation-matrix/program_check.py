@@ -482,6 +482,12 @@ class Check:
                 "another worker had got the second one's task" if other is not worker and refused(other, again, again + 2) else
                 "its worker stopped" if self.gone(worker, again) and at > worker["told"] - 1 else None)
 
+    def passed_on(self, run: str, worker: dict, other: dict, again: float) -> bool:
+        """Whether the second worker was frozen with the task until its lease was over, and the first one got it. Then the second may drop it without asking the Server."""
+        mine = next((call for call in reversed(other["calls"]) if call["route"] == "poll" and call["kind"] == "workflow" and call["run_id"] == run and call["at"] <= again), None)
+        return other is not worker and mine is not None and self.lost(other, mine["at"], again, LEASE - 1) and any(
+            call["task"] == mine["task"] and call["route"] == "poll" and mine["at"] < call["at"] <= again for call in worker["calls"])
+
     def effects(self) -> None:
         """The function of a side effect runs once. It runs again only if the Server never got the task in which it ran."""
         ran: dict[tuple, list[tuple[float, dict]]] = {}
@@ -494,7 +500,7 @@ class Check:
             self.counts["side effect"] += 1
             times.sort(key=lambda time: time[0])
             for (at, worker), (again, other) in zip(times, times[1:]):
-                why = self.ran_again(run, worker, at, other, again)
+                why = self.ran_again(run, worker, at, other, again) or ("another worker had got the second one's task" if self.passed_on(run, worker, other, again) else None)
                 self.counts[f"again, {why or 'WITHOUT A REASON'}: side effect"] += 1
                 if why is None:
                     self.fault("a side effect ran twice", f"step {step}: {[(at, worker['name']), (again, other['name'])]}", run)
